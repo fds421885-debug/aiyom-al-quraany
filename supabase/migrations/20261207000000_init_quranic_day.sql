@@ -1,0 +1,236 @@
+-- ============================================================================
+-- منصة اليوم القرآني — المخطط المحدث لقاعدة البيانات (Supabase PostgreSQL)
+-- آخر تحديث: إضافة نظام مدير المجمع، الحلقات، لجان اليوم القرآني، الحضور، والتسميع والاختبارات
+-- ============================================================================
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- 1. إعدادات المنصة العامة
+CREATE TABLE IF NOT EXISTS public.app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  description TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- 2. المجمعات القرآنية
+CREATE TABLE IF NOT EXISTS public.complexes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT UNIQUE NOT NULL,
+  manager_id UUID,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- 3. المساجد التابعة للمجمعات
+CREATE TABLE IF NOT EXISTS public.mosques (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  complex_id UUID NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  location TEXT NOT NULL,
+  mosque_type TEXT NOT NULL CHECK (mosque_type IN ('مسجد رئيسي', 'تابع للمسجد الرئيسي')) DEFAULT 'تابع للمسجد الرئيسي',
+  branch_name TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mosques_complex_id ON public.mosques(complex_id);
+
+-- 4. الحلقات الأساسية التابعة للمساجد (خارج اليوم القرآني)
+CREATE TABLE IF NOT EXISTS public.halaqat (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  complex_id UUID NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
+  mosque_id UUID NOT NULL REFERENCES public.mosques(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  teacher_id UUID,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_halaqat_complex_id ON public.halaqat(complex_id);
+CREATE INDEX IF NOT EXISTS idx_halaqat_mosque_id ON public.halaqat(mosque_id);
+
+-- 5. لجان ومجموعات اليوم القرآني (داخل اليوم القرآني)
+CREATE TABLE IF NOT EXISTS public.quran_committees (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  complex_id UUID NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
+  mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  sheikh_names TEXT NOT NULL DEFAULT '',
+  lead_teacher_id UUID,
+  currently_reciting_student_id UUID,
+  status TEXT NOT NULL CHECK (status IN ('نشطة', 'تسميع جارٍ', 'متوقفة')) DEFAULT 'نشطة',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_quran_committees_complex_id ON public.quran_committees(complex_id);
+
+-- 6. مستخدمو وحسابات المنصة (كافة الأدوار والصلاحيات)
+CREATE TABLE IF NOT EXISTS public.platform_users (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  national_id CHAR(10) UNIQUE NOT NULL CHECK (national_id ~ '^\d{10}$'),
+  name TEXT NOT NULL,
+  role TEXT NOT NULL,
+  role_title TEXT NOT NULL,
+  assigned_complex TEXT,
+  assigned_committee TEXT,
+  complex_id UUID REFERENCES public.complexes(id) ON DELETE SET NULL,
+  mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL,
+  halqa_id UUID REFERENCES public.halaqat(id) ON DELETE SET NULL,
+  quran_committee_id UUID REFERENCES public.quran_committees(id) ON DELETE SET NULL,
+  halqa_name TEXT,
+  track TEXT,
+  parent_national_id TEXT,
+  children_names TEXT,
+  attendance_status TEXT NOT NULL DEFAULT 'غائب' CHECK (attendance_status IN ('حاضر', 'غائب')),
+  arrival_method TEXT DEFAULT 'لم يحضر بعد',
+  recitation_status TEXT DEFAULT 'لم يبدأ' CHECK (recitation_status IN ('لم يبدأ', 'قيد التسميع', 'سمّع كاملاً')),
+  has_tested BOOLEAN NOT NULL DEFAULT false,
+  exam_score NUMERIC(5,2),
+  exam_questions JSONB DEFAULT '[]'::jsonb,
+  direct_token TEXT UNIQUE,
+  is_online BOOLEAN NOT NULL DEFAULT false,
+  last_seen_at TIMESTAMPTZ,
+  is_trial BOOLEAN NOT NULL DEFAULT false,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  last_login_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- تحديث الأعمدة والقيود بأمان في حال وجود نسخة سابقة من الجداول
+ALTER TABLE public.complexes ADD COLUMN IF NOT EXISTS manager_id UUID;
+
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS complex_id UUID REFERENCES public.complexes(id) ON DELETE SET NULL;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS halqa_id UUID REFERENCES public.halaqat(id) ON DELETE SET NULL;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS quran_committee_id UUID REFERENCES public.quran_committees(id) ON DELETE SET NULL;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS halqa_name TEXT;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS track TEXT;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS parent_national_id TEXT;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS children_names TEXT;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS attendance_status TEXT NOT NULL DEFAULT 'غائب';
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS arrival_method TEXT DEFAULT 'لم يحضر بعد';
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS recitation_status TEXT DEFAULT 'لم يبدأ';
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS has_tested BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS exam_score NUMERIC(5,2);
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS exam_questions JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS direct_token TEXT;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS is_online BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ;
+
+ALTER TABLE public.platform_users DROP CONSTRAINT IF EXISTS platform_users_role_check;
+ALTER TABLE public.platform_users ADD CONSTRAINT platform_users_role_check CHECK (
+  role IN (
+    'system_admin',
+    'complex_manager',
+    'edu_supervisor',
+    'admin_supervisor',
+    'edu_coordinator',
+    'admin_staff',
+    'teacher',
+    'parent',
+    'student',
+    'supervisor',
+    'judge',
+    'coordinator'
+  )
+);
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'complexes_manager_id_fkey'
+  ) THEN
+    ALTER TABLE public.complexes
+      ADD CONSTRAINT complexes_manager_id_fkey
+      FOREIGN KEY (manager_id) REFERENCES public.platform_users(id) ON DELETE SET NULL;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'halaqat_teacher_id_fkey'
+  ) THEN
+    ALTER TABLE public.halaqat
+      ADD CONSTRAINT halaqat_teacher_id_fkey
+      FOREIGN KEY (teacher_id) REFERENCES public.platform_users(id) ON DELETE SET NULL;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'quran_committees_lead_teacher_id_fkey'
+  ) THEN
+    ALTER TABLE public.quran_committees
+      ADD CONSTRAINT quran_committees_lead_teacher_id_fkey
+      FOREIGN KEY (lead_teacher_id) REFERENCES public.platform_users(id) ON DELETE SET NULL;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'quran_committees_current_student_fkey'
+  ) THEN
+    ALTER TABLE public.quran_committees
+      ADD CONSTRAINT quran_committees_current_student_fkey
+      FOREIGN KEY (currently_reciting_student_id) REFERENCES public.platform_users(id) ON DELETE SET NULL;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'platform_users_direct_token_key'
+  ) THEN
+    ALTER TABLE public.platform_users
+      ADD CONSTRAINT platform_users_direct_token_key UNIQUE (direct_token);
+  END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_platform_users_national_id ON public.platform_users(national_id);
+CREATE INDEX IF NOT EXISTS idx_platform_users_role ON public.platform_users(role);
+CREATE INDEX IF NOT EXISTS idx_platform_users_complex_id ON public.platform_users(complex_id);
+CREATE INDEX IF NOT EXISTS idx_platform_users_mosque_id ON public.platform_users(mosque_id);
+CREATE INDEX IF NOT EXISTS idx_platform_users_halqa_id ON public.platform_users(halqa_id);
+CREATE INDEX IF NOT EXISTS idx_platform_users_qcommittee_id ON public.platform_users(quran_committee_id);
+CREATE INDEX IF NOT EXISTS idx_platform_users_direct_token ON public.platform_users(direct_token);
+
+-- 7. تفعيل أمان الصفوف (RLS)
+ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.complexes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mosques ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.halaqat ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.quran_committees ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.platform_users ENABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'app_settings' AND policyname = 'allow_all_app_settings') THEN
+    CREATE POLICY allow_all_app_settings ON public.app_settings FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'complexes' AND policyname = 'allow_all_complexes') THEN
+    CREATE POLICY allow_all_complexes ON public.complexes FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'mosques' AND policyname = 'allow_all_mosques') THEN
+    CREATE POLICY allow_all_mosques ON public.mosques FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'halaqat' AND policyname = 'allow_all_halaqat') THEN
+    CREATE POLICY allow_all_halaqat ON public.halaqat FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'quran_committees' AND policyname = 'allow_all_quran_committees') THEN
+    CREATE POLICY allow_all_quran_committees ON public.quran_committees FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'platform_users' AND policyname = 'allow_all_platform_users') THEN
+    CREATE POLICY allow_all_platform_users ON public.platform_users FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+END $$;
+
+-- 8. الإعدادات الأولية وحساب مدير النظام الأساسي (2311321349)
+INSERT INTO public.app_settings (key, value, description) VALUES
+  ('allow_trial_auto_register', 'false', 'إلزامية التحقق من الهوية المسجلة مسبقًا')
+ON CONFLICT (key) DO UPDATE SET value = 'false';
+
+INSERT INTO public.platform_users (national_id, name, role, role_title, direct_token, is_trial, is_active)
+VALUES (
+  '2311321349',
+  'مدير النظام الرئيسي',
+  'system_admin',
+  'مدير النظام',
+  encode(gen_random_bytes(12), 'hex'),
+  false,
+  true
+)
+ON CONFLICT (national_id) DO UPDATE SET
+  role = 'system_admin',
+  role_title = 'مدير النظام',
+  is_trial = false,
+  is_active = true,
+  direct_token = COALESCE(public.platform_users.direct_token, encode(gen_random_bytes(12), 'hex'));

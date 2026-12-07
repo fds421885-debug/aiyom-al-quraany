@@ -1,0 +1,686 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>معرض تصميم المنصة التفاعلي — اليوم القرآني</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="2675cfc0e7d3661a===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-teal': '#0F5C6E',
+        'brand-terracotta': '#C86442',
+        'success': '#136F4A',
+        'on-success': '#FFFFFF',
+        'success-container': '#D8F3E6',
+        'on-success-container': '#09432B',
+        'warning': '#945600',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFE8C8',
+        'on-warning-container': '#593200',
+        'info': '#0F5C6E',
+        'on-info': '#FFFFFF',
+        'info-container': '#DBF5FF',
+        'on-info-container': '#003642',
+        'light-primary': '#004352',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5C6E',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#9C4324',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FFDBD0',
+        'light-on-secondary-container': '#5D1800',
+        'light-tertiary': '#5C3305',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDCC1',
+        'light-on-tertiary-container': '#4C2700',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#690005',
+        'light-background': '#F8FAFA',
+        'light-on-background': '#191C1D',
+        'light-surface': '#F8FAFA',
+        'light-surface-dim': '#D8DADA',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F4F4',
+        'light-surface-container': '#ECEEEE',
+        'light-surface-container-high': '#E6E8E9',
+        'light-surface-container-highest': '#E1E3E3',
+        'light-on-surface': '#191C1D',
+        'light-surface-variant': '#DBE4E8',
+        'light-on-surface-variant': '#40484B',
+        'light-outline': '#70787C',
+        'light-outline-variant': '#BFC8CC',
+        'light-inverse-surface': '#2E3131',
+        'light-inverse-on-surface': '#EFF1F1',
+        'light-inverse-primary': '#90D0E5',
+        'dark-primary': '#90D0E5',
+        'dark-on-primary': '#003642',
+        'dark-primary-container': '#0F5C6E',
+        'dark-on-primary-container': '#DBF5FF',
+        'dark-secondary': '#FFB59D',
+        'dark-on-secondary': '#5D1800',
+        'dark-secondary-container': '#7D2C0F',
+        'dark-on-secondary-container': '#FFDBD0',
+        'dark-tertiary': '#FAB981',
+        'dark-on-tertiary': '#4C2700',
+        'dark-tertiary-container': '#78491B',
+        'dark-on-tertiary-container': '#FFDCC1',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111414',
+        'dark-on-background': '#E1E3E3',
+        'dark-surface': '#111414',
+        'dark-surface-dim': '#111414',
+        'dark-surface-bright': '#363A3A',
+        'dark-surface-container-lowest': '#0B0F0F',
+        'dark-surface-container-low': '#191C1D',
+        'dark-surface-container': '#1D2021',
+        'dark-surface-container-high': '#272B2B',
+        'dark-surface-container-highest': '#323536',
+        'dark-on-surface': '#E1E3E3',
+        'dark-surface-variant': '#40484B',
+        'dark-on-surface-variant': '#BFC8CC',
+        'dark-outline': '#899296',
+        'dark-outline-variant': '#40484B',
+        'dark-inverse-surface': '#E1E3E3',
+        'dark-inverse-on-surface': '#2E3131',
+        'dark-inverse-primary': '#206679',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Rubik"', 'sans-serif'],
+        'headline': ['"Rubik"', 'sans-serif'],
+        'title': ['"Rubik"', 'sans-serif'],
+        'body': ['"Rubik"', 'sans-serif'],
+        'label': ['"Rubik"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&amp;family=Rubik:wght@400;500;600;700&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    .font-quran {
+      font-family: 'Amiri Quran', serif;
+      line-height: 2.35;
+    }
+    @keyframes floatSlow {
+      0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+      50% { transform: translate3d(-24px, 18px, 0) scale(1.06); }
+    }
+    @keyframes floatSlowReverse {
+      0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+      50% { transform: translate3d(24px, -16px, 0) scale(1.08); }
+    }
+    @keyframes spinSmooth {
+      to { transform: rotate(360deg); }
+    }
+    .animate-float-slow { animation: floatSlow 14s ease-in-out infinite; }
+    .animate-float-slow-reverse { animation: floatSlowReverse 18s ease-in-out infinite; }
+    .animate-spin-smooth { animation: spinSmooth 0.8s linear infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      .animate-float-slow, .animate-float-slow-reverse { animation: none; }
+    }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+
+  <div class="min-h-screen relative overflow-hidden flex flex-col justify-between bg-light-surface">
+
+    <!-- Calm Living Background Layers -->
+    <div aria-hidden="true" class="pointer-events-none absolute inset-0 overflow-hidden">
+      <div class="animate-float-slow absolute -top-32 -right-24 w-[520px] h-[520px] rounded-full bg-info-container/70 opacity-60"></div>
+      <div class="animate-float-slow-reverse absolute -bottom-40 -left-24 w-[560px] h-[560px] rounded-full bg-light-secondary-container/45 opacity-55"></div>
+      <div class="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[760px] h-[760px] rounded-full border border-light-outline-variant/30"></div>
+      <div class="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[1040px] h-[1040px] rounded-full border border-light-outline-variant/20"></div>
+    </div>
+
+    <!-- Top Header -->
+    <header class="relative z-20 bg-light-surface-container-lowest/95 border-b border-light-outline-variant px-6 lg:px-12 h-16 flex items-center justify-between gap-4 sticky top-0">
+      <div class="flex items-center gap-3">
+        <svg width="38" height="38" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="shrink-0">
+          <rect width="36" height="36" rx="8" fill="#0F5C6E"></rect>
+          <path d="M9 12.5C9 11.6716 9.67157 11 10.5 11H15.5C16.8807 11 18 12.1193 18 13.5V25C18 23.8954 17.1046 23 16 23H10.5C9.67157 23 9 22.3284 9 21.5V12.5Z" fill="#FFFFFF"></path>
+          <path d="M27 12.5C27 11.6716 26.3284 11 25.5 11H20.5C19.1193 11 18 12.1193 18 13.5V25C18 23.8954 18.8954 23 20 23H25.5C26.3284 23 27 22.3284 27 21.5V12.5Z" fill="#90D0E5"></path>
+          <rect x="16.5" y="7" width="3" height="3" rx="0.75" transform="rotate(45 18 8.5)" fill="#FC8D67"></rect>
+        </svg>
+        <div>
+          <span class="font-headline text-title-md text-light-on-surface block leading-tight" data-design-text-token="title-md">اليوم القرآني</span>
+          <span class="font-body text-body-sm text-light-on-surface-variant block leading-tight" data-design-text-token="body-sm">المعرض التفاعلي لتصميم المنصة</span>
+        </div>
+      </div>
+
+      <nav class="hidden md:flex items-center gap-2">
+        <a href="#sec-quran" class="px-3 py-1.5 rounded-sm font-label text-label-md text-light-on-surface-variant hover:bg-light-surface-container-low">الخطوط والقرآن</a>
+        <a href="#sec-buttons" class="px-3 py-1.5 rounded-sm font-label text-label-md text-light-on-surface-variant hover:bg-light-surface-container-low">الأزرار والحقول</a>
+        <a href="#sec-colors" class="px-3 py-1.5 rounded-sm font-label text-label-md text-light-on-surface-variant hover:bg-light-surface-container-low">الألوان والتنبيهات</a>
+        <a href="#sec-table" class="px-3 py-1.5 rounded-sm font-label text-label-md text-light-on-surface-variant hover:bg-light-surface-container-low">نموذج البيانات</a>
+      </nav>
+
+      <div class="flex items-center gap-2.5">
+        <button type="button" onclick="openPreviewModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">open_in_new</span>
+          <span>معاينة نافذة تأكيد</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="relative z-10 max-w-6xl w-full mx-auto px-6 lg:px-8 py-8 flex flex-col gap-8">
+
+      <!-- Hero Overview -->
+      <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div class="flex flex-col gap-2 max-w-2xl">
+          <span class="inline-flex items-center gap-1.5 self-start px-3 py-1 rounded-full bg-info-container text-on-info-container font-label text-label-md" data-design-text-token="label-md">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">palette</span>
+            <span>تجربة بصرية تفاعلية حية</span>
+          </span>
+          <h1 class="font-display text-display-lg-mobile lg:text-display-lg text-light-on-surface text-balance" data-design-text-token="display-lg">
+            هكذا ستبدو وتعمل منصة اليوم القرآني
+          </h1>
+          <p class="font-body text-body-lg text-light-on-surface-variant text-pretty" data-design-text-token="body-lg">
+            جرّب بنفسك شكل الأزرار، الخطوط العربية والعثمانية، لوحة الألوان الهادئة، وبطاقات المتابعة التفاعلية قبل اعتماد الواجهات النهائية.
+          </p>
+        </div>
+
+        <!-- Live Interactive Toast Box -->
+        <div class="bg-light-surface-container-low border border-light-outline-variant rounded p-4 lg:w-80 shrink-0 flex flex-col gap-2">
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-md text-light-primary">سجل التفاعل المباشر</span>
+            <span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">touch_app</span>
+          </div>
+          <p id="live-feedback-text" class="font-body text-body-sm text-light-on-surface-variant">
+            انقر على أي زر أو لون أو عنصر في الصفحة لمشاهدة استجابته فورًا.
+          </p>
+        </div>
+      </section>
+
+      <!-- Section 1: Typography & Interactive Uthmani Quran Preview -->
+      <section id="sec-quran" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <!-- Uthmani Quran Interactive Card -->
+        <div class="lg:col-span-7 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-6 flex flex-col justify-between gap-5">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
+            <div>
+              <h2 class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">معاينة الخط القرآني العثماني</h2>
+              <span class="font-body text-body-sm text-light-on-surface-variant">يُستخدم في شاشات التسميع المباشر ومفاتيح الآيات</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="changeQuranSize(-2)" class="px-2.5 py-1.5 rounded-sm border border-light-outline-variant bg-light-surface-container-low font-label text-label-md hover:bg-light-surface-container" aria-label="تصغير الخط">أ-</button>
+              <span id="quran-size-label" class="font-mono text-mono-md tabular-nums px-2 text-light-on-surface-variant">26</span>
+              <button type="button" onclick="changeQuranSize(2)" class="px-2.5 py-1.5 rounded-sm border border-light-outline-variant bg-light-surface-container-low font-label text-label-md hover:bg-light-surface-container" aria-label="تكبير الخط">أ+</button>
+              <button type="button" id="tajweed-toggle-btn" onclick="toggleTajweedHighlight()" class="px-3 py-1.5 rounded-sm bg-info-container text-on-info-container font-label text-label-md">تمييز موضع تنبيه</button>
+            </div>
+          </div>
+
+          <div id="quran-box" class="bg-light-surface-container-low border border-light-outline-variant rounded p-6 text-center flex flex-col gap-4">
+            <p id="quran-ayah-text" class="font-quran text-light-on-surface" style="font-size: 26px;">
+              ﴿ إِنَّ هَٰذَا الْقُرْآنَ يَهْدِي لِلَّتِي هِيَ أَقْوَمُ وَيُبَشِّرُ الْمُؤْمِنِينَ الَّذِينَ يَعْمَلُونَ الصَّالِحَاتِ <span id="tajweed-word" class="px-1 rounded transition-colors duration-state-change">أَنَّ لَهُمْ</span> أَجْرًا كَبِيرًا ﴾
+            </p>
+            <div class="flex flex-wrap items-center justify-center gap-3 text-body-sm text-light-on-surface-variant">
+              <span class="px-2.5 py-0.5 rounded-full bg-light-surface-container border border-light-outline-variant">سورة الإسراء — الآية ٩</span>
+              <span id="tajweed-note" class="hidden px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container">ملاحظة تجويدية: غنّة النون المشددة</span>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 text-body-sm text-light-on-surface-variant">
+            <span>الخط القرآني مريح للعين ومفصول بوضوح عن أزرار التقييم.</span>
+            <button type="button" onclick="switchAyah()" class="font-label text-label-md text-light-primary hover:underline">تبديل الآية المعروضة ←</button>
+          </div>
+        </div>
+
+        <!-- UI Typography Scale -->
+        <div class="lg:col-span-5 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-6 flex flex-col justify-between gap-4">
+          <div class="border-b border-light-outline-variant pb-4">
+            <h2 class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">تسلسل الخطوط الواجهة</h2>
+            <span class="font-body text-body-sm text-light-on-surface-variant">خط هندسي واضح للعربية مع أرقام ثابتة العرض للجداول</span>
+          </div>
+
+          <div class="flex flex-col gap-3">
+            <div class="flex items-baseline justify-between gap-2 border-b border-light-outline-variant/50 pb-2">
+              <span class="font-display text-headline-md text-light-on-surface">عنوان رئيسي كبير</span>
+              <span class="font-mono text-mono-md text-light-on-surface-variant tabular-nums">28px</span>
+            </div>
+            <div class="flex items-baseline justify-between gap-2 border-b border-light-outline-variant/50 pb-2">
+              <span class="font-headline text-headline-sm text-light-on-surface">عنوان قسم وبطاقة</span>
+              <span class="font-mono text-mono-md text-light-on-surface-variant tabular-nums">18px</span>
+            </div>
+            <div class="flex items-baseline justify-between gap-2 border-b border-light-outline-variant/50 pb-2">
+              <span class="font-body text-body-md text-light-on-surface">نص القراءة والوصف القياسي</span>
+              <span class="font-mono text-mono-md text-light-on-surface-variant tabular-nums">14px</span>
+            </div>
+            <div class="flex items-baseline justify-between gap-2 border-b border-light-outline-variant/50 pb-2">
+              <span class="font-label text-label-md text-light-primary">تسمية زر أو شارة حالة</span>
+              <span class="font-mono text-mono-md text-light-on-surface-variant tabular-nums">12px</span>
+            </div>
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="font-mono text-mono-md text-light-on-surface tabular-nums" dir="ltr">1042001122 • 96.5%</span>
+              <span class="font-body text-body-sm text-light-on-surface-variant">أرقام الهوية والدرجات</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 2: Interactive Buttons & Inputs -->
+      <section id="sec-buttons" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <div class="lg:col-span-7 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-6 flex flex-col justify-between gap-5">
+          <div class="border-b border-light-outline-variant pb-4">
+            <h2 class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">الأزرار وحالات التفاعل</h2>
+            <span class="font-body text-body-sm text-light-on-surface-variant">جرّب النقر على أي زر لمشاهدة الاستجابة الفورية وحالة التحميل</span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-3">
+            <button type="button" onclick="notifyAction(&#39;تم تنفيذ الإجراء الأساسي: اعتماد النتيجة&#39;)" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">verified</span>
+              <span>اعتماد النتيجة</span>
+            </button>
+
+            <button type="button" onclick="notifyAction(&#39;تم فتح نموذج إضافة مجمع جديد&#39;)" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm bg-light-secondary text-light-on-secondary font-label text-label-lg hover:opacity-90 transition-opacity duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add_circle</span>
+              <span>إضافة مجمع</span>
+            </button>
+
+            <button type="button" onclick="notifyAction(&#39;تم تجهيز كشف اللجان للتصدير&#39;)" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-lg hover:bg-light-surface-container-low transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
+              <span>تصدير الكشف</span>
+            </button>
+
+            <button type="button" id="demo-loading-btn" onclick="triggerDemoLoading(this)" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm bg-info-container text-on-info-container font-label text-label-lg hover:opacity-90 transition-opacity duration-state-change">
+              <span id="demo-loading-icon" class="material-symbols-outlined text-[18px]" aria-hidden="true">save</span>
+              <span id="demo-loading-txt">تجربة الحفظ المباشر</span>
+            </button>
+
+            <button type="button" disabled class="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm bg-light-surface-container-high border border-light-outline-variant text-light-on-surface-variant font-label text-label-lg cursor-not-allowed">
+              <span>زر غير متاح</span>
+            </button>
+          </div>
+
+          <div class="bg-light-surface-container-low rounded p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <span class="font-body text-body-sm text-light-on-surface-variant">أزرار التقييم السريع داخل اللجنة:</span>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="notifyAction(&#39;رُصد تنبيه تجويد (-0.5)&#39;)" class="px-3 py-1.5 rounded-sm bg-warning-container text-on-warning-container font-label text-label-md">تنبيه تجويد</button>
+              <button type="button" onclick="notifyAction(&#39;رُصد خطأ حفظ (-1.0)&#39;)" class="px-3 py-1.5 rounded-sm bg-light-error-container text-light-on-error-container font-label text-label-md">خطأ حفظ</button>
+              <button type="button" onclick="notifyAction(&#39;أُجيز المقطع بنجاح&#39;)" class="px-3 py-1.5 rounded-sm bg-success-container text-on-success-container font-label text-label-md">إجازة المقطع</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Input Fields -->
+        <div class="lg:col-span-5 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-6 flex flex-col justify-between gap-4">
+          <div class="border-b border-light-outline-variant pb-4">
+            <h2 class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">حقول الإدخال والبحث</h2>
+            <span class="font-body text-body-sm text-light-on-surface-variant">حقول واضحة بهوامش مريحة وحالة تركيز دقيقة</span>
+          </div>
+
+          <div class="flex flex-col gap-4">
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-light-on-surface">البحث السريع عن متسابق</span>
+              <div class="relative flex items-center">
+                <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute right-3 pointer-events-none" aria-hidden="true">search</span>
+                <input type="text" oninput="notifyAction(&#39;تصفية النتائج حسب: &#39; + (this.value || &#39;الكل&#39;))" placeholder="اكتب اسم الطالب أو رقم اللجنة..." class="w-full rounded-sm border border-light-outline-variant bg-light-surface-container-lowest pr-10 pl-3 py-2.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+              </div>
+            </label>
+
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-light-on-surface">اختيار المسار القرآني</span>
+              <select onchange="notifyAction(&#39;تم اختيار المسار: &#39; + this.value)" class="w-full rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2.5 pr-3 pl-8 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+                <option value="القرآن كاملًا (30 جزءًا)">القرآن كاملًا (30 جزءًا)</option>
+                <option value="نصف القرآن (15 جزءًا)">نصف القرآن (15 جزءًا)</option>
+                <option value="10 أجزاء (المتوسطة)">10 أجزاء (المتوسطة)</option>
+                <option value="5 أجزاء (الناشئة)">5 أجزاء (الناشئة)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 3: Color Palette & Interactive Alerts -->
+      <section id="sec-colors" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <div class="lg:col-span-6 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-6 flex flex-col justify-between gap-4">
+          <div class="border-b border-light-outline-variant pb-4">
+            <h2 class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">لوحة الألوان الهادئة</h2>
+            <span class="font-body text-body-sm text-light-on-surface-variant">انقر على أي لون لمعرفة دوره في المنصة</span>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div onclick="notifyAction(&#39;الأزرق البترولي العميق: اللون الأساسي للأزرار والعناوين&#39;)" class="cursor-pointer text-right rounded border border-light-outline-variant overflow-hidden hover:border-light-primary">
+              <div class="h-14 bg-light-primary"></div>
+              <div class="p-2.5 bg-light-surface-container-lowest"><strong class="block font-label text-label-md">الأساسي</strong><span class="text-body-sm text-light-on-surface-variant">أزرار وهوية</span></div>
+            </div>
+            <div onclick="notifyAction(&#39;الطيني الدافئ: للإبراز الثانوي المحدود&#39;)" class="cursor-pointer text-right rounded border border-light-outline-variant overflow-hidden hover:border-light-primary">
+              <div class="h-14 bg-light-secondary"></div>
+              <div class="p-2.5 bg-light-surface-container-lowest"><strong class="block font-label text-label-md">الثانوي</strong><span class="text-body-sm text-light-on-surface-variant">إبراز محدود</span></div>
+            </div>
+            <div onclick="notifyAction(&#39;أخضر النجاح: للاعتماد والاجتياز فقط&#39;)" class="cursor-pointer text-right rounded border border-light-outline-variant overflow-hidden hover:border-light-primary">
+              <div class="h-14 bg-success"></div>
+              <div class="p-2.5 bg-light-surface-container-lowest"><strong class="block font-label text-label-md">النجاح</strong><span class="text-body-sm text-light-on-surface-variant">معتمد ومجتاز</span></div>
+            </div>
+            <div onclick="notifyAction(&#39;العنبر الهادئ: لحالات الانتظار والمراجعة&#39;)" class="cursor-pointer text-right rounded border border-light-outline-variant overflow-hidden hover:border-light-primary">
+              <div class="h-14 bg-warning"></div>
+              <div class="p-2.5 bg-light-surface-container-lowest"><strong class="block font-label text-label-md">التنبيه</strong><span class="text-body-sm text-light-on-surface-variant">قيد المراجعة</span></div>
+            </div>
+            <div onclick="notifyAction(&#39;أحمر الخطأ: للتنبيهات الحرجة والأخطاء&#39;)" class="cursor-pointer text-right rounded border border-light-outline-variant overflow-hidden hover:border-light-primary">
+              <div class="h-14 bg-light-error"></div>
+              <div class="p-2.5 bg-light-surface-container-lowest"><strong class="block font-label text-label-md">الخطأ</strong><span class="text-body-sm text-light-on-surface-variant">مرفوض أو حرج</span></div>
+            </div>
+            <div onclick="notifyAction(&#39;السطح البارد: خلفية مريحة لفترات العمل الطويلة&#39;)" class="cursor-pointer text-right rounded border border-light-outline-variant overflow-hidden hover:border-light-primary">
+              <div class="h-14 bg-light-surface-container"></div>
+              <div class="p-2.5 bg-light-surface-container-lowest"><strong class="block font-label text-label-md">الأسطح</strong><span class="text-body-sm text-light-on-surface-variant">خلفية مريحة</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Status Badges & Dynamic Alert -->
+        <div class="lg:col-span-6 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-6 flex flex-col justify-between gap-4">
+          <div class="border-b border-light-outline-variant pb-4">
+            <h2 class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">الشارات والتنبيهات التفاعلية</h2>
+            <span class="font-body text-body-sm text-light-on-surface-variant">اضغط على أي شارة لتبديل شكل رسالة التنبيه أدناه</span>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="setDemoAlert(&#39;success&#39;)" class="px-3 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-md">مكتمل ومعتمد</button>
+            <button type="button" onclick="setDemoAlert(&#39;info&#39;)" class="px-3 py-1 rounded-full bg-info-container text-on-info-container font-label text-label-md">يختبر الآن</button>
+            <button type="button" onclick="setDemoAlert(&#39;warning&#39;)" class="px-3 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-label-md">بانتظار الاعتماد</button>
+            <button type="button" onclick="setDemoAlert(&#39;error&#39;)" class="px-3 py-1 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-md">فارق تقييم</button>
+          </div>
+
+          <div id="demo-alert-box" class="flex items-start gap-3 px-4 py-3.5 rounded border bg-info-container text-on-info-container border-light-primary/20">
+            <span id="demo-alert-icon" class="material-symbols-outlined text-[20px] shrink-0 mt-0.5" aria-hidden="true">info</span>
+            <div class="flex flex-col gap-0.5">
+              <span id="demo-alert-title" class="font-label text-label-lg">حالة التسميع المباشر</span>
+              <span id="demo-alert-msg" class="font-body text-body-sm">الطالب عبد الله القحطاني يؤدي الاختبار حاليًا أمام اللجنة أ-12 بموافقة العضوين.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 4: Mini Live Platform Preview (KPIs + Filterable Table) -->
+      <section id="sec-table" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-6 flex flex-col gap-5">
+        <div class="flex flex-wrap items-center justify-between gap-4 border-b border-light-outline-variant pb-4">
+          <div>
+            <h2 class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">نموذج حي من جداول وبطاقات المنصة</h2>
+            <span class="font-body text-body-sm text-light-on-surface-variant">جرّب أزرار التصفية لمشاهدة كيف تتفاعل الجداول بسلاسة</span>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="filterDemoRows(&#39;all&#39;, this)" class="filter-btn px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md">الكل (3)</button>
+            <button type="button" onclick="filterDemoRows(&#39;approved&#39;, this)" class="filter-btn px-3 py-1.5 rounded-sm bg-light-surface-container text-light-on-surface font-label text-label-md">معتمد</button>
+            <button type="button" onclick="filterDemoRows(&#39;live&#39;, this)" class="filter-btn px-3 py-1.5 rounded-sm bg-light-surface-container text-light-on-surface font-label text-label-md">يختبر الآن</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="bg-light-surface-container-low border border-light-outline-variant rounded p-4">
+            <span class="text-body-sm text-light-on-surface-variant block">إجمالي المختبرين اليوم</span>
+            <strong class="font-headline text-headline-lg text-light-primary tabular-nums">412</strong>
+          </div>
+          <div class="bg-light-surface-container-low border border-light-outline-variant rounded p-4">
+            <span class="text-body-sm text-light-on-surface-variant block">النتائج المعتمدة</span>
+            <strong class="font-headline text-headline-lg text-success tabular-nums">371</strong>
+          </div>
+          <div class="bg-light-surface-container-low border border-light-outline-variant rounded p-4">
+            <span class="text-body-sm text-light-on-surface-variant block">نسبة الإنجاز</span>
+            <strong class="font-headline text-headline-lg text-light-on-surface tabular-nums">90.0%</strong>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto border border-light-outline-variant rounded">
+          <table class="w-full text-right">
+            <thead class="bg-light-surface-container-low border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
+              <tr>
+                <th class="px-4 py-3 font-medium">الطالب</th>
+                <th class="px-4 py-3 font-medium">المجمع / المسار</th>
+                <th class="px-4 py-3 font-medium">اللجنة</th>
+                <th class="px-4 py-3 font-medium">الدرجة</th>
+                <th class="px-4 py-3 font-medium">الحالة</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-light-outline-variant text-body-md">
+              <tr data-status="approved" class="demo-row hover:bg-light-surface-container-low/60">
+                <td class="px-4 py-3 font-medium">عبد الله بن سعد القحطاني</td>
+                <td class="px-4 py-3 text-light-on-surface-variant">مجمع النور · 10 أجزاء</td>
+                <td class="px-4 py-3">لجنة أ-12</td>
+                <td class="px-4 py-3 font-mono tabular-nums font-bold text-success">96.0%</td>
+                <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">معتمد</span></td>
+              </tr>
+              <tr data-status="live" class="demo-row hover:bg-light-surface-container-low/60">
+                <td class="px-4 py-3 font-medium">معاذ بن علي الحربي</td>
+                <td class="px-4 py-3 text-light-on-surface-variant">مجمع الفرقان · 15 جزءًا</td>
+                <td class="px-4 py-3">لجنة ب-04</td>
+                <td class="px-4 py-3 font-mono tabular-nums text-light-on-surface-variant">—</td>
+                <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container text-label-md">يختبر الآن</span></td>
+              </tr>
+              <tr data-status="approved" class="demo-row hover:bg-light-surface-container-low/60">
+                <td class="px-4 py-3 font-medium">سلمان بن حمد الدوسري</td>
+                <td class="px-4 py-3 text-light-on-surface-variant">مجمع الهدى · 30 جزءًا</td>
+                <td class="px-4 py-3">لجنة ج-01</td>
+                <td class="px-4 py-3 font-mono tabular-nums font-bold text-success">98.5%</td>
+                <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">معتمد</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="relative z-10 max-w-6xl w-full mx-auto px-6 lg:px-8 pb-6">
+      <div class="border-t border-light-outline-variant/60 pt-4 text-body-sm text-light-on-surface-variant">
+        <span>منصة اليوم القرآني المستقلة • المعرض التفاعلي لتصميم الواجهات</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Interactive Modal Preview -->
+  <div id="preview-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" class="hidden fixed inset-0 z-50 bg-light-on-surface/40 items-center justify-center p-4">
+    <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-6 flex flex-col gap-4 shadow-md">
+      <div class="flex items-center justify-between">
+        <h3 id="modal-title" class="font-headline text-headline-sm text-light-on-surface">تأكيد اعتماد النتيجة</h3>
+        <button type="button" onclick="closePreviewModal()" class="p-1 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low" aria-label="إغلاق">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+      <p class="font-body text-body-md text-light-on-surface-variant">
+        هذا نموذج للنافذة المنبثقة التي تظهر عند تنفيذ إجراء مهم، مثل اعتماد الدرجة النهائية للمتسابق عبد الله القحطاني (96.0%).
+      </p>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button type="button" onclick="closePreviewModal()" class="px-4 py-2 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-md">إلغاء</button>
+        <button type="button" onclick="closePreviewModal(); notifyAction(&#39;تم تأكيد الاعتماد من النافذة المنبثقة&#39;)" class="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md">تأكيد الاعتماد</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    var currentQuranSize = 26;
+    var tajweedActive = false;
+    var ayahIndex = 0;
+    var ayahs = [
+      '﴿ إِنَّ هَٰذَا الْقُرْآنَ يَهْدِي لِلَّتِي هِيَ أَقْوَمُ وَيُبَشِّرُ الْمُؤْمِنِينَ الَّذِينَ يَعْمَلُونَ الصَّالِحَاتِ <span id="tajweed-word" class="px-1 rounded transition-colors duration-state-change">أَنَّ لَهُمْ</span> أَجْرًا كَبِيرًا ﴾',
+      '﴿ وَلَقَدْ يَسَّرْنَا الْقُرْآنَ لِلذِّكْرِ فَهَلْ <span id="tajweed-word" class="px-1 rounded transition-colors duration-state-change">مِن مُّدَّكِرٍ</span> ﴾'
+    ];
+
+    function notifyAction(msg) {
+      var el = document.getElementById('live-feedback-text');
+      if (el) el.textContent = msg;
+    }
+
+    function changeQuranSize(delta) {
+      currentQuranSize = Math.min(38, Math.max(18, currentQuranSize + delta));
+      var ayah = document.getElementById('quran-ayah-text');
+      var lbl = document.getElementById('quran-size-label');
+      if (ayah) ayah.style.fontSize = currentQuranSize + 'px';
+      if (lbl) lbl.textContent = currentQuranSize;
+      notifyAction('تم تغيير حجم الخط القرآني إلى ' + currentQuranSize);
+    }
+
+    function toggleTajweedHighlight() {
+      tajweedActive = !tajweedActive;
+      var word = document.getElementById('tajweed-word');
+      var note = document.getElementById('tajweed-note');
+      if (word) {
+        word.className = tajweedActive
+          ? 'px-1.5 rounded bg-warning-container text-on-warning-container transition-colors duration-state-change'
+          : 'px-1 rounded transition-colors duration-state-change';
+      }
+      if (note) note.classList.toggle('hidden', !tajweedActive);
+      notifyAction(tajweedActive ? 'تم إبراز موضع التنبيه التجويدي داخل الآية' : 'تم إخفاء تمييز التنبيه التجويدي');
+    }
+
+    function switchAyah() {
+      ayahIndex = (ayahIndex + 1) % ayahs.length;
+      var ayah = document.getElementById('quran-ayah-text');
+      if (ayah) ayah.innerHTML = ayahs[ayahIndex];
+      if (tajweedActive) {
+        tajweedActive = false;
+        toggleTajweedHighlight();
+      }
+      notifyAction('تم تبديل الآية القرآنية المعروضة');
+    }
+
+    function triggerDemoLoading(btn) {
+      var icon = document.getElementById('demo-loading-icon');
+      var txt = document.getElementById('demo-loading-txt');
+      btn.disabled = true;
+      icon.textContent = 'progress_activity';
+      icon.classList.add('animate-spin-smooth');
+      txt.textContent = 'جاري الحفظ...';
+      notifyAction('جاري تنفيذ الحفظ المباشر...');
+      setTimeout(function () {
+        btn.disabled = false;
+        icon.classList.remove('animate-spin-smooth');
+        icon.textContent = 'check_circle';
+        txt.textContent = 'تم الحفظ بنجاح';
+        notifyAction('اكتمل الحفظ بنجاح!');
+        setTimeout(function () {
+          icon.textContent = 'save';
+          txt.textContent = 'تجربة الحفظ المباشر';
+        }, 1600);
+      }, 900);
+    }
+
+    function setDemoAlert(type) {
+      var box = document.getElementById('demo-alert-box');
+      var icon = document.getElementById('demo-alert-icon');
+      var title = document.getElementById('demo-alert-title');
+      var msg = document.getElementById('demo-alert-msg');
+      box.className = 'flex items-start gap-3 px-4 py-3.5 rounded border';
+      if (type === 'success') {
+        box.classList.add('bg-success-container', 'text-on-success-container', 'border-success/20');
+        icon.textContent = 'check_circle';
+        title.textContent = 'تم اعتماد النتيجة رسميًا';
+        msg.textContent = 'ظهرت النتيجة الآن في لوحة المعلم وولي الأمر والطالب بنسبة 96.0%.';
+      } else if (type === 'warning') {
+        box.classList.add('bg-warning-container', 'text-on-warning-container', 'border-warning/20');
+        icon.textContent = 'hourglass_top';
+        title.textContent = 'بانتظار اعتماد المشرف';
+        msg.textContent = 'أنهى المتسابق تسميعه بنجاح والنتيجة قيد المراجعة النهائية.';
+      } else if (type === 'error') {
+        box.classList.add('bg-light-error-container', 'text-light-on-error-container', 'border-light-error/20');
+        icon.textContent = 'error';
+        title.textContent = 'فارق تقييم يستدعي المراجعة';
+        msg.textContent = 'رُصد فارق بين تقييم العضو الأول والثاني في اللجنة؛ يرجى المراجعة.';
+      } else {
+        box.classList.add('bg-info-container', 'text-on-info-container', 'border-light-primary/20');
+        icon.textContent = 'info';
+        title.textContent = 'حالة التسميع المباشر';
+        msg.textContent = 'الطالب عبد الله القحطاني يؤدي الاختبار حاليًا أمام اللجنة أ-12 بموافقة العضوين.';
+      }
+      notifyAction('تم تحديث نموذج التنبيه إلى: ' + title.textContent);
+    }
+
+    function filterDemoRows(status, btn) {
+      var rows = document.querySelectorAll('.demo-row');
+      rows.forEach(function (r) {
+        if (status === 'all' || r.getAttribute('data-status') === status) {
+          r.classList.remove('hidden');
+        } else {
+          r.classList.add('hidden');
+        }
+      });
+      document.querySelectorAll('.filter-btn').forEach(function (b) {
+        b.className = 'filter-btn px-3 py-1.5 rounded-sm bg-light-surface-container text-light-on-surface font-label text-label-md';
+      });
+      btn.className = 'filter-btn px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md';
+      notifyAction('تمت تصفية الجدول التجريبي');
+    }
+
+    function openPreviewModal() {
+      var m = document.getElementById('preview-modal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+      notifyAction('تم فتح النافذة المنبثقة التفاعلية');
+    }
+
+    function closePreviewModal() {
+      var m = document.getElementById('preview-modal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+  </script>
+
+
+</body></html>

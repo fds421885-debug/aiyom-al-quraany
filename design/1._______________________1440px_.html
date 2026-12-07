@@ -1,0 +1,357 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>تسجيل الدخول — منصة اليوم القرآني</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="2675cfc0e7d3661a===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-teal': '#0F5C6E',
+        'brand-terracotta': '#C86442',
+        'success': '#136F4A',
+        'on-success': '#FFFFFF',
+        'success-container': '#D8F3E6',
+        'on-success-container': '#09432B',
+        'warning': '#945600',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFE8C8',
+        'on-warning-container': '#593200',
+        'info': '#0F5C6E',
+        'on-info': '#FFFFFF',
+        'info-container': '#DBF5FF',
+        'on-info-container': '#003642',
+        'light-primary': '#004352',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5C6E',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#9C4324',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FFDBD0',
+        'light-on-secondary-container': '#5D1800',
+        'light-tertiary': '#5C3305',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDCC1',
+        'light-on-tertiary-container': '#4C2700',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#690005',
+        'light-background': '#F8FAFA',
+        'light-on-background': '#191C1D',
+        'light-surface': '#F8FAFA',
+        'light-surface-dim': '#D8DADA',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F4F4',
+        'light-surface-container': '#ECEEEE',
+        'light-surface-container-high': '#E6E8E9',
+        'light-surface-container-highest': '#E1E3E3',
+        'light-on-surface': '#191C1D',
+        'light-surface-variant': '#DBE4E8',
+        'light-on-surface-variant': '#40484B',
+        'light-outline': '#70787C',
+        'light-outline-variant': '#BFC8CC',
+        'light-inverse-surface': '#2E3131',
+        'light-inverse-on-surface': '#EFF1F1',
+        'light-inverse-primary': '#90D0E5',
+        'dark-primary': '#90D0E5',
+        'dark-on-primary': '#003642',
+        'dark-primary-container': '#0F5C6E',
+        'dark-on-primary-container': '#DBF5FF',
+        'dark-secondary': '#FFB59D',
+        'dark-on-secondary': '#5D1800',
+        'dark-secondary-container': '#7D2C0F',
+        'dark-on-secondary-container': '#FFDBD0',
+        'dark-tertiary': '#FAB981',
+        'dark-on-tertiary': '#4C2700',
+        'dark-tertiary-container': '#78491B',
+        'dark-on-tertiary-container': '#FFDCC1',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111414',
+        'dark-on-background': '#E1E3E3',
+        'dark-surface': '#111414',
+        'dark-surface-dim': '#111414',
+        'dark-surface-bright': '#363A3A',
+        'dark-surface-container-lowest': '#0B0F0F',
+        'dark-surface-container-low': '#191C1D',
+        'dark-surface-container': '#1D2021',
+        'dark-surface-container-high': '#272B2B',
+        'dark-surface-container-highest': '#323536',
+        'dark-on-surface': '#E1E3E3',
+        'dark-surface-variant': '#40484B',
+        'dark-on-surface-variant': '#BFC8CC',
+        'dark-outline': '#899296',
+        'dark-outline-variant': '#40484B',
+        'dark-inverse-surface': '#E1E3E3',
+        'dark-inverse-on-surface': '#2E3131',
+        'dark-inverse-primary': '#206679',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Rubik"', 'sans-serif'],
+        'headline': ['"Rubik"', 'sans-serif'],
+        'title': ['"Rubik"', 'sans-serif'],
+        'body': ['"Rubik"', 'sans-serif'],
+        'label': ['"Rubik"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    .animate-spin-smooth {
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes floatSlow {
+      0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+      50% { transform: translate3d(-24px, 18px, 0) scale(1.06); }
+    }
+    @keyframes floatSlowReverse {
+      0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+      50% { transform: translate3d(24px, -16px, 0) scale(1.08); }
+    }
+    .animate-float-slow {
+      animation: floatSlow 14s ease-in-out infinite;
+    }
+    .animate-float-slow-reverse {
+      animation: floatSlowReverse 18s ease-in-out infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .animate-float-slow, .animate-float-slow-reverse { animation: none; }
+    }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+
+  <!-- Full-Screen Living Background Container (1440px Desktop-First, RTL) -->
+  <div class="min-h-screen relative overflow-hidden flex flex-col justify-between p-6 sm:p-10 lg:px-16 lg:py-10 bg-light-surface">
+
+    <!-- Calm Living Background Layers (Pure CSS Tokens, No Image) -->
+    <div aria-hidden="true" class="pointer-events-none absolute inset-0 overflow-hidden">
+      <div class="animate-float-slow absolute -top-32 -right-24 w-[520px] h-[520px] rounded-full bg-info-container/70 opacity-60"></div>
+      <div class="animate-float-slow-reverse absolute -bottom-40 -left-24 w-[560px] h-[560px] rounded-full bg-light-secondary-container/45 opacity-55"></div>
+      <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[720px] h-[720px] rounded-full border border-light-outline-variant/30"></div>
+      <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[980px] h-[980px] rounded-full border border-light-outline-variant/20"></div>
+    </div>
+
+    <!-- Top Brand Bar -->
+    <header class="relative z-10 max-w-6xl w-full mx-auto flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <svg width="42" height="42" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="shrink-0">
+          <rect width="36" height="36" rx="8" fill="#0F5C6E"></rect>
+          <path d="M9 12.5C9 11.6716 9.67157 11 10.5 11H15.5C16.8807 11 18 12.1193 18 13.5V25C18 23.8954 17.1046 23 16 23H10.5C9.67157 23 9 22.3284 9 21.5V12.5Z" fill="#FFFFFF"></path>
+          <path d="M27 12.5C27 11.6716 26.3284 11 25.5 11H20.5C19.1193 11 18 12.1193 18 13.5V25C18 23.8954 18.8954 23 20 23H25.5C26.3284 23 27 22.3284 27 21.5V12.5Z" fill="#90D0E5"></path>
+          <rect x="16.5" y="7" width="3" height="3" rx="0.75" transform="rotate(45 18 8.5)" fill="#FC8D67"></rect>
+        </svg>
+        <div>
+          <span class="font-headline text-title-md text-light-on-surface block leading-tight" data-design-text-token="title-md">اليوم القرآني</span>
+          <span class="font-body text-body-sm text-light-on-surface-variant block leading-tight" data-design-text-token="body-sm">المنصة المركزية لإدارة الاختبارات القرآنية</span>
+        </div>
+      </div>
+      <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-md shrink-0" data-design-text-token="label-md">
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified_user</span>
+        <span>الدخول بالهوية الموثقة</span>
+      </span>
+    </header>
+
+    <!-- Centered Login Card -->
+    <main class="relative z-10 w-full max-w-lg mx-auto my-8 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-8 sm:p-10 shadow-sm flex flex-col gap-6">
+      <div class="flex flex-col gap-2 text-center">
+        <h1 class="font-display text-display-lg-mobile lg:text-display-lg text-light-on-surface text-balance" data-design-text-token="display-lg">
+          مرحبًا بك في اليوم القرآني
+        </h1>
+        <p class="font-body text-body-md text-light-on-surface-variant text-pretty" data-design-text-token="body-md">
+          أدخل رقم الهوية الوطنية أو الإقامة لتسجيل الدخول والانتقال مباشرةً إلى الواجهة الخاصة بدورك.
+        </p>
+      </div>
+
+      <!-- Feedback Alert Container (Error / Success) -->
+      <div id="login-alert" role="alert" class="hidden items-start gap-3 px-4 py-3.5 rounded border">
+        <span id="login-alert-icon" class="material-symbols-outlined text-[20px] shrink-0 mt-0.5" aria-hidden="true">error</span>
+        <div class="flex flex-col gap-0.5">
+          <span id="login-alert-title" class="font-label text-label-lg" data-design-text-token="label-lg"></span>
+          <span id="login-alert-msg" class="font-body text-body-sm" data-design-text-token="body-sm"></span>
+        </div>
+      </div>
+
+      <!-- ID-Only Login Form -->
+      <form id="id-login-form" class="flex flex-col gap-5" novalidate>
+        <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-2">
+          <span class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">رقم الهوية الوطنية / الإقامة</span>
+          <div class="relative flex items-center">
+            <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant absolute right-3.5 pointer-events-none" aria-hidden="true">badge</span>
+            <input id="national-id-input" type="text" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="أدخل 10 أرقام (مثال: 1042001122)" class="w-full rounded-sm border border-light-outline-variant bg-light-surface-container-lowest pr-11 pl-4 py-3 font-mono text-body-lg text-light-on-surface placeholder:font-body placeholder:text-body-md placeholder:text-light-on-surface-variant/70 focus:border-light-primary focus:ring-1 focus:ring-light-primary tabular-nums">
+          </div>
+          <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">
+            لكل دور واجهته المستقلة (مشرف عام، رئيس لجنة تحكيم، أو منسق مجمع).
+          </span>
+        </label>
+
+        <div class="flex items-center justify-between gap-4">
+          <label class="inline-flex items-center gap-2.5 cursor-pointer select-none">
+            <input id="remember-id" type="checkbox" checked class="w-4 h-4 rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary">
+            <span class="font-body text-body-md text-light-on-surface-variant" data-design-text-token="body-md">تذكر تسجيل الدخول</span>
+          </label>
+        </div>
+
+        <!-- Primary Submit Button with Loading State -->
+        <button id="login-submit-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-sm bg-light-primary text-light-on-primary hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 transition-colors duration-state-change">
+          <span id="login-btn-spinner" class="hidden material-symbols-outlined text-[20px] animate-spin-smooth" aria-hidden="true">progress_activity</span>
+          <span id="login-btn-text" class="font-label text-label-lg" data-design-text-token="label-lg">تسجيل الدخول</span>
+          <span id="login-btn-arrow" class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+        </button>
+      </form>
+    </main>
+
+    <!-- Footer -->
+    <footer class="relative z-10 max-w-6xl w-full mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-body-sm text-light-on-surface-variant border-t border-light-outline-variant/60 pt-4">
+      <span data-design-text-token="body-sm">منصة اليوم القرآني المستقلة • جميع الحقوق محفوظة</span>
+    </footer>
+
+  </div>
+
+  <script>
+    var form = document.getElementById('id-login-form');
+    var idInput = document.getElementById('national-id-input');
+    var alertBox = document.getElementById('login-alert');
+    var alertIcon = document.getElementById('login-alert-icon');
+    var alertTitle = document.getElementById('login-alert-title');
+    var alertMsg = document.getElementById('login-alert-msg');
+    var submitBtn = document.getElementById('login-submit-btn');
+    var btnSpinner = document.getElementById('login-btn-spinner');
+    var btnText = document.getElementById('login-btn-text');
+    var btnArrow = document.getElementById('login-btn-arrow');
+
+    function showAlert(type, title, message) {
+      alertBox.classList.remove('hidden', 'bg-light-error-container', 'text-light-on-error-container', 'border-light-error/20', 'bg-success-container', 'text-on-success-container', 'border-success/20');
+      alertBox.classList.add('flex');
+      if (type === 'error') {
+        alertBox.classList.add('bg-light-error-container', 'text-light-on-error-container', 'border-light-error/20');
+        alertIcon.textContent = 'error';
+      } else {
+        alertBox.classList.add('bg-success-container', 'text-on-success-container', 'border-success/20');
+        alertIcon.textContent = 'check_circle';
+      }
+      alertTitle.textContent = title;
+      alertMsg.textContent = message;
+    }
+
+    function setLoading(isLoading) {
+      submitBtn.disabled = isLoading;
+      if (isLoading) {
+        btnSpinner.classList.remove('hidden');
+        btnArrow.classList.add('hidden');
+        btnText.textContent = 'جاري التحقق من الهوية...';
+      } else {
+        btnSpinner.classList.add('hidden');
+        btnArrow.classList.remove('hidden');
+        btnText.textContent = 'تسجيل الدخول';
+      }
+    }
+
+    function fillDemoId(val) {
+      idInput.value = val;
+      alertBox.classList.add('hidden');
+      idInput.focus();
+    }
+
+    if (form) {
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var val = (idInput.value || '').trim();
+        if (!/^\d{10}$/.test(val)) {
+          showAlert('error', 'رقم الهوية غير مكتمل', 'يرجى إدخال رقم هوية صحيح مكون من 10 أرقام دون مسافات.');
+          return;
+        }
+
+        setLoading(true);
+        alertBox.classList.add('hidden');
+
+        setTimeout(function () {
+          setLoading(false);
+          if (val === '1042001122') {
+            showAlert('success', 'تم التحقق — د. عبد الرحمن المنصور (المشرف العام)', 'الدخول ناجح: سيتم توجيهك إلى شاشة اختيار الفعالية ثم لوحة الإشراف المركزية.');
+          } else if (val === '1088003344') {
+            showAlert('success', 'تم التحقق — الشيخ خالد الحربي (رئيس اللجنة السابعة)', 'الدخول ناجح: سيتم توجيهك مباشرةً إلى واجهة التحكيم ورصد الدرجات.');
+          } else if (val === '1055007788') {
+            showAlert('success', 'تم التحقق — أ. فهد السبيعي (منسق مجمع الفرقان)', 'الدخول ناجح: سيتم توجيهك مباشرةً إلى واجهة متابعة متسابقي المجمع.');
+          } else {
+            showAlert('error', 'الهوية غير مسجلة في الفعالية الحالية', 'لم يُعثر على رقم الهوية ' + val + ' ضمن قوائم المشرفين أو المحكّمين. تواصل مع منسق المجمع.');
+          }
+        }, 700);
+      });
+    }
+  </script>
+
+
+</body></html>

@@ -1,0 +1,6 @@
+{
+  "name": "اليوم القرآني — منصة إدارة الاختبارات القرآنية",
+  "description": "المنصة المركزية لإدارة الاختبارات القرآنية وتحكيم اللجان ومتابعة المجمعات.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

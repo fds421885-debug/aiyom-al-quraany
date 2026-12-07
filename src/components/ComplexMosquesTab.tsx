@@ -1,0 +1,386 @@
+import React, { useState } from 'react';
+import {
+  bulkImportMosques,
+  createMosque,
+  deleteMosque,
+  updateMosque,
+} from '../services/platformService';
+import { MosqueRecord, MosqueType } from '../types';
+import {
+  downloadJsonFile,
+  parseMosquesJson,
+  SECTION_JSON_SCHEMAS,
+} from '../utils/jsonHelpers';
+import { ToastMessage } from './AdminLayout';
+import { ConfirmModal } from './ConfirmModal';
+
+interface ComplexMosquesTabProps {
+  complexId: string;
+  mosques: MosqueRecord[];
+  onRefresh: () => Promise<void>;
+  onShowToast: (toast: ToastMessage) => void;
+}
+
+export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
+  complexId,
+  mosques,
+  onRefresh,
+  onShowToast,
+}) => {
+  const [name, setName] = useState('');
+  const [location, setLocation] = useState('');
+  const [mosqueType, setMosqueType] = useState<MosqueType>('مسجد رئيسي');
+  const [branchName, setBranchName] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const [editing, setEditing] = useState<MosqueRecord | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editLoc, setEditLoc] = useState('');
+  const [editType, setEditType] = useState<MosqueType>('مسجد رئيسي');
+  const [editBranch, setEditBranch] = useState('');
+
+  const [deleting, setDeleting] = useState<MosqueRecord | null>(null);
+
+  const handleAdd = async () => {
+    if (!name.trim() || !location.trim()) {
+      onShowToast({ type: 'error', text: 'يرجى كتابة اسم المسجد وموقعه.' });
+      return;
+    }
+    setBusy(true);
+    const res = await createMosque({
+      complexId,
+      name,
+      location,
+      mosqueType,
+      branchName,
+    });
+    setBusy(false);
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+    setName('');
+    setLocation('');
+    setBranchName('');
+    await onRefresh();
+    onShowToast({ type: 'success', text: `تمت إضافة «${res.data?.name}» بنجاح.` });
+  };
+
+  const openEdit = (m: MosqueRecord) => {
+    setEditing(m);
+    setEditName(m.name);
+    setEditLoc(m.location);
+    setEditType(m.mosqueType);
+    setEditBranch(m.branchName === '—' ? '' : m.branchName);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editing) return;
+    setBusy(true);
+    const res = await updateMosque(editing.id, {
+      name: editName,
+      location: editLoc,
+      mosqueType: editType,
+      branchName: editBranch,
+    });
+    setBusy(false);
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+    setEditing(null);
+    await onRefresh();
+    onShowToast({ type: 'success', text: 'تم تعديل بيانات المسجد بنجاح.' });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleting) return;
+    setBusy(true);
+    const res = await deleteMosque(deleting.id);
+    setBusy(false);
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+    setDeleting(null);
+    await onRefresh();
+    onShowToast({ type: 'success', text: 'تم حذف المسجد.' });
+  };
+
+  const handleUploadJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const items = parseMosquesJson(parsed);
+      if (!items.length) {
+        onShowToast({ type: 'error', text: 'الملف لا يحتوي على بيانات مساجد صالحة.' });
+        return;
+      }
+      setBusy(true);
+      const res = await bulkImportMosques(complexId, items);
+      setBusy(false);
+      if (res.error) {
+        onShowToast({ type: 'error', text: res.error });
+        return;
+      }
+      await onRefresh();
+      onShowToast({ type: 'success', text: `تم استيراد ${res.data} مسجد بنجاح.` });
+    } catch {
+      onShowToast({ type: 'error', text: 'صيغة ملف JSON غير صالحة.' });
+    }
+  };
+
+  const handleCopySchema = async () => {
+    try {
+      await navigator.clipboard?.writeText(SECTION_JSON_SCHEMAS.mosques);
+      onShowToast({ type: 'success', text: 'تم نسخ بنية JSON المطلوبة لقسم المساجد.' });
+    } catch {
+      onShowToast({ type: 'error', text: 'تعذر النسخ إلى الحافظة.' });
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-6">
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-headline text-headline-sm text-light-on-surface">
+            إضافة مسجد جديد للمجمع
+          </h2>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                downloadJsonFile(
+                  'mosques.json',
+                  mosques.map((m) => ({
+                    name: m.name,
+                    location: m.location,
+                    type: m.mosqueType,
+                    branch: m.branchName,
+                  }))
+                )
+              }
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm bg-light-surface-container text-light-on-surface font-label text-label-md hover:bg-light-surface-container-high"
+            >
+              <span className="material-symbols-outlined text-[16px]">download</span>
+              <span>تنزيل JSON</span>
+            </button>
+            <label className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm bg-light-surface-container text-light-on-surface font-label text-label-md cursor-pointer hover:bg-light-surface-container-high">
+              <span className="material-symbols-outlined text-[16px]">upload</span>
+              <span>رفع JSON</span>
+              <input type="file" accept=".json" onChange={handleUploadJson} className="hidden" />
+            </label>
+            <button
+              type="button"
+              onClick={handleCopySchema}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm bg-info-container text-on-info-container font-label text-label-md"
+            >
+              <span className="material-symbols-outlined text-[16px]">content_copy</span>
+              <span>نسخ بنية JSON</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md">اسم المسجد</span>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="مثال: جامع أبي بكر"
+              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md">الموقع</span>
+            <input
+              type="text"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              placeholder="مثال: الرياض — حي النرجس"
+              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md">التصنيف</span>
+            <select
+              value={mosqueType}
+              onChange={(e) => setMosqueType(e.target.value as MosqueType)}
+              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
+            >
+              <option value="مسجد رئيسي">مسجد رئيسي</option>
+              <option value="تابع للمسجد الرئيسي">مسجد تابع للمسجد الرئيسي</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md">الفرع / الحي</span>
+            <input
+              type="text"
+              value={branchName}
+              onChange={(e) => setBranchName(e.target.value)}
+              placeholder="مثال: فرع الشمال — حي الياسمين"
+              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleAdd}
+            className="px-4 py-2.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-60"
+          >
+            أضف المسجد
+          </button>
+        </div>
+      </section>
+
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-right">
+            <thead className="bg-light-surface-container-low border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
+              <tr>
+                <th className="px-4 py-3 font-medium">اسم المسجد</th>
+                <th className="px-4 py-3 font-medium">الموقع</th>
+                <th className="px-4 py-3 font-medium">التصنيف</th>
+                <th className="px-4 py-3 font-medium">الفرع / الحي</th>
+                <th className="px-4 py-3 font-medium">إجراءات</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-light-outline-variant text-body-md">
+              {mosques.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-8 text-center text-light-on-surface-variant">
+                    لا توجد مساجد مسجلة في هذا المجمع بعد.
+                  </td>
+                </tr>
+              ) : (
+                mosques.map((m) => (
+                  <tr key={m.id}>
+                    <td className="px-4 py-3 font-medium">{m.name}</td>
+                    <td className="px-4 py-3 text-light-on-surface-variant">{m.location}</td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-label-md ${
+                          m.mosqueType === 'مسجد رئيسي'
+                            ? 'bg-info-container text-on-info-container'
+                            : 'bg-light-surface-container text-light-on-surface-variant'
+                        }`}
+                      >
+                        {m.mosqueType}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">{m.branchName}</td>
+                    <td className="px-4 py-3 flex gap-3">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(m)}
+                        className="text-light-primary font-label text-label-md hover:underline"
+                      >
+                        تعديل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleting(m)}
+                        className="text-light-error font-label text-label-md hover:underline"
+                      >
+                        حذف
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {editing && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
+        >
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-6 flex flex-col gap-4 shadow-md">
+            <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
+              <h2 className="font-headline text-headline-sm">تعديل بيانات المسجد</h2>
+              <button
+                type="button"
+                onClick={() => setEditing(null)}
+                className="p-1 text-light-on-surface-variant"
+                aria-label="إغلاق"
+              >
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-label-md">اسم المسجد</span>
+              <input
+                type="text"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-label-md">الموقع</span>
+              <input
+                type="text"
+                value={editLoc}
+                onChange={(e) => setEditLoc(e.target.value)}
+                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-label-md">التصنيف</span>
+              <select
+                value={editType}
+                onChange={(e) => setEditType(e.target.value as MosqueType)}
+                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
+              >
+                <option value="مسجد رئيسي">مسجد رئيسي</option>
+                <option value="تابع للمسجد الرئيسي">مسجد تابع للمسجد الرئيسي</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-label-md">الفرع / الحي</span>
+              <input
+                type="text"
+                value={editBranch}
+                onChange={(e) => setEditBranch(e.target.value)}
+                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditing(null)}
+                className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleSaveEdit}
+                className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
+              >
+                حفظ التعديل
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConfirmModal
+        open={!!deleting}
+        description={`هل أنت متأكد من حذف «${deleting?.name || ''}»؟`}
+        isBusy={busy}
+        onCancel={() => setDeleting(null)}
+        onConfirm={handleConfirmDelete}
+      />
+    </div>
+  );
+};

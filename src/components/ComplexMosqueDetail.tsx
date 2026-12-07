@@ -1,0 +1,970 @@
+import React, { useMemo, useState } from 'react';
+import {
+  createAccount,
+  createHalqaWithMembers,
+  deleteAccount,
+  deleteHalqaWithDisposition,
+  updateAccount,
+  updateHalqaWithMembers,
+} from '../services/platformService';
+import {
+  HalqaDeleteDisposition,
+  HalqaRecord,
+  MosqueDetailTab,
+  MosqueRecord,
+  ROLE_TO_LABEL,
+  UserProfile,
+  UserRole,
+} from '../types';
+import { ToastMessage } from './AdminLayout';
+import { ConfirmModal } from './ConfirmModal';
+
+interface ComplexMosqueDetailProps {
+  complexId: string;
+  complexName: string;
+  mosque: MosqueRecord;
+  halaqat: HalqaRecord[];
+  allUsers: UserProfile[];
+  onRefresh: () => Promise<void>;
+  onShowToast: (toast: ToastMessage) => void;
+}
+
+const TABS: Array<{ id: MosqueDetailTab; label: string }> = [
+  { id: 'halaqat', label: 'الحلقات' },
+  { id: 'supervisors', label: 'المشرفين' },
+  { id: 'coord', label: 'المنسق التعليمي' },
+  { id: 'admin', label: 'الإداري' },
+  { id: 'teachers', label: 'المعلمين' },
+  { id: 'parents', label: 'أولياء الأمور' },
+  { id: 'students', label: 'الطلاب' },
+];
+
+export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
+  complexId,
+  complexName,
+  mosque,
+  halaqat,
+  allUsers,
+  onRefresh,
+  onShowToast,
+}) => {
+  const [activeTab, setActiveTab] = useState<MosqueDetailTab>('halaqat');
+  const [selectedHalqaId, setSelectedHalqaId] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Halqa Add/Edit Modal
+  const [halqaModalOpen, setHalqaModalOpen] = useState(false);
+  const [editingHalqa, setEditingHalqa] = useState<HalqaRecord | null>(null);
+  const [hName, setHName] = useState('');
+  const [hTeacherId, setHTeacherId] = useState('');
+  const [hStudentIds, setHStudentIds] = useState<string[]>([]);
+
+  // Halqa Delete Modal (with 4 disposition options)
+  const [deletingHalqa, setDeletingHalqa] = useState<HalqaRecord | null>(null);
+  const [delDisposition, setDelDisposition] = useState<HalqaDeleteDisposition>('keep');
+
+  // Member Add/Edit Modal
+  const [memberModalOpen, setMemberModalOpen] = useState(false);
+  const [editingMember, setEditingMember] = useState<UserProfile | null>(null);
+  const [mName, setMName] = useState('');
+  const [mNid, setMNid] = useState('');
+  const [mRole, setMRole] = useState<UserRole>('edu_supervisor');
+  const [mExtra, setMExtra] = useState('');
+  const [mHalqaId, setMHalqaId] = useState('');
+
+  const [deletingMember, setDeletingMember] = useState<UserProfile | null>(null);
+
+  const mosqueHalaqat = useMemo(
+    () => halaqat.filter((h) => h.mosqueId === mosque.id),
+    [halaqat, mosque.id]
+  );
+
+  const halqaIdsSet = useMemo(() => new Set(mosqueHalaqat.map((h) => h.id)), [mosqueHalaqat]);
+  const userById = useMemo(() => new Map(allUsers.map((u) => [u.id, u])), [allUsers]);
+  const halqaById = useMemo(() => new Map(halaqat.map((h) => [h.id, h])), [halaqat]);
+
+  const mosqueUsers = useMemo(() => {
+    return allUsers.filter(
+      (u) => u.mosqueId === mosque.id || (u.halqaId && halqaIdsSet.has(u.halqaId))
+    );
+  }, [allUsers, mosque.id, halqaIdsSet]);
+
+  const tabUsers = useMemo(() => {
+    if (activeTab === 'supervisors') {
+      return allUsers.filter(
+        (u) =>
+          (u.role === 'edu_supervisor' || u.role === 'admin_supervisor' || u.role === 'supervisor') &&
+          (!u.mosqueId || u.mosqueId === mosque.id)
+      );
+    }
+    if (activeTab === 'coord') {
+      return allUsers.filter((u) => u.role === 'edu_coordinator' && u.mosqueId === mosque.id);
+    }
+    if (activeTab === 'admin') {
+      return allUsers.filter((u) => u.role === 'admin_staff' && u.mosqueId === mosque.id);
+    }
+    if (activeTab === 'teachers') {
+      return mosqueUsers.filter((u) => u.role === 'teacher');
+    }
+    if (activeTab === 'parents') {
+      return mosqueUsers.filter((u) => u.role === 'parent');
+    }
+    return mosqueUsers.filter((u) => u.role === 'student');
+  }, [activeTab, allUsers, mosque.id, mosqueUsers]);
+
+  const halqaStatsMap = useMemo(() => {
+    const map = new Map<
+      string,
+      { total: number; present: number; absent: number; avgScore: number | null }
+    >();
+    for (const h of mosqueHalaqat) {
+      const st = allUsers.filter((u) => u.role === 'student' && u.halqaId === h.id);
+      const present = st.filter((s) => s.attendanceStatus === 'حاضر').length;
+      const absent = st.length - present;
+      const scored = st.filter((s) => s.examScore !== null && s.examScore !== undefined);
+      const avg =
+        scored.length > 0
+          ? Math.round((scored.reduce((acc, s) => acc + (s.examScore || 0), 0) / scored.length) * 10) /
+            10
+          : null;
+      map.set(h.id, { total: st.length, present, absent, avgScore: avg });
+    }
+    return map;
+  }, [mosqueHalaqat, allUsers]);
+
+  const selectedHalqa = selectedHalqaId
+    ? mosqueHalaqat.find((h) => h.id === selectedHalqaId) || null
+    : null;
+  const selectedHalqaStats = selectedHalqa ? halqaStatsMap.get(selectedHalqa.id) : null;
+
+  // Mosque Analytics
+  const mosqueStudents = useMemo(
+    () => mosqueUsers.filter((u) => u.role === 'student'),
+    [mosqueUsers]
+  );
+  const mosqueAttPct =
+    mosqueStudents.length > 0
+      ? Math.round(
+          (mosqueStudents.filter((s) => s.attendanceStatus === 'حاضر').length /
+            mosqueStudents.length) *
+            100
+        )
+      : 0;
+
+  const mosqueExamAvg = useMemo(() => {
+    const scored = mosqueStudents.filter((s) => s.examScore !== null && s.examScore !== undefined);
+    if (scored.length === 0) return null;
+    return (
+      Math.round((scored.reduce((acc, s) => acc + (s.examScore || 0), 0) / scored.length) * 10) / 10
+    );
+  }, [mosqueStudents]);
+
+  const bestHalaqat = useMemo(() => {
+    return mosqueHalaqat
+      .map((h) => ({ halqa: h, avg: halqaStatsMap.get(h.id)?.avgScore ?? 0 }))
+      .sort((a, b) => b.avg - a.avg)
+      .slice(0, 4);
+  }, [mosqueHalaqat, halqaStatsMap]);
+
+  const topFiveStudents = useMemo(() => {
+    return mosqueStudents
+      .filter((s) => s.examScore !== null && s.examScore !== undefined)
+      .sort((a, b) => (b.examScore ?? 0) - (a.examScore ?? 0))
+      .slice(0, 5);
+  }, [mosqueStudents]);
+
+  // Teachers & Students available for Halqa selection
+  const complexTeachers = useMemo(() => allUsers.filter((u) => u.role === 'teacher'), [allUsers]);
+  const complexStudents = useMemo(() => allUsers.filter((u) => u.role === 'student'), [allUsers]);
+
+  const openAddHalqa = () => {
+    setEditingHalqa(null);
+    setHName('');
+    setHTeacherId('');
+    setHStudentIds([]);
+    setHalqaModalOpen(true);
+  };
+
+  const openEditHalqa = (h: HalqaRecord) => {
+    setEditingHalqa(h);
+    setHName(h.name);
+    setHTeacherId(h.teacherId || '');
+    setHStudentIds(
+      allUsers.filter((u) => u.role === 'student' && u.halqaId === h.id).map((u) => u.id)
+    );
+    setHalqaModalOpen(true);
+  };
+
+  const handleSaveHalqa = async () => {
+    if (!hName.trim()) {
+      onShowToast({ type: 'error', text: 'يرجى إدخال اسم الحلقة.' });
+      return;
+    }
+    setSubmitting(true);
+    const res = editingHalqa
+      ? await updateHalqaWithMembers(editingHalqa.id, {
+          mosqueId: mosque.id,
+          name: hName,
+          teacherId: hTeacherId || null,
+          studentIds: hStudentIds,
+        })
+      : await createHalqaWithMembers({
+          complexId,
+          mosqueId: mosque.id,
+          name: hName,
+          teacherId: hTeacherId || null,
+          studentIds: hStudentIds,
+        });
+    setSubmitting(false);
+
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+
+    setHalqaModalOpen(false);
+    await onRefresh();
+    onShowToast({
+      type: 'success',
+      text: editingHalqa ? 'تم تحديث بيانات الحلقة بنجاح.' : 'تمت إضافة الحلقة بنجاح.',
+    });
+  };
+
+  const handleConfirmDeleteHalqa = async () => {
+    if (!deletingHalqa) return;
+    setSubmitting(true);
+    const res = await deleteHalqaWithDisposition(deletingHalqa.id, delDisposition);
+    setSubmitting(false);
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+    if (selectedHalqaId === deletingHalqa.id) setSelectedHalqaId(null);
+    setDeletingHalqa(null);
+    await onRefresh();
+    onShowToast({ type: 'success', text: 'تم تنفيذ حذف الحلقة بنجاح.' });
+  };
+
+  const defaultRoleForTab = (t: MosqueDetailTab): UserRole => {
+    if (t === 'supervisors') return 'edu_supervisor';
+    if (t === 'coord') return 'edu_coordinator';
+    if (t === 'admin') return 'admin_staff';
+    if (t === 'teachers') return 'teacher';
+    if (t === 'parents') return 'parent';
+    return 'student';
+  };
+
+  const openAddMember = () => {
+    setEditingMember(null);
+    setMName('');
+    setMNid('');
+    setMRole(defaultRoleForTab(activeTab));
+    setMExtra('');
+    setMHalqaId(mosqueHalaqat[0]?.id || '');
+    setMemberModalOpen(true);
+  };
+
+  const openEditMember = (u: UserProfile) => {
+    setEditingMember(u);
+    setMName(u.name);
+    setMNid(u.nationalId);
+    setMRole(u.role);
+    setMHalqaId(u.halqaId || '');
+    if (u.role === 'student') setMExtra(u.track || '');
+    else if (u.role === 'parent') setMExtra(u.childrenNames || '');
+    else setMExtra(u.halqaName || '');
+    setMemberModalOpen(true);
+  };
+
+  const handleSaveMember = async () => {
+    if (!mName.trim() || !/^\d{10}$/.test(mNid.trim())) {
+      onShowToast({ type: 'error', text: 'يرجى إدخال الاسم الكامل ورقم هوية من 10 أرقام.' });
+      return;
+    }
+
+    const chosenHalqa = mHalqaId ? halqaById.get(mHalqaId) : undefined;
+    setSubmitting(true);
+    const res = editingMember
+      ? await updateAccount(editingMember.id, {
+          name: mName,
+          nationalId: mNid,
+          role: mRole,
+          roleTitle: ROLE_TO_LABEL[mRole],
+          mosqueId: activeTab === 'supervisors' ? null : mosque.id,
+          halqaId: activeTab === 'students' ? mHalqaId || null : editingMember.halqaId || null,
+          halqaName:
+            activeTab === 'students'
+              ? chosenHalqa?.name || editingMember.halqaName || mosque.name
+              : activeTab === 'teachers'
+              ? chosenHalqa?.name || mExtra || mosque.name
+              : mExtra || null,
+          track: activeTab === 'students' ? mExtra || '5 أجزاء' : undefined,
+          childrenNames: activeTab === 'parents' ? mExtra || '—' : undefined,
+        })
+      : await createAccount({
+          name: mName,
+          nationalId: mNid,
+          role: mRole,
+          roleTitle: ROLE_TO_LABEL[mRole],
+          complexId,
+          assignedComplex: complexName,
+          mosqueId: activeTab === 'supervisors' ? null : mosque.id,
+          halqaId: activeTab === 'students' ? mHalqaId || null : null,
+          halqaName:
+            activeTab === 'students' || activeTab === 'teachers'
+              ? chosenHalqa?.name || mExtra || mosque.name
+              : mExtra || mosque.name,
+          track: activeTab === 'students' ? mExtra || '5 أجزاء' : null,
+          childrenNames: activeTab === 'parents' ? mExtra || '—' : null,
+        });
+    setSubmitting(false);
+
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+
+    setMemberModalOpen(false);
+    await onRefresh();
+    onShowToast({
+      type: 'success',
+      text: editingMember ? 'تم حفظ التعديلات بنجاح.' : 'تمت الإضافة بنجاح.',
+    });
+  };
+
+  const handleConfirmDeleteMember = async () => {
+    if (!deletingMember) return;
+    setSubmitting(true);
+    const res = await deleteAccount(deletingMember.id);
+    setSubmitting(false);
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+    setDeletingMember(null);
+    await onRefresh();
+    onShowToast({ type: 'success', text: 'تم الحذف بنجاح.' });
+  };
+
+  const tabMeta: Record<MosqueDetailTab, { title: string; addBtn: string }> = {
+    halaqat: { title: 'حلقات المسجد', addBtn: 'إضافة حلقة' },
+    supervisors: { title: 'المشرفون', addBtn: 'إضافة مشرف' },
+    coord: { title: 'المنسق التعليمي', addBtn: 'إضافة منسق' },
+    admin: { title: 'الإداري', addBtn: 'إضافة إداري' },
+    teachers: { title: 'المعلمون', addBtn: 'إضافة معلم' },
+    parents: { title: 'أولياء الأمور', addBtn: 'إضافة ولي أمر' },
+    students: { title: 'الطلاب', addBtn: 'إضافة طالب' },
+  };
+
+  return (
+    <div className="flex flex-col gap-6">
+      {/* 7 Horizontal Tabs: Halaqat FIRST, then Supervisors, Edu Coord, Admin, Teachers, Parents, Students */}
+      <nav aria-label="تبويبات المسجد" className="flex flex-wrap gap-2">
+        {TABS.map((t) => {
+          const active = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setActiveTab(t.id);
+                setSelectedHalqaId(null);
+              }}
+              className={`px-3.5 py-2 rounded-sm font-label text-label-md transition-colors duration-state-change ${
+                active
+                  ? 'bg-light-primary text-light-on-primary'
+                  : 'bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:border-light-primary'
+              }`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Active Tab CRUD Panel */}
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-headline text-headline-sm text-light-on-surface">
+            {tabMeta[activeTab].title}
+          </h2>
+          <button
+            type="button"
+            onClick={() => (activeTab === 'halaqat' ? openAddHalqa() : openAddMember())}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
+          >
+            <span className="material-symbols-outlined text-[18px]">add</span>
+            <span>{tabMeta[activeTab].addBtn}</span>
+          </button>
+        </div>
+
+        <div className="overflow-x-auto border border-light-outline-variant rounded">
+          <table className="w-full text-right">
+            <thead className="bg-light-surface-container-low border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
+              {activeTab === 'halaqat' ? (
+                <tr>
+                  <th className="px-4 py-3 font-medium">اسم الحلقة</th>
+                  <th className="px-4 py-3 font-medium">المعلم</th>
+                  <th className="px-4 py-3 font-medium">عدد الطلاب</th>
+                  <th className="px-4 py-3 font-medium">إجراءات</th>
+                </tr>
+              ) : (
+                <tr>
+                  <th className="px-4 py-3 font-medium">الاسم</th>
+                  <th className="px-4 py-3 font-medium">رقم الهوية</th>
+                  <th className="px-4 py-3 font-medium">
+                    {activeTab === 'parents'
+                      ? 'الأبناء'
+                      : activeTab === 'students'
+                      ? 'الحلقة / المسار'
+                      : 'التفاصيل / الحالة'}
+                  </th>
+                  <th className="px-4 py-3 font-medium">إجراءات</th>
+                </tr>
+              )}
+            </thead>
+            <tbody className="divide-y divide-light-outline-variant text-body-md">
+              {activeTab === 'halaqat' ? (
+                mosqueHalaqat.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="px-4 py-8 text-center text-light-on-surface-variant">
+                      لا توجد حلقات مسجلة في هذا المسجد بعد.
+                    </td>
+                  </tr>
+                ) : (
+                  mosqueHalaqat.map((h) => {
+                    const teacher = h.teacherId ? userById.get(h.teacherId) : undefined;
+                    const st = halqaStatsMap.get(h.id);
+                    const isSelected = selectedHalqaId === h.id;
+                    return (
+                      <tr
+                        key={h.id}
+                        onClick={() => setSelectedHalqaId(h.id)}
+                        className={`cursor-pointer transition-colors ${
+                          isSelected ? 'bg-info-container/25' : 'hover:bg-light-surface-container-low'
+                        }`}
+                      >
+                        <td className="px-4 py-3 font-medium">{h.name}</td>
+                        <td className="px-4 py-3 text-light-on-surface-variant">
+                          {teacher?.name || 'غير محدد'}
+                        </td>
+                        <td className="px-4 py-3 font-mono tabular-nums">
+                          {st?.total ?? 0} طالباً
+                        </td>
+                        <td className="px-4 py-3 flex gap-3">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditHalqa(h);
+                            }}
+                            className="text-light-primary font-label text-label-md hover:underline"
+                          >
+                            تعديل
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDelDisposition('keep');
+                              setDeletingHalqa(h);
+                            }}
+                            className="text-light-error font-label text-label-md hover:underline"
+                          >
+                            حذف
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )
+              ) : tabUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="px-4 py-8 text-center text-light-on-surface-variant">
+                    لا توجد سجلات مضافة في هذا التبويب بعد.
+                  </td>
+                </tr>
+              ) : (
+                tabUsers.map((u) => (
+                  <tr key={u.id}>
+                    <td className="px-4 py-3 font-medium">{u.name}</td>
+                    <td className="px-4 py-3 font-mono tabular-nums">{u.nationalId}</td>
+                    <td className="px-4 py-3 text-light-on-surface-variant">
+                      {activeTab === 'parents'
+                        ? u.childrenNames || '—'
+                        : activeTab === 'students'
+                        ? `${(u.halqaId && halqaById.get(u.halqaId)?.name) || u.halqaName || 'غير محدد'} • ${
+                            u.track || '—'
+                          }`
+                        : `${ROLE_TO_LABEL[u.role]} • ${u.attendanceStatus}`}
+                    </td>
+                    <td className="px-4 py-3 flex gap-3">
+                      <button
+                        type="button"
+                        onClick={() => openEditMember(u)}
+                        className="text-light-primary font-label text-label-md hover:underline"
+                      >
+                        تعديل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeletingMember(u)}
+                        className="text-light-error font-label text-label-md hover:underline"
+                      >
+                        حذف
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Selected Halqa Quick Stats */}
+        {activeTab === 'halaqat' && selectedHalqa && selectedHalqaStats && (
+          <div className="p-4 rounded bg-info-container/40 border border-light-outline-variant flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div>
+              <span className="font-label text-label-md text-light-primary">
+                إحصائية الحلقة المختارة
+              </span>
+              <h3 className="font-headline text-title-md text-light-on-surface">
+                {selectedHalqa.name}
+              </h3>
+            </div>
+            <div className="flex flex-wrap gap-6">
+              <div>
+                <span className="block text-body-sm text-light-on-surface-variant">
+                  الحضور / الغياب
+                </span>
+                <strong className="font-headline text-title-md text-success tabular-nums">
+                  {selectedHalqaStats.present} حاضر • {selectedHalqaStats.absent} غائب
+                </strong>
+              </div>
+              <div>
+                <span className="block text-body-sm text-light-on-surface-variant">
+                  متوسط أداء الطلاب
+                </span>
+                <strong className="font-headline text-title-md text-light-primary tabular-nums">
+                  {selectedHalqaStats.avgScore !== null ? `${selectedHalqaStats.avgScore}%` : '—'}
+                </strong>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Mosque-Only Analytics Section */}
+      <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Attendance Chart + Exam Average */}
+        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col justify-between gap-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-headline text-headline-sm text-light-on-surface">
+              حضور المسجد حتى الآن
+            </h2>
+            <span className="font-headline text-title-md text-light-primary tabular-nums">
+              {mosqueAttPct}%
+            </span>
+          </div>
+          <svg viewBox="0 0 260 110" className="w-full h-28" aria-hidden="true">
+            {(mosqueHalaqat.length > 0 ? mosqueHalaqat.slice(0, 5) : [null]).map((h, idx) => {
+              const st = h ? halqaStatsMap.get(h.id) : null;
+              const pct =
+                st && st.total > 0 ? Math.round((st.present / st.total) * 100) : mosqueAttPct;
+              const height = Math.max(12, Math.round((pct / 100) * 80));
+              const x = 10 + idx * 48;
+              const y = 95 - height;
+              const fill = idx % 3 === 2 ? '#136F4A' : idx % 2 === 1 ? '#0F5C6E' : '#004352';
+              return <rect key={idx} x={x} y={y} width="32" height={height} rx="4" fill={fill} />;
+            })}
+          </svg>
+          <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant">
+            <span className="text-body-sm text-light-on-surface-variant">
+              متوسط درجات الاختبارات
+            </span>
+            <strong className="font-headline text-title-md text-success tabular-nums">
+              {mosqueExamAvg !== null ? `${mosqueExamAvg} / 100` : 'لا توجد درجات بعد'}
+            </strong>
+          </div>
+        </div>
+
+        {/* Best Halaqat Ranking */}
+        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
+          <h2 className="font-headline text-headline-sm text-light-on-surface">
+            ترتيب أفضل الحلقات
+          </h2>
+          <div className="flex flex-col gap-2.5">
+            {bestHalaqat.length === 0 ? (
+              <p className="text-body-sm text-light-on-surface-variant">
+                لا توجد حلقات في هذا المسجد بعد.
+              </p>
+            ) : (
+              bestHalaqat.map((item, idx) => (
+                <div
+                  key={item.halqa.id}
+                  className="flex items-center justify-between p-2.5 rounded bg-light-surface-container-low"
+                >
+                  <span className="font-medium">
+                    {idx + 1}. {item.halqa.name}
+                  </span>
+                  <span className="font-mono tabular-nums text-success font-semibold">
+                    {item.avg > 0 ? `${item.avg}%` : '—'}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        {/* Top 5 Students in Mosque */}
+        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
+          <h2 className="font-headline text-headline-sm text-light-on-surface">
+            أفضل 5 طلاب في المسجد
+          </h2>
+          <div className="flex flex-col gap-2 text-body-md">
+            {topFiveStudents.length === 0 ? (
+              <p className="text-body-sm text-light-on-surface-variant">
+                لم تُرصد درجات اختبارات لطلاب هذا المسجد بعد.
+              </p>
+            ) : (
+              topFiveStudents.map((s, idx) => (
+                <div
+                  key={s.id}
+                  className="flex justify-between py-1 border-b border-light-outline-variant last:border-b-0"
+                >
+                  <span>
+                    {idx + 1}. {s.name}
+                  </span>
+                  <strong className="font-mono tabular-nums text-success">{s.examScore}</strong>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Add/Edit Halqa Modal */}
+      {halqaModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
+        >
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-lg w-full p-6 flex flex-col gap-4 shadow-md max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
+              <h2 className="font-headline text-headline-sm text-light-on-surface">
+                {editingHalqa ? 'تعديل الحلقة' : 'إضافة حلقة جديدة'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setHalqaModalOpen(false)}
+                className="p-1 text-light-on-surface-variant"
+                aria-label="إغلاق"
+              >
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+            <div className="flex flex-col gap-3">
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-md">اسم الحلقة</span>
+                <input
+                  type="text"
+                  value={hName}
+                  onChange={(e) => setHName(e.target.value)}
+                  placeholder="مثال: حلقة الإتقان"
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-md">
+                  المعلم (يُمنع اختيار معلم مرفق بحلقة أخرى)
+                </span>
+                <select
+                  value={hTeacherId}
+                  onChange={(e) => setHTeacherId(e.target.value)}
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
+                >
+                  <option value="">— بدون معلم محدد حاليًا —</option>
+                  {complexTeachers.map((t) => {
+                    const takenByOther =
+                      Boolean(t.halqaId && t.halqaId !== editingHalqa?.id) ||
+                      halaqat.some((h) => h.teacherId === t.id && h.id !== editingHalqa?.id);
+                    const takenHalqa = t.halqaId ? halqaById.get(t.halqaId)?.name : t.halqaName;
+                    return (
+                      <option key={t.id} value={t.id} disabled={takenByOther}>
+                        {t.name}{' '}
+                        {takenByOther ? `(ممنوع — مرفق بحلقة ${takenHalqa || 'أخرى'})` : '(متاح)'}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+
+              <div className="flex flex-col gap-1.5">
+                <span className="font-label text-label-md">
+                  الطلاب المتاحون (يُمنع إدراج طلاب حلقة أخرى)
+                </span>
+                <div className="border border-light-outline-variant rounded max-h-44 overflow-y-auto divide-y divide-light-outline-variant">
+                  {complexStudents.length === 0 ? (
+                    <p className="p-3 text-body-sm text-light-on-surface-variant">
+                      لا يوجد طلاب مضافون في المجمع بعد.
+                    </p>
+                  ) : (
+                    complexStudents.map((st) => {
+                      const inOther = Boolean(st.halqaId && st.halqaId !== editingHalqa?.id);
+                      const checked = hStudentIds.includes(st.id);
+                      const otherHalqaName = st.halqaId ? halqaById.get(st.halqaId)?.name : '';
+                      return (
+                        <label
+                          key={st.id}
+                          className={`flex items-center justify-between gap-2 px-3 py-2 text-body-sm ${
+                            inOther ? 'opacity-50 cursor-not-allowed bg-light-surface-container' : 'cursor-pointer'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              disabled={inOther}
+                              checked={checked}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setHStudentIds((prev) => [...prev, st.id]);
+                                } else {
+                                  setHStudentIds((prev) => prev.filter((id) => id !== st.id));
+                                }
+                              }}
+                              className="rounded-sm accent-[#004352]"
+                            />
+                            <span>{st.name}</span>
+                          </span>
+                          <span className="text-light-on-surface-variant">
+                            {inOther ? `مرفق بـ ${otherHalqaName || 'حلقة أخرى'}` : 'متاح'}
+                          </span>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
+              <button
+                type="button"
+                onClick={() => setHalqaModalOpen(false)}
+                className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleSaveHalqa}
+                className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
+              >
+                حفظ الحلقة
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Halqa with Member Disposition Options */}
+      {deletingHalqa && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
+        >
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-6 flex flex-col gap-4 shadow-md">
+            <div className="flex items-center gap-3">
+              <span className="w-10 h-10 rounded-full bg-light-error/10 text-light-error flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px]">warning</span>
+              </span>
+              <div>
+                <h2 className="font-headline text-title-md text-light-on-surface">
+                  حذف الحلقة وتحديد مصير الأعضاء
+                </h2>
+                <p className="text-body-sm text-light-on-surface-variant">
+                  حذف «{deletingHalqa.name}» — اختر مصير الأعضاء:
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-col gap-2 text-body-md">
+              <label className="flex items-center gap-2 p-2.5 rounded border border-light-outline-variant cursor-pointer">
+                <input
+                  type="radio"
+                  name="mosque-del-opt"
+                  checked={delDisposition === 'keep'}
+                  onChange={() => setDelDisposition('keep')}
+                />
+                <span>حذف الحلقة فقط وإبقاء حسابات الطلاب والمعلم</span>
+              </label>
+              <label className="flex items-center gap-2 p-2.5 rounded border border-light-outline-variant cursor-pointer">
+                <input
+                  type="radio"
+                  name="mosque-del-opt"
+                  checked={delDisposition === 'students'}
+                  onChange={() => setDelDisposition('students')}
+                />
+                <span>حذف الحلقة مع طلابها فقط</span>
+              </label>
+              <label className="flex items-center gap-2 p-2.5 rounded border border-light-outline-variant cursor-pointer">
+                <input
+                  type="radio"
+                  name="mosque-del-opt"
+                  checked={delDisposition === 'teacher'}
+                  onChange={() => setDelDisposition('teacher')}
+                />
+                <span>حذف الحلقة مع معلمها فقط</span>
+              </label>
+              <label className="flex items-center gap-2 p-2.5 rounded border border-light-outline-variant cursor-pointer">
+                <input
+                  type="radio"
+                  name="mosque-del-opt"
+                  checked={delDisposition === 'all'}
+                  onChange={() => setDelDisposition('all')}
+                />
+                <span>حذف الحلقة مع طلابها ومعلمها</span>
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
+              <button
+                type="button"
+                onClick={() => setDeletingHalqa(null)}
+                className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleConfirmDeleteHalqa}
+                className="px-4 py-2 rounded-sm bg-light-error text-light-on-error font-label text-label-md disabled:opacity-60"
+              >
+                تنفيذ الحذف
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Member Add / Edit Modal */}
+      {memberModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
+        >
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-6 flex flex-col gap-4 shadow-md">
+            <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
+              <h2 className="font-headline text-headline-sm text-light-on-surface">
+                {editingMember ? `تعديل: ${editingMember.name}` : tabMeta[activeTab].addBtn}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setMemberModalOpen(false)}
+                className="p-1 text-light-on-surface-variant"
+                aria-label="إغلاق"
+              >
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+            <div className="flex flex-col gap-3">
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-md">الاسم الكامل</span>
+                <input
+                  type="text"
+                  value={mName}
+                  onChange={(e) => setMName(e.target.value)}
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-md">رقم الهوية (10 أرقام)</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={mNid}
+                  onChange={(e) => setMNid(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+                />
+              </label>
+              {activeTab === 'supervisors' && (
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-md">نوع الإشراف</span>
+                  <select
+                    value={mRole}
+                    onChange={(e) => setMRole(e.target.value as UserRole)}
+                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
+                  >
+                    <option value="edu_supervisor">مشرف تعليمي</option>
+                    <option value="admin_supervisor">مشرف إداري</option>
+                  </select>
+                </label>
+              )}
+              {activeTab === 'students' && mosqueHalaqat.length > 0 && (
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-md">الحلقة الأساسية</span>
+                  <select
+                    value={mHalqaId}
+                    onChange={(e) => setMHalqaId(e.target.value)}
+                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
+                  >
+                    <option value="">— بدون حلقة —</option>
+                    {mosqueHalaqat.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {h.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-md">
+                  {activeTab === 'students'
+                    ? 'المسار (الأجزاء)'
+                    : activeTab === 'parents'
+                    ? 'أسماء الأبناء'
+                    : 'الحلقة / المهام'}
+                </span>
+                <input
+                  type="text"
+                  value={mExtra}
+                  onChange={(e) => setMExtra(e.target.value)}
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
+              <button
+                type="button"
+                onClick={() => setMemberModalOpen(false)}
+                className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleSaveMember}
+                className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
+              >
+                حفظ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConfirmModal
+        open={!!deletingMember}
+        description={`هل أنت متأكد من حذف «${deletingMember?.name || ''}»؟`}
+        isBusy={submitting}
+        onCancel={() => setDeletingMember(null)}
+        onConfirm={handleConfirmDeleteMember}
+      />
+    </div>
+  );
+};
