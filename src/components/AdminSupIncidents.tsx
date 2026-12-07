@@ -16,6 +16,7 @@ import {
 } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { LiveBusRouteMapModal } from './GoogleMapsWidgets';
+import { AppSelect } from './AppSelect';
 
 export interface UnifiedIncidentItem {
   id: string;
@@ -606,19 +607,20 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
                 />
               </label>
 
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md text-light-on-surface">القسم / المسجد</span>
-                <select
+                <AppSelect
                   value={newSubLabel}
-                  onChange={(e) => setNewSubLabel(e.target.value)}
-                  className="h-10 px-3 rounded-sm border border-light-outline bg-light-surface-container-lowest text-body-md"
-                >
-                  <option value="لجان التسميع / حركة الطلاب">لجان التسميع / حركة الطلاب</option>
-                  <option value="تنسيق المعلمين">تنسيق المعلمين</option>
-                  <option value="بلاغ نقل طلاب">بلاغ نقل طلاب</option>
-                  <option value="تجهيزات المسجد المستضيف">تجهيزات المسجد المستضيف</option>
-                </select>
-              </label>
+                  onChange={setNewSubLabel}
+                  searchable={false}
+                  options={[
+                    { value: 'لجان التسميع / حركة الطلاب', label: 'لجان التسميع / حركة الطلاب' },
+                    { value: 'تنسيق المعلمين', label: 'تنسيق المعلمين' },
+                    { value: 'بلاغ نقل طلاب', label: 'بلاغ نقل طلاب' },
+                    { value: 'تجهيزات المسجد المستضيف', label: 'تجهيزات المسجد المستضيف' },
+                  ]}
+                />
+              </div>
 
               <label className="flex flex-col gap-1">
                 <span className="font-label text-label-md text-light-on-surface">تفاصيل البلاغ</span>
@@ -729,27 +731,27 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
             </div>
 
             <form onSubmit={handleConfirmResolve} className="flex flex-col gap-3">
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md text-light-on-surface">
                   من سيتولى حل المشكلة؟
                 </span>
-                <select
+                <AppSelect
                   value={assigneeId}
-                  onChange={(e) => setAssigneeId(e.target.value)}
-                  className="h-10 px-3 rounded-sm border border-light-outline bg-light-surface-container-lowest text-body-md"
-                >
-                  <option value="">أحل المشكلة بنفسي (المشرف الإداري)</option>
-                  {adminStaffList.map((admin) => {
-                    const mName = admin.mosqueId ? mosqueById.get(admin.mosqueId)?.name : '';
-                    return (
-                      <option key={admin.id} value={admin.id}>
-                        توجيه للإداري: {admin.name}
-                        {mName ? ` — ${mName}` : ''}
-                      </option>
-                    );
-                  })}
-                </select>
-              </label>
+                  onChange={setAssigneeId}
+                  placeholder="أحل المشكلة بنفسي (المشرف الإداري)"
+                  options={[
+                    { value: '', label: 'أحل المشكلة بنفسي (المشرف الإداري)' },
+                    ...adminStaffList.map((admin) => {
+                      const mName = admin.mosqueId ? mosqueById.get(admin.mosqueId)?.name : '';
+                      return {
+                        value: admin.id,
+                        label: `توجيه للإداري: ${admin.name}`,
+                        subLabel: mName || undefined,
+                      };
+                    }),
+                  ]}
+                />
+              </div>
 
               {assigneeId && (
                 <label className="flex items-center gap-2 cursor-pointer">

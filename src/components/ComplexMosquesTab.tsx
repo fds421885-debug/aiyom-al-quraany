@@ -12,6 +12,7 @@ import {
   SECTION_JSON_SCHEMAS,
 } from '../utils/jsonHelpers';
 import { ToastMessage } from './AdminLayout';
+import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
 import { MosqueLocationPickerMap } from './GoogleMapsWidgets';
 
@@ -251,18 +252,19 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
               className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
             />
           </label>
-          <label className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1">
             <span className="font-label text-label-md">التصنيف *</span>
-            <select
+            <AppSelect
               value={mosqueType}
-              onChange={(e) => setMosqueType(e.target.value as MosqueType | '')}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-            >
-              <option value="">— اختر نوع المسجد —</option>
-              <option value="مسجد رئيسي">مسجد رئيسي</option>
-              <option value="تابع للمسجد الرئيسي">مسجد تابع للمسجد الرئيسي (فرعي)</option>
-            </select>
-          </label>
+              onChange={(val) => setMosqueType(val as MosqueType | '')}
+              placeholder="— اختر نوع المسجد —"
+              options={[
+                { value: '', label: '— اختر نوع المسجد —' },
+                { value: 'مسجد رئيسي', label: 'مسجد رئيسي' },
+                { value: 'تابع للمسجد الرئيسي', label: 'مسجد تابع للمسجد الرئيسي (فرعي)' },
+              ]}
+            />
+          </div>
           <label className="flex flex-col gap-1">
             <span className="font-label text-label-md">الفرع / الحي</span>
             <input
@@ -418,18 +420,19 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
                   className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
                 />
               </label>
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">التصنيف *</span>
-                <select
+                <AppSelect
                   value={editType}
-                  onChange={(e) => setEditType(e.target.value as MosqueType | '')}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                >
-                  <option value="">— اختر نوع المسجد —</option>
-                  <option value="مسجد رئيسي">مسجد رئيسي</option>
-                  <option value="تابع للمسجد الرئيسي">مسجد تابع للمسجد الرئيسي (فرعي)</option>
-                </select>
-              </label>
+                  onChange={(val) => setEditType(val as MosqueType | '')}
+                  placeholder="— اختر نوع المسجد —"
+                  options={[
+                    { value: '', label: '— اختر نوع المسجد —' },
+                    { value: 'مسجد رئيسي', label: 'مسجد رئيسي' },
+                    { value: 'تابع للمسجد الرئيسي', label: 'مسجد تابع للمسجد الرئيسي (فرعي)' },
+                  ]}
+                />
+              </div>
               <label className="flex flex-col gap-1">
                 <span className="font-label text-label-md">الفرع / الحي</span>
                 <input

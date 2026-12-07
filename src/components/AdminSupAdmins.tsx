@@ -3,6 +3,7 @@ import { buildWhatsAppLink } from '../services/platformService';
 import { MosqueRecord, SupervisorTaskRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
+import { AppSelect } from './AppSelect';
 
 interface AdminSupAdminsProps {
   mosques: MosqueRecord[];
@@ -66,18 +67,17 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
             />
           </div>
 
-          <select
-            value={mosqueFilter}
-            onChange={(e) => setMosqueFilter(e.target.value)}
-            className="h-10 px-3 rounded-sm border border-light-outline bg-light-surface-container-lowest text-body-md"
-          >
-            <option value="">كل مساجد المجمع</option>
-            {mosques.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
+          <div className="min-w-[190px]">
+            <AppSelect
+              value={mosqueFilter}
+              onChange={setMosqueFilter}
+              placeholder="كل مساجد المجمع"
+              options={[
+                { value: '', label: 'كل مساجد المجمع' },
+                ...mosques.map((m) => ({ value: m.id, label: m.name })),
+              ]}
+            />
+          </div>
         </div>
 
         <span className={`px-3 py-1 rounded-full font-label text-label-md ${phaseInfo.badgeClass}`}>

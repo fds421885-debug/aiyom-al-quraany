@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { batchUpdateAttendance } from '../services/platformService';
 import { AttendanceStatus, HalqaRecord, MosqueRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { AppSelect } from './AppSelect';
 
 interface ComplexAttendanceProps {
   mosques: MosqueRecord[];
@@ -205,35 +206,33 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={mosqueFilter}
-            onChange={(e) => {
-              setMosqueFilter(e.target.value);
-              setHalqaFilter('');
-            }}
-            className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-1.5 pr-3 pl-8 text-body-md"
-          >
-            <option value="">كل المساجد</option>
-            {mosques.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
+          <div className="min-w-[170px]">
+            <AppSelect
+              value={mosqueFilter}
+              onChange={(val) => {
+                setMosqueFilter(val);
+                setHalqaFilter('');
+              }}
+              placeholder="كل المساجد"
+              options={[
+                { value: '', label: 'كل المساجد' },
+                ...mosques.map((m) => ({ value: m.id, label: m.name })),
+              ]}
+            />
+          </div>
 
           {subTab !== 'supervisors' && (
-            <select
-              value={halqaFilter}
-              onChange={(e) => setHalqaFilter(e.target.value)}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-1.5 pr-3 pl-8 text-body-md"
-            >
-              <option value="">كل الحلقات</option>
-              {availableHalaqat.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name}
-                </option>
-              ))}
-            </select>
+            <div className="min-w-[170px]">
+              <AppSelect
+                value={halqaFilter}
+                onChange={setHalqaFilter}
+                placeholder="كل الحلقات"
+                options={[
+                  { value: '', label: 'كل الحلقات' },
+                  ...availableHalaqat.map((h) => ({ value: h.id, label: h.name })),
+                ]}
+              />
+            </div>
           )}
 
           {pendingChanges.length > 0 && (

@@ -18,6 +18,7 @@ import {
 } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
+import { AppSelect } from './AppSelect';
 
 interface ComplexMosqueDetailProps {
   complexId: string;
@@ -685,30 +686,33 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                 />
               </label>
 
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">
                   المعلم (يُمنع اختيار معلم مرفق بحلقة أخرى)
                 </span>
-                <select
+                <AppSelect
                   value={hTeacherId}
-                  onChange={(e) => setHTeacherId(e.target.value)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                >
-                  <option value="">— بدون معلم محدد حاليًا —</option>
-                  {complexTeachers.map((t) => {
-                    const takenByOther =
-                      Boolean(t.halqaId && t.halqaId !== editingHalqa?.id) ||
-                      halaqat.some((h) => h.teacherId === t.id && h.id !== editingHalqa?.id);
-                    const takenHalqa = t.halqaId ? halqaById.get(t.halqaId)?.name : t.halqaName;
-                    return (
-                      <option key={t.id} value={t.id} disabled={takenByOther}>
-                        {t.name}{' '}
-                        {takenByOther ? `(ممنوع — مرفق بحلقة ${takenHalqa || 'أخرى'})` : '(متاح)'}
-                      </option>
-                    );
-                  })}
-                </select>
-              </label>
+                  onChange={setHTeacherId}
+                  placeholder="— بدون معلم محدد حاليًا —"
+                  options={[
+                    { value: '', label: '— بدون معلم محدد حاليًا —' },
+                    ...complexTeachers.map((t) => {
+                      const takenByOther =
+                        Boolean(t.halqaId && t.halqaId !== editingHalqa?.id) ||
+                        halaqat.some((h) => h.teacherId === t.id && h.id !== editingHalqa?.id);
+                      const takenHalqa = t.halqaId ? halqaById.get(t.halqaId)?.name : t.halqaName;
+                      return {
+                        value: t.id,
+                        label: t.name,
+                        subLabel: takenByOther
+                          ? `ممنوع — مرفق بحلقة ${takenHalqa || 'أخرى'}`
+                          : 'متاح',
+                        disabled: takenByOther,
+                      };
+                    }),
+                  ]}
+                />
+              </div>
 
               <div className="flex flex-col gap-1.5">
                 <span className="font-label text-label-md">
@@ -913,34 +917,32 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                 />
               </label>
               {activeTab === 'supervisors' && (
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="font-label text-label-md">نوع الإشراف</span>
-                  <select
+                  <AppSelect
                     value={mRole}
-                    onChange={(e) => setMRole(e.target.value as UserRole)}
-                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                  >
-                    <option value="edu_supervisor">مشرف تعليمي</option>
-                    <option value="admin_supervisor">مشرف إداري</option>
-                  </select>
-                </label>
+                    onChange={(val) => setMRole(val as UserRole)}
+                    searchable={false}
+                    options={[
+                      { value: 'edu_supervisor', label: 'مشرف تعليمي' },
+                      { value: 'admin_supervisor', label: 'مشرف إداري' },
+                    ]}
+                  />
+                </div>
               )}
               {activeTab === 'students' && mosqueHalaqat.length > 0 && (
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="font-label text-label-md">الحلقة الأساسية</span>
-                  <select
+                  <AppSelect
                     value={mHalqaId}
-                    onChange={(e) => setMHalqaId(e.target.value)}
-                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                  >
-                    <option value="">— بدون حلقة —</option>
-                    {mosqueHalaqat.map((h) => (
-                      <option key={h.id} value={h.id}>
-                        {h.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    onChange={setMHalqaId}
+                    placeholder="— بدون حلقة —"
+                    options={[
+                      { value: '', label: '— بدون حلقة —' },
+                      ...mosqueHalaqat.map((h) => ({ value: h.id, label: h.name })),
+                    ]}
+                  />
+                </div>
               )}
               <label className="flex flex-col gap-1">
                 <span className="font-label text-label-md">

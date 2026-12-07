@@ -14,6 +14,7 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
 import { LiveBusRouteMapModal } from './GoogleMapsWidgets';
+import { AppSelect } from './AppSelect';
 
 interface ComplexTransportProps {
   complexId: string;
@@ -354,35 +355,27 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
                   className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
                 />
               </label>
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">المسجد التابع له</span>
-                <select
+                <AppSelect
                   value={newMosqueId}
-                  onChange={(e) => setNewMosqueId(e.target.value)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                >
-                  <option value="">مقر المجمع الرئيسي</option>
-                  {mosques.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1">
+                  onChange={setNewMosqueId}
+                  options={[
+                    { value: '', label: 'مقر المجمع الرئيسي' },
+                    ...mosques.map((m) => ({ value: m.id, label: m.name })),
+                  ]}
+                  placeholder="مقر المجمع الرئيسي"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">الحالة الحالية</span>
-                <select
+                <AppSelect
                   value={newStatus}
-                  onChange={(e) => setNewStatus(e.target.value as BusStatus)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                >
-                  {BUS_STATUSES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={(val) => setNewStatus(val as BusStatus)}
+                  searchable={false}
+                  options={BUS_STATUSES.map((st) => ({ value: st, label: st }))}
+                />
+              </div>
             </div>
             <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
               <button
@@ -444,20 +437,15 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
                   className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 text-body-md"
                 />
               </label>
-              <label className="flex flex-col gap-1 sm:col-span-1">
+              <div className="flex flex-col gap-1 sm:col-span-1">
                 <span className="font-label text-label-md">حالة الباص</span>
-                <select
+                <AppSelect
                   value={editStatus}
-                  onChange={(e) => setEditStatus(e.target.value as BusStatus)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-1.5 pr-3 pl-8 text-body-md"
-                >
-                  {BUS_STATUSES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={(val) => setEditStatus(val as BusStatus)}
+                  searchable={false}
+                  options={BUS_STATUSES.map((st) => ({ value: st, label: st }))}
+                />
+              </div>
               <button
                 type="button"
                 disabled={submitting}
@@ -470,21 +458,19 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
 
             {/* Add Passenger */}
             <div className="flex flex-wrap items-end gap-2">
-              <label className="flex-1 min-w-[200px] flex flex-col gap-1">
+              <div className="flex-1 min-w-[200px] flex flex-col gap-1">
                 <span className="font-label text-label-md">إضافة راكب (طالب) للباص</span>
-                <select
+                <AppSelect
                   value={addStudentId}
-                  onChange={(e) => setAddStudentId(e.target.value)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-1.5 pr-3 pl-8 text-body-md"
-                >
-                  <option value="">— اختر طالباً —</option>
-                  {availableStudentsToAdd.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={setAddStudentId}
+                  searchable
+                  placeholder="— اختر طالباً —"
+                  options={[
+                    { value: '', label: '— اختر طالباً —' },
+                    ...availableStudentsToAdd.map((st) => ({ value: st.id, label: st.name })),
+                  ]}
+                />
+              </div>
               <button
                 type="button"
                 disabled={!addStudentId || submitting}
@@ -538,19 +524,20 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
                       </div>
                       {isMoving && (
                         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-light-outline-variant">
-                          <select
-                            value={targetBusId}
-                            onChange={(e) => setTargetBusId(e.target.value)}
-                            className="flex-1 min-w-[160px] rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-1 pr-3 pl-8 text-body-sm"
-                          >
-                            {buses
-                              .filter((b) => b.id !== activeBus.id)
-                              .map((b) => (
-                                <option key={b.id} value={b.id}>
-                                  {b.name} ({b.driverName})
-                                </option>
-                              ))}
-                          </select>
+                          <div className="flex-1 min-w-[160px]">
+                            <AppSelect
+                              value={targetBusId}
+                              onChange={setTargetBusId}
+                              options={buses
+                                .filter((b) => b.id !== activeBus.id)
+                                .map((b) => ({
+                                  value: b.id,
+                                  label: b.name,
+                                  subLabel: b.driverName,
+                                }))}
+                              placeholder="اختر الباص المنقول إليه"
+                            />
+                          </div>
                           <button
                             type="button"
                             disabled={submitting || !targetBusId}

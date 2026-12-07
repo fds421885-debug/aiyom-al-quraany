@@ -8,6 +8,7 @@ import {
   UserProfile,
 } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
 
 interface ComplexStudentsProps {
@@ -160,30 +161,28 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
             </button>
           </div>
           <div className="flex flex-wrap gap-2">
-            <select
-              value={mosqueFilter}
-              onChange={(e) => setMosqueFilter(e.target.value)}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-            >
-              <option value="">كل المساجد</option>
-              {mosques.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-            <select
-              value={halqaFilter}
-              onChange={(e) => setHalqaFilter(e.target.value)}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-            >
-              <option value="">كل الحلقات</option>
-              {halaqat.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name}
-                </option>
-              ))}
-            </select>
+            <div className="min-w-[170px]">
+              <AppSelect
+                value={mosqueFilter}
+                onChange={setMosqueFilter}
+                placeholder="كل المساجد"
+                options={[
+                  { value: '', label: 'كل المساجد' },
+                  ...mosques.map((m) => ({ value: m.id, label: m.name })),
+                ]}
+              />
+            </div>
+            <div className="min-w-[170px]">
+              <AppSelect
+                value={halqaFilter}
+                onChange={setHalqaFilter}
+                placeholder="كل الحلقات"
+                options={[
+                  { value: '', label: 'كل الحلقات' },
+                  ...halaqat.map((h) => ({ value: h.id, label: h.name })),
+                ]}
+              />
+            </div>
           </div>
         </div>
       </section>
@@ -405,40 +404,41 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                 />
               </label>
 
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">الحلقة الأساسية في المجمع</span>
-                <select
+                <AppSelect
                   value={editHalqaId}
-                  onChange={(e) => setEditHalqaId(e.target.value)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                >
-                  <option value="">— غير مرتبط بحلقة —</option>
-                  {halaqat.map((h) => (
-                    <option key={h.id} value={h.id}>
-                      {h.name} ({mosqueById.get(h.mosqueId)?.name || ''})
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={setEditHalqaId}
+                  placeholder="— غير مرتبط بحلقة —"
+                  options={[
+                    { value: '', label: '— غير مرتبط بحلقة —' },
+                    ...halaqat.map((h) => ({
+                      value: h.id,
+                      label: h.name,
+                      subLabel: mosqueById.get(h.mosqueId)?.name || undefined,
+                    })),
+                  ]}
+                />
+              </div>
 
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">
                   نقل إلى حلقة / شيخ في اليوم القرآني
                 </span>
-                <select
+                <AppSelect
                   value={editCommitteeId}
-                  onChange={(e) => setEditCommitteeId(e.target.value)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                >
-                  <option value="">— غير موزع على لجنة بعد —</option>
-                  {committees.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                      {c.sheikhNames ? ` — ${c.sheikhNames}` : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={setEditCommitteeId}
+                  placeholder="— غير موزع على لجنة بعد —"
+                  options={[
+                    { value: '', label: '— غير موزع على لجنة بعد —' },
+                    ...committees.map((c) => ({
+                      value: c.id,
+                      label: c.name,
+                      subLabel: c.sheikhNames || undefined,
+                    })),
+                  ]}
+                />
+              </div>
             </div>
             <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
               <button

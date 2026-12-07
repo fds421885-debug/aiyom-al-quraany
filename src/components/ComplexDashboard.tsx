@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { createQuranCommittee } from '../services/platformService';
 import { MosqueRecord, QuranCommitteeRecord, UserProfile, UserRole } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { AppSelect } from './AppSelect';
 
 interface ComplexDashboardProps {
   complexId: string;
@@ -422,36 +423,30 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
                   className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
                 />
               </label>
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">مقر اللجنة (المسجد)</span>
-                <select
+                <AppSelect
                   value={cMosqueId}
-                  onChange={(e) => setCMosqueId(e.target.value)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                >
-                  <option value="">مقر المجمع الرئيسي</option>
-                  {mosques.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1">
+                  onChange={setCMosqueId}
+                  placeholder="مقر المجمع الرئيسي"
+                  options={[
+                    { value: '', label: 'مقر المجمع الرئيسي' },
+                    ...mosques.map((m) => ({ value: m.id, label: m.name })),
+                  ]}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">المعلم المسؤول في اللجنة (اختياري)</span>
-                <select
+                <AppSelect
                   value={cTeacherId}
-                  onChange={(e) => setCTeacherId(e.target.value)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                >
-                  <option value="">— اختر معلمًا —</option>
-                  {teachers.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={setCTeacherId}
+                  placeholder="— اختر معلمًا —"
+                  options={[
+                    { value: '', label: '— اختر معلمًا —' },
+                    ...teachers.map((t) => ({ value: t.id, label: t.name })),
+                  ]}
+                />
+              </div>
             </div>
             <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
               <button

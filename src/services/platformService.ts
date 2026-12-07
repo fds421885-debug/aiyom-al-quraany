@@ -2192,3 +2192,40 @@ export function buildDirectLoginUrl(nationalId: string, token: string): string {
       : 'https://quranday.app';
   return `${origin}/?id=${encodeURIComponent(nationalId)}&token=${encodeURIComponent(token)}`;
 }
+
+export async function syncTeacherHalqaLink(
+  teacherId: string,
+  newHalqaId: string | null
+): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  if (newHalqaId) {
+    const { data: existing } = await supabase
+      .from('halaqat')
+      .select('id, name, teacher_id')
+      .eq('id', newHalqaId)
+      .maybeSingle<{ id: string; name: string; teacher_id: string | null }>();
+    if (existing?.teacher_id && existing.teacher_id !== teacherId) {
+      return {
+        error: `الحلقة «${existing.name}» مرتبطة بالفعل بمعلم آخر.`,
+      };
+    }
+  }
+
+  await supabase
+    .from('halaqat')
+    .update({ teacher_id: null })
+    .eq('teacher_id', teacherId);
+
+  if (newHalqaId) {
+    const { error } = await supabase
+      .from('halaqat')
+      .update({ teacher_id: teacherId })
+      .eq('id', newHalqaId);
+    if (error) {
+      return { error: formatDbError(error, 'تعذر ربط المعلم بالحلقة.') };
+    }
+  }
+
+  return {};
+}

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { clearQuranDaySchedule, upsertQuranDaySchedule } from '../services/platformService';
 import { MosqueRecord, QuranDayScheduleRecord } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { AppSelect } from './AppSelect';
 
 export type QuranDayPhase = 'none' | 'upcoming' | 'live' | 'ended';
 
@@ -245,32 +246,38 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
               className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
             />
           </label>
-          <label className="flex flex-col gap-1.5 sm:col-span-2">
+          <div className="flex flex-col gap-1.5 sm:col-span-2">
             <span className="font-label text-label-md">
               المسجد المستضيف لليوم القرآني (وجهة الباصات والمشاركين على الخريطة)
             </span>
-            <select
+            <AppSelect
               value={hostMosqueId}
-              onChange={(e) => setHostMosqueId(e.target.value)}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2.5 pr-3 pl-8 text-body-md"
-            >
-              <option value="">— اختر المسجد المستضيف —</option>
-              {mosques.map((m) => {
-                const hasPin = m.latitude !== null && m.latitude !== undefined && m.longitude !== null && m.longitude !== undefined;
-                return (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ({m.mosqueType}) — {hasPin ? 'موقع الخريطة محدد' : 'بدون إحداثيات خريطة'}
-                  </option>
-                );
-              })}
-            </select>
+              onChange={setHostMosqueId}
+              placeholder="— اختر المسجد المستضيف —"
+              searchPlaceholder="ابحث باسم المسجد..."
+              options={[
+                { value: '', label: '— اختر المسجد المستضيف —' },
+                ...mosques.map((m) => {
+                  const hasPin =
+                    m.latitude !== null &&
+                    m.latitude !== undefined &&
+                    m.longitude !== null &&
+                    m.longitude !== undefined;
+                  return {
+                    value: m.id,
+                    label: `${m.name} (${m.mosqueType})`,
+                    subLabel: hasPin ? 'موقع الخريطة محدد' : 'بدون إحداثيات خريطة',
+                  };
+                }),
+              ]}
+            />
             {selectedHostMosque &&
               (selectedHostMosque.latitude === null || selectedHostMosque.latitude === undefined) && (
                 <span className="text-body-sm text-warning">
                   تنبيه: هذا المسجد لم يُحدد موقعه على خرائط Google بعد — حدده من قسم المساجد لتفعيل تتبع مسار الباصات إليه.
                 </span>
               )}
-          </label>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-light-outline-variant">

@@ -397,15 +397,28 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
 
             {activeTab === 'teachers' && (
               <ComplexTeachers
+                complexId={complex.id}
+                complexName={complex.name}
                 mosques={mosques}
                 halaqat={halaqat}
                 committees={committees}
                 users={users}
                 defaultMode={autoMode}
+                onRefresh={loadWorkspace}
+                onShowToast={setToast}
               />
             )}
 
-            {activeTab === 'staff' && <ComplexStaff mosques={mosques} users={users} />}
+            {activeTab === 'staff' && (
+              <ComplexStaff
+                complexId={complex.id}
+                complexName={complex.name}
+                mosques={mosques}
+                users={users}
+                onRefresh={loadWorkspace}
+                onShowToast={setToast}
+              />
+            )}
 
             {activeTab === 'transport' && (
               <ComplexTransport

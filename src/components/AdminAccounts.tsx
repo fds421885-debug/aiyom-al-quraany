@@ -12,6 +12,7 @@ import { ComplexRecord, ROLE_TO_LABEL, UserProfile, UserRole } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
 import { SectionSkeleton } from './LoadingViews';
+import { AppSelect } from './AppSelect';
 
 interface AdminAccountsProps {
   linksModalOpen: boolean;
@@ -381,20 +382,14 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
               className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
             />
           </label>
-          <label className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1">
             <span className="font-label text-label-md">الدور</span>
-            <select
+            <AppSelect
               value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-            >
-              {ACCOUNT_ROLE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
+              onChange={(val) => setRole(val as UserRole)}
+              options={ACCOUNT_ROLE_OPTIONS}
+            />
+          </div>
           <label className="flex flex-col gap-1">
             <span className="font-label text-label-md">المجمع / المسجد / الحلقة</span>
             <input
@@ -429,40 +424,40 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
               className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
             />
           </label>
-          <label className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1">
             <span className="font-label text-label-md">تصفية حسب الفئة</span>
-            <select
+            <AppSelect
               value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-            >
-              <option value="الكل">جميع الفئات</option>
-              <option value="مدير منصة">مدراء المنصة</option>
-              <option value="مدير مجمع">مدراء المجمعات</option>
-              <option value="مشرف">المشرفون والمنسقون</option>
-              <option value="معلم">المعلمون</option>
-              <option value="ولي أمر">أولياء الأمور</option>
-              <option value="طالب">الطلاب</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1">
+              onChange={setRoleFilter}
+              searchable={false}
+              options={[
+                { value: 'الكل', label: 'جميع الفئات' },
+                { value: 'مدير منصة', label: 'مدراء المنصة' },
+                { value: 'مدير مجمع', label: 'مدراء المجمعات' },
+                { value: 'مشرف', label: 'المشرفون والمنسقون' },
+                { value: 'معلم', label: 'المعلمون' },
+                { value: 'ولي أمر', label: 'أولياء الأمور' },
+                { value: 'طالب', label: 'الطلاب' },
+              ]}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
             <span className="font-label text-label-md">تخصيص مجموعة (مجمع / مسجد / حلقة)</span>
-            <select
-              defaultValue=""
-              onChange={(e) => {
-                handleSelectByScope(e.target.value);
-                e.target.value = '';
+            <AppSelect
+              value=""
+              onChange={(val) => {
+                if (val) handleSelectByScope(val);
               }}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-            >
-              <option value="">اختر مجموعة لتحديدها تلقائيًا...</option>
-              {scopeOptions.map((opt) => (
-                <option key={opt} value={opt}>
-                  أفراد «{opt}»
-                </option>
-              ))}
-            </select>
-          </label>
+              placeholder="اختر مجموعة لتحديدها تلقائيًا..."
+              options={[
+                { value: '', label: 'اختر مجموعة لتحديدها تلقائيًا...' },
+                ...scopeOptions.map((opt) => ({
+                  value: opt,
+                  label: `أفراد «${opt}»`,
+                })),
+              ]}
+            />
+          </div>
         </div>
 
         <div className="overflow-x-auto border border-light-outline-variant rounded">
@@ -704,20 +699,14 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                   className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
                 />
               </label>
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">الدور</span>
-                <select
+                <AppSelect
                   value={editRole}
-                  onChange={(e) => setEditRole(e.target.value as UserRole)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                >
-                  {ACCOUNT_ROLE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={(val) => setEditRole(val as UserRole)}
+                  options={ACCOUNT_ROLE_OPTIONS}
+                />
+              </div>
               <label className="flex flex-col gap-1">
                 <span className="font-label text-label-md">المجمع / المسجد / الحلقة</span>
                 <input

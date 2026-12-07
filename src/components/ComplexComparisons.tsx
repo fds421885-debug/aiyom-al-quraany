@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { HalqaRecord, MosqueRecord, UserProfile } from '../types';
+import { AppSelect } from './AppSelect';
 
 interface ComplexComparisonsProps {
   mosques: MosqueRecord[];
@@ -247,29 +248,21 @@ export const ComplexComparisons: React.FC<ComplexComparisonsProps> = ({
 
         {options.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={leftId}
-              onChange={(e) => setLeftId(e.target.value)}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-1.5 pr-3 pl-8 text-body-md"
-            >
-              {options.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+            <div className="min-w-[180px]">
+              <AppSelect
+                value={leftId}
+                onChange={setLeftId}
+                options={options.map((o) => ({ value: o.id, label: o.label }))}
+              />
+            </div>
             <span className="text-body-sm text-light-on-surface-variant font-label">مقابل</span>
-            <select
-              value={rightId}
-              onChange={(e) => setRightId(e.target.value)}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-1.5 pr-3 pl-8 text-body-md"
-            >
-              {options.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+            <div className="min-w-[180px]">
+              <AppSelect
+                value={rightId}
+                onChange={setRightId}
+                options={options.map((o) => ({ value: o.id, label: o.label }))}
+              />
+            </div>
           </div>
         )}
       </div>

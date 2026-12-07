@@ -11,6 +11,7 @@ import {
   UserProfile,
 } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { AppSelect } from './AppSelect';
 
 interface ComplexCommitteesProps {
   complexId: string;
@@ -382,21 +383,18 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
                 />
               </label>
 
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">مقر اللجنة (اختياري)</span>
-                <select
+                <AppSelect
                   value={formMosqueId}
-                  onChange={(e) => setFormMosqueId(e.target.value)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                >
-                  <option value="">مقر المجمع الرئيسي</option>
-                  {mosques.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={setFormMosqueId}
+                  options={[
+                    { value: '', label: 'مقر المجمع الرئيسي' },
+                    ...mosques.map((m) => ({ value: m.id, label: m.name })),
+                  ]}
+                  placeholder="مقر المجمع الرئيسي"
+                />
+              </div>
 
               <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">
@@ -477,23 +475,25 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
               </button>
             </div>
             <div className="flex flex-col gap-3">
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">
                   اختر من يغطي مكان النقص (منسق تعليمي، معلم، مشرف، إداري، أو طالب)
                 </span>
-                <select
+                <AppSelect
                   value={coverPersonId}
-                  onChange={(e) => setCoverPersonId(e.target.value)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                >
-                  <option value="">— اختر عضواً —</option>
-                  {eligibleCoverPeople.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({ROLE_TO_LABEL[p.role] || p.roleTitle})
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={setCoverPersonId}
+                  searchable
+                  placeholder="— اختر عضواً —"
+                  options={[
+                    { value: '', label: '— اختر عضواً —' },
+                    ...eligibleCoverPeople.map((p) => ({
+                      value: p.id,
+                      label: p.name,
+                      subLabel: ROLE_TO_LABEL[p.role] || p.roleTitle,
+                    })),
+                  ]}
+                />
+              </div>
             </div>
             <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
               <button
@@ -581,38 +581,31 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
 
                   {cStudents.length > 0 && (
                     <div className="flex flex-wrap items-end gap-2 p-3 rounded bg-light-surface-container-low border border-light-outline-variant">
-                      <label className="flex-1 min-w-[160px] flex flex-col gap-1">
+                      <div className="flex-1 min-w-[160px] flex flex-col gap-1">
                         <span className="font-label text-label-md">تعيين الطالب المختبر الآن</span>
-                        <select
-                          defaultValue={recitingStudent?.id || ''}
-                          onChange={(e) => handleUpdateLiveReciting(e.target.value, askerName)}
-                          className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-1.5 pr-3 pl-8 text-body-sm"
-                        >
-                          <option value="">— لا أحد —</option>
-                          {cStudents.map((st) => (
-                            <option key={st.id} value={st.id}>
-                              {st.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                        <AppSelect
+                          value={recitingStudent?.id || ''}
+                          onChange={(val) => handleUpdateLiveReciting(val, askerName)}
+                          options={[
+                            { value: '', label: '— لا أحد —' },
+                            ...cStudents.map((st) => ({ value: st.id, label: st.name })),
+                          ]}
+                          placeholder="— لا أحد —"
+                        />
+                      </div>
                       {members.length > 0 && (
-                        <label className="flex-1 min-w-[160px] flex flex-col gap-1">
+                        <div className="flex-1 min-w-[160px] flex flex-col gap-1">
                           <span className="font-label text-label-md">المختبِر السائل الآن</span>
-                          <select
-                            defaultValue={askerName}
-                            onChange={(e) =>
-                              handleUpdateLiveReciting(recitingStudent?.id || '', e.target.value)
+                          <AppSelect
+                            value={askerName}
+                            onChange={(val) =>
+                              handleUpdateLiveReciting(recitingStudent?.id || '', val)
                             }
-                            className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-1.5 pr-3 pl-8 text-body-sm"
-                          >
-                            {members.map((m) => (
-                              <option key={m.id} value={m.name}>
-                                {m.name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                            searchable={false}
+                            options={members.map((m) => ({ value: m.name, label: m.name }))}
+                            placeholder={askerName}
+                          />
+                        </div>
                       )}
                     </div>
                   )}
@@ -647,19 +640,16 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
                             </div>
                             {isTransferring && (
                               <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-light-outline-variant">
-                                <select
-                                  value={targetCommitteeId}
-                                  onChange={(e) => setTargetCommitteeId(e.target.value)}
-                                  className="flex-1 min-w-[160px] rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-1 pr-3 pl-8 text-body-sm"
-                                >
-                                  {committees
-                                    .filter((x) => x.id !== detailCommittee.id)
-                                    .map((x) => (
-                                      <option key={x.id} value={x.id}>
-                                        {x.name}
-                                      </option>
-                                    ))}
-                                </select>
+                                <div className="flex-1 min-w-[160px]">
+                                  <AppSelect
+                                    value={targetCommitteeId}
+                                    onChange={setTargetCommitteeId}
+                                    options={committees
+                                      .filter((x) => x.id !== detailCommittee.id)
+                                      .map((x) => ({ value: x.id, label: x.name }))}
+                                    placeholder="اختر اللجنة"
+                                  />
+                                </div>
                                 <button
                                   type="button"
                                   disabled={submitting || !targetCommitteeId}

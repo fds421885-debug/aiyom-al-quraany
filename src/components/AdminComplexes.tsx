@@ -11,6 +11,7 @@ import { ComplexRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
 import { SectionSkeleton } from './LoadingViews';
+import { AppSelect } from './AppSelect';
 
 interface AdminComplexesProps {
   createModalOpen: boolean;
@@ -314,18 +315,19 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
                     <span>إنشاء مدير مجمع</span>
                   </button>
                 </div>
-                <select
+                <AppSelect
                   value={selectedMgrId}
-                  onChange={(e) => setSelectedMgrId(e.target.value)}
-                  className="w-full rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2.5 pr-3 pl-8 text-body-md"
-                >
-                  <option value="">— بدون مدير محدد حاليًا —</option>
-                  {managers.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({m.nationalId})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSelectedMgrId}
+                  placeholder="— بدون مدير محدد حاليًا —"
+                  options={[
+                    { value: '', label: '— بدون مدير محدد حاليًا —' },
+                    ...managers.map((m) => ({
+                      value: m.id,
+                      label: m.name,
+                      subLabel: m.nationalId,
+                    })),
+                  ]}
+                />
               </div>
 
               {showInlineMgr && (
@@ -436,21 +438,22 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
                 className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
               />
             </label>
-            <label className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1">
               <span className="font-label text-label-md">مدير المجمع</span>
-              <select
+              <AppSelect
                 value={editMgrId}
-                onChange={(e) => setEditMgrId(e.target.value)}
-                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-              >
-                <option value="">— بدون مدير محدد —</option>
-                {managers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ({m.nationalId})
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={setEditMgrId}
+                placeholder="— بدون مدير محدد —"
+                options={[
+                  { value: '', label: '— بدون مدير محدد —' },
+                  ...managers.map((m) => ({
+                    value: m.id,
+                    label: m.name,
+                    subLabel: m.nationalId,
+                  })),
+                ]}
+              />
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"

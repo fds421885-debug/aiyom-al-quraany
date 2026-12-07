@@ -13,6 +13,7 @@ import {
   UserProfile,
 } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { AppSelect } from './AppSelect';
 
 interface ComplexHalaqatProps {
   complexId: string;
@@ -590,45 +591,43 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
                 />
               </label>
 
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">المسجد</span>
-                <select
+                <AppSelect
                   value={formMosqueId || mosques[0]?.id || ''}
-                  onChange={(e) => setFormMosqueId(e.target.value)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                >
-                  {mosques.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={setFormMosqueId}
+                  placeholder="— اختر المسجد —"
+                  options={mosques.map((m) => ({ value: m.id, label: m.name, subLabel: m.location }))}
+                />
+              </div>
 
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">
                   المعلم (متاح فقط — غير مرفق بحلقة أخرى)
                 </span>
-                <select
+                <AppSelect
                   value={formTeacherId}
-                  onChange={(e) => setFormTeacherId(e.target.value)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                >
-                  <option value="">— بدون معلم محدد —</option>
-                  {teachers.map((t) => {
-                    const takenByOther =
-                      Boolean(t.halqaId && t.halqaId !== editingHalqa?.id) ||
-                      halaqat.some((h) => h.teacherId === t.id && h.id !== editingHalqa?.id);
-                    const otherName = t.halqaId ? halqaById.get(t.halqaId)?.name : t.halqaName;
-                    return (
-                      <option key={t.id} value={t.id} disabled={takenByOther}>
-                        {t.name}{' '}
-                        {takenByOther ? `(ممنوع — مرفق بـ ${otherName || 'حلقة أخرى'})` : '(متاح)'}
-                      </option>
-                    );
-                  })}
-                </select>
-              </label>
+                  onChange={setFormTeacherId}
+                  placeholder="— بدون معلم محدد —"
+                  options={[
+                    { value: '', label: '— بدون معلم محدد —' },
+                    ...teachers.map((t) => {
+                      const takenByOther =
+                        Boolean(t.halqaId && t.halqaId !== editingHalqa?.id) ||
+                        halaqat.some((h) => h.teacherId === t.id && h.id !== editingHalqa?.id);
+                      const otherName = t.halqaId ? halqaById.get(t.halqaId)?.name : t.halqaName;
+                      return {
+                        value: t.id,
+                        label: t.name,
+                        subLabel: takenByOther
+                          ? `ممنوع — مرفق بـ ${otherName || 'حلقة أخرى'}`
+                          : 'متاح',
+                        disabled: takenByOther,
+                      };
+                    }),
+                  ]}
+                />
+              </div>
 
               <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">

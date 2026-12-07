@@ -6,6 +6,7 @@ import {
   UserProfile,
 } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { AppSelect } from './AppSelect';
 
 export type ReportKind = 'student' | 'halqa' | 'mosque' | 'all';
 
@@ -466,45 +467,36 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-[220px]">
           {reportKind === 'student' && students.length > 0 && (
-            <select
+            <AppSelect
               value={selectedStudentId}
-              onChange={(e) => setSelectedStudentId(e.target.value)}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-1.5 pr-3 pl-8 text-body-md"
-            >
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedStudentId}
+              searchable
+              options={students.map((s) => ({ value: s.id, label: s.name }))}
+              placeholder="اختر الطالب"
+            />
           )}
           {reportKind === 'halqa' && halaqat.length > 0 && (
-            <select
+            <AppSelect
               value={selectedHalqaId}
-              onChange={(e) => setSelectedHalqaId(e.target.value)}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-1.5 pr-3 pl-8 text-body-md"
-            >
-              {halaqat.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name} ({mosqueById.get(h.mosqueId)?.name || ''})
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedHalqaId}
+              searchable
+              options={halaqat.map((h) => ({
+                value: h.id,
+                label: h.name,
+                subLabel: mosqueById.get(h.mosqueId)?.name || '',
+              }))}
+              placeholder="اختر الحلقة"
+            />
           )}
           {reportKind === 'mosque' && mosques.length > 0 && (
-            <select
+            <AppSelect
               value={selectedMosqueId}
-              onChange={(e) => setSelectedMosqueId(e.target.value)}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-1.5 pr-3 pl-8 text-body-md"
-            >
-              {mosques.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedMosqueId}
+              options={mosques.map((m) => ({ value: m.id, label: m.name }))}
+              placeholder="اختر المسجد"
+            />
           )}
         </div>
       </div>
@@ -630,14 +622,17 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
                 <h2 className="font-headline text-headline-sm">
                   تقرير المسجد — {selectedMosque.name} (PDF / Excel)
                 </h2>
-                <select
-                  value={mosqueScope}
-                  onChange={(e) => setMosqueScope(e.target.value as 'halaqat' | 'students')}
-                  className="rounded-sm border border-light-outline-variant py-1.5 pr-3 pl-8 text-body-md"
-                >
-                  <option value="halaqat">عرض حلقات المسجد</option>
-                  <option value="students">عرض جميع طلاب المسجد</option>
-                </select>
+                <div className="min-w-[200px]">
+                  <AppSelect
+                    value={mosqueScope}
+                    onChange={(val) => setMosqueScope(val as 'halaqat' | 'students')}
+                    searchable={false}
+                    options={[
+                      { value: 'halaqat', label: 'عرض حلقات المسجد' },
+                      { value: 'students', label: 'عرض جميع طلاب المسجد' },
+                    ]}
+                  />
+                </div>
               </div>
               <div className="overflow-x-auto border border-light-outline-variant rounded">
                 {mosqueScope === 'halaqat' ? (
@@ -738,17 +733,20 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-headline text-headline-sm">التقرير الشامل لليوم القرآني</h2>
-              <select
-                value={allScope}
-                onChange={(e) =>
-                  setAllScope(e.target.value as 'mosques' | 'halaqat' | 'students')
-                }
-                className="rounded-sm border border-light-outline-variant py-1.5 pr-3 pl-8 text-body-md"
-              >
-                <option value="mosques">ملخص المساجد</option>
-                <option value="halaqat">ملخص الحلقات</option>
-                <option value="students">كشف الطلاب</option>
-              </select>
+              <div className="min-w-[190px]">
+                <AppSelect
+                  value={allScope}
+                  onChange={(val) =>
+                    setAllScope(val as 'mosques' | 'halaqat' | 'students')
+                  }
+                  searchable={false}
+                  options={[
+                    { value: 'mosques', label: 'ملخص المساجد' },
+                    { value: 'halaqat', label: 'ملخص الحلقات' },
+                    { value: 'students', label: 'كشف الطلاب' },
+                  ]}
+                />
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="p-4 rounded bg-light-surface-container-low">

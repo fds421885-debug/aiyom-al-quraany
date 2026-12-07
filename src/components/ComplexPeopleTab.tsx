@@ -24,6 +24,7 @@ import {
 } from '../utils/jsonHelpers';
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
+import { AppSelect } from './AppSelect';
 
 type PeopleSectionKind = 'supervisors' | 'teachers' | 'parents' | 'students';
 
@@ -450,20 +451,15 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
           </label>
 
           {kind === 'supervisors' && (
-            <label className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1">
               <span className="font-label text-label-md">الفئة</span>
-              <select
+              <AppSelect
                 value={supCategory}
-                onChange={(e) => setSupCategory(e.target.value as SupervisorCategory)}
-                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-              >
-                {SUPERVISOR_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={(val) => setSupCategory(val as SupervisorCategory)}
+                searchable={false}
+                options={SUPERVISOR_CATEGORIES.map((c) => ({ value: c, label: c }))}
+              />
+            </div>
           )}
 
           {(kind === 'teachers' || kind === 'students') && (
@@ -654,20 +650,15 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
               </label>
 
               {kind === 'supervisors' && (
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="font-label text-label-md">الفئة</span>
-                  <select
+                  <AppSelect
                     value={editCat}
-                    onChange={(e) => setEditCat(e.target.value as SupervisorCategory)}
-                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                  >
-                    {SUPERVISOR_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    onChange={(val) => setEditCat(val as SupervisorCategory)}
+                    searchable={false}
+                    options={SUPERVISOR_CATEGORIES.map((c) => ({ value: c, label: c }))}
+                  />
+                </div>
               )}
 
               {(kind === 'teachers' || kind === 'students') && (

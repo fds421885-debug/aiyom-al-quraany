@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { createMosque, deleteMosque, updateMosque } from '../services/platformService';
 import { HalqaRecord, MosqueRecord, MosqueType, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
 import { MosqueLocationPickerMap } from './GoogleMapsWidgets';
 
@@ -343,18 +344,19 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
                 </label>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="font-label text-label-md">التصنيف *</span>
-                  <select
+                  <AppSelect
                     value={mosqueType}
-                    onChange={(e) => setMosqueType(e.target.value as MosqueType | '')}
-                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                  >
-                    <option value="">— اختر نوع المسجد (رئيسي أم فرعي) —</option>
-                    <option value="مسجد رئيسي">المسجد الرئيسي</option>
-                    <option value="تابع للمسجد الرئيسي">مسجد تابع للمسجد الرئيسي (فرعي)</option>
-                  </select>
-                </label>
+                    onChange={(val) => setMosqueType(val as MosqueType | '')}
+                    placeholder="— اختر نوع المسجد (رئيسي أم فرعي) —"
+                    options={[
+                      { value: '', label: '— اختر نوع المسجد (رئيسي أم فرعي) —' },
+                      { value: 'مسجد رئيسي', label: 'المسجد الرئيسي' },
+                      { value: 'تابع للمسجد الرئيسي', label: 'مسجد تابع للمسجد الرئيسي (فرعي)' },
+                    ]}
+                  />
+                </div>
                 {mosqueType === 'تابع للمسجد الرئيسي' && (
                   <label className="flex flex-col gap-1">
                     <span className="font-label text-label-md">اسم التابع / الملاحظة (اختياري)</span>
@@ -452,18 +454,19 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
                 </label>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="font-label text-label-md">التصنيف *</span>
-                  <select
+                  <AppSelect
                     value={editType}
-                    onChange={(e) => setEditType(e.target.value as MosqueType | '')}
-                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-2 pr-3 pl-8 text-body-md"
-                  >
-                    <option value="">— اختر نوع المسجد (رئيسي أم فرعي) —</option>
-                    <option value="مسجد رئيسي">المسجد الرئيسي</option>
-                    <option value="تابع للمسجد الرئيسي">مسجد تابع للمسجد الرئيسي (فرعي)</option>
-                  </select>
-                </label>
+                    onChange={(val) => setEditType(val as MosqueType | '')}
+                    placeholder="— اختر نوع المسجد (رئيسي أم فرعي) —"
+                    options={[
+                      { value: '', label: '— اختر نوع المسجد (رئيسي أم فرعي) —' },
+                      { value: 'مسجد رئيسي', label: 'المسجد الرئيسي' },
+                      { value: 'تابع للمسجد الرئيسي', label: 'مسجد تابع للمسجد الرئيسي (فرعي)' },
+                    ]}
+                  />
+                </div>
                 {editType === 'تابع للمسجد الرئيسي' && (
                   <label className="flex flex-col gap-1">
                     <span className="font-label text-label-md">اسم التابع / الملاحظة</span>

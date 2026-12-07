@@ -8,6 +8,7 @@ import {
 import { MosqueRecord, SupervisorTaskRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
+import { AppSelect } from './AppSelect';
 
 interface AdminSupTasksProps {
   complexId: string;
@@ -153,25 +154,25 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
               />
             </label>
 
-            <label className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1">
               <span className="font-label text-label-md text-light-on-surface">الإداري المعني</span>
-              <select
+              <AppSelect
                 value={assignedToId}
-                onChange={(e) => setAssignedToId(e.target.value)}
-                className="h-10 px-3 rounded-sm border border-light-outline bg-light-surface-container-lowest text-body-md"
-              >
-                <option value="">مهمة عامة (متاحة لأي إداري)</option>
-                {adminStaffList.map((admin) => {
-                  const mName = admin.mosqueId ? mosqueById.get(admin.mosqueId) : '';
-                  return (
-                    <option key={admin.id} value={admin.id}>
-                      {admin.name}
-                      {mName ? ` (${mName})` : ''}
-                    </option>
-                  );
-                })}
-              </select>
-            </label>
+                onChange={setAssignedToId}
+                placeholder="مهمة عامة (متاحة لأي إداري)"
+                options={[
+                  { value: '', label: 'مهمة عامة (متاحة لأي إداري)' },
+                  ...adminStaffList.map((admin) => {
+                    const mName = admin.mosqueId ? mosqueById.get(admin.mosqueId) : '';
+                    return {
+                      value: admin.id,
+                      label: admin.name,
+                      subLabel: mName || undefined,
+                    };
+                  }),
+                ]}
+              />
+            </div>
 
             <label className="sm:col-span-2 flex flex-col gap-1">
               <span className="font-label text-label-md text-light-on-surface">تفاصيل المهمة</span>
@@ -253,23 +254,22 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
                         {task.status === 'pending' && (
                           <>
                             {!task.assignedToId && adminStaffList.length > 0 && (
-                              <select
-                                value={claimTargets[task.id] || ''}
-                                onChange={(e) =>
-                                  setClaimTargets((prev) => ({
-                                    ...prev,
-                                    [task.id]: e.target.value,
-                                  }))
-                                }
-                                className="h-8 px-2 rounded-sm border border-light-outline bg-light-surface-container-lowest text-body-sm"
-                              >
-                                <option value="">استلام مباشر (أو اختر إداري)</option>
-                                {adminStaffList.map((a) => (
-                                  <option key={a.id} value={a.id}>
-                                    {a.name}
-                                  </option>
-                                ))}
-                              </select>
+                              <div className="min-w-[210px]">
+                                <AppSelect
+                                  value={claimTargets[task.id] || ''}
+                                  onChange={(val) =>
+                                    setClaimTargets((prev) => ({
+                                      ...prev,
+                                      [task.id]: val,
+                                    }))
+                                  }
+                                  placeholder="استلام مباشر (أو اختر إداري)"
+                                  options={[
+                                    { value: '', label: 'استلام مباشر (أو اختر إداري)' },
+                                    ...adminStaffList.map((a) => ({ value: a.id, label: a.name })),
+                                  ]}
+                                />
+                              </div>
                             )}
                             <button
                               type="button"
