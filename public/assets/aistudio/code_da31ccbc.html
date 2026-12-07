@@ -1,0 +1,294 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>المشرف التعليمي — المساجد — منصة اليوم القرآني</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-teal': '#0F5C6E',
+        'brand-terracotta': '#C86442',
+        'success': '#136F4A',
+        'on-success': '#FFFFFF',
+        'success-container': '#D8F3E6',
+        'on-success-container': '#09432B',
+        'warning': '#945600',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFE8C8',
+        'on-warning-container': '#593200',
+        'info': '#0F5C6E',
+        'on-info': '#FFFFFF',
+        'info-container': '#DBF5FF',
+        'on-info-container': '#003642',
+        'light-primary': '#004352',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5C6E',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#9C4324',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FFDBD0',
+        'light-on-secondary-container': '#5D1800',
+        'light-tertiary': '#5C3305',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDCC1',
+        'light-on-tertiary-container': '#4C2700',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#690005',
+        'light-background': '#F8FAFA',
+        'light-on-background': '#191C1D',
+        'light-surface': '#F8FAFA',
+        'light-surface-dim': '#D8DADA',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F4F4',
+        'light-surface-container': '#ECEEEE',
+        'light-surface-container-high': '#E6E8E9',
+        'light-surface-container-highest': '#E1E3E3',
+        'light-on-surface': '#191C1D',
+        'light-surface-variant': '#DBE4E8',
+        'light-on-surface-variant': '#40484B',
+        'light-outline': '#70787C',
+        'light-outline-variant': '#BFC8CC',
+        'light-inverse-surface': '#2E3131',
+        'light-inverse-on-surface': '#EFF1F1',
+        'light-inverse-primary': '#90D0E5',
+        'dark-primary': '#90D0E5',
+        'dark-on-primary': '#003642',
+        'dark-primary-container': '#0F5C6E',
+        'dark-on-primary-container': '#DBF5FF',
+        'dark-secondary': '#FFB59D',
+        'dark-on-secondary': '#5D1800',
+        'dark-secondary-container': '#7D2C0F',
+        'dark-on-secondary-container': '#FFDBD0',
+        'dark-tertiary': '#FAB981',
+        'dark-on-tertiary': '#4C2700',
+        'dark-tertiary-container': '#78491B',
+        'dark-on-tertiary-container': '#FFDCC1',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111414',
+        'dark-on-background': '#E1E3E3',
+        'dark-surface': '#111414',
+        'dark-surface-dim': '#111414',
+        'dark-surface-bright': '#363A3A',
+        'dark-surface-container-lowest': '#0B0F0F',
+        'dark-surface-container-low': '#191C1D',
+        'dark-surface-container': '#1D2021',
+        'dark-surface-container-high': '#272B2B',
+        'dark-surface-container-highest': '#323536',
+        'dark-on-surface': '#E1E3E3',
+        'dark-surface-variant': '#40484B',
+        'dark-on-surface-variant': '#BFC8CC',
+        'dark-outline': '#899296',
+        'dark-outline-variant': '#40484B',
+        'dark-inverse-surface': '#E1E3E3',
+        'dark-inverse-on-surface': '#2E3131',
+        'dark-inverse-primary': '#206679',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Rubik"', 'sans-serif'],
+        'headline': ['"Rubik"', 'sans-serif'],
+        'title': ['"Rubik"', 'sans-serif'],
+        'body': ['"Rubik"', 'sans-serif'],
+        'label': ['"Rubik"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    @keyframes floatSlow { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(-24px, 18px, 0) scale(1.06); } }
+    @keyframes modalIn { from { opacity: 0; transform: scale(0.96) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+    .animate-float-slow { animation: floatSlow 14s ease-in-out infinite; }
+    .animate-modal-in { animation: modalIn 180ms ease-out; }
+    @media (prefers-reduced-motion: reduce) { .animate-float-slow, .animate-modal-in { animation: none; } }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] relative overflow-hidden flex flex-col lg:flex-row bg-light-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div aria-hidden="true" class="pointer-events-none fixed inset-0 overflow-hidden z-0">
+      <div class="animate-float-slow absolute -top-32 -right-24 w-[520px] h-[520px] rounded-full bg-info-container/65 opacity-60"></div>
+    </div>
+
+    <div id="mobile-backdrop" onclick="toggleMobileNav(false)" class="hidden fixed inset-0 z-30 bg-light-on-surface/40 lg:hidden"></div>
+    <aside id="app-sidebar" class="fixed lg:static inset-y-0 right-0 z-40 w-[260px] shrink-0 bg-light-surface-container-lowest/95 border-l border-light-outline-variant flex flex-col justify-between min-h-[1024px] translate-x-full lg:translate-x-0 transition-transform duration-surface-enter" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div>
+        <div class="h-16 px-4 border-b border-light-outline-variant flex items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2.5">
+            <svg width="34" height="34" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="shrink-0"><rect width="36" height="36" rx="8" fill="#0F5C6E"></rect><path d="M9 12.5C9 11.6716 9.67157 11 10.5 11H15.5C16.8807 11 18 12.1193 18 13.5V25C18 23.8954 17.1046 23 16 23H10.5C9.67157 23 9 22.3284 9 21.5V12.5Z" fill="#FFFFFF"></path><path d="M27 12.5C27 11.6716 26.3284 11 25.5 11H20.5C19.1193 11 18 12.1193 18 13.5V25C18 23.8954 18.8954 23 20 23H25.5C26.3284 23 27 22.3284 27 21.5V12.5Z" fill="#90D0E5"></path><rect x="16.5" y="7" width="3" height="3" rx="0.75" transform="rotate(45 18 8.5)" fill="#FC8D67"></rect></svg>
+            <div><span class="font-headline text-title-md text-light-on-surface block leading-tight">اليوم القرآني</span><span class="font-body text-body-sm text-light-primary block leading-tight">المشرف التعليمي</span></div>
+          </div>
+          <button type="button" onclick="toggleMobileNav(false)" class="lg:hidden p-1.5 text-light-on-surface-variant" aria-label="إغلاق"><span class="material-symbols-outlined text-[20px]">close</span></button>
+        </div>
+        <nav class="p-3 flex flex-col gap-1">
+          <a href="../edu-sup-dashboard/EduSupDashboard.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">dashboard</span><span>الرئيسية</span></a>
+          <a href="../edu-sup-committees/EduSupCommittees.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">groups</span><span>اللجان</span></a>
+          <a href="../edu-sup-approved-results/EduSupApprovedResults.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">workspace_premium</span><span>النتائج المعتمدة</span></a>
+          <a href="../edu-sup-criteria/EduSupCriteria.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">tune</span><span>معايير التقييم</span></a>
+          <a href="../edu-sup-members/EduSupMembers.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">analytics</span><span>أداء الأعضاء</span></a>
+          <a href="../edu-sup-teachers/EduSupTeachers.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">cast_for_education</span><span>المعلمون</span></a>
+          <a href="EduSupMosques.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"><span class="material-symbols-outlined text-[18px]">mosque</span><span>المساجد</span></a>
+          <a href="../edu-sup-live-ops/EduSupLiveOps.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">sensors</span><span>العمليات المباشرة</span></a>
+          <a href="../edu-sup-reports/EduSupReports.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">description</span><span>التقارير</span></a>
+        </nav>
+      </div>
+      <div class="p-3 border-t border-light-outline-variant"><a href="../login/Login.html" class="flex items-center gap-2.5 px-3 py-2 text-light-error font-label text-label-md"><span class="material-symbols-outlined text-[18px]">logout</span><span>تسجيل الخروج</span></a></div>
+    </aside>
+
+    <div class="flex-1 min-w-0 flex flex-col relative z-10">
+      <header class="h-16 bg-light-surface-container-lowest/95 border-b border-light-outline-variant px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+        <div class="flex items-center gap-3 min-w-0">
+          <button type="button" onclick="toggleMobileNav(true)" class="lg:hidden p-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low" aria-label="القائمة"><span class="material-symbols-outlined text-[20px]">menu</span></button>
+          <div class="min-w-0">
+            <h1 class="font-title text-title-md text-light-on-surface truncate">أداء المساجد والحلقات</h1>
+            <span class="text-body-sm text-light-on-surface-variant hidden sm:block">درجة كل مسجد وحلقاته، مع إمكانية النقر على الحلقة أو المعلم أو الطالب لعرض التفاصيل</span>
+          </div>
+        </div>
+      </header>
+
+      <main id="mosques-wrap" class="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto flex flex-col gap-5"></main>
+    </div>
+  </div>
+
+  <!-- Centered Animated Drill-down Modal -->
+  <div id="drill-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-light-on-surface/40 items-center justify-center p-4">
+    <div class="animate-modal-in bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-xl w-full p-6 flex flex-col gap-4 shadow-md max-h-[921px] overflow-y-auto" data-stitch-vh="max-h-[921px]===max-h-[90vh]">
+      <div class="flex items-center justify-between border-b border-light-outline-variant pb-3">
+        <div><h2 id="dm-title" class="font-headline text-headline-sm"></h2><span id="dm-sub" class="text-body-sm text-light-on-surface-variant"></span></div>
+        <button type="button" onclick="closeDrill()" class="p-1 text-light-on-surface-variant" aria-label="إغلاق"><span class="material-symbols-outlined text-[20px]">close</span></button>
+      </div>
+      <div id="dm-body" class="flex flex-col gap-3"></div>
+    </div>
+  </div>
+
+  <script>
+    var mosquesData = [
+      {
+        name: 'جامع أبي بكر الصديق', avg: '95.8%',
+        halaqat: [
+          { name: 'حلقة الإتقان', score: '96.4%', teacher: 'أ. فهد بن ناصر العتيبي', teacherPhone: '0559301822', students: [{ name: 'عبد الله بن سعد القحطاني', score: '99.5%', note: 'التجويد 10/10 • الحفظ 10/10 • ملاحظة: متقن.' }, { name: 'أنس بن محمد الزهراني', score: '98.0%', note: 'التجويد 9.5/10 • الحفظ 10/10' }] },
+          { name: 'حلقة الفجر', score: '94.0%', teacher: 'أ. صالح بن محمد الشهري', teacherPhone: '0504419283', students: [{ name: 'سلمان بن حمد الدوسري', score: '97.5%', note: 'أداء ثابت وممتاز.' }] }
+        ]
+      },
+      {
+        name: 'مسجد عثمان بن عفان', avg: '94.2%',
+        halaqat: [
+          { name: 'حلقة التميز', score: '95.2%', teacher: 'أ. خالد بن حمد الدوسري', teacherPhone: '0552348765', students: [{ name: 'معاذ بن علي الحربي', score: '98.8%', note: 'النجوم: 10/10' }] }
+        ]
+      }
+    ];
+    function toggleMobileNav(open) {
+      document.getElementById('app-sidebar').classList.toggle('translate-x-full', !open);
+      document.getElementById('mobile-backdrop').classList.toggle('hidden', !open);
+    }
+    document.getElementById('mosques-wrap').innerHTML = mosquesData.map(function(m, mi) {
+      return '<section class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-4">' +
+        '<div class="flex items-center justify-between border-b border-light-outline-variant pb-3">' +
+          '<h2 class="font-headline text-headline-sm text-light-on-surface">' + m.name + '</h2>' +
+          '<span class="px-3 py-1 rounded-full bg-success-container text-on-success-container font-mono font-semibold">' + m.avg + '</span>' +
+        '</div>' +
+        '<div class="grid grid-cols-1 md:grid-cols-2 gap-3">' +
+          m.halaqat.map(function(h, hi) {
+            return '<div class="p-4 rounded border border-light-outline-variant bg-light-surface-container-low flex flex-col gap-2.5">' +
+              '<div class="flex items-center justify-between"><button type="button" onclick="openHalqa(' + mi + ',' + hi + ')" class="font-headline text-title-md text-light-primary hover:underline">' + h.name + '</button><span class="font-mono font-semibold text-success">' + h.score + '</span></div>' +
+              '<button type="button" onclick="openTeacher(' + mi + ',' + hi + ')" class="text-right text-body-sm text-light-on-surface-variant hover:text-light-primary">المعلم: ' + h.teacher + '</button>' +
+              '<div class="flex flex-wrap gap-1.5 pt-1">' +
+                h.students.map(function(s, si) {
+                  return '<button type="button" onclick="openStudent(' + mi + ',' + hi + ',' + si + ')" class="px-2.5 py-1 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant text-body-sm hover:border-light-primary">' + s.name + ' (' + s.score + ')</button>';
+                }).join('') +
+              '</div>' +
+            '</div>';
+          }).join('') +
+        '</div>' +
+      '</section>';
+    }).join('');
+
+    function openHalqa(mi, hi) {
+      var h = mosquesData[mi].halaqat[hi];
+      document.getElementById('dm-title').textContent = h.name + ' — ' + mosquesData[mi].name;
+      document.getElementById('dm-sub').textContent = 'المتوسط: ' + h.score + ' • المعلم: ' + h.teacher;
+      document.getElementById('dm-body').innerHTML = h.students.map(function(s) {
+        return '<div class="p-3 rounded bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between"><strong>' + s.name + '</strong><span class="font-mono text-success font-semibold">' + s.score + '</span></div>';
+      }).join('');
+      showDrill();
+    }
+    function openTeacher(mi, hi) {
+      var h = mosquesData[mi].halaqat[hi];
+      document.getElementById('dm-title').textContent = h.teacher;
+      document.getElementById('dm-sub').textContent = mosquesData[mi].name + ' — ' + h.name;
+      document.getElementById('dm-body').innerHTML = '<div class="p-3 rounded bg-light-surface-container-low"><strong>رقم الجوال:</strong> <span class="font-mono" dir="ltr">' + h.teacherPhone + '</span></div><div class="p-3 rounded bg-info-container/40"><strong>متوسط طلاب الحلقة:</strong> ' + h.score + '</div>';
+      showDrill();
+    }
+    function openStudent(mi, hi, si) {
+      var h = mosquesData[mi].halaqat[hi];
+      var s = h.students[si];
+      document.getElementById('dm-title').textContent = s.name;
+      document.getElementById('dm-sub').textContent = mosquesData[mi].name + ' — ' + h.name + ' • الدرجة: ' + s.score;
+      document.getElementById('dm-body').innerHTML = '<div class="p-3 rounded bg-light-surface-container-low border border-light-outline-variant"><strong>تقييمات المعايير والملاحظات:</strong><p class="mt-1">' + s.note + '</p></div>';
+      showDrill();
+    }
+    function showDrill() { document.getElementById('drill-modal').classList.remove('hidden'); document.getElementById('drill-modal').classList.add('flex'); }
+    function closeDrill() { document.getElementById('drill-modal').classList.add('hidden'); document.getElementById('drill-modal').classList.remove('flex'); }
+  </script>
+
+
+</body></html>

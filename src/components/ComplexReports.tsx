@@ -7,6 +7,7 @@ import {
 } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
+import { StudentEvaluationDetails } from './StudentEvaluationDetails';
 
 export type ReportKind = 'student' | 'halqa' | 'mosque' | 'all';
 
@@ -156,6 +157,19 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
               ? selectedStudent.examQuestions.join(' ، ')
               : 'لا توجد أسئلة مسجلة',
           ],
+          ...(selectedStudent.examEvaluations && selectedStudent.examEvaluations.length > 0
+            ? selectedStudent.examEvaluations.map((ev, idx) => [
+                `تقييم س${idx + 1}: ${ev.questionLabel || ''}`,
+                `المقيم الأول (${ev.evaluator1Name || '—'}): ${
+                  ev.evaluator1Scores.map((sc) => `${sc.criterionName} ${sc.score}/${sc.maxValue}`).join('، ') || '—'
+                } | المقيم الثاني (${ev.evaluator2Name || '—'}): ${
+                  ev.evaluator2Scores.map((sc) => `${sc.criterionName} ${sc.score}/${sc.maxValue}`).join('، ') || '—'
+                }`,
+              ])
+            : []),
+          ...(selectedStudent.examOverallNote
+            ? [['الملاحظة الختامية', selectedStudent.examOverallNote]]
+            : []),
         ],
         filename: `تقرير-طالب-${selectedStudent.name}.xls`,
       };
@@ -550,6 +564,7 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
                     : 'لا توجد أسئلة مسجلة بعد'}
                 </div>
               </div>
+              <StudentEvaluationDetails student={selectedStudent} />
             </>
           ) : (
             <p className="text-light-on-surface-variant">لا يوجد طلاب مسجلون لاستخراج التقرير.</p>

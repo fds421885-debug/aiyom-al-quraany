@@ -43,6 +43,55 @@ export type BusStatus = 'وصل للمقر' | 'في الطريق' | 'توّه ي
 export type TaskStatus = 'pending' | 'doing' | 'done';
 export type IncidentType = 'bus_fill' | 'route_delay' | 'unclaimed_task' | 'field_issues';
 
+export type CriterionMode = 'numbers' | 'stars';
+
+export interface EvaluationCriterionRecord {
+  id: string;
+  complexId: string;
+  name: string;
+  mode: CriterionMode;
+  maxValue: number;
+  sortOrder: number;
+  createdAt: string;
+}
+
+export interface EvaluatorScoreEntry {
+  criterionId?: string;
+  criterionName: string;
+  mode?: CriterionMode;
+  score: number;
+  maxValue: number;
+}
+
+export interface QuestionEvaluation {
+  questionLabel: string;
+  evaluator1Id?: string;
+  evaluator1Name?: string;
+  evaluator1MosqueId?: string;
+  evaluator1Scores: EvaluatorScoreEntry[];
+  evaluator2Id?: string;
+  evaluator2Name?: string;
+  evaluator2MosqueId?: string;
+  evaluator2Scores: EvaluatorScoreEntry[];
+  note?: string;
+}
+
+export type StudentTransferStatus = 'transferring' | 'completed';
+
+export interface StudentTransferRecord {
+  id: string;
+  complexId: string;
+  studentId: string;
+  fromHalqaId?: string | null;
+  toHalqaId?: string | null;
+  adminStaffId?: string | null;
+  teacherId?: string | null;
+  taskId?: string | null;
+  status: StudentTransferStatus;
+  requestedAt: string;
+  completedAt?: string | null;
+}
+
 export interface UserProfile {
   id: string;
   nationalId: string;
@@ -65,8 +114,11 @@ export interface UserProfile {
   recitationStatus: RecitationStatus;
   hasTested: boolean;
   examScore?: number | null;
+  outsideExamScore?: number | null;
   examQuestions: string[];
   examMistakes: string[];
+  examEvaluations: QuestionEvaluation[];
+  examOverallNote?: string;
   directToken?: string;
   isOnline: boolean;
   lastSeenAt?: string;
@@ -123,6 +175,8 @@ export interface QuranCommitteeRecord {
   leadTeacherId?: string | null;
   currentlyRecitingStudentId?: string | null;
   currentAskerName?: string;
+  currentQuestion?: string;
+  currentLiveNotes?: string;
   status: CommitteeStatus;
   createdAt: string;
 }
@@ -226,6 +280,17 @@ export type AdminSupTab =
   | 'attendance'
   | 'incidents'
   | 'tasks'
+  | 'reports';
+
+export type EduSupTab =
+  | 'home'
+  | 'committees'
+  | 'approved_results'
+  | 'criteria'
+  | 'members_perf'
+  | 'teachers'
+  | 'mosques'
+  | 'live_ops'
   | 'reports';
 
 export type MosqueDetailTab =

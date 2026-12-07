@@ -193,6 +193,37 @@
   }
 }
 
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes backdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dropdownIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .animate-shimmer {
   animation: shimmerFade 1.8s ease-in-out infinite;
 }
@@ -205,11 +236,26 @@
   animation: floatSlowReverse 18s ease-in-out infinite;
 }
 
+.animate-modal-in {
+  animation: modalIn 190ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.animate-backdrop-in {
+  animation: backdropIn 160ms ease-out;
+}
+
+.animate-dropdown-in {
+  animation: dropdownIn 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-float-slow,
   .animate-float-slow-reverse,
   .animate-spin-smooth,
-  .animate-shimmer {
+  .animate-shimmer,
+  .animate-modal-in,
+  .animate-backdrop-in,
+  .animate-dropdown-in {
     animation: none;
   }
 }

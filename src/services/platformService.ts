@@ -5,16 +5,22 @@ import {
   BusStatus,
   CommitteeStatus,
   ComplexRecord,
+  CriterionMode,
+  EvaluationCriterionRecord,
+  EvaluatorScoreEntry,
   HalqaDeleteDisposition,
   HalqaRecord,
   IncidentType,
   LivePlatformStats,
   MosqueRecord,
   MosqueType,
+  QuestionEvaluation,
   QuranCommitteeRecord,
   QuranDayScheduleRecord,
   RecitationStatus,
   ROLE_TO_LABEL,
+  StudentTransferRecord,
+  StudentTransferStatus,
   SUPERVISOR_CATEGORY_TO_ROLE,
   SupervisorCategory,
   SupervisorTaskRecord,
@@ -75,8 +81,11 @@ interface DbUserRow {
   recitation_status: RecitationStatus | null;
   has_tested: boolean | null;
   exam_score: number | string | null;
+  outside_exam_score?: number | string | null;
   exam_questions: unknown;
   exam_mistakes?: unknown;
+  exam_evaluations?: unknown;
+  exam_overall_note?: string | null;
   direct_token: string | null;
   is_online: boolean | null;
   last_seen_at: string | null;
@@ -124,8 +133,34 @@ interface DbCommitteeRow {
   lead_teacher_id: string | null;
   currently_reciting_student_id: string | null;
   current_asker_name?: string | null;
+  current_question?: string | null;
+  current_live_notes?: string | null;
   status: CommitteeStatus;
   created_at: string;
+}
+
+interface DbCriterionRow {
+  id: string;
+  complex_id: string;
+  name: string;
+  mode: CriterionMode;
+  max_value: number;
+  sort_order: number | null;
+  created_at: string;
+}
+
+interface DbTransferRow {
+  id: string;
+  complex_id: string;
+  student_id: string;
+  from_halqa_id: string | null;
+  to_halqa_id: string | null;
+  teacher_id: string | null;
+  admin_staff_id: string | null;
+  task_id: string | null;
+  status: StudentTransferStatus;
+  requested_at: string;
+  completed_at: string | null;
 }
 
 interface DbScheduleRow {
@@ -272,6 +307,79 @@ function parseNumericScore(raw: number | string | null | undefined): number | nu
   return Number.isFinite(num) ? num : null;
 }
 
+function parseEvaluatorEntries(raw: unknown): EvaluatorScoreEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    .map((item) => ({
+      criterionId: typeof item.criterionId === 'string' ? item.criterionId : undefined,
+      criterionName: typeof item.criterionName === 'string' ? item.criterionName : 'معيار تقييم',
+      mode: item.mode === 'stars' ? ('stars' as CriterionMode) : ('numbers' as CriterionMode),
+      score: typeof item.score === 'number' ? item.score : Number(item.score) || 0,
+      maxValue: typeof item.maxValue === 'number' ? item.maxValue : Number(item.maxValue) || 10,
+    }));
+}
+
+function parseExamEvaluations(raw: unknown): QuestionEvaluation[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    .map((item, idx) => ({
+      questionLabel:
+        typeof item.questionLabel === 'string' && item.questionLabel.trim()
+          ? item.questionLabel
+          : typeof item.questionText === 'string' && item.questionText.trim()
+          ? item.questionText
+          : `السؤال ${idx + 1}`,
+      evaluator1Id: typeof item.evaluator1Id === 'string' ? item.evaluator1Id : undefined,
+      evaluator1Name:
+        typeof item.evaluator1Name === 'string' ? item.evaluator1Name : undefined,
+      evaluator1MosqueId:
+        typeof item.evaluator1MosqueId === 'string' ? item.evaluator1MosqueId : undefined,
+      evaluator1Scores: parseEvaluatorEntries(item.evaluator1Scores),
+      evaluator2Id: typeof item.evaluator2Id === 'string' ? item.evaluator2Id : undefined,
+      evaluator2Name:
+        typeof item.evaluator2Name === 'string' ? item.evaluator2Name : undefined,
+      evaluator2MosqueId:
+        typeof item.evaluator2MosqueId === 'string' ? item.evaluator2MosqueId : undefined,
+      evaluator2Scores: parseEvaluatorEntries(item.evaluator2Scores),
+      note:
+        typeof item.note === 'string'
+          ? item.note
+          : typeof item.evaluator1Note === 'string'
+          ? item.evaluator1Note
+          : undefined,
+    }));
+}
+
+function mapDbCriterion(c: DbCriterionRow): EvaluationCriterionRecord {
+  return {
+    id: c.id,
+    complexId: c.complex_id,
+    name: c.name,
+    mode: c.mode === 'stars' ? 'stars' : 'numbers',
+    maxValue: Number(c.max_value) || 5,
+    sortOrder: Number(c.sort_order) || 0,
+    createdAt: c.created_at,
+  };
+}
+
+function mapDbTransfer(t: DbTransferRow): StudentTransferRecord {
+  return {
+    id: t.id,
+    complexId: t.complex_id,
+    studentId: t.student_id,
+    fromHalqaId: t.from_halqa_id,
+    toHalqaId: t.to_halqa_id,
+    teacherId: t.teacher_id,
+    adminStaffId: t.admin_staff_id,
+    taskId: t.task_id,
+    status: t.status === 'completed' ? 'completed' : 'transferring',
+    requestedAt: t.requested_at,
+    completedAt: t.completed_at,
+  };
+}
+
 function mapDbUser(row: DbUserRow): UserProfile {
   return {
     id: row.id,
@@ -301,8 +409,11 @@ function mapDbUser(row: DbUserRow): UserProfile {
         : 'لم يبدأ',
     hasTested: Boolean(row.has_tested),
     examScore: parseNumericScore(row.exam_score),
+    outsideExamScore: parseNumericScore(row.outside_exam_score),
     examQuestions: parseQuestions(row.exam_questions),
     examMistakes: parseStringArray(row.exam_mistakes),
+    examEvaluations: parseExamEvaluations(row.exam_evaluations),
+    examOverallNote: row.exam_overall_note ?? undefined,
     directToken: row.direct_token ?? undefined,
     isOnline: isRowOnline(row),
     lastSeenAt: row.last_seen_at ?? undefined,
@@ -1154,6 +1265,8 @@ export interface ComplexWorkspaceSnapshot {
   buses: TransportBusRecord[];
   tasks: SupervisorTaskRecord[];
   incidents: AdminIncidentRecord[];
+  criteria: EvaluationCriterionRecord[];
+  transfers: StudentTransferRecord[];
 }
 
 export async function resolveManagerComplex(user: UserProfile): Promise<ServiceResult<ComplexRecord | null>> {
@@ -1228,6 +1341,8 @@ export async function fetchComplexWorkspaceSnapshot(
     busesRes,
     tasksRes,
     incidentsRes,
+    criteriaRes,
+    transfersRes,
   ] = await Promise.all([
     supabase.from('complexes').select('*').eq('id', complexId).maybeSingle<DbComplexRow>(),
     supabase.from('mosques').select('*').eq('complex_id', complexId).order('created_at', { ascending: true }),
@@ -1263,6 +1378,16 @@ export async function fetchComplexWorkspaceSnapshot(
       .select('*')
       .eq('complex_id', complexId)
       .order('created_at', { ascending: false }),
+    supabase
+      .from('evaluation_criteria')
+      .select('*')
+      .eq('complex_id', complexId)
+      .order('created_at', { ascending: true }),
+    supabase
+      .from('student_transfers')
+      .select('*')
+      .eq('complex_id', complexId)
+      .order('requested_at', { ascending: false }),
   ]);
 
   const coreSchemaErr =
@@ -1281,7 +1406,9 @@ export async function fetchComplexWorkspaceSnapshot(
     isSchemaError(scheduleRes.error) ||
     isSchemaError(busesRes.error) ||
     isSchemaError(tasksRes.error) ||
-    isSchemaError(incidentsRes.error);
+    isSchemaError(incidentsRes.error) ||
+    isSchemaError(criteriaRes.error) ||
+    isSchemaError(transfersRes.error);
 
   const firstFatal = [complexRes.error, mosquesRes.error, halaqatRes.error, committeesRes.error, usersRes.error].find(
     Boolean
@@ -1311,6 +1438,8 @@ export async function fetchComplexWorkspaceSnapshot(
     leadTeacherId: c.lead_teacher_id,
     currentlyRecitingStudentId: c.currently_reciting_student_id,
     currentAskerName: c.current_asker_name || undefined,
+    currentQuestion: c.current_question || undefined,
+    currentLiveNotes: c.current_live_notes || undefined,
     status: c.status,
     createdAt: c.created_at,
   }));
@@ -1342,6 +1471,14 @@ export async function fetchComplexWorkspaceSnapshot(
     ? ((incidentsRes.data || []) as DbIncidentRow[]).map(mapDbIncident)
     : [];
 
+  const criteria: EvaluationCriterionRecord[] = !criteriaRes.error
+    ? ((criteriaRes.data || []) as DbCriterionRow[]).map(mapDbCriterion)
+    : [];
+
+  const transfers: StudentTransferRecord[] = !transfersRes.error
+    ? ((transfersRes.data || []) as DbTransferRow[]).map(mapDbTransfer)
+    : [];
+
   return {
     schemaMissing: optionalSchemaMissing,
     data: {
@@ -1368,6 +1505,8 @@ export async function fetchComplexWorkspaceSnapshot(
       buses,
       tasks,
       incidents,
+      criteria,
+      transfers,
     },
   };
 }
@@ -1603,6 +1742,8 @@ export async function createQuranCommittee(input: {
   memberIds?: string[];
   leadTeacherId?: string | null;
   currentAskerName?: string;
+  currentQuestion?: string;
+  currentLiveNotes?: string;
   status?: CommitteeStatus;
 }): Promise<ServiceResult<QuranCommitteeRecord>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
@@ -1619,6 +1760,8 @@ export async function createQuranCommittee(input: {
       member_ids: input.memberIds || [],
       lead_teacher_id: input.leadTeacherId || null,
       current_asker_name: input.currentAskerName?.trim() || '',
+      current_question: input.currentQuestion?.trim() || '',
+      current_live_notes: input.currentLiveNotes?.trim() || '',
       status: input.status || 'نشطة',
     })
     .select('*')
@@ -1651,6 +1794,8 @@ export async function createQuranCommittee(input: {
       leadTeacherId: data.lead_teacher_id,
       currentlyRecitingStudentId: data.currently_reciting_student_id,
       currentAskerName: data.current_asker_name || undefined,
+      currentQuestion: data.current_question || undefined,
+      currentLiveNotes: data.current_live_notes || undefined,
       status: data.status,
       createdAt: data.created_at,
     },
@@ -1667,6 +1812,8 @@ export async function updateQuranCommittee(
     leadTeacherId?: string | null;
     currentlyRecitingStudentId?: string | null;
     currentAskerName?: string;
+    currentQuestion?: string;
+    currentLiveNotes?: string;
     status?: CommitteeStatus;
   }
 ): Promise<ServiceResult> {
@@ -1686,6 +1833,10 @@ export async function updateQuranCommittee(
     patch.currently_reciting_student_id = input.currentlyRecitingStudentId || null;
   if (input.currentAskerName !== undefined)
     patch.current_asker_name = input.currentAskerName.trim();
+  if (input.currentQuestion !== undefined)
+    patch.current_question = input.currentQuestion.trim();
+  if (input.currentLiveNotes !== undefined)
+    patch.current_live_notes = input.currentLiveNotes.trim();
   if (input.status !== undefined) patch.status = input.status;
 
   const { error } = await supabase
@@ -1983,6 +2134,42 @@ export async function updateSupervisorTask(
       schemaMissing: isSchemaError(error),
     };
   }
+
+  if (input.status === 'done') {
+    const { data: linkedTransfers } = await supabase
+      .from('student_transfers')
+      .select('*')
+      .eq('task_id', taskId)
+      .eq('status', 'transferring');
+
+    if (linkedTransfers && linkedTransfers.length > 0) {
+      await supabase
+        .from('student_transfers')
+        .update({ status: 'completed', completed_at: nowIso })
+        .eq('task_id', taskId);
+
+      for (const tr of linkedTransfers as DbTransferRow[]) {
+        if (tr.to_halqa_id) {
+          const { data: targetHalqa } = await supabase
+            .from('halaqat')
+            .select('id, mosque_id, name')
+            .eq('id', tr.to_halqa_id)
+            .maybeSingle<{ id: string; mosque_id: string; name: string }>();
+          if (targetHalqa) {
+            await supabase
+              .from('platform_users')
+              .update({
+                halqa_id: targetHalqa.id,
+                mosque_id: targetHalqa.mosque_id,
+                halqa_name: targetHalqa.name,
+              })
+              .eq('id', tr.student_id);
+          }
+        }
+      }
+    }
+  }
+
   return { data: mapDbTask(data) };
 }
 
@@ -2229,3 +2416,245 @@ export async function syncTeacherHalqaLink(
 
   return {};
 }
+
+export async function createEvaluationCriterion(input: {
+  complexId: string;
+  name: string;
+  mode: CriterionMode;
+  maxValue: number;
+}): Promise<ServiceResult<EvaluationCriterionRecord>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const cleanName = input.name.trim();
+  if (!cleanName) return { error: 'يرجى إدخال اسم المعيار.' };
+
+  const safeMax = Math.max(1, Math.min(20, Math.round(input.maxValue || 5)));
+
+  const { data, error } = await supabase
+    .from('evaluation_criteria')
+    .insert({
+      complex_id: input.complexId,
+      name: cleanName,
+      mode: input.mode === 'stars' ? 'stars' : 'numbers',
+      max_value: safeMax,
+    })
+    .select('*')
+    .single<DbCriterionRow>();
+
+  if (error || !data) {
+    return {
+      error: formatDbError(error, 'تعذر إضافة معيار التقييم.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+  return { data: mapDbCriterion(data) };
+}
+
+export async function updateEvaluationCriterion(
+  criterionId: string,
+  input: {
+    name: string;
+    mode: CriterionMode;
+    maxValue: number;
+  }
+): Promise<ServiceResult<EvaluationCriterionRecord>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const cleanName = input.name.trim();
+  if (!cleanName) return { error: 'يرجى إدخال اسم المعيار.' };
+
+  const safeMax = Math.max(1, Math.min(20, Math.round(input.maxValue || 5)));
+
+  const { data, error } = await supabase
+    .from('evaluation_criteria')
+    .update({
+      name: cleanName,
+      mode: input.mode === 'stars' ? 'stars' : 'numbers',
+      max_value: safeMax,
+    })
+    .eq('id', criterionId)
+    .select('*')
+    .single<DbCriterionRow>();
+
+  if (error || !data) {
+    return {
+      error: formatDbError(error, 'تعذر تعديل معيار التقييم.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+  return { data: mapDbCriterion(data) };
+}
+
+export async function deleteEvaluationCriterion(criterionId: string): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const { error } = await supabase.from('evaluation_criteria').delete().eq('id', criterionId);
+  if (error) {
+    return {
+      error: formatDbError(error, 'تعذر حذف معيار التقييم.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+  return {};
+}
+
+export async function updateStudentApprovedScore(
+  studentId: string,
+  score: number,
+  overallNote?: string
+): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  if (!Number.isFinite(score) || score < 0 || score > 100) {
+    return { error: 'يرجى إدخال درجة صحيحة بين 0 و 100.' };
+  }
+
+  const patch: Record<string, unknown> = {
+    exam_score: Math.round(score * 10) / 10,
+    has_tested: true,
+  };
+  if (overallNote !== undefined) {
+    patch.exam_overall_note = overallNote.trim();
+  }
+
+  const { error } = await supabase
+    .from('platform_users')
+    .update(patch)
+    .eq('id', studentId);
+
+  if (error) {
+    return {
+      error: formatDbError(error, 'تعذر تحديث درجة الطالب المعتمدة.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+  return {};
+}
+
+export async function initiateStudentHalqaTransfer(input: {
+  complexId: string;
+  studentId: string;
+  studentName: string;
+  fromHalqaId?: string | null;
+  fromHalqaName?: string;
+  toHalqaId?: string | null;
+  toHalqaName?: string;
+  teacherId?: string | null;
+  adminStaffId?: string | null;
+  createdById?: string | null;
+}): Promise<ServiceResult<StudentTransferRecord>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  let resolvedAdminId = input.adminStaffId || null;
+  if (!resolvedAdminId) {
+    const { data: admins } = await supabase
+      .from('platform_users')
+      .select('id')
+      .eq('complex_id', input.complexId)
+      .in('role', ['admin_staff', 'admin_supervisor'])
+      .eq('is_active', true)
+      .limit(1);
+    resolvedAdminId = admins && admins[0] ? admins[0].id : null;
+  }
+
+  const targetLabel = input.toHalqaName || 'حلقة / لجنة أخرى';
+  const sourceLabel = input.fromHalqaName || 'الحلقة الحالية';
+
+  let createdTaskId: string | null = null;
+  const { data: taskRow } = await supabase
+    .from('supervisor_tasks')
+    .insert({
+      complex_id: input.complexId,
+      title: `نقل الطالب: ${input.studentName}`,
+      description: `نقل مباشر من «${sourceLabel}» إلى «${targetLabel}» خلال اليوم القرآني.`,
+      assigned_to_id: resolvedAdminId,
+      status: resolvedAdminId ? 'doing' : 'pending',
+      created_by_id: input.createdById || null,
+      claimed_at: resolvedAdminId ? new Date().toISOString() : null,
+    })
+    .select('id')
+    .maybeSingle<{ id: string }>();
+
+  createdTaskId = taskRow?.id || null;
+
+  const { data, error } = await supabase
+    .from('student_transfers')
+    .insert({
+      complex_id: input.complexId,
+      student_id: input.studentId,
+      from_halqa_id: input.fromHalqaId || null,
+      to_halqa_id: input.toHalqaId || null,
+      teacher_id: input.teacherId || null,
+      admin_staff_id: resolvedAdminId,
+      task_id: createdTaskId,
+      status: 'transferring',
+      requested_at: new Date().toISOString(),
+    })
+    .select('*')
+    .single<DbTransferRow>();
+
+  if (error || !data) {
+    return {
+      error: formatDbError(error, 'تعذر بدء عملية نقل الطالب.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+
+  return { data: mapDbTransfer(data) };
+}
+
+export async function completeStudentHalqaTransfer(
+  transferId: string
+): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const nowIso = new Date().toISOString();
+  const { data: tr, error: fetchErr } = await supabase
+    .from('student_transfers')
+    .select('*')
+    .eq('id', transferId)
+    .maybeSingle<DbTransferRow>();
+
+  if (fetchErr || !tr) {
+    return {
+      error: formatDbError(fetchErr, 'تعذر العثور على سجل النقل.'),
+      schemaMissing: isSchemaError(fetchErr),
+    };
+  }
+
+  const { error } = await supabase
+    .from('student_transfers')
+    .update({ status: 'completed', completed_at: nowIso })
+    .eq('id', transferId);
+
+  if (error) {
+    return {
+      error: formatDbError(error, 'تعذر تأكيد إتمام النقل.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+
+  if (tr.task_id) {
+    await supabase
+      .from('supervisor_tasks')
+      .update({ status: 'done', completed_at: nowIso })
+      .eq('id', tr.task_id);
+  }
+
+  if (tr.to_halqa_id) {
+    const { data: targetHalqa } = await supabase
+      .from('halaqat')
+      .select('id, mosque_id, name')
+      .eq('id', tr.to_halqa_id)
+      .maybeSingle<{ id: string; mosque_id: string; name: string }>();
+    if (targetHalqa) {
+      await supabase
+        .from('platform_users')
+        .update({
+          halqa_id: targetHalqa.id,
+          mosque_id: targetHalqa.mosque_id,
+          halqa_name: targetHalqa.name,
+        })
+        .eq('id', tr.student_id);
+    }
+  }
+
+  return {};
+}
+

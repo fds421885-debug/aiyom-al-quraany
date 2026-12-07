@@ -1,4 +1,5 @@
 import React from 'react';
+import { ModalShell } from './ModalShell';
 
 interface ConfirmModalProps {
   open: boolean;
@@ -19,22 +20,21 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   onCancel,
   onConfirm,
 }) => {
-  if (!open) return null;
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
+    <ModalShell
+      open={open}
+      onClose={isBusy ? undefined : onCancel}
+      maxWidthClass="max-w-md"
+      zIndexClass="z-[70]"
     >
-      <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-6 flex flex-col gap-4 shadow-md">
+      <div className="p-6 flex flex-col gap-4">
         <div className="flex items-center gap-3">
           <span className="w-10 h-10 rounded-full bg-light-error/10 text-light-error flex items-center justify-center shrink-0">
             <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
               warning
             </span>
           </span>
-          <div>
+          <div className="min-w-0">
             <h2 className="font-headline text-title-md text-light-on-surface">{title}</h2>
             <p className="text-body-sm text-light-on-surface-variant mt-0.5">{description}</p>
           </div>
@@ -58,6 +58,6 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

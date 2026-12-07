@@ -75,10 +75,13 @@ export const AppSelect: React.FC<AppSelectProps> = ({
       ? Math.max(8, rect.top - Math.min(estimatedHeight, maxHeight) - 4)
       : rect.bottom + 4;
 
+    const width = Math.min(Math.max(rect.width, 190), window.innerWidth - 16);
+    const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+
     setPanelPos({
       top,
-      left: Math.max(8, Math.min(rect.left, window.innerWidth - Math.max(rect.width, 200) - 8)),
-      width: Math.max(rect.width, 190),
+      left,
+      width,
       maxHeight,
     });
   };
@@ -169,7 +172,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
               maxHeight: panelPos.maxHeight,
               zIndex: 90,
             }}
-            className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-xl flex flex-col overflow-hidden"
+            className="animate-dropdown-in bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-xl flex flex-col overflow-hidden"
           >
             {showSearch && (
               <div className="p-2 border-b border-light-outline-variant bg-light-surface-container-low shrink-0">

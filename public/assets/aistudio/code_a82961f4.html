@@ -1,0 +1,352 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>المشرف التعليمي — العمليات المباشرة — منصة اليوم القرآني</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-teal': '#0F5C6E',
+        'brand-terracotta': '#C86442',
+        'success': '#136F4A',
+        'on-success': '#FFFFFF',
+        'success-container': '#D8F3E6',
+        'on-success-container': '#09432B',
+        'warning': '#945600',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFE8C8',
+        'on-warning-container': '#593200',
+        'info': '#0F5C6E',
+        'on-info': '#FFFFFF',
+        'info-container': '#DBF5FF',
+        'on-info-container': '#003642',
+        'light-primary': '#004352',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5C6E',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#9C4324',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FFDBD0',
+        'light-on-secondary-container': '#5D1800',
+        'light-tertiary': '#5C3305',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDCC1',
+        'light-on-tertiary-container': '#4C2700',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#690005',
+        'light-background': '#F8FAFA',
+        'light-on-background': '#191C1D',
+        'light-surface': '#F8FAFA',
+        'light-surface-dim': '#D8DADA',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F4F4',
+        'light-surface-container': '#ECEEEE',
+        'light-surface-container-high': '#E6E8E9',
+        'light-surface-container-highest': '#E1E3E3',
+        'light-on-surface': '#191C1D',
+        'light-surface-variant': '#DBE4E8',
+        'light-on-surface-variant': '#40484B',
+        'light-outline': '#70787C',
+        'light-outline-variant': '#BFC8CC',
+        'light-inverse-surface': '#2E3131',
+        'light-inverse-on-surface': '#EFF1F1',
+        'light-inverse-primary': '#90D0E5',
+        'dark-primary': '#90D0E5',
+        'dark-on-primary': '#003642',
+        'dark-primary-container': '#0F5C6E',
+        'dark-on-primary-container': '#DBF5FF',
+        'dark-secondary': '#FFB59D',
+        'dark-on-secondary': '#5D1800',
+        'dark-secondary-container': '#7D2C0F',
+        'dark-on-secondary-container': '#FFDBD0',
+        'dark-tertiary': '#FAB981',
+        'dark-on-tertiary': '#4C2700',
+        'dark-tertiary-container': '#78491B',
+        'dark-on-tertiary-container': '#FFDCC1',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111414',
+        'dark-on-background': '#E1E3E3',
+        'dark-surface': '#111414',
+        'dark-surface-dim': '#111414',
+        'dark-surface-bright': '#363A3A',
+        'dark-surface-container-lowest': '#0B0F0F',
+        'dark-surface-container-low': '#191C1D',
+        'dark-surface-container': '#1D2021',
+        'dark-surface-container-high': '#272B2B',
+        'dark-surface-container-highest': '#323536',
+        'dark-on-surface': '#E1E3E3',
+        'dark-surface-variant': '#40484B',
+        'dark-on-surface-variant': '#BFC8CC',
+        'dark-outline': '#899296',
+        'dark-outline-variant': '#40484B',
+        'dark-inverse-surface': '#E1E3E3',
+        'dark-inverse-on-surface': '#2E3131',
+        'dark-inverse-primary': '#206679',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Rubik"', 'sans-serif'],
+        'headline': ['"Rubik"', 'sans-serif'],
+        'title': ['"Rubik"', 'sans-serif'],
+        'body': ['"Rubik"', 'sans-serif'],
+        'label': ['"Rubik"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    @keyframes floatSlow { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(-24px, 18px, 0) scale(1.06); } }
+    @keyframes modalIn { from { opacity: 0; transform: scale(0.96) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+    .animate-float-slow { animation: floatSlow 14s ease-in-out infinite; }
+    .animate-modal-in { animation: modalIn 180ms ease-out; }
+    @media (prefers-reduced-motion: reduce) { .animate-float-slow, .animate-modal-in { animation: none; } }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] relative overflow-hidden flex flex-col lg:flex-row bg-light-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div aria-hidden="true" class="pointer-events-none fixed inset-0 overflow-hidden z-0">
+      <div class="animate-float-slow absolute -top-32 -right-24 w-[520px] h-[520px] rounded-full bg-info-container/65 opacity-60"></div>
+    </div>
+
+    <div id="mobile-backdrop" onclick="toggleMobileNav(false)" class="hidden fixed inset-0 z-30 bg-light-on-surface/40 lg:hidden"></div>
+    <aside id="app-sidebar" class="fixed lg:static inset-y-0 right-0 z-40 w-[260px] shrink-0 bg-light-surface-container-lowest/95 border-l border-light-outline-variant flex flex-col justify-between min-h-[1024px] translate-x-full lg:translate-x-0 transition-transform duration-surface-enter" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div>
+        <div class="h-16 px-4 border-b border-light-outline-variant flex items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2.5">
+            <svg width="34" height="34" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="shrink-0"><rect width="36" height="36" rx="8" fill="#0F5C6E"></rect><path d="M9 12.5C9 11.6716 9.67157 11 10.5 11H15.5C16.8807 11 18 12.1193 18 13.5V25C18 23.8954 17.1046 23 16 23H10.5C9.67157 23 9 22.3284 9 21.5V12.5Z" fill="#FFFFFF"></path><path d="M27 12.5C27 11.6716 26.3284 11 25.5 11H20.5C19.1193 11 18 12.1193 18 13.5V25C18 23.8954 18.8954 23 20 23H25.5C26.3284 23 27 22.3284 27 21.5V12.5Z" fill="#90D0E5"></path><rect x="16.5" y="7" width="3" height="3" rx="0.75" transform="rotate(45 18 8.5)" fill="#FC8D67"></rect></svg>
+            <div><span class="font-headline text-title-md text-light-on-surface block leading-tight">اليوم القرآني</span><span class="font-body text-body-sm text-light-primary block leading-tight">المشرف التعليمي</span></div>
+          </div>
+          <button type="button" onclick="toggleMobileNav(false)" class="lg:hidden p-1.5 text-light-on-surface-variant" aria-label="إغلاق"><span class="material-symbols-outlined text-[20px]">close</span></button>
+        </div>
+        <nav class="p-3 flex flex-col gap-1">
+          <a href="../edu-sup-dashboard/EduSupDashboard.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">dashboard</span><span>الرئيسية</span></a>
+          <a href="../edu-sup-committees/EduSupCommittees.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">groups</span><span>اللجان</span></a>
+          <a href="../edu-sup-approved-results/EduSupApprovedResults.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">workspace_premium</span><span>النتائج المعتمدة</span></a>
+          <a href="../edu-sup-criteria/EduSupCriteria.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">tune</span><span>معايير التقييم</span></a>
+          <a href="../edu-sup-members/EduSupMembers.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">analytics</span><span>أداء الأعضاء</span></a>
+          <a href="../edu-sup-teachers/EduSupTeachers.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">cast_for_education</span><span>المعلمون</span></a>
+          <a href="../edu-sup-mosques/EduSupMosques.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">mosque</span><span>المساجد</span></a>
+          <a href="EduSupLiveOps.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"><span class="material-symbols-outlined text-[18px]">sensors</span><span>العمليات المباشرة</span></a>
+          <a href="../edu-sup-reports/EduSupReports.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">description</span><span>التقارير</span></a>
+        </nav>
+      </div>
+      <div class="p-3 border-t border-light-outline-variant"><a href="../login/Login.html" class="flex items-center gap-2.5 px-3 py-2 text-light-error font-label text-label-md"><span class="material-symbols-outlined text-[18px]">logout</span><span>تسجيل الخروج</span></a></div>
+    </aside>
+
+    <div class="flex-1 min-w-0 flex flex-col relative z-10">
+      <header class="h-16 bg-light-surface-container-lowest/95 border-b border-light-outline-variant px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+        <div class="flex items-center gap-3 min-w-0">
+          <button type="button" onclick="toggleMobileNav(true)" class="lg:hidden p-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low" aria-label="القائمة"><span class="material-symbols-outlined text-[20px]">menu</span></button>
+          <div class="min-w-0">
+            <h1 class="font-title text-title-md text-light-on-surface truncate">العمليات المباشرة — اللجان والحلقات</h1>
+            <span class="text-body-sm text-light-on-surface-variant hidden sm:block">متابعة اللجان والحلقات ونقل الطلاب مع إشعارات التأخير</span>
+          </div>
+        </div>
+        <div class="flex gap-2 shrink-0">
+          <button type="button" id="dm-live" onclick="setDayState(&#39;live&#39;)" class="px-3 py-1.5 rounded-sm bg-success-container text-on-success-container font-label text-label-md whitespace-nowrap">داخل اليوم</button>
+          <button type="button" id="dm-off" onclick="setDayState(&#39;off&#39;)" class="px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md whitespace-nowrap">خارجه</button>
+        </div>
+      </header>
+
+      <main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto flex flex-col gap-5">
+        <div id="sys-toast" class="hidden items-center justify-between gap-3 px-4 py-3 rounded border bg-success-container text-on-success-container border-success/20">
+          <span id="sys-toast-msg" class="font-label text-label-md"></span>
+          <button type="button" onclick="this.parentElement.classList.add(&#39;hidden&#39;)" aria-label="إغلاق"><span class="material-symbols-outlined text-[18px]">close</span></button>
+        </div>
+
+        <!-- Top Delay Alert Banner (> 3 min transfer) -->
+        <div id="delay-alert" class="px-4 py-3 rounded border border-light-error/30 bg-light-error/10 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2 text-light-error">
+            <span class="material-symbols-outlined text-[20px]">notification_important</span>
+            <span class="font-label text-label-md">تنبيه إشعارات: استغرق نقل الطالب «يوسف بن خالد الغامدي» أكثر من 3 دقائق!</span>
+          </div>
+          <button type="button" onclick="openSolveDelay()" class="px-3.5 py-1.5 rounded-sm bg-light-error text-light-on-error font-label text-label-md whitespace-nowrap">حل المشكلة</button>
+        </div>
+
+        <div id="live-controls" class="flex flex-wrap gap-2 bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-3">
+          <button type="button" id="lo-comm" onclick="setSubTab(&#39;comm&#39;)" class="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md">اللجان</button>
+          <button type="button" id="lo-hal" onclick="setSubTab(&#39;hal&#39;)" class="px-4 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-md">الحلقات</button>
+        </div>
+
+        <section id="lo-content" class="flex flex-col gap-4"></section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Centered Animated Solve Delay Modal -->
+  <div id="delay-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-light-on-surface/40 items-center justify-center p-4">
+    <div class="animate-modal-in bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-6 flex flex-col gap-4 shadow-md">
+      <div class="flex items-center justify-between border-b border-light-outline-variant pb-3">
+        <h2 class="font-headline text-headline-sm">حل مشكلة تأخر النقل (+3 دقائق)</h2>
+        <button type="button" onclick="closeSolveDelay()" class="p-1 text-light-on-surface-variant" aria-label="إغلاق"><span class="material-symbols-outlined text-[20px]">close</span></button>
+      </div>
+      <div class="p-3 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
+        <strong class="text-body-md">الإداري المكلّف: أ. عبد الرحمن الشهري</strong>
+        <div class="flex flex-wrap gap-2">
+          <a href="https://wa.me/966501129384" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-sm bg-success-container text-on-success-container font-label text-label-md">واتساب الإداري</a>
+          <a href="tel:+966501129384" class="px-3 py-1.5 rounded-sm bg-info-container text-on-info-container font-label text-label-md">اتصال</a>
+        </div>
+      </div>
+      <div class="p-3 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
+        <strong class="text-body-md">المعلم: أ. فهد العتيبي</strong>
+        <div class="flex flex-wrap gap-2">
+          <a href="https://wa.me/966559301822" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-sm bg-success-container text-on-success-container font-label text-label-md">واتساب المعلم</a>
+          <a href="tel:+966559301822" class="px-3 py-1.5 rounded-sm bg-info-container text-on-info-container font-label text-label-md">اتصال</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    var dayState = 'live', subTab = 'hal';
+    var halaqatLive = [
+      {
+        name: 'حلقة الإتقان', teacher: 'أ. فهد بن ناصر العتيبي', perf: '96.4%',
+        students: [
+          { name: 'عبد الله بن سعد القحطاني', status: 'normal' },
+          { name: 'أنس بن محمد الزهراني', status: 'normal' },
+          { name: 'يوسف بن خالد الغامدي', status: 'moving' }
+        ]
+      },
+      {
+        name: 'حلقة التميز', teacher: 'أ. خالد بن حمد الدوسري', perf: '95.2%',
+        students: [
+          { name: 'معاذ بن علي الحربي', status: 'normal' },
+          { name: 'عمر بن عبد العزيز السبيعي', status: 'done' }
+        ]
+      }
+    ];
+    function toggleMobileNav(open) {
+      document.getElementById('app-sidebar').classList.toggle('translate-x-full', !open);
+      document.getElementById('mobile-backdrop').classList.toggle('hidden', !open);
+    }
+    function showToast(msg) {
+      var t = document.getElementById('sys-toast');
+      document.getElementById('sys-toast-msg').textContent = msg;
+      t.classList.remove('hidden'); t.classList.add('flex');
+    }
+    function setDayState(s) {
+      dayState = s;
+      document.getElementById('dm-live').className = s === 'live' ? 'px-3 py-1.5 rounded-sm bg-success-container text-on-success-container font-label text-label-md whitespace-nowrap' : 'px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md whitespace-nowrap';
+      document.getElementById('dm-off').className = s === 'off' ? 'px-3 py-1.5 rounded-sm bg-warning-container text-on-warning-container font-label text-label-md whitespace-nowrap' : 'px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md whitespace-nowrap';
+      document.getElementById('live-controls').classList.toggle('hidden', s !== 'live');
+      document.getElementById('delay-alert').classList.toggle('hidden', s !== 'live');
+      renderContent();
+    }
+    function setSubTab(t) {
+      subTab = t;
+      document.getElementById('lo-comm').className = t === 'comm' ? 'px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md' : 'px-4 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-md';
+      document.getElementById('lo-hal').className = t === 'hal' ? 'px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md' : 'px-4 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-md';
+      renderContent();
+    }
+    function triggerMove(hi, si) {
+      var st = halaqatLive[hi].students[si];
+      if (st.status === 'normal') {
+        st.status = 'moving';
+        showToast('تم إرسال إشعار للمعلم ومهمة للإداري لنقل «' + st.name + '» (جاري النقل).');
+      } else if (st.status === 'moving') {
+        st.status = 'done';
+        showToast('تم تأكيد إتمام نقل «' + st.name + '».');
+      }
+      renderContent();
+    }
+    function renderContent() {
+      var box = document.getElementById('lo-content');
+      if (dayState === 'off') {
+        box.innerHTML = '<div class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-8 text-center flex flex-col gap-2"><strong class="font-headline text-headline-sm">لا يوجد يوم قرآني جارٍ حالياً</strong><span class="text-body-md text-light-on-surface-variant">متبقي 14 ساعة على بدء اليوم القرآني القادم — ستظهر العمليات المباشرة تلقائياً عند البدء.</span></div>';
+        return;
+      }
+      if (subTab === 'comm') {
+        box.innerHTML = '<div class="grid grid-cols-1 md:grid-cols-2 gap-4">' +
+          '<article class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-2"><div class="flex justify-between"><strong>لجنة الفجر (أ)</strong><span class="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container text-label-md">في الانتظار: 4</span></div><span class="text-body-sm text-light-on-surface-variant">يختبر الآن: عبد الله بن سعد القحطاني</span></article>' +
+          '<article class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-2"><div class="flex justify-between"><strong>لجنة الإتقان (ب)</strong><span class="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container text-label-md">في الانتظار: 2</span></div><span class="text-body-sm text-light-on-surface-variant">يختبر الآن: معاذ بن علي الحربي</span></article>' +
+        '</div>';
+        return;
+      }
+      box.innerHTML = halaqatLive.map(function(h, hi) {
+        return '<article class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant pb-2">' +
+            '<div><h2 class="font-headline text-title-md">' + h.name + '</h2><span class="text-body-sm text-light-on-surface-variant">المعلم: ' + h.teacher + ' • عدد الطلاب: ' + h.students.length + '</span></div>' +
+            '<span class="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-mono text-label-md">' + h.perf + '</span>' +
+          '</div>' +
+          '<div class="flex flex-col gap-2">' +
+            h.students.map(function(st, si) {
+              var badge = st.status === 'moving' ? '<span class="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container text-label-md">جاري النقل</span>' : (st.status === 'done' ? '<span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">تم النقل</span>' : '');
+              var btn = st.status === 'normal' ? '<button type="button" onclick="triggerMove(' + hi + ',' + si + ')" class="px-3 py-1 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md">نقل لحلقة أخرى</button>' : (st.status === 'moving' ? '<button type="button" onclick="triggerMove(' + hi + ',' + si + ')" class="px-3 py-1 rounded-sm bg-success text-on-success font-label text-label-md">تم النقل</button>' : '');
+              return '<div class="p-2.5 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-wrap items-center justify-between gap-2">' +
+                '<div class="flex items-center gap-2"><span class="font-mono text-body-sm">' + (si+1) + '.</span><strong class="font-medium">' + st.name + '</strong>' + badge + '</div>' +
+                btn +
+              '</div>';
+            }).join('') +
+          '</div>' +
+        '</article>';
+      }).join('');
+    }
+    function openSolveDelay() { document.getElementById('delay-modal').classList.remove('hidden'); document.getElementById('delay-modal').classList.add('flex'); }
+    function closeSolveDelay() { document.getElementById('delay-modal').classList.add('hidden'); document.getElementById('delay-modal').classList.remove('flex'); }
+    renderContent();
+  </script>
+
+
+</body></html>

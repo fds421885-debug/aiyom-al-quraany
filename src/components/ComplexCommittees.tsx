@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  createQuranCommittee,
   transferOrUpdateStudent,
   updateQuranCommittee,
 } from '../services/platformService';
@@ -12,27 +11,20 @@ import {
 } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
+import { ModalShell } from './ModalShell';
 
 interface ComplexCommitteesProps {
-  complexId: string;
   mosques: MosqueRecord[];
   committees: QuranCommitteeRecord[];
   users: UserProfile[];
-  addModalOpen: boolean;
-  onOpenAddModal: () => void;
-  onCloseAddModal: () => void;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
 }
 
 export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
-  complexId,
   mosques,
   committees,
   users,
-  addModalOpen,
-  onOpenAddModal,
-  onCloseAddModal,
   onRefresh,
   onShowToast,
 }) => {
@@ -104,11 +96,10 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
     setFormName('');
     setFormMosqueId('');
     setFormMemberIds([]);
-    onCloseAddModal();
   };
 
   const handleSaveCommitteeForm = async () => {
-    if (!formName.trim()) {
+    if (!editingCommittee || !formName.trim()) {
       onShowToast({ type: 'error', text: 'يرجى إدخال اسم اللجنة.' });
       return;
     }
@@ -119,23 +110,13 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
       .join('، ');
 
     setSubmitting(true);
-    const res = editingCommittee
-      ? await updateQuranCommittee(editingCommittee.id, {
-          name: formName,
-          mosqueId: formMosqueId || null,
-          memberIds: formMemberIds,
-          leadTeacherId: formMemberIds[0] || null,
-          sheikhNames: memberNames || editingCommittee.sheikhNames,
-        })
-      : await createQuranCommittee({
-          complexId,
-          mosqueId: formMosqueId || null,
-          name: formName,
-          sheikhNames: memberNames || 'بانتظار التعيين',
-          memberIds: formMemberIds,
-          leadTeacherId: formMemberIds[0] || null,
-          status: 'نشطة',
-        });
+    const res = await updateQuranCommittee(editingCommittee.id, {
+      name: formName,
+      mosqueId: formMosqueId || null,
+      memberIds: formMemberIds,
+      leadTeacherId: formMemberIds[0] || null,
+      sheikhNames: memberNames || editingCommittee.sheikhNames,
+    });
     setSubmitting(false);
 
     if (res.error) {
@@ -147,7 +128,7 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
     await onRefresh();
     onShowToast({
       type: 'success',
-      text: editingCommittee ? 'تم تحديث بيانات اللجنة.' : 'تمت إضافة اللجنة بنجاح.',
+      text: 'تم تحديث بيانات اللجنة.',
     });
   };
 
@@ -228,8 +209,6 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
     onShowToast({ type: 'success', text: `تم نقل «${st.name}» إلى «${dest.name}».` });
   };
 
-  const formOpen = addModalOpen || Boolean(editingCommittee);
-
   return (
     <div className="flex flex-col gap-5">
       {committees.length === 0 ? (
@@ -239,16 +218,8 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
             لا توجد لجان اختبار مكوّنة بعد
           </h2>
           <p className="text-body-md text-light-on-surface-variant max-w-md">
-            أضف لجان اليوم القرآني واربط المنسقين التعليميين بها؛ ستظهر اللجان المكتملة (منسقان) بالأخضر والناقصة بالأحمر.
+            ستظهر هنا لجان اليوم القرآني تلقائياً عند تشكيلها، مع تمييز اللجان المكتملة بالأخضر والناقصة بالأحمر.
           </p>
-          <button
-            type="button"
-            onClick={onOpenAddModal}
-            className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
-          >
-            <span className="material-symbols-outlined text-[18px]">add</span>
-            <span>إضافة لجنة</span>
-          </button>
         </section>
       ) : (
         <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -350,327 +321,307 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
         </section>
       )}
 
-      {/* Add / Edit Committee Modal */}
-      {formOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
-        >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-6 flex flex-col gap-4 shadow-md max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
-              <h2 className="font-headline text-headline-sm text-light-on-surface">
-                {editingCommittee ? 'تعديل اللجنة' : 'إضافة لجنة جديدة'}
-              </h2>
-              <button
-                type="button"
-                onClick={closeFormModal}
-                className="p-1 text-light-on-surface-variant"
-                aria-label="إغلاق"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
-            <div className="flex flex-col gap-3">
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md">اسم اللجنة</span>
-                <input
-                  type="text"
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  placeholder="مثال: لجنة الفجر (أ)"
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
-                />
-              </label>
+      {/* Edit Committee Modal */}
+      <ModalShell
+        open={Boolean(editingCommittee)}
+        onClose={closeFormModal}
+        title="تعديل اللجنة"
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={closeFormModal}
+              className="px-4 py-2 min-h-[44px] rounded-sm border border-light-outline-variant font-label text-label-md"
+            >
+              إلغاء
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleSaveCommitteeForm}
+              className="px-4 py-2 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
+            >
+              حفظ اللجنة
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md">اسم اللجنة</span>
+            <input
+              type="text"
+              value={formName}
+              onChange={(e) => setFormName(e.target.value)}
+              placeholder="مثال: لجنة الفجر (أ)"
+              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+            />
+          </label>
 
-              <div className="flex flex-col gap-1">
-                <span className="font-label text-label-md">مقر اللجنة (اختياري)</span>
-                <AppSelect
-                  value={formMosqueId}
-                  onChange={setFormMosqueId}
-                  options={[
-                    { value: '', label: 'مقر المجمع الرئيسي' },
-                    ...mosques.map((m) => ({ value: m.id, label: m.name })),
-                  ]}
-                  placeholder="مقر المجمع الرئيسي"
-                />
-              </div>
+          <div className="flex flex-col gap-1">
+            <span className="font-label text-label-md">مقر اللجنة (اختياري)</span>
+            <AppSelect
+              value={formMosqueId}
+              onChange={setFormMosqueId}
+              options={[
+                { value: '', label: 'مقر المجمع الرئيسي' },
+                ...mosques.map((m) => ({ value: m.id, label: m.name })),
+              ]}
+              placeholder="مقر المجمع الرئيسي"
+            />
+          </div>
 
-              <div className="flex flex-col gap-1">
-                <span className="font-label text-label-md">
-                  أعضاء اللجنة (يُفضّل اختيار منسقَين تعليميين)
-                </span>
-                <div className="border border-light-outline-variant rounded max-h-44 overflow-y-auto divide-y divide-light-outline-variant">
-                  {eligibleCoverPeople.map((p) => {
-                    const checked = formMemberIds.includes(p.id);
-                    return (
-                      <label
-                        key={p.id}
-                        className="flex items-center justify-between gap-2 px-3 py-2 text-body-sm cursor-pointer hover:bg-light-surface-container-low"
-                      >
-                        <span className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                setFormMemberIds((prev) => [...prev, p.id]);
-                              } else {
-                                setFormMemberIds((prev) => prev.filter((id) => id !== p.id));
-                              }
-                            }}
-                            className="rounded-sm accent-[#004352]"
-                          />
-                          <span>{p.name}</span>
-                        </span>
-                        <span className="text-light-primary">
-                          {ROLE_TO_LABEL[p.role] || p.roleTitle}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
-              <button
-                type="button"
-                onClick={closeFormModal}
-                className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleSaveCommitteeForm}
-                className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
-              >
-                حفظ اللجنة
-              </button>
+          <div className="flex flex-col gap-1">
+            <span className="font-label text-label-md">
+              أعضاء اللجنة (يُفضّل اختيار منسقَين تعليميين)
+            </span>
+            <div className="border border-light-outline-variant rounded max-h-44 overflow-y-auto divide-y divide-light-outline-variant">
+              {eligibleCoverPeople.map((p) => {
+                const checked = formMemberIds.includes(p.id);
+                return (
+                  <label
+                    key={p.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 text-body-sm cursor-pointer hover:bg-light-surface-container-low"
+                  >
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setFormMemberIds((prev) => [...prev, p.id]);
+                          } else {
+                            setFormMemberIds((prev) => prev.filter((id) => id !== p.id));
+                          }
+                        }}
+                        className="rounded-sm accent-[#004352]"
+                      />
+                      <span>{p.name}</span>
+                    </span>
+                    <span className="text-light-primary">
+                      {ROLE_TO_LABEL[p.role] || p.roleTitle}
+                    </span>
+                  </label>
+                );
+              })}
             </div>
           </div>
         </div>
-      )}
+      </ModalShell>
 
       {/* Complete Missing Coordinator Modal */}
-      {completingCommittee && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
-        >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-6 flex flex-col gap-4 shadow-md">
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
-              <h2 className="font-headline text-headline-sm text-light-on-surface">
-                إكمال النقص في {completingCommittee.name}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setCompletingCommittee(null)}
-                className="p-1 text-light-on-surface-variant"
-                aria-label="إغلاق"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
-            <div className="flex flex-col gap-3">
-              <div className="flex flex-col gap-1">
-                <span className="font-label text-label-md">
-                  اختر من يغطي مكان النقص (منسق تعليمي، معلم، مشرف، إداري، أو طالب)
-                </span>
-                <AppSelect
-                  value={coverPersonId}
-                  onChange={setCoverPersonId}
-                  searchable
-                  placeholder="— اختر عضواً —"
-                  options={[
-                    { value: '', label: '— اختر عضواً —' },
-                    ...eligibleCoverPeople.map((p) => ({
-                      value: p.id,
-                      label: p.name,
-                      subLabel: ROLE_TO_LABEL[p.role] || p.roleTitle,
-                    })),
-                  ]}
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
-              <button
-                type="button"
-                onClick={() => setCompletingCommittee(null)}
-                className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
-              >
-                إلغاء (تركها كما هي)
-              </button>
-              <button
-                type="button"
-                disabled={submitting || !coverPersonId}
-                onClick={handleSaveComplete}
-                className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
-              >
-                اعتماد الإكمال
-              </button>
-            </div>
+      <ModalShell
+        open={Boolean(completingCommittee)}
+        onClose={() => setCompletingCommittee(null)}
+        title={completingCommittee ? `إكمال النقص في ${completingCommittee.name}` : 'إكمال النقص'}
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setCompletingCommittee(null)}
+              className="px-4 py-2 min-h-[44px] rounded-sm border border-light-outline-variant font-label text-label-md"
+            >
+              إلغاء (تركها كما هي)
+            </button>
+            <button
+              type="button"
+              disabled={submitting || !coverPersonId}
+              onClick={handleSaveComplete}
+              className="px-4 py-2 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
+            >
+              اعتماد الإكمال
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <span className="font-label text-label-md">
+              اختر من يغطي مكان النقص (منسق تعليمي، معلم، مشرف، إداري، أو طالب)
+            </span>
+            <AppSelect
+              value={coverPersonId}
+              onChange={setCoverPersonId}
+              searchable
+              placeholder="— اختر عضواً —"
+              options={[
+                { value: '', label: '— اختر عضواً —' },
+                ...eligibleCoverPeople.map((p) => ({
+                  value: p.id,
+                  label: p.name,
+                  subLabel: ROLE_TO_LABEL[p.role] || p.roleTitle,
+                })),
+              ]}
+            />
           </div>
         </div>
-      )}
+      </ModalShell>
 
       {/* Committee Live Detail & Transfer Modal */}
-      {detailCommittee && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
-        >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-xl w-full p-6 flex flex-col gap-4 shadow-md max-h-[90vh] overflow-y-auto">
-            {(() => {
-              const members = resolveCommitteeMembers(detailCommittee);
-              const cStudents = students.filter((s) => s.quranCommitteeId === detailCommittee.id);
-              const recitingStudent = detailCommittee.currentlyRecitingStudentId
-                ? userById.get(detailCommittee.currentlyRecitingStudentId)
-                : cStudents.find((s) => s.recitationStatus === 'قيد التسميع') || cStudents[0];
-              const askerName =
-                detailCommittee.currentAskerName ||
-                members[0]?.name ||
-                detailCommittee.sheikhNames ||
-                'غير محدد';
+      <ModalShell
+        open={Boolean(detailCommittee)}
+        onClose={() => setDetailCommitteeId(null)}
+        title={detailCommittee ? detailCommittee.name : 'تفاصيل اللجنة'}
+        subtitle={
+          detailCommittee
+            ? `الأعضاء: ${
+                resolveCommitteeMembers(detailCommittee).length > 0
+                  ? resolveCommitteeMembers(detailCommittee)
+                      .map((m) => m.name)
+                      .join(' ، ')
+                  : detailCommittee.sheikhNames || '—'
+              }`
+            : undefined
+        }
+        maxWidthClass="max-w-xl"
+      >
+        {detailCommittee &&
+          (() => {
+            const members = resolveCommitteeMembers(detailCommittee);
+            const cStudents = students.filter((s) => s.quranCommitteeId === detailCommittee.id);
+            const recitingStudent = detailCommittee.currentlyRecitingStudentId
+              ? userById.get(detailCommittee.currentlyRecitingStudentId)
+              : cStudents.find((s) => s.recitationStatus === 'قيد التسميع') || cStudents[0];
+            const askerName =
+              detailCommittee.currentAskerName ||
+              members[0]?.name ||
+              detailCommittee.sheikhNames ||
+              'غير محدد';
 
-              return (
-                <>
-                  <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
-                    <div>
-                      <h2 className="font-headline text-headline-sm text-light-on-surface">
-                        {detailCommittee.name}
-                      </h2>
-                      <span className="text-body-sm text-light-on-surface-variant">
-                        الأعضاء:{' '}
-                        {members.length > 0
-                          ? members.map((m) => m.name).join(' ، ')
-                          : detailCommittee.sheikhNames || '—'}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setDetailCommitteeId(null)}
-                      className="p-1 text-light-on-surface-variant"
-                      aria-label="إغلاق"
-                    >
-                      <span className="material-symbols-outlined text-[20px]">close</span>
-                    </button>
+            return (
+              <div className="flex flex-col gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="p-3 rounded bg-info-container/40 border border-light-outline-variant">
+                    <span className="block text-body-sm text-light-on-surface-variant">
+                      الطالب الذي يختبر الآن
+                    </span>
+                    <strong className="font-headline text-title-md text-light-primary">
+                      {recitingStudent?.name || 'لا يوجد طالب قيد الاختبار حالياً'}
+                    </strong>
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="p-3 rounded bg-info-container/40 border border-light-outline-variant">
-                      <span className="block text-body-sm text-light-on-surface-variant">
-                        الطالب الذي يختبر الآن
-                      </span>
-                      <strong className="font-headline text-title-md text-light-primary">
-                        {recitingStudent?.name || 'لا يوجد طالب قيد الاختبار حالياً'}
-                      </strong>
-                    </div>
-                    <div className="p-3 rounded bg-info-container/40 border border-light-outline-variant">
-                      <span className="block text-body-sm text-light-on-surface-variant">
-                        المنسق / المعلم الذي يسأله الآن
-                      </span>
-                      <strong className="font-headline text-title-md text-light-primary">
-                        {askerName}
-                      </strong>
-                    </div>
+                  <div className="p-3 rounded bg-info-container/40 border border-light-outline-variant">
+                    <span className="block text-body-sm text-light-on-surface-variant">
+                      المنسق / المعلم الذي يسأله الآن
+                    </span>
+                    <strong className="font-headline text-title-md text-light-primary">
+                      {askerName}
+                    </strong>
                   </div>
+                </div>
 
-                  {cStudents.length > 0 && (
-                    <div className="flex flex-wrap items-end gap-2 p-3 rounded bg-light-surface-container-low border border-light-outline-variant">
-                      <div className="flex-1 min-w-[160px] flex flex-col gap-1">
-                        <span className="font-label text-label-md">تعيين الطالب المختبر الآن</span>
-                        <AppSelect
-                          value={recitingStudent?.id || ''}
-                          onChange={(val) => handleUpdateLiveReciting(val, askerName)}
-                          options={[
-                            { value: '', label: '— لا أحد —' },
-                            ...cStudents.map((st) => ({ value: st.id, label: st.name })),
-                          ]}
-                          placeholder="— لا أحد —"
-                        />
+                {(detailCommittee.currentQuestion || detailCommittee.currentLiveNotes) && (
+                  <div className="p-3 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1.5 text-body-sm">
+                    {detailCommittee.currentQuestion && (
+                      <div>
+                        <span className="font-label text-light-primary">السؤال المطروح الآن: </span>
+                        <span className="font-medium text-light-on-surface">
+                          {detailCommittee.currentQuestion}
+                        </span>
                       </div>
-                      {members.length > 0 && (
-                        <div className="flex-1 min-w-[160px] flex flex-col gap-1">
-                          <span className="font-label text-label-md">المختبِر السائل الآن</span>
-                          <AppSelect
-                            value={askerName}
-                            onChange={(val) =>
-                              handleUpdateLiveReciting(recitingStudent?.id || '', val)
-                            }
-                            searchable={false}
-                            options={members.map((m) => ({ value: m.name, label: m.name }))}
-                            placeholder={askerName}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="flex flex-col gap-2">
-                    <h3 className="font-headline text-title-md text-light-on-surface">
-                      الطلاب في هذه اللجنة ({cStudents.length})
-                    </h3>
-                    {cStudents.length === 0 ? (
-                      <div className="p-3 rounded bg-light-surface-container-low text-light-on-surface-variant text-body-md">
-                        لا يوجد طلاب موزعون على هذه اللجنة حتى الآن.
+                    )}
+                    {detailCommittee.currentLiveNotes && (
+                      <div>
+                        <span className="font-label text-light-primary">التقييم والملاحظات الجارية: </span>
+                        <span className="text-light-on-surface-variant">
+                          {detailCommittee.currentLiveNotes}
+                        </span>
                       </div>
-                    ) : (
-                      cStudents.map((s) => {
-                        const isTransferring = transferStudentId === s.id;
-                        return (
-                          <div
-                            key={s.id}
-                            className="p-2.5 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-medium">{s.name}</span>
-                              {committees.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => setTransferStudentId(isTransferring ? null : s.id)}
-                                  className="text-light-primary font-label text-label-md hover:underline"
-                                >
-                                  نقل للجنة أخرى
-                                </button>
-                              )}
-                            </div>
-                            {isTransferring && (
-                              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-light-outline-variant">
-                                <div className="flex-1 min-w-[160px]">
-                                  <AppSelect
-                                    value={targetCommitteeId}
-                                    onChange={setTargetCommitteeId}
-                                    options={committees
-                                      .filter((x) => x.id !== detailCommittee.id)
-                                      .map((x) => ({ value: x.id, label: x.name }))}
-                                    placeholder="اختر اللجنة"
-                                  />
-                                </div>
-                                <button
-                                  type="button"
-                                  disabled={submitting || !targetCommitteeId}
-                                  onClick={() => handleConfirmTransferStudent(s)}
-                                  className="px-3 py-1 rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm"
-                                >
-                                  تأكيد النقل
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })
                     )}
                   </div>
-                </>
-              );
-            })()}
-          </div>
-        </div>
-      )}
+                )}
+
+                {cStudents.length > 0 && (
+                  <div className="flex flex-wrap items-end gap-2 p-3 rounded bg-light-surface-container-low border border-light-outline-variant">
+                    <div className="flex-1 min-w-[160px] flex flex-col gap-1">
+                      <span className="font-label text-label-md">تعيين الطالب المختبر الآن</span>
+                      <AppSelect
+                        value={recitingStudent?.id || ''}
+                        onChange={(val) => handleUpdateLiveReciting(val, askerName)}
+                        options={[
+                          { value: '', label: '— لا أحد —' },
+                          ...cStudents.map((st) => ({ value: st.id, label: st.name })),
+                        ]}
+                        placeholder="— لا أحد —"
+                      />
+                    </div>
+                    {members.length > 0 && (
+                      <div className="flex-1 min-w-[160px] flex flex-col gap-1">
+                        <span className="font-label text-label-md">المختبِر السائل الآن</span>
+                        <AppSelect
+                          value={askerName}
+                          onChange={(val) =>
+                            handleUpdateLiveReciting(recitingStudent?.id || '', val)
+                          }
+                          searchable={false}
+                          options={members.map((m) => ({ value: m.name, label: m.name }))}
+                          placeholder={askerName}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-2">
+                  <h3 className="font-headline text-title-md text-light-on-surface">
+                    الطلاب في هذه اللجنة ({cStudents.length})
+                  </h3>
+                  {cStudents.length === 0 ? (
+                    <div className="p-3 rounded bg-light-surface-container-low text-light-on-surface-variant text-body-md">
+                      لا يوجد طلاب موزعون على هذه اللجنة حتى الآن.
+                    </div>
+                  ) : (
+                    cStudents.map((s) => {
+                      const isTransferring = transferStudentId === s.id;
+                      return (
+                        <div
+                          key={s.id}
+                          className="p-2.5 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium">{s.name}</span>
+                            {committees.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setTransferStudentId(isTransferring ? null : s.id)}
+                                className="text-light-primary font-label text-label-md hover:underline min-h-[36px] px-2"
+                              >
+                                نقل للجنة أخرى
+                              </button>
+                            )}
+                          </div>
+                          {isTransferring && (
+                            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-light-outline-variant">
+                              <div className="flex-1 min-w-[160px]">
+                                <AppSelect
+                                  value={targetCommitteeId}
+                                  onChange={setTargetCommitteeId}
+                                  options={committees
+                                    .filter((x) => x.id !== detailCommittee.id)
+                                    .map((x) => ({ value: x.id, label: x.name }))}
+                                  placeholder="اختر اللجنة"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                disabled={submitting || !targetCommitteeId}
+                                onClick={() => handleConfirmTransferStudent(s)}
+                                className="px-3 py-2 min-h-[40px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm"
+                              >
+                                تأكيد النقل
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+      </ModalShell>
     </div>
   );
 };

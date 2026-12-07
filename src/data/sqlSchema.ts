@@ -1,6 +1,6 @@
 export const LATEST_SQL_SCHEMA = `-- ============================================================================
 -- منصة اليوم القرآني — المخطط المحدث لقاعدة البيانات (Supabase PostgreSQL)
--- آخر تحديث: أرقام الجوالات، إحداثيات خرائط قوقل، المسجد المستضيف، مهام وبلاغات المشرف الإداري
+-- آخر تحديث: معايير التقييم، تفاصيل تقييم الأسئلة، ونقل الطلاب المباشر للمشرف التعليمي
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -72,6 +72,8 @@ CREATE TABLE IF NOT EXISTS public.quran_committees (
   lead_teacher_id UUID,
   currently_reciting_student_id UUID,
   current_asker_name TEXT NOT NULL DEFAULT '',
+  current_question TEXT NOT NULL DEFAULT '',
+  current_live_notes TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL CHECK (status IN ('نشطة', 'تسميع جارٍ', 'متوقفة')) DEFAULT 'نشطة',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -120,8 +122,11 @@ CREATE TABLE IF NOT EXISTS public.platform_users (
   recitation_status TEXT DEFAULT 'لم يبدأ' CHECK (recitation_status IN ('لم يبدأ', 'قيد التسميع', 'سمّع كاملاً')),
   has_tested BOOLEAN NOT NULL DEFAULT false,
   exam_score NUMERIC(5,2),
+  outside_exam_score NUMERIC(5,2),
   exam_questions JSONB DEFAULT '[]'::jsonb,
   exam_mistakes JSONB DEFAULT '[]'::jsonb,
+  exam_evaluations JSONB NOT NULL DEFAULT '[]'::jsonb,
+  exam_overall_note TEXT NOT NULL DEFAULT '',
   direct_token TEXT UNIQUE,
   is_online BOOLEAN NOT NULL DEFAULT false,
   last_seen_at TIMESTAMPTZ,
@@ -172,6 +177,37 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_admin_incidents_complex_source_key
   ON public.admin_incidents(complex_id, source_key)
   WHERE source_key IS NOT NULL;
 
+-- 11. معايير التقييم للمشرف التعليمي واللجان (أرقام / نجوم)
+CREATE TABLE IF NOT EXISTS public.evaluation_criteria (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  complex_id UUID NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  mode TEXT NOT NULL CHECK (mode IN ('numbers', 'stars')) DEFAULT 'numbers',
+  max_value INTEGER NOT NULL DEFAULT 10,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_evaluation_criteria_complex_id ON public.evaluation_criteria(complex_id);
+
+-- 12. طلبات نقل الطلاب المباشرة في اليوم القرآني (مع تتبع التأخر +3 دقائق)
+CREATE TABLE IF NOT EXISTS public.student_transfers (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  complex_id UUID NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
+  student_id UUID NOT NULL REFERENCES public.platform_users(id) ON DELETE CASCADE,
+  from_halqa_id UUID REFERENCES public.halaqat(id) ON DELETE SET NULL,
+  to_halqa_id UUID REFERENCES public.halaqat(id) ON DELETE SET NULL,
+  admin_staff_id UUID REFERENCES public.platform_users(id) ON DELETE SET NULL,
+  teacher_id UUID REFERENCES public.platform_users(id) ON DELETE SET NULL,
+  task_id UUID REFERENCES public.supervisor_tasks(id) ON DELETE SET NULL,
+  status TEXT NOT NULL CHECK (status IN ('transferring', 'completed')) DEFAULT 'transferring',
+  requested_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  completed_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_student_transfers_complex_id ON public.student_transfers(complex_id);
+CREATE INDEX IF NOT EXISTS idx_student_transfers_task_id ON public.student_transfers(task_id);
+
 -- التحديثات الآمنة للجداول القائمة
 ALTER TABLE public.complexes ADD COLUMN IF NOT EXISTS manager_id UUID;
 
@@ -189,6 +225,8 @@ ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS current_lng DOUBLE P
 
 ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS member_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS current_asker_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS current_question TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS current_live_notes TEXT NOT NULL DEFAULT '';
 
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS complex_id UUID REFERENCES public.complexes(id) ON DELETE SET NULL;
@@ -204,8 +242,11 @@ ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS arrival_method TEXT D
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS recitation_status TEXT DEFAULT 'لم يبدأ';
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS has_tested BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS exam_score NUMERIC(5,2);
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS outside_exam_score NUMERIC(5,2);
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS exam_questions JSONB DEFAULT '[]'::jsonb;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS exam_mistakes JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS exam_evaluations JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS exam_overall_note TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS direct_token TEXT;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS is_online BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ;
@@ -294,6 +335,8 @@ ALTER TABLE public.transport_buses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.platform_users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.supervisor_tasks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_incidents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.evaluation_criteria ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.student_transfers ENABLE ROW LEVEL SECURITY;
 
 DO $$
 BEGIN
@@ -326,6 +369,12 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'admin_incidents' AND policyname = 'allow_all_admin_incidents') THEN
     CREATE POLICY allow_all_admin_incidents ON public.admin_incidents FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'evaluation_criteria' AND policyname = 'allow_all_evaluation_criteria') THEN
+    CREATE POLICY allow_all_evaluation_criteria ON public.evaluation_criteria FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'student_transfers' AND policyname = 'allow_all_student_transfers') THEN
+    CREATE POLICY allow_all_student_transfers ON public.student_transfers FOR ALL USING (true) WITH CHECK (true);
   END IF;
 END $$;
 

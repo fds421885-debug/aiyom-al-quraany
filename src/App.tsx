@@ -8,6 +8,7 @@ import { AdminLayout, ToastMessage } from './components/AdminLayout';
 import { AdminSupWorkspace } from './components/AdminSupWorkspace';
 import { BrandLogo, LivingBackground } from './components/BrandLogo';
 import { ComplexManagerWorkspace } from './components/ComplexManagerWorkspace';
+import { EduSupWorkspace } from './components/EduSupWorkspace';
 import { SectionSkeleton, SplashLoader } from './components/LoadingViews';
 import { LoginScreen } from './components/LoginScreen';
 import {
@@ -199,6 +200,15 @@ export default function App() {
     );
   }
 
+  if (currentUser.role === 'edu_supervisor') {
+    return (
+      <>
+        {quotaBanner}
+        <EduSupWorkspace currentUser={currentUser} onLogout={handleLogout} />
+      </>
+    );
+  }
+
   // Non-system-admin authenticated landing view (until remaining role dashboards are added)
   if (currentUser.role !== 'system_admin') {
     return (
@@ -371,9 +381,9 @@ export default function App() {
         <AnimatePresence mode="wait">
           <motion.div
             key={transitionKey}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             transition={{ duration: 0.18, ease: 'easeOut' }}
           >
             {activeTab === 'home' && (

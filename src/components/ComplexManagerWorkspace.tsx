@@ -62,7 +62,6 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
   const [addMosqueModalOpen, setAddMosqueModalOpen] = useState(false);
   const [addHalqaModalOpen, setAddHalqaModalOpen] = useState(false);
   const [addBusModalOpen, setAddBusModalOpen] = useState(false);
-  const [addCommitteeModalOpen, setAddCommitteeModalOpen] = useState(false);
   const [attendanceSaveTrigger, setAttendanceSaveTrigger] = useState(0);
   const [attendancePendingCount, setAttendancePendingCount] = useState(0);
   const [reportKind, setReportKind] = useState<ReportKind>('student');
@@ -234,16 +233,7 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
   } else if (activeTab === 'committees') {
     pageTitle = 'اللجان — اللجان القرآنية وتوزيع الاختبارات';
     pageSubtitle = 'مراقبة اكتمال اللجان ومعالجة النقص ومتابعة الطالب والمختبِر الآن';
-    headerAction = (
-      <button
-        type="button"
-        onClick={() => setAddCommitteeModalOpen(true)}
-        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container shrink-0"
-      >
-        <span className="material-symbols-outlined text-[18px]">add</span>
-        <span>إضافة لجنة</span>
-      </button>
-    );
+    headerAction = undefined;
   } else if (activeTab === 'results') {
     pageTitle = 'النتائج — الترتيب التفصيلي والبحث السريع';
     pageSubtitle = 'استعراض نتائج المساجد والحلقات والطلاب وتفاصيل الاختبار والأخطاء';
@@ -313,9 +303,9 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
         <AnimatePresence mode="wait">
           <motion.div
             key={transitionKey}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             transition={{ duration: 0.18, ease: 'easeOut' }}
           >
             {activeTab === 'home' && (
@@ -450,13 +440,9 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
 
             {activeTab === 'committees' && (
               <ComplexCommittees
-                complexId={complex.id}
                 mosques={mosques}
                 committees={committees}
                 users={users}
-                addModalOpen={addCommitteeModalOpen}
-                onOpenAddModal={() => setAddCommitteeModalOpen(true)}
-                onCloseAddModal={() => setAddCommitteeModalOpen(false)}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}
               />

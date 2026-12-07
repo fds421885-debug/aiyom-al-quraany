@@ -5,6 +5,8 @@ import {
   QuranCommitteeRecord,
   UserProfile,
 } from '../types';
+import { ModalShell } from './ModalShell';
+import { StudentEvaluationDetails } from './StudentEvaluationDetails';
 
 interface ComplexResultsProps {
   mosques: MosqueRecord[];
@@ -284,36 +286,24 @@ export const ComplexResults: React.FC<ComplexResultsProps> = ({
         </section>
       )}
 
-      {/* Student Exam Result & Mistakes Modal */}
-      {modalStudent && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
-        >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-xl w-full p-6 flex flex-col gap-4 shadow-md max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
-              <div>
-                <h2 className="font-headline text-headline-sm text-light-on-surface">
-                  {modalStudent.name}
-                </h2>
-                <span className="font-mono text-body-md text-success font-semibold tabular-nums">
-                  النتيجة:{' '}
-                  {modalStudent.examScore !== null && modalStudent.examScore !== undefined
-                    ? `${modalStudent.examScore}%`
-                    : 'لم تُرصد درجة بعد'}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalStudent(null)}
-                className="p-1 text-light-on-surface-variant"
-                aria-label="إغلاق"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
-
+      {/* Student Exam Result & Structured Criterion Evaluation Modal */}
+      <ModalShell
+        open={Boolean(modalStudent)}
+        onClose={() => setModalStudent(null)}
+        title={modalStudent?.name || ''}
+        subtitle={
+          modalStudent
+            ? `النتيجة: ${
+                modalStudent.examScore !== null && modalStudent.examScore !== undefined
+                  ? `${modalStudent.examScore}%`
+                  : 'لم تُرصد درجة بعد'
+              }`
+            : undefined
+        }
+        maxWidthClass="max-w-2xl"
+      >
+        {modalStudent && (
+          <div className="flex flex-col gap-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-body-md">
               <div className="p-3 rounded bg-light-surface-container-low">
                 <span className="block text-body-sm text-light-on-surface-variant">
@@ -329,38 +319,10 @@ export const ComplexResults: React.FC<ComplexResultsProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-col gap-2">
-              <h3 className="font-headline text-title-md text-light-on-surface">
-                الأسئلة والأخطاء
-              </h3>
-              <div className="flex flex-col gap-2 text-body-md">
-                {modalStudent.examQuestions.length === 0 ? (
-                  <div className="p-3 rounded bg-light-surface-container-low text-light-on-surface-variant">
-                    لم تُسجل أسئلة اختبار لهذا الطالب بعد.
-                  </div>
-                ) : (
-                  modalStudent.examQuestions.map((q, idx) => {
-                    const errNote = modalStudent.examMistakes[idx] || 'لم تُسجل أخطاء';
-                    return (
-                      <div
-                        key={idx}
-                        className="p-2.5 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-wrap items-center justify-between gap-2"
-                      >
-                        <span>
-                          س{idx + 1}: {q}
-                        </span>
-                        <span className="text-light-primary font-label text-label-md">
-                          {errNote}
-                        </span>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
+            <StudentEvaluationDetails student={modalStudent} />
           </div>
-        </div>
-      )}
+        )}
+      </ModalShell>
     </div>
   );
 };

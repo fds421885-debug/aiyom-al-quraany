@@ -1,8 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { createQuranCommittee } from '../services/platformService';
+import React, { useMemo } from 'react';
 import { MosqueRecord, QuranCommitteeRecord, UserProfile, UserRole } from '../types';
 import { ToastMessage } from './AdminLayout';
-import { AppSelect } from './AppSelect';
 
 interface ComplexDashboardProps {
   complexId: string;
@@ -16,20 +14,10 @@ interface ComplexDashboardProps {
 const CIRCUMFERENCE = 289; // 2 * pi * 46
 
 export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
-  complexId,
   mosques,
   committees,
   users,
-  onRefresh,
-  onShowToast,
 }) => {
-  const [committeeModalOpen, setCommitteeModalOpen] = useState(false);
-  const [cName, setCName] = useState('');
-  const [cSheikhs, setCSheikhs] = useState('');
-  const [cMosqueId, setCMosqueId] = useState('');
-  const [cTeacherId, setCTeacherId] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-
   const mosqueMap = useMemo(() => new Map(mosques.map((m) => [m.id, m.name])), [mosques]);
 
   const students = useMemo(() => users.filter((u) => u.role === 'student'), [users]);
@@ -82,36 +70,6 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
       .sort((a, b) => (b.examScore ?? 0) - (a.examScore ?? 0))
       .slice(0, 5);
   }, [students]);
-
-  const handleCreateCommittee = async () => {
-    if (!cName.trim()) {
-      onShowToast({ type: 'error', text: 'يرجى إدخال اسم اللجنة.' });
-      return;
-    }
-    setSubmitting(true);
-    const res = await createQuranCommittee({
-      complexId,
-      mosqueId: cMosqueId || null,
-      name: cName.trim(),
-      sheikhNames: cSheikhs.trim() || 'غير محدد',
-      leadTeacherId: cTeacherId || null,
-      status: 'نشطة',
-    });
-    setSubmitting(false);
-
-    if (res.error) {
-      onShowToast({ type: 'error', text: res.error });
-      return;
-    }
-
-    setCName('');
-    setCSheikhs('');
-    setCMosqueId('');
-    setCTeacherId('');
-    setCommitteeModalOpen(false);
-    await onRefresh();
-    onShowToast({ type: 'success', text: 'تمت إضافة لجنة اليوم القرآني بنجاح.' });
-  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -322,14 +280,6 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
               <span className="font-label text-label-md text-light-primary tabular-nums">
                 {committees.length} لجان
               </span>
-              <button
-                type="button"
-                onClick={() => setCommitteeModalOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
-              >
-                <span className="material-symbols-outlined text-[16px]">add</span>
-                <span>إضافة لجنة</span>
-              </button>
             </div>
           </div>
           <div className="overflow-x-auto">
@@ -346,7 +296,7 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
                 {committees.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="px-4 py-8 text-center text-light-on-surface-variant">
-                      لا توجد لجان مضافة بعد. اضغط «إضافة لجنة» لتهيئة لجان اليوم القرآني.
+                      لا توجد لجان مكونة لليوم القرآني بعد.
                     </td>
                   </tr>
                 ) : (
@@ -380,94 +330,6 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
           </div>
         </div>
       </section>
-
-      {/* Create Committee Modal */}
-      {committeeModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
-        >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-6 flex flex-col gap-4 shadow-md">
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
-              <h2 className="font-headline text-headline-sm text-light-on-surface">
-                إضافة لجنة لليوم القرآني
-              </h2>
-              <button
-                type="button"
-                onClick={() => setCommitteeModalOpen(false)}
-                className="p-1 text-light-on-surface-variant"
-                aria-label="إغلاق"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
-            <div className="flex flex-col gap-3">
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md">اسم اللجنة</span>
-                <input
-                  type="text"
-                  value={cName}
-                  onChange={(e) => setCName(e.target.value)}
-                  placeholder="مثال: لجنة الفجر (أ)"
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md">المشايخ في اللجنة</span>
-                <input
-                  type="text"
-                  value={cSheikhs}
-                  onChange={(e) => setCSheikhs(e.target.value)}
-                  placeholder="مثال: الشيخ فهد العتيبي، الشيخ ناصر الحربي"
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
-                />
-              </label>
-              <div className="flex flex-col gap-1">
-                <span className="font-label text-label-md">مقر اللجنة (المسجد)</span>
-                <AppSelect
-                  value={cMosqueId}
-                  onChange={setCMosqueId}
-                  placeholder="مقر المجمع الرئيسي"
-                  options={[
-                    { value: '', label: 'مقر المجمع الرئيسي' },
-                    ...mosques.map((m) => ({ value: m.id, label: m.name })),
-                  ]}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="font-label text-label-md">المعلم المسؤول في اللجنة (اختياري)</span>
-                <AppSelect
-                  value={cTeacherId}
-                  onChange={setCTeacherId}
-                  placeholder="— اختر معلمًا —"
-                  options={[
-                    { value: '', label: '— اختر معلمًا —' },
-                    ...teachers.map((t) => ({ value: t.id, label: t.name })),
-                  ]}
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
-              <button
-                type="button"
-                onClick={() => setCommitteeModalOpen(false)}
-                className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleCreateCommittee}
-                className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
-              >
-                حفظ اللجنة
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
