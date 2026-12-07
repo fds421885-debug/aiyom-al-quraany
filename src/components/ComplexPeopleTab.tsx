@@ -53,6 +53,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
 }) => {
   const [name, setName] = useState('');
   const [nationalId, setNationalId] = useState('');
+  const [phone, setPhone] = useState('');
   const [supCategory, setSupCategory] = useState<SupervisorCategory>('مشرف تعليمي');
   const [halqaName, setHalqaName] = useState('');
   const [track, setTrack] = useState('');
@@ -65,6 +66,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
   const [editing, setEditing] = useState<UserProfile | null>(null);
   const [editName, setEditName] = useState('');
   const [editNid, setEditNid] = useState('');
+  const [editPhone, setEditPhone] = useState('');
   const [editCat, setEditCat] = useState<SupervisorCategory>('مشرف تعليمي');
   const [editHalqa, setEditHalqa] = useState('');
   const [editTrack, setEditTrack] = useState('');
@@ -113,6 +115,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
     const res = await createAccount({
       name: cleanName,
       nationalId: cleanNid,
+      phone,
       role,
       roleTitle: ROLE_TO_LABEL[role],
       complexId,
@@ -131,6 +134,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
 
     setName('');
     setNationalId('');
+    setPhone('');
     setHalqaName('');
     setTrack('');
     setParentNid('');
@@ -143,6 +147,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
     setEditing(u);
     setEditName(u.name);
     setEditNid(u.nationalId);
+    setEditPhone(u.phone || '');
     setEditCat(roleToSupervisorCategory(u.role) || 'مشرف تعليمي');
     setEditHalqa(u.halqaName || '');
     setEditTrack(u.track || '');
@@ -164,6 +169,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
     const res = await updateAccount(editing.id, {
       name: editName,
       nationalId: editNid,
+      phone: editPhone,
       role,
       roleTitle: ROLE_TO_LABEL[role],
       halqaName: kind === 'teachers' || kind === 'students' ? editHalqa.trim() || 'غير محدد' : undefined,
@@ -204,6 +210,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
         filteredList.map((u) => ({
           name: u.name,
           nationalId: u.nationalId,
+          phone: u.phone || '',
           category: ROLE_TO_LABEL[u.role],
         }))
       );
@@ -214,6 +221,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
         filteredList.map((u) => ({
           name: u.name,
           nationalId: u.nationalId,
+          phone: u.phone || '',
           mosqueHalqa: u.halqaName || '',
         }))
       );
@@ -224,6 +232,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
         filteredList.map((u) => ({
           name: u.name,
           nationalId: u.nationalId,
+          phone: u.phone || '',
           childrenNames: u.childrenNames || '',
         }))
       );
@@ -234,6 +243,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
         filteredList.map((u) => ({
           name: u.name,
           nationalId: u.nationalId,
+          phone: u.phone || '',
           mosqueHalqa: u.halqaName || '',
           track: u.track || '',
           parentNationalId: u.parentNationalId || '',
@@ -401,7 +411,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
 
         <div
           className={`grid grid-cols-1 sm:grid-cols-2 ${
-            kind === 'students' ? 'lg:grid-cols-5' : 'lg:grid-cols-4'
+            kind === 'students' ? 'lg:grid-cols-6' : 'lg:grid-cols-5'
           } gap-3 items-end`}
         >
           <label className="flex flex-col gap-1">
@@ -424,6 +434,18 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
               onChange={(e) => setNationalId(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
               placeholder="10 أرقام"
               className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md">رقم الجوال</span>
+            <input
+              type="tel"
+              inputMode="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))}
+              placeholder="05xxxxxxxx"
+              dir="ltr"
+              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
             />
           </label>
 
@@ -507,6 +529,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
               <tr>
                 <th className="px-4 py-3 font-medium">الاسم</th>
                 <th className="px-4 py-3 font-medium">رقم الهوية</th>
+                <th className="px-4 py-3 font-medium">رقم الجوال</th>
                 {kind === 'supervisors' && <th className="px-4 py-3 font-medium">الفئة</th>}
                 {(kind === 'teachers' || kind === 'students') && (
                   <th className="px-4 py-3 font-medium">المسجد / الحلقة</th>
@@ -519,7 +542,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
             <tbody className="divide-y divide-light-outline-variant text-body-md">
               {filteredList.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-light-on-surface-variant">
+                  <td colSpan={7} className="px-4 py-8 text-center text-light-on-surface-variant">
                     لا توجد بيانات مسجلة في هذا القسم حاليًا.
                   </td>
                 </tr>
@@ -528,6 +551,9 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                   <tr key={u.id}>
                     <td className="px-4 py-3 font-medium">{u.name}</td>
                     <td className="px-4 py-3 font-mono tabular-nums">{u.nationalId}</td>
+                    <td className="px-4 py-3 font-mono tabular-nums text-light-on-surface-variant">
+                      {u.phone || '—'}
+                    </td>
                     {kind === 'supervisors' && (
                       <td className="px-4 py-3">
                         <span className="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container text-label-md">
@@ -612,6 +638,18 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                   value={editNid}
                   onChange={(e) => setEditNid(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
                   className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-md">رقم الجوال</span>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))}
+                  placeholder="05xxxxxxxx"
+                  dir="ltr"
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
                 />
               </label>
 

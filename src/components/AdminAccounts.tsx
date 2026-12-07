@@ -48,6 +48,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   // Add account form
   const [name, setName] = useState('');
   const [nationalId, setNationalId] = useState('');
+  const [phone, setPhone] = useState('');
   const [role, setRole] = useState<UserRole>('complex_manager');
   const [scope, setScope] = useState('');
 
@@ -61,6 +62,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   const [editing, setEditing] = useState<UserProfile | null>(null);
   const [editName, setEditName] = useState('');
   const [editNid, setEditNid] = useState('');
+  const [editPhone, setEditPhone] = useState('');
   const [editRole, setEditRole] = useState<UserRole>('complex_manager');
   const [editScope, setEditScope] = useState('');
 
@@ -107,6 +109,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
         !q ||
         a.name.includes(q) ||
         a.nationalId.includes(q) ||
+        (a.phone || '').includes(q) ||
         scopeStr.includes(q) ||
         roleLabel.includes(q);
 
@@ -151,6 +154,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     const res = await createAccount({
       name: cleanName,
       nationalId: cleanNid,
+      phone,
       role,
       roleTitle: ROLE_TO_LABEL[role],
       complexId: matchedComplex?.id || null,
@@ -167,6 +171,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
 
     setName('');
     setNationalId('');
+    setPhone('');
     setScope('');
     await loadData();
     onShowToast({ type: 'success', text: `تم حفظ حساب «${cleanName}» بنجاح.` });
@@ -176,6 +181,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     setEditing(a);
     setEditName(a.name);
     setEditNid(a.nationalId);
+    setEditPhone(a.phone || '');
     setEditRole(a.role);
     setEditScope(
       [a.assignedComplex, a.halqaName].filter(Boolean).join(' — ')
@@ -196,6 +202,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     const res = await updateAccount(editing.id, {
       name: editName,
       nationalId: editNid,
+      phone: editPhone,
       role: editRole,
       roleTitle: ROLE_TO_LABEL[editRole],
       complexId: matchedComplex?.id || editing.complexId || null,
@@ -339,7 +346,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
         <h2 className="font-headline text-headline-sm text-light-on-surface">
           إنشاء أو إضافة حساب جديد (بما في ذلك مدراء المنصة)
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
           <label className="flex flex-col gap-1">
             <span className="font-label text-label-md">الاسم الكامل</span>
             <input
@@ -363,6 +370,18 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
             />
           </label>
           <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md">رقم الجوال</span>
+            <input
+              type="tel"
+              inputMode="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))}
+              placeholder="05xxxxxxxx"
+              dir="ltr"
+              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
             <span className="font-label text-label-md">الدور</span>
             <select
               value={role}
@@ -382,7 +401,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
               type="text"
               value={scope}
               onChange={(e) => setScope(e.target.value)}
-              placeholder="مثال: مجمع النور — حلقة الإتقان"
+              placeholder="مثال: مجمع النور"
               className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
             />
           </label>
@@ -461,6 +480,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                 </th>
                 <th className="px-4 py-3 font-medium">الاسم</th>
                 <th className="px-4 py-3 font-medium">رقم الهوية</th>
+                <th className="px-4 py-3 font-medium">رقم الجوال</th>
                 <th className="px-4 py-3 font-medium">الدور</th>
                 <th className="px-4 py-3 font-medium">النطاق (المجمع / الحلقة)</th>
                 <th className="px-4 py-3 font-medium">إجراءات</th>
@@ -469,13 +489,13 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
             <tbody className="divide-y divide-light-outline-variant text-body-md">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="p-4">
+                  <td colSpan={7} className="p-4">
                     <SectionSkeleton cardsCount={0} rowsCount={4} compact />
                   </td>
                 </tr>
               ) : filteredAccounts.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-light-on-surface-variant">
+                  <td colSpan={7} className="px-4 py-8 text-center text-light-on-surface-variant">
                     لا توجد حسابات مطابقة للبحث الحالي.
                   </td>
                 </tr>
@@ -503,6 +523,9 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                       </div>
                     </td>
                     <td className="px-4 py-3 font-mono tabular-nums">{a.nationalId}</td>
+                    <td className="px-4 py-3 font-mono tabular-nums text-light-on-surface-variant">
+                      {a.phone || '—'}
+                    </td>
                     <td className="px-4 py-3">
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-label-md ${
@@ -667,6 +690,18 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                   value={editNid}
                   onChange={(e) => setEditNid(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
                   className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-md">رقم الجوال</span>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))}
+                  placeholder="05xxxxxxxx"
+                  dir="ltr"
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
                 />
               </label>
               <label className="flex flex-col gap-1">

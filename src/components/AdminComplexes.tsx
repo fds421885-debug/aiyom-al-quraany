@@ -39,6 +39,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
   const [showInlineMgr, setShowInlineMgr] = useState(false);
   const [inlineMgrName, setInlineMgrName] = useState('');
   const [inlineMgrNid, setInlineMgrNid] = useState('');
+  const [inlineMgrPhone, setInlineMgrPhone] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   // Edit modal state
@@ -86,6 +87,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
     const res = await createAccount({
       name: cleanName,
       nationalId: cleanNid,
+      phone: inlineMgrPhone,
       role: 'complex_manager',
       roleTitle: 'مدير مجمع',
     });
@@ -101,6 +103,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
     setSelectedMgrId(created.id);
     setInlineMgrName('');
     setInlineMgrNid('');
+    setInlineMgrPhone('');
     setShowInlineMgr(false);
     onShowToast({
       type: 'success',
@@ -330,7 +333,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
                   <span className="font-label text-label-md text-light-primary">
                     إضافة حساب مدير مجمع جديد (يُضاف للحسابات ويُختار تلقائيًا)
                   </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <input
                       type="text"
                       value={inlineMgrName}
@@ -348,6 +351,17 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
                       }
                       placeholder="رقم الهوية (10 أرقام)"
                       className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+                    />
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      value={inlineMgrPhone}
+                      onChange={(e) =>
+                        setInlineMgrPhone(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))
+                      }
+                      placeholder="الجوال (05xxxxxxxx)"
+                      dir="ltr"
+                      className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
                     />
                   </div>
                   <div className="flex justify-end gap-2">

@@ -39,11 +39,18 @@ export const ComplexLayout: React.FC<ComplexLayoutProps> = ({
 
   const navItems: Array<{ id: ComplexManagerTab; label: string; icon: string }> = [
     { id: 'home', label: 'الرئيسية', icon: 'dashboard' },
+    { id: 'quran_day', label: 'اليوم القرآني', icon: 'event' },
     { id: 'mosques', label: 'المساجد', icon: 'mosque' },
     { id: 'halaqat', label: 'الحلقات', icon: 'menu_book' },
     { id: 'students', label: 'الطلاب', icon: 'school' },
     { id: 'teachers', label: 'المعلمون', icon: 'cast_for_education' },
-    { id: 'staff', label: 'المشرفون والطاقم', icon: 'supervisor_account' },
+    { id: 'staff', label: 'المشرفون', icon: 'supervisor_account' },
+    { id: 'transport', label: 'النقل', icon: 'directions_bus' },
+    { id: 'attendance', label: 'الحضور والغياب', icon: 'fact_check' },
+    { id: 'committees', label: 'اللجان', icon: 'groups' },
+    { id: 'results', label: 'النتائج', icon: 'workspace_premium' },
+    { id: 'comparisons', label: 'المقارنات', icon: 'compare_arrows' },
+    { id: 'reports', label: 'التقارير', icon: 'description' },
   ];
 
   const handleCopySql = async () => {
@@ -75,12 +82,12 @@ export const ComplexLayout: React.FC<ComplexLayoutProps> = ({
 
       {/* Responsive Collapsible Sidebar */}
       <aside
-        className={`fixed lg:sticky top-0 inset-y-0 right-0 z-40 w-[260px] shrink-0 bg-light-surface-container-lowest/95 backdrop-blur-sm border-l border-light-outline-variant flex flex-col justify-between min-h-screen transition-transform duration-surface-enter ${
+        className={`fixed lg:sticky top-0 inset-y-0 right-0 z-40 w-[260px] shrink-0 bg-light-surface-container-lowest/95 backdrop-blur-sm border-l border-light-outline-variant flex flex-col justify-between h-screen transition-transform duration-surface-enter ${
           mobileNavOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'
         }`}
       >
-        <div>
-          <div className="h-16 px-4 border-b border-light-outline-variant flex items-center justify-between gap-2.5">
+        <div className="flex flex-col min-h-0 flex-1">
+          <div className="h-16 px-4 border-b border-light-outline-variant flex items-center justify-between gap-2.5 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <BrandLogo size={34} />
               <div className="min-w-0">
@@ -102,7 +109,7 @@ export const ComplexLayout: React.FC<ComplexLayoutProps> = ({
             </button>
           </div>
 
-          <nav className="p-3 flex flex-col gap-1" aria-label="التنقل الرئيسي">
+          <nav className="p-3 flex flex-col gap-1 overflow-y-auto flex-1" aria-label="التنقل الرئيسي">
             {navItems.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -113,7 +120,7 @@ export const ComplexLayout: React.FC<ComplexLayoutProps> = ({
                     onNavigateTab(item.id);
                     setMobileNavOpen(false);
                   }}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-sm font-label text-label-md transition-colors duration-state-change text-right ${
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-sm font-label text-label-md transition-colors duration-state-change text-right shrink-0 ${
                     active
                       ? 'bg-light-primary text-light-on-primary'
                       : 'text-light-on-surface-variant hover:bg-light-surface-container-low'
@@ -122,14 +129,14 @@ export const ComplexLayout: React.FC<ComplexLayoutProps> = ({
                   <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                     {item.icon}
                   </span>
-                  <span>{item.label}</span>
+                  <span className="whitespace-nowrap">{item.label}</span>
                 </button>
               );
             })}
           </nav>
         </div>
 
-        <div className="p-3 border-t border-light-outline-variant flex flex-col gap-2">
+        <div className="p-3 border-t border-light-outline-variant flex flex-col gap-2 shrink-0">
           <div className="px-3 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant/60">
             <span className="block font-label text-label-md text-light-on-surface truncate">
               {currentUser.name}
@@ -188,7 +195,7 @@ export const ComplexLayout: React.FC<ComplexLayoutProps> = ({
               <div className="flex items-center gap-2.5">
                 <span className="material-symbols-outlined text-[20px] shrink-0">info</span>
                 <span className="font-label text-label-md">
-                  جداول الحلقات واللجان غير مكتملة في قاعدة البيانات بعد. انسخ سكربت SQL المحدث ونفذه في Supabase SQL Editor.
+                  بعض الجداول الجديدة غير مفعلة في قاعدة البيانات بعد. انسخ سكربت SQL المحدث ونفذه في Supabase SQL Editor.
                 </span>
               </div>
               <button

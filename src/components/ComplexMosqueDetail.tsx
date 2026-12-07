@@ -68,6 +68,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
   const [editingMember, setEditingMember] = useState<UserProfile | null>(null);
   const [mName, setMName] = useState('');
   const [mNid, setMNid] = useState('');
+  const [mPhone, setMPhone] = useState('');
   const [mRole, setMRole] = useState<UserRole>('edu_supervisor');
   const [mExtra, setMExtra] = useState('');
   const [mHalqaId, setMHalqaId] = useState('');
@@ -258,6 +259,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
     setEditingMember(null);
     setMName('');
     setMNid('');
+    setMPhone('');
     setMRole(defaultRoleForTab(activeTab));
     setMExtra('');
     setMHalqaId(mosqueHalaqat[0]?.id || '');
@@ -268,6 +270,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
     setEditingMember(u);
     setMName(u.name);
     setMNid(u.nationalId);
+    setMPhone(u.phone || '');
     setMRole(u.role);
     setMHalqaId(u.halqaId || '');
     if (u.role === 'student') setMExtra(u.track || '');
@@ -288,6 +291,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
       ? await updateAccount(editingMember.id, {
           name: mName,
           nationalId: mNid,
+          phone: mPhone,
           role: mRole,
           roleTitle: ROLE_TO_LABEL[mRole],
           mosqueId: activeTab === 'supervisors' ? null : mosque.id,
@@ -304,6 +308,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
       : await createAccount({
           name: mName,
           nationalId: mNid,
+          phone: mPhone,
           role: mRole,
           roleTitle: ROLE_TO_LABEL[mRole],
           complexId,
@@ -412,6 +417,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                 <tr>
                   <th className="px-4 py-3 font-medium">الاسم</th>
                   <th className="px-4 py-3 font-medium">رقم الهوية</th>
+                  <th className="px-4 py-3 font-medium">الجوال</th>
                   <th className="px-4 py-3 font-medium">
                     {activeTab === 'parents'
                       ? 'الأبناء'
@@ -480,7 +486,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                 )
               ) : tabUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-4 py-8 text-center text-light-on-surface-variant">
+                  <td colSpan={5} className="px-4 py-8 text-center text-light-on-surface-variant">
                     لا توجد سجلات مضافة في هذا التبويب بعد.
                   </td>
                 </tr>
@@ -489,6 +495,9 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                   <tr key={u.id}>
                     <td className="px-4 py-3 font-medium">{u.name}</td>
                     <td className="px-4 py-3 font-mono tabular-nums">{u.nationalId}</td>
+                    <td className="px-4 py-3 font-mono tabular-nums text-light-on-surface-variant">
+                      {u.phone || '—'}
+                    </td>
                     <td className="px-4 py-3 text-light-on-surface-variant">
                       {activeTab === 'parents'
                         ? u.childrenNames || '—'
@@ -889,6 +898,18 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                   value={mNid}
                   onChange={(e) => setMNid(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
                   className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-md">رقم الجوال</span>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  value={mPhone}
+                  onChange={(e) => setMPhone(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))}
+                  placeholder="05xxxxxxxx"
+                  dir="ltr"
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
                 />
               </label>
               {activeTab === 'supervisors' && (

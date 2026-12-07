@@ -1,6 +1,6 @@
 export const LATEST_SQL_SCHEMA = `-- ============================================================================
 -- منصة اليوم القرآني — المخطط المحدث لقاعدة البيانات (Supabase PostgreSQL)
--- آخر تحديث: إضافة نظام مدير المجمع، الحلقات، لجان اليوم القرآني، الحضور، والتسميع والاختبارات
+-- آخر تحديث: أرقام الجوالات، إحداثيات خرائط قوقل، المسجد المستضيف، مهام وبلاغات المشرف الإداري
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS public.complexes (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 3. المساجد التابعة للمجمعات
+-- 3. المساجد التابعة للمجمعات (مع إحداثيات خرائط Google)
 CREATE TABLE IF NOT EXISTS public.mosques (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   complex_id UUID NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
@@ -29,12 +29,26 @@ CREATE TABLE IF NOT EXISTS public.mosques (
   location TEXT NOT NULL,
   mosque_type TEXT NOT NULL CHECK (mosque_type IN ('مسجد رئيسي', 'تابع للمسجد الرئيسي')) DEFAULT 'تابع للمسجد الرئيسي',
   branch_name TEXT NOT NULL DEFAULT '',
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
+  address TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_mosques_complex_id ON public.mosques(complex_id);
 
--- 4. الحلقات الأساسية التابعة للمساجد (خارج اليوم القرآني)
+-- 4. مواعيد اليوم القرآني لكل مجمع (مع المسجد المستضيف)
+CREATE TABLE IF NOT EXISTS public.quran_day_schedules (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  complex_id UUID UNIQUE NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
+  host_mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL,
+  starts_at TIMESTAMPTZ NOT NULL,
+  ends_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- 5. الحلقات الأساسية التابعة للمساجد (خارج اليوم القرآني)
 CREATE TABLE IF NOT EXISTS public.halaqat (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   complex_id UUID NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
@@ -47,26 +61,48 @@ CREATE TABLE IF NOT EXISTS public.halaqat (
 CREATE INDEX IF NOT EXISTS idx_halaqat_complex_id ON public.halaqat(complex_id);
 CREATE INDEX IF NOT EXISTS idx_halaqat_mosque_id ON public.halaqat(mosque_id);
 
--- 5. لجان ومجموعات اليوم القرآني (داخل اليوم القرآني)
+-- 6. لجان ومجموعات اليوم القرآني (داخل اليوم القرآني)
 CREATE TABLE IF NOT EXISTS public.quran_committees (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   complex_id UUID NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
   mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL,
   name TEXT NOT NULL,
   sheikh_names TEXT NOT NULL DEFAULT '',
+  member_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
   lead_teacher_id UUID,
   currently_reciting_student_id UUID,
+  current_asker_name TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL CHECK (status IN ('نشطة', 'تسميع جارٍ', 'متوقفة')) DEFAULT 'نشطة',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_quran_committees_complex_id ON public.quran_committees(complex_id);
 
--- 6. مستخدمو وحسابات المنصة (كافة الأدوار والصلاحيات)
+-- 7. باصات النقل الخاصة بالمساجد والمجمع (مع تتبع زمن التعبئة والانطلاق والإحداثيات)
+CREATE TABLE IF NOT EXISTS public.transport_buses (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  complex_id UUID NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
+  mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  driver_name TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL CHECK (status IN ('وصل للمقر', 'في الطريق', 'توّه يعبّي', 'معطل')) DEFAULT 'في الطريق',
+  passenger_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  status_updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  filling_started_at TIMESTAMPTZ,
+  departed_at TIMESTAMPTZ,
+  current_lat DOUBLE PRECISION,
+  current_lng DOUBLE PRECISION,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_transport_buses_complex_id ON public.transport_buses(complex_id);
+
+-- 8. مستخدمو وحسابات المنصة (كافة الأدوار والصلاحيات)
 CREATE TABLE IF NOT EXISTS public.platform_users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   national_id CHAR(10) UNIQUE NOT NULL CHECK (national_id ~ '^\\d{10}$'),
   name TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
   role TEXT NOT NULL,
   role_title TEXT NOT NULL,
   assigned_complex TEXT,
@@ -79,12 +115,13 @@ CREATE TABLE IF NOT EXISTS public.platform_users (
   track TEXT,
   parent_national_id TEXT,
   children_names TEXT,
-  attendance_status TEXT NOT NULL DEFAULT 'غائب' CHECK (attendance_status IN ('حاضر', 'غائب')),
+  attendance_status TEXT NOT NULL DEFAULT 'غائب' CHECK (attendance_status IN ('حاضر', 'متأخر', 'غائب')),
   arrival_method TEXT DEFAULT 'لم يحضر بعد',
   recitation_status TEXT DEFAULT 'لم يبدأ' CHECK (recitation_status IN ('لم يبدأ', 'قيد التسميع', 'سمّع كاملاً')),
   has_tested BOOLEAN NOT NULL DEFAULT false,
   exam_score NUMERIC(5,2),
   exam_questions JSONB DEFAULT '[]'::jsonb,
+  exam_mistakes JSONB DEFAULT '[]'::jsonb,
   direct_token TEXT UNIQUE,
   is_online BOOLEAN NOT NULL DEFAULT false,
   last_seen_at TIMESTAMPTZ,
@@ -94,8 +131,66 @@ CREATE TABLE IF NOT EXISTS public.platform_users (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- 9. مهام المشرف الإداري والإداريين
+CREATE TABLE IF NOT EXISTS public.supervisor_tasks (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  complex_id UUID NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  assigned_to_id UUID REFERENCES public.platform_users(id) ON DELETE SET NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'doing', 'done')) DEFAULT 'pending',
+  created_by_id UUID REFERENCES public.platform_users(id) ON DELETE SET NULL,
+  claimed_at TIMESTAMPTZ,
+  completed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_supervisor_tasks_complex_id ON public.supervisor_tasks(complex_id);
+CREATE INDEX IF NOT EXISTS idx_supervisor_tasks_assigned_to ON public.supervisor_tasks(assigned_to_id);
+
+-- 10. بلاغات وحلول المشرف الإداري
+CREATE TABLE IF NOT EXISTS public.admin_incidents (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  complex_id UUID NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
+  type TEXT NOT NULL CHECK (type IN ('bus_fill', 'route_delay', 'unclaimed_task', 'field_issues')) DEFAULT 'field_issues',
+  severity_label TEXT NOT NULL DEFAULT 'متابعة',
+  title TEXT NOT NULL,
+  sub_label TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  contact_name TEXT NOT NULL DEFAULT '',
+  contact_phone TEXT NOT NULL DEFAULT '',
+  source_key TEXT,
+  solved BOOLEAN NOT NULL DEFAULT false,
+  assigned_admin_id UUID REFERENCES public.platform_users(id) ON DELETE SET NULL,
+  resolution_note TEXT NOT NULL DEFAULT '',
+  solved_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_incidents_complex_id ON public.admin_incidents(complex_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_admin_incidents_complex_source_key
+  ON public.admin_incidents(complex_id, source_key)
+  WHERE source_key IS NOT NULL;
+
+-- التحديثات الآمنة للجداول القائمة
 ALTER TABLE public.complexes ADD COLUMN IF NOT EXISTS manager_id UUID;
 
+ALTER TABLE public.mosques ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION;
+ALTER TABLE public.mosques ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
+ALTER TABLE public.mosques ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE public.quran_day_schedules ADD COLUMN IF NOT EXISTS host_mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL;
+
+ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS status_updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS filling_started_at TIMESTAMPTZ;
+ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS departed_at TIMESTAMPTZ;
+ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS current_lat DOUBLE PRECISION;
+ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS current_lng DOUBLE PRECISION;
+
+ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS member_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS current_asker_name TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS complex_id UUID REFERENCES public.complexes(id) ON DELETE SET NULL;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS halqa_id UUID REFERENCES public.halaqat(id) ON DELETE SET NULL;
@@ -110,9 +205,15 @@ ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS recitation_status TEX
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS has_tested BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS exam_score NUMERIC(5,2);
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS exam_questions JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS exam_mistakes JSONB DEFAULT '[]'::jsonb;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS direct_token TEXT;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS is_online BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ;
+
+ALTER TABLE public.platform_users DROP CONSTRAINT IF EXISTS platform_users_attendance_status_check;
+ALTER TABLE public.platform_users ADD CONSTRAINT platform_users_attendance_status_check CHECK (
+  attendance_status IN ('حاضر', 'متأخر', 'غائب')
+);
 
 ALTER TABLE public.platform_users DROP CONSTRAINT IF EXISTS platform_users_role_check;
 ALTER TABLE public.platform_users ADD CONSTRAINT platform_users_role_check CHECK (
@@ -182,13 +283,17 @@ CREATE INDEX IF NOT EXISTS idx_platform_users_halqa_id ON public.platform_users(
 CREATE INDEX IF NOT EXISTS idx_platform_users_qcommittee_id ON public.platform_users(quran_committee_id);
 CREATE INDEX IF NOT EXISTS idx_platform_users_direct_token ON public.platform_users(direct_token);
 
--- 7. تفعيل أمان الصفوف (RLS)
+-- 11. تفعيل أمان الصفوف (RLS)
 ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.complexes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.quran_day_schedules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.mosques ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.halaqat ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.quran_committees ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.transport_buses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.platform_users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.supervisor_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.admin_incidents ENABLE ROW LEVEL SECURITY;
 
 DO $$
 BEGIN
@@ -197,6 +302,9 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'complexes' AND policyname = 'allow_all_complexes') THEN
     CREATE POLICY allow_all_complexes ON public.complexes FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'quran_day_schedules' AND policyname = 'allow_all_quran_day_schedules') THEN
+    CREATE POLICY allow_all_quran_day_schedules ON public.quran_day_schedules FOR ALL USING (true) WITH CHECK (true);
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'mosques' AND policyname = 'allow_all_mosques') THEN
     CREATE POLICY allow_all_mosques ON public.mosques FOR ALL USING (true) WITH CHECK (true);
@@ -207,8 +315,17 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'quran_committees' AND policyname = 'allow_all_quran_committees') THEN
     CREATE POLICY allow_all_quran_committees ON public.quran_committees FOR ALL USING (true) WITH CHECK (true);
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'transport_buses' AND policyname = 'allow_all_transport_buses') THEN
+    CREATE POLICY allow_all_transport_buses ON public.transport_buses FOR ALL USING (true) WITH CHECK (true);
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'platform_users' AND policyname = 'allow_all_platform_users') THEN
     CREATE POLICY allow_all_platform_users ON public.platform_users FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'supervisor_tasks' AND policyname = 'allow_all_supervisor_tasks') THEN
+    CREATE POLICY allow_all_supervisor_tasks ON public.supervisor_tasks FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'admin_incidents' AND policyname = 'allow_all_admin_incidents') THEN
+    CREATE POLICY allow_all_admin_incidents ON public.admin_incidents FOR ALL USING (true) WITH CHECK (true);
   END IF;
 END $$;
 

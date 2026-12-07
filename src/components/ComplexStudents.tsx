@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { deleteAccount, transferOrUpdateStudent } from '../services/platformService';
 import {
   HalqaRecord,
@@ -15,6 +15,7 @@ interface ComplexStudentsProps {
   halaqat: HalqaRecord[];
   committees: QuranCommitteeRecord[];
   users: UserProfile[];
+  defaultMode?: QuranDayMode;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
 }
@@ -31,13 +32,18 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
   halaqat,
   committees,
   users,
+  defaultMode = 'outside',
   onRefresh,
   onShowToast,
 }) => {
-  const [mode, setMode] = useState<QuranDayMode>('outside');
+  const [mode, setMode] = useState<QuranDayMode>(defaultMode);
   const [mosqueFilter, setMosqueFilter] = useState('');
   const [halqaFilter, setHalqaFilter] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setMode(defaultMode);
+  }, [defaultMode]);
 
   const [detailStudent, setDetailStudent] = useState<UserProfile | null>(null);
 
@@ -215,6 +221,10 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                     {s.attendanceStatus === 'حاضر' ? (
                       <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">
                         حاضر
+                      </span>
+                    ) : s.attendanceStatus === 'متأخر' ? (
+                      <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container text-label-md">
+                        متأخر
                       </span>
                     ) : (
                       <span className="px-2.5 py-0.5 rounded-full bg-light-error/10 text-light-error text-label-md">

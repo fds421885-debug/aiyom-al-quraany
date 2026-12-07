@@ -23,12 +23,16 @@ export const COMPLEX_JSON_SCHEMA = JSON.stringify(
         location: 'الرياض — حي النرجس',
         type: 'مسجد رئيسي',
         branch: 'المقر الرئيسي',
+        latitude: 24.8235,
+        longitude: 46.6382,
+        address: 'حي النرجس، الرياض',
       },
     ],
     supervisors: [
       {
         name: 'الاسم الكامل',
         nationalId: '1000000000',
+        phone: '0500000000',
         category: 'مشرف تعليمي',
       },
     ],
@@ -36,6 +40,7 @@ export const COMPLEX_JSON_SCHEMA = JSON.stringify(
       {
         name: 'اسم المعلم',
         nationalId: '1000000001',
+        phone: '0500000001',
         mosqueHalqa: 'جامع أبي بكر — حلقة الإتقان',
       },
     ],
@@ -43,6 +48,7 @@ export const COMPLEX_JSON_SCHEMA = JSON.stringify(
       {
         name: 'اسم ولي الأمر',
         nationalId: '1000000002',
+        phone: '0500000002',
         childrenNames: 'عبد الله، عمر',
       },
     ],
@@ -50,6 +56,7 @@ export const COMPLEX_JSON_SCHEMA = JSON.stringify(
       {
         name: 'اسم الطالب',
         nationalId: '1000000003',
+        phone: '0500000003',
         mosqueHalqa: 'جامع أبي بكر — حلقة الإتقان',
         track: '10 أجزاء',
         parentNationalId: '1000000002',
@@ -68,6 +75,9 @@ export const SECTION_JSON_SCHEMAS = {
         location: 'المدينة — الحي',
         type: 'مسجد رئيسي | تابع للمسجد الرئيسي',
         branch: 'اسم الفرع أو الحي',
+        latitude: 24.7136,
+        longitude: 46.6753,
+        address: 'العنوان الوطني المختصر',
       },
     ],
     null,
@@ -78,6 +88,7 @@ export const SECTION_JSON_SCHEMAS = {
       {
         name: 'الاسم الكامل',
         nationalId: '1000000000',
+        phone: '0500000000',
         category: 'مشرف تعليمي | مشرف إداري | منسق تعليمي | إداري',
       },
     ],
@@ -89,6 +100,7 @@ export const SECTION_JSON_SCHEMAS = {
       {
         name: 'اسم المعلم',
         nationalId: '1000000000',
+        phone: '0500000000',
         mosqueHalqa: 'اسم المسجد — اسم الحلقة',
       },
     ],
@@ -100,6 +112,7 @@ export const SECTION_JSON_SCHEMAS = {
       {
         name: 'اسم ولي الأمر',
         nationalId: '1000000000',
+        phone: '0500000000',
         childrenNames: 'عبد الله، عمر',
       },
     ],
@@ -111,6 +124,7 @@ export const SECTION_JSON_SCHEMAS = {
       {
         name: 'اسم الطالب',
         nationalId: '1000000000',
+        phone: '0500000000',
         mosqueHalqa: 'المسجد — الحلقة',
         track: '10 أجزاء',
         parentNationalId: '1000000001',
@@ -140,12 +154,16 @@ export function exportComplexBackupPayload(
       location: m.location,
       type: m.mosqueType,
       branch: m.branchName,
+      latitude: m.latitude ?? null,
+      longitude: m.longitude ?? null,
+      address: m.address || '',
     })),
     supervisors: members
       .filter((u) => supervisorRoles.has(u.role))
       .map((u) => ({
         name: u.name,
         nationalId: u.nationalId,
+        phone: u.phone || '',
         category: ROLE_TO_LABEL[u.role],
       })),
     teachers: members
@@ -153,6 +171,7 @@ export function exportComplexBackupPayload(
       .map((u) => ({
         name: u.name,
         nationalId: u.nationalId,
+        phone: u.phone || '',
         mosqueHalqa: u.halqaName || '',
       })),
     parents: members
@@ -160,6 +179,7 @@ export function exportComplexBackupPayload(
       .map((u) => ({
         name: u.name,
         nationalId: u.nationalId,
+        phone: u.phone || '',
         childrenNames: u.childrenNames || '',
       })),
     students: members
@@ -167,6 +187,7 @@ export function exportComplexBackupPayload(
       .map((u) => ({
         name: u.name,
         nationalId: u.nationalId,
+        phone: u.phone || '',
         mosqueHalqa: u.halqaName || '',
         track: u.track || '',
         parentNationalId: u.parentNationalId || '',
@@ -174,11 +195,20 @@ export function exportComplexBackupPayload(
   };
 }
 
+function parseOptionalCoord(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const n = typeof val === 'number' ? val : Number(val);
+  return Number.isFinite(n) ? n : null;
+}
+
 export function parseMosquesJson(raw: unknown): Array<{
   name: string;
   location: string;
   mosqueType: MosqueType;
   branchName: string;
+  latitude: number | null;
+  longitude: number | null;
+  address: string;
 }> {
   const arr = Array.isArray(raw) ? raw : [];
   return arr
@@ -194,6 +224,9 @@ export function parseMosquesJson(raw: unknown): Array<{
         location: String(item.location || item.loc || '').trim(),
         mosqueType,
         branchName: String(item.branch || item.branchName || '—').trim(),
+        latitude: parseOptionalCoord(item.latitude ?? item.lat),
+        longitude: parseOptionalCoord(item.longitude ?? item.lng),
+        address: String(item.address || '').trim(),
       };
     })
     .filter((m) => m.name && m.location);
@@ -206,6 +239,7 @@ export function parseSupervisorsJson(raw: unknown) {
     .map((item) => ({
       name: String(item.name || '').trim(),
       nationalId: String(item.nationalId || item.nid || '').trim(),
+      phone: String(item.phone || item.mobile || '').trim(),
       role: categoryToRole(String(item.category || item.cat || 'مشرف تعليمي')),
     }))
     .filter((u) => u.name && /^\d{10}$/.test(u.nationalId));
@@ -218,6 +252,7 @@ export function parseTeachersJson(raw: unknown) {
     .map((item) => ({
       name: String(item.name || '').trim(),
       nationalId: String(item.nationalId || item.nid || '').trim(),
+      phone: String(item.phone || item.mobile || '').trim(),
       role: 'teacher' as UserRole,
       halqaName: String(item.mosqueHalqa || item.halqa || item.mosque || '').trim(),
     }))
@@ -231,6 +266,7 @@ export function parseParentsJson(raw: unknown) {
     .map((item) => ({
       name: String(item.name || '').trim(),
       nationalId: String(item.nationalId || item.nid || '').trim(),
+      phone: String(item.phone || item.mobile || '').trim(),
       role: 'parent' as UserRole,
       childrenNames: String(item.childrenNames || item.kids || '').trim(),
     }))
@@ -244,6 +280,7 @@ export function parseStudentsJson(raw: unknown) {
     .map((item) => ({
       name: String(item.name || '').trim(),
       nationalId: String(item.nationalId || item.nid || '').trim(),
+      phone: String(item.phone || item.mobile || '').trim(),
       role: 'student' as UserRole,
       halqaName: String(item.mosqueHalqa || item.halqa || item.mosque || '').trim(),
       track: String(item.track || '').trim(),

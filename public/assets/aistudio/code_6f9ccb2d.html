@@ -1,0 +1,380 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>المشرف الإداري — الباصات والنقل — منصة اليوم القرآني</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-teal': '#0F5C6E',
+        'brand-terracotta': '#C86442',
+        'success': '#136F4A',
+        'on-success': '#FFFFFF',
+        'success-container': '#D8F3E6',
+        'on-success-container': '#09432B',
+        'warning': '#945600',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFE8C8',
+        'on-warning-container': '#593200',
+        'info': '#0F5C6E',
+        'on-info': '#FFFFFF',
+        'info-container': '#DBF5FF',
+        'on-info-container': '#003642',
+        'light-primary': '#004352',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5C6E',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#9C4324',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FFDBD0',
+        'light-on-secondary-container': '#5D1800',
+        'light-tertiary': '#5C3305',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDCC1',
+        'light-on-tertiary-container': '#4C2700',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#690005',
+        'light-background': '#F8FAFA',
+        'light-on-background': '#191C1D',
+        'light-surface': '#F8FAFA',
+        'light-surface-dim': '#D8DADA',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F4F4',
+        'light-surface-container': '#ECEEEE',
+        'light-surface-container-high': '#E6E8E9',
+        'light-surface-container-highest': '#E1E3E3',
+        'light-on-surface': '#191C1D',
+        'light-surface-variant': '#DBE4E8',
+        'light-on-surface-variant': '#40484B',
+        'light-outline': '#70787C',
+        'light-outline-variant': '#BFC8CC',
+        'light-inverse-surface': '#2E3131',
+        'light-inverse-on-surface': '#EFF1F1',
+        'light-inverse-primary': '#90D0E5',
+        'dark-primary': '#90D0E5',
+        'dark-on-primary': '#003642',
+        'dark-primary-container': '#0F5C6E',
+        'dark-on-primary-container': '#DBF5FF',
+        'dark-secondary': '#FFB59D',
+        'dark-on-secondary': '#5D1800',
+        'dark-secondary-container': '#7D2C0F',
+        'dark-on-secondary-container': '#FFDBD0',
+        'dark-tertiary': '#FAB981',
+        'dark-on-tertiary': '#4C2700',
+        'dark-tertiary-container': '#78491B',
+        'dark-on-tertiary-container': '#FFDCC1',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111414',
+        'dark-on-background': '#E1E3E3',
+        'dark-surface': '#111414',
+        'dark-surface-dim': '#111414',
+        'dark-surface-bright': '#363A3A',
+        'dark-surface-container-lowest': '#0B0F0F',
+        'dark-surface-container-low': '#191C1D',
+        'dark-surface-container': '#1D2021',
+        'dark-surface-container-high': '#272B2B',
+        'dark-surface-container-highest': '#323536',
+        'dark-on-surface': '#E1E3E3',
+        'dark-surface-variant': '#40484B',
+        'dark-on-surface-variant': '#BFC8CC',
+        'dark-outline': '#899296',
+        'dark-outline-variant': '#40484B',
+        'dark-inverse-surface': '#E1E3E3',
+        'dark-inverse-on-surface': '#2E3131',
+        'dark-inverse-primary': '#206679',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Rubik"', 'sans-serif'],
+        'headline': ['"Rubik"', 'sans-serif'],
+        'title': ['"Rubik"', 'sans-serif'],
+        'body': ['"Rubik"', 'sans-serif'],
+        'label': ['"Rubik"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    @keyframes floatSlow { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(-24px, 18px, 0) scale(1.06); } }
+    .animate-float-slow { animation: floatSlow 14s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .animate-float-slow { animation: none; } }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] relative overflow-hidden flex flex-col lg:flex-row bg-light-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div aria-hidden="true" class="pointer-events-none fixed inset-0 overflow-hidden z-0">
+      <div class="animate-float-slow absolute -top-32 -right-24 w-[520px] h-[520px] rounded-full bg-info-container/65 opacity-60"></div>
+    </div>
+
+    <div id="mobile-backdrop" onclick="toggleMobileNav(false)" class="hidden fixed inset-0 z-30 bg-light-on-surface/40 lg:hidden"></div>
+    <aside id="app-sidebar" class="fixed lg:static inset-y-0 right-0 z-40 w-[260px] shrink-0 bg-light-surface-container-lowest/95 border-l border-light-outline-variant flex flex-col justify-between min-h-[1024px] translate-x-full lg:translate-x-0 transition-transform duration-surface-enter" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div>
+        <div class="h-16 px-4 border-b border-light-outline-variant flex items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2.5">
+            <svg width="34" height="34" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="shrink-0"><rect width="36" height="36" rx="8" fill="#0F5C6E"></rect><path d="M9 12.5C9 11.6716 9.67157 11 10.5 11H15.5C16.8807 11 18 12.1193 18 13.5V25C18 23.8954 17.1046 23 16 23H10.5C9.67157 23 9 22.3284 9 21.5V12.5Z" fill="#FFFFFF"></path><path d="M27 12.5C27 11.6716 26.3284 11 25.5 11H20.5C19.1193 11 18 12.1193 18 13.5V25C18 23.8954 18.8954 23 20 23H25.5C26.3284 23 27 22.3284 27 21.5V12.5Z" fill="#90D0E5"></path><rect x="16.5" y="7" width="3" height="3" rx="0.75" transform="rotate(45 18 8.5)" fill="#FC8D67"></rect></svg>
+            <div><span class="font-headline text-title-md text-light-on-surface block leading-tight">اليوم القرآني</span><span class="font-body text-body-sm text-light-primary block leading-tight">المشرف الإداري</span></div>
+          </div>
+          <button type="button" onclick="toggleMobileNav(false)" class="lg:hidden p-1.5 text-light-on-surface-variant" aria-label="إغلاق"><span class="material-symbols-outlined text-[20px]">close</span></button>
+        </div>
+        <nav class="p-3 flex flex-col gap-1">
+          <a href="../admin-sup-dashboard/AdminSupDashboard.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">dashboard</span><span>الرئيسية</span></a>
+          <a href="../admin-sup-admins/AdminSupAdmins.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">badge</span><span>الإداريون</span></a>
+          <a href="AdminSupFleets.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"><span class="material-symbols-outlined text-[18px]">directions_bus</span><span>الباصات والنقل</span></a>
+          <a href="../admin-sup-attendance/AdminSupAttendance.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">fact_check</span><span>التحضير</span></a>
+          <a href="../admin-sup-incidents/AdminSupIncidents.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">report_problem</span><span>البلاغات</span></a>
+          <a href="../admin-sup-tasks/AdminSupTasks.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">assignment_ind</span><span>تعيين المهام</span></a>
+          <a href="../admin-sup-reports/AdminSupReports.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">description</span><span>التقارير</span></a>
+        </nav>
+      </div>
+      <div class="p-3 border-t border-light-outline-variant"><a href="../login/Login.html" class="flex items-center gap-2.5 px-3 py-2 text-light-error font-label text-label-md"><span class="material-symbols-outlined text-[18px]">logout</span><span>تسجيل الخروج</span></a></div>
+    </aside>
+
+    <div class="flex-1 min-w-0 flex flex-col relative z-10">
+      <header class="h-16 bg-light-surface-container-lowest/95 border-b border-light-outline-variant px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+        <div class="flex items-center gap-3 min-w-0">
+          <button type="button" onclick="toggleMobileNav(true)" class="lg:hidden p-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low" aria-label="القائمة"><span class="material-symbols-outlined text-[20px]">menu</span></button>
+          <div class="min-w-0">
+            <h1 class="font-title text-title-md text-light-on-surface truncate">النقل والباصات — متابعة الأسطول والرحلات</h1>
+            <span class="text-body-sm text-light-on-surface-variant hidden sm:block">اضغط على أي باص لعرض ركابه أو تعديل السائق، أو اضغط «تابع الرحلة» للخريطة المباشرة</span>
+          </div>
+        </div>
+      </header>
+
+      <main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto flex flex-col gap-5">
+        <div id="sys-toast" class="hidden items-center justify-between gap-3 px-4 py-3 rounded border bg-success-container text-on-success-container border-success/20">
+          <span id="sys-toast-msg" class="font-label text-label-md"></span>
+          <button type="button" onclick="this.parentElement.classList.add(&#39;hidden&#39;)" aria-label="إغلاق"><span class="material-symbols-outlined text-[18px]">close</span></button>
+        </div>
+
+        <section id="buses-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Bus Passengers & Driver Modal -->
+  <div id="bus-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-light-on-surface/40 items-center justify-center p-4">
+    <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-xl w-full p-6 flex flex-col gap-4 shadow-md">
+      <div class="flex items-center justify-between border-b border-light-outline-variant pb-3">
+        <div>
+          <h2 id="bm-title" class="font-headline text-headline-sm text-light-on-surface"></h2>
+          <span id="bm-sub" class="text-body-sm text-light-on-surface-variant"></span>
+        </div>
+        <button type="button" onclick="closeBusModal()" class="p-1 text-light-on-surface-variant" aria-label="إغلاق"><span class="material-symbols-outlined text-[20px]">close</span></button>
+      </div>
+      <div class="flex flex-wrap items-end gap-3 p-3 rounded bg-light-surface-container-low">
+        <label class="flex-1 min-w-[180px] flex flex-col gap-1"><span class="font-label text-label-md">تعديل السائق</span><input id="bm-driver" type="text" class="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 text-body-md"></label>
+        <button type="button" onclick="saveDriver()" class="px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md">حفظ السائق</button>
+      </div>
+      <div class="flex flex-col gap-2">
+        <h3 class="font-headline text-title-md text-light-on-surface">الركاب في الباص</h3>
+        <div id="bm-passengers" class="flex flex-col gap-2"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Route Map Modal -->
+  <div id="route-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-light-on-surface/40 items-center justify-center p-4">
+    <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-lg w-full p-6 flex flex-col gap-4 shadow-md">
+      <div class="flex items-center justify-between border-b border-light-outline-variant pb-3">
+        <div>
+          <h2 id="rm-title" class="font-headline text-headline-sm text-light-on-surface">متابعة مسار الرحلة</h2>
+          <span id="rm-sub" class="text-body-sm text-light-on-surface-variant"></span>
+        </div>
+        <button type="button" onclick="closeRouteModal()" class="p-1 text-light-on-surface-variant" aria-label="إغلاق"><span class="material-symbols-outlined text-[20px]">close</span></button>
+      </div>
+      <div class="relative h-48 rounded border border-light-outline-variant bg-light-surface-container-low overflow-hidden">
+        <svg viewBox="0 0 460 180" class="w-full h-full" aria-hidden="true">
+          <rect width="460" height="180" fill="#F2F4F4"></rect>
+          <path d="M0 50 H460 M0 120 H460 M110 0 V180 M240 0 V180 M370 0 V180" stroke="#DBE4E8" stroke-width="6"></path>
+          <path d="M55 135 Q165 40 245 90 T405 45" stroke="#0F5C6E" stroke-width="4" fill="none" stroke-dasharray="8 4"></path>
+          <circle cx="55" cy="135" r="8" fill="#136F4A"></circle>
+          <circle cx="405" cy="45" r="8" fill="#004352"></circle>
+          <circle cx="245" cy="90" r="10" fill="#FC8D67"></circle>
+        </svg>
+        <span class="absolute bottom-2 right-3 px-2 py-0.5 rounded bg-light-surface-container-lowest/90 text-body-sm font-medium">نقطة الانطلاق</span>
+        <span class="absolute top-2 left-3 px-2 py-0.5 rounded bg-light-primary text-light-on-primary text-body-sm font-medium">جامع أبي بكر (مقر اليوم القرآني)</span>
+      </div>
+      <div id="rm-alert" class="hidden px-3 py-2 rounded bg-light-error/10 text-light-error text-body-sm font-medium"></div>
+      <div class="grid grid-cols-2 gap-3 p-3 rounded bg-light-surface-container-low text-body-md">
+        <div><span class="text-body-sm text-light-on-surface-variant block">الوقت المتوقع للوصول</span><strong id="rm-eta" class="font-headline text-title-md text-light-primary"></strong></div>
+        <div><span class="text-body-sm text-light-on-surface-variant block">حالة الزحمة</span><strong id="rm-traffic" class="font-headline text-title-md"></strong></div>
+      </div>
+      <div class="flex justify-end">
+        <button type="button" onclick="closeRouteModal()" class="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Bus Confirmation Modal -->
+  <div id="del-bus-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-light-on-surface/40 items-center justify-center p-4">
+    <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-sm w-full p-6 flex flex-col gap-4 shadow-md">
+      <div class="flex items-center gap-3">
+        <span class="w-10 h-10 rounded-full bg-light-error/10 text-light-error flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[20px]">warning</span></span>
+        <div><h2 class="font-headline text-title-md text-light-on-surface">تأكيد حذف الباص</h2><p id="dbm-desc" class="text-body-sm text-light-on-surface-variant"></p></div>
+      </div>
+      <div class="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
+        <button type="button" onclick="closeDelBus()" class="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md">إلغاء</button>
+        <button type="button" onclick="confirmDelBus()" class="px-4 py-2 rounded-sm bg-light-error text-light-on-error font-label text-label-md">تأكيد الحذف</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    var activeBusId = null, delBusId = null;
+    var buses = [
+      { id: 1, name: 'باص النور (1)', driver: 'أ. صالح بن محمد الشهري', mosque: 'جامع أبي بكر الصديق', status: 'وصل للمقر', badge: 'bg-success-container text-on-success-container', eta: 'وصل للمقر', traffic: 'سالك', delayWarn: '', passengers: ['عبد الله بن سعد القحطاني', 'أنس بن محمد الزهراني', 'سلمان بن حمد الدوسري'] },
+      { id: 2, name: 'باص التميز (2)', driver: 'أ. بندر بن علي الحربي', mosque: 'مسجد عثمان بن عفان', status: 'في الطريق', badge: 'bg-info-container text-on-info-container', eta: '26 دقيقة', traffic: 'ازدحام مروري', delayWarn: 'تنبيه: وقت الوصول (26 د) يتجاوز المتبقي لبدء اليوم القرآني (18 د)!', passengers: ['معاذ بن علي الحربي', 'عمر بن عبد العزيز السبيعي'] },
+      { id: 3, name: 'باص الفجر (3)', driver: 'أ. فيصل بن ناصر السبيعي', mosque: 'مسجد عمر بن الخطاب', status: 'توّه يعبّي', badge: 'bg-warning-container text-on-warning-container', eta: '22 دقيقة', traffic: 'سالك', delayWarn: '', passengers: ['يوسف بن خالد الغامدي'] },
+      { id: 4, name: 'باص الاحتياط (4)', driver: 'أ. ماجد بن فهد العتيبي', mosque: 'جامع أبي بكر الصديق', status: 'معطل', badge: 'bg-light-error/10 text-light-error', eta: 'متوقف', traffic: '—', delayWarn: '', passengers: [] }
+    ];
+    function toggleMobileNav(open) {
+      document.getElementById('app-sidebar').classList.toggle('translate-x-full', !open);
+      document.getElementById('mobile-backdrop').classList.toggle('hidden', !open);
+    }
+    function showToast(msg) {
+      var t = document.getElementById('sys-toast');
+      document.getElementById('sys-toast-msg').textContent = msg;
+      t.classList.remove('hidden'); t.classList.add('flex');
+    }
+    function renderBuses() {
+      document.getElementById('buses-grid').innerHTML = buses.map(function(b) {
+        return '<article onclick="openBus(' + b.id + ')" class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3 cursor-pointer hover:border-light-primary">' +
+          '<div class="flex items-start justify-between gap-2">' +
+            '<div><h2 class="font-headline text-title-md text-light-on-surface">' + b.name + '</h2><span class="text-body-sm text-light-on-surface-variant">' + b.mosque + ' • السائق: ' + b.driver + '</span></div>' +
+            '<span class="px-2.5 py-0.5 rounded-full ' + b.badge + ' text-label-md whitespace-nowrap shrink-0">' + b.status + '</span>' +
+          '</div>' +
+          '<div class="flex items-center justify-between pt-2 border-t border-light-outline-variant text-body-md gap-2">' +
+            '<span class="text-light-primary font-label text-label-md tabular-nums">عدد الركاب: ' + b.passengers.length + '</span>' +
+            '<div class="flex items-center gap-3 shrink-0">' +
+              '<button type="button" onclick="event.stopPropagation();openRouteModal(' + b.id + ')" class="px-3 py-1.5 rounded-sm bg-info-container text-on-info-container font-label text-label-md whitespace-nowrap">تابع الرحلة</button>' +
+              '<button type="button" onclick="event.stopPropagation();askDelBus(' + b.id + ')" class="text-light-error font-label text-label-md whitespace-nowrap">حذف الباص</button>' +
+            '</div>' +
+          '</div>' +
+        '</article>';
+      }).join('');
+    }
+    function openRouteModal(id) {
+      var b = buses.find(function(x){return x.id===id;}); if (!b) return;
+      document.getElementById('rm-title').textContent = 'متابعة رحلة ' + b.name;
+      document.getElementById('rm-sub').textContent = b.mosque + ' • السائق: ' + b.driver;
+      document.getElementById('rm-eta').textContent = b.eta;
+      document.getElementById('rm-traffic').textContent = b.traffic;
+      var al = document.getElementById('rm-alert');
+      if (b.delayWarn) { al.textContent = b.delayWarn; al.classList.remove('hidden'); } else { al.classList.add('hidden'); }
+      document.getElementById('route-modal').classList.remove('hidden'); document.getElementById('route-modal').classList.add('flex');
+    }
+    function closeRouteModal() { document.getElementById('route-modal').classList.add('hidden'); document.getElementById('route-modal').classList.remove('flex'); }
+    function openBus(id) {
+      activeBusId = id;
+      var b = buses.find(function(x){return x.id===id;}); if (!b) return;
+      document.getElementById('bm-title').textContent = b.name;
+      document.getElementById('bm-sub').textContent = b.mosque + ' • ' + b.status;
+      document.getElementById('bm-driver').value = b.driver;
+      renderPassengers(b);
+      document.getElementById('bus-modal').classList.remove('hidden'); document.getElementById('bus-modal').classList.add('flex');
+    }
+    function renderPassengers(b) {
+      document.getElementById('bm-passengers').innerHTML = b.passengers.length ? b.passengers.map(function(p, idx) {
+        return '<div class="p-2.5 rounded bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-2">' +
+          '<span class="font-medium">' + p + '</span>' +
+          '<div class="flex gap-2.5"><button type="button" onclick="movePassenger(' + idx + ')" class="text-light-primary font-label text-label-md">نقل لباص آخر</button><button type="button" onclick="removePassenger(' + idx + ')" class="text-light-error font-label text-label-md">حذف</button></div>' +
+        '</div>';
+      }).join('') : '<div class="p-3 rounded bg-light-surface-container-low text-light-on-surface-variant">لا يوجد ركاب في هذا الباص حالياً.</div>';
+    }
+    function saveDriver() {
+      var b = buses.find(function(x){return x.id===activeBusId;}); if (!b) return;
+      b.driver = document.getElementById('bm-driver').value.trim() || b.driver;
+      renderBuses(); showToast('تم تحديث سائق الباص.');
+    }
+    function movePassenger(idx) {
+      var b = buses.find(function(x){return x.id===activeBusId;});
+      var p = b.passengers.splice(idx, 1)[0];
+      var other = buses.find(function(x){return x.id!==activeBusId;});
+      if (other) other.passengers.push(p);
+      renderPassengers(b); renderBuses();
+      showToast('تم نقل «' + p + '» إلى ' + (other ? other.name : 'باص آخر') + '.');
+    }
+    function removePassenger(idx) {
+      var b = buses.find(function(x){return x.id===activeBusId;});
+      var p = b.passengers.splice(idx, 1)[0];
+      renderPassengers(b); renderBuses();
+      showToast('تمت إزالة «' + p + '» من الباص.');
+    }
+    function closeBusModal() { document.getElementById('bus-modal').classList.add('hidden'); document.getElementById('bus-modal').classList.remove('flex'); }
+    function askDelBus(id) {
+      delBusId = id;
+      var b = buses.find(function(x){return x.id===id;});
+      document.getElementById('dbm-desc').textContent = 'هل أنت متأكد من حذف «' + b.name + '»؟';
+      document.getElementById('del-bus-modal').classList.remove('hidden'); document.getElementById('del-bus-modal').classList.add('flex');
+    }
+    function closeDelBus() { document.getElementById('del-bus-modal').classList.add('hidden'); document.getElementById('del-bus-modal').classList.remove('flex'); }
+    function confirmDelBus() {
+      buses = buses.filter(function(x){return x.id!==delBusId;});
+      closeDelBus(); renderBuses(); showToast('تم حذف الباص.');
+    }
+    renderBuses();
+  </script>
+
+
+</body></html>

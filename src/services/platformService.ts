@@ -1,18 +1,25 @@
 import { supabase } from '../lib/supabase';
 import {
+  AdminIncidentRecord,
   AttendanceStatus,
+  BusStatus,
   CommitteeStatus,
   ComplexRecord,
   HalqaDeleteDisposition,
   HalqaRecord,
+  IncidentType,
   LivePlatformStats,
   MosqueRecord,
   MosqueType,
   QuranCommitteeRecord,
+  QuranDayScheduleRecord,
   RecitationStatus,
   ROLE_TO_LABEL,
   SUPERVISOR_CATEGORY_TO_ROLE,
   SupervisorCategory,
+  SupervisorTaskRecord,
+  TaskStatus,
+  TransportBusRecord,
   UserProfile,
   UserRole,
 } from '../types';
@@ -30,10 +37,27 @@ export interface ServiceResult<T = void> {
   schemaMissing?: boolean;
 }
 
+export function normalizePhoneInput(raw: string | undefined | null): string {
+  return (raw || '').replace(/[^\d+]/g, '').trim();
+}
+
+export function buildWhatsAppLink(phone: string | undefined | null): string {
+  const digits = (phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('05') && digits.length === 10) {
+    return `https://wa.me/966${digits.slice(1)}`;
+  }
+  if (digits.startsWith('5') && digits.length === 9) {
+    return `https://wa.me/966${digits}`;
+  }
+  return `https://wa.me/${digits}`;
+}
+
 interface DbUserRow {
   id: string;
   national_id: string;
   name: string;
+  phone?: string | null;
   role: UserRole;
   role_title: string;
   assigned_complex: string | null;
@@ -52,6 +76,7 @@ interface DbUserRow {
   has_tested: boolean | null;
   exam_score: number | string | null;
   exam_questions: unknown;
+  exam_mistakes?: unknown;
   direct_token: string | null;
   is_online: boolean | null;
   last_seen_at: string | null;
@@ -74,6 +99,9 @@ interface DbMosqueRow {
   location: string;
   mosque_type: MosqueType;
   branch_name: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  address?: string | null;
   created_at: string;
 }
 
@@ -92,9 +120,67 @@ interface DbCommitteeRow {
   mosque_id: string | null;
   name: string;
   sheikh_names: string;
+  member_ids?: unknown;
   lead_teacher_id: string | null;
   currently_reciting_student_id: string | null;
+  current_asker_name?: string | null;
   status: CommitteeStatus;
+  created_at: string;
+}
+
+interface DbScheduleRow {
+  id: string;
+  complex_id: string;
+  host_mosque_id?: string | null;
+  starts_at: string;
+  ends_at: string;
+  updated_at: string;
+}
+
+interface DbBusRow {
+  id: string;
+  complex_id: string;
+  mosque_id: string | null;
+  name: string;
+  driver_name: string;
+  status: BusStatus;
+  passenger_ids: unknown;
+  status_updated_at?: string | null;
+  filling_started_at?: string | null;
+  departed_at?: string | null;
+  current_lat?: number | null;
+  current_lng?: number | null;
+  created_at: string;
+}
+
+interface DbTaskRow {
+  id: string;
+  complex_id: string;
+  title: string;
+  description: string | null;
+  assigned_to_id: string | null;
+  status: TaskStatus;
+  created_by_id: string | null;
+  claimed_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+}
+
+interface DbIncidentRow {
+  id: string;
+  complex_id: string;
+  type: IncidentType;
+  severity_label: string | null;
+  title: string;
+  sub_label: string | null;
+  description: string | null;
+  contact_name: string | null;
+  contact_phone: string | null;
+  source_key: string | null;
+  solved: boolean;
+  assigned_admin_id: string | null;
+  resolution_note: string | null;
+  solved_at: string | null;
   created_at: string;
 }
 
@@ -175,6 +261,11 @@ function parseQuestions(raw: unknown): string[] {
   return raw.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
 }
 
+function parseStringArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+}
+
 function parseNumericScore(raw: number | string | null | undefined): number | null {
   if (raw === null || raw === undefined || raw === '') return null;
   const num = typeof raw === 'number' ? raw : Number(raw);
@@ -186,6 +277,7 @@ function mapDbUser(row: DbUserRow): UserProfile {
     id: row.id,
     nationalId: row.national_id.trim(),
     name: row.name,
+    phone: row.phone ? row.phone.trim() : '',
     role: row.role,
     roleTitle: row.role_title || ROLE_TO_LABEL[row.role] || row.role,
     assignedComplex: row.assigned_complex ?? undefined,
@@ -198,7 +290,10 @@ function mapDbUser(row: DbUserRow): UserProfile {
     track: row.track ?? undefined,
     parentNationalId: row.parent_national_id ?? undefined,
     childrenNames: row.children_names ?? undefined,
-    attendanceStatus: row.attendance_status === 'حاضر' ? 'حاضر' : 'غائب',
+    attendanceStatus:
+      row.attendance_status === 'حاضر' || row.attendance_status === 'متأخر'
+        ? row.attendance_status
+        : 'غائب',
     arrivalMethod: row.arrival_method || 'لم يحضر بعد',
     recitationStatus:
       row.recitation_status === 'قيد التسميع' || row.recitation_status === 'سمّع كاملاً'
@@ -207,12 +302,81 @@ function mapDbUser(row: DbUserRow): UserProfile {
     hasTested: Boolean(row.has_tested),
     examScore: parseNumericScore(row.exam_score),
     examQuestions: parseQuestions(row.exam_questions),
+    examMistakes: parseStringArray(row.exam_mistakes),
     directToken: row.direct_token ?? undefined,
     isOnline: isRowOnline(row),
     lastSeenAt: row.last_seen_at ?? undefined,
     isActive: row.is_active,
     lastLoginAt: row.last_login_at ?? undefined,
     redirectMessage: roleRedirectMessage(row.role),
+  };
+}
+
+function mapDbMosque(m: DbMosqueRow): MosqueRecord {
+  return {
+    id: m.id,
+    complexId: m.complex_id,
+    name: m.name,
+    location: m.location,
+    mosqueType: m.mosque_type,
+    branchName: m.branch_name || '—',
+    latitude: m.latitude ?? null,
+    longitude: m.longitude ?? null,
+    address: m.address || '',
+    createdAt: m.created_at,
+  };
+}
+
+function mapDbBus(b: DbBusRow): TransportBusRecord {
+  return {
+    id: b.id,
+    complexId: b.complex_id,
+    mosqueId: b.mosque_id,
+    name: b.name,
+    driverName: b.driver_name || 'غير محدد',
+    status: b.status,
+    passengerIds: parseStringArray(b.passenger_ids),
+    statusUpdatedAt: b.status_updated_at || b.created_at,
+    fillingStartedAt: b.filling_started_at ?? null,
+    departedAt: b.departed_at ?? null,
+    currentLat: b.current_lat ?? null,
+    currentLng: b.current_lng ?? null,
+    createdAt: b.created_at,
+  };
+}
+
+function mapDbTask(t: DbTaskRow): SupervisorTaskRecord {
+  return {
+    id: t.id,
+    complexId: t.complex_id,
+    title: t.title,
+    description: t.description || '',
+    assignedToId: t.assigned_to_id,
+    status: t.status,
+    createdById: t.created_by_id,
+    claimedAt: t.claimed_at,
+    completedAt: t.completed_at,
+    createdAt: t.created_at,
+  };
+}
+
+function mapDbIncident(i: DbIncidentRow): AdminIncidentRecord {
+  return {
+    id: i.id,
+    complexId: i.complex_id,
+    type: i.type,
+    severityLabel: i.severity_label || 'متابعة',
+    title: i.title,
+    subLabel: i.sub_label || '',
+    description: i.description || '',
+    contactName: i.contact_name || '',
+    contactPhone: i.contact_phone || '',
+    sourceKey: i.source_key,
+    solved: Boolean(i.solved),
+    assignedAdminId: i.assigned_admin_id,
+    resolutionNote: i.resolution_note || '',
+    solvedAt: i.solved_at,
+    createdAt: i.created_at,
   };
 }
 
@@ -591,15 +755,7 @@ export async function fetchComplexMosques(complexId: string): Promise<ServiceRes
 
   const rows = (data || []) as DbMosqueRow[];
   return {
-    data: rows.map((m) => ({
-      id: m.id,
-      complexId: m.complex_id,
-      name: m.name,
-      location: m.location,
-      mosqueType: m.mosque_type,
-      branchName: m.branch_name || '—',
-      createdAt: m.created_at,
-    })),
+    data: rows.map(mapDbMosque),
   };
 }
 
@@ -609,6 +765,9 @@ export async function createMosque(input: {
   location: string;
   mosqueType: MosqueType;
   branchName: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  address?: string;
 }): Promise<ServiceResult<MosqueRecord>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const name = input.name.trim();
@@ -623,47 +782,63 @@ export async function createMosque(input: {
       location,
       mosque_type: input.mosqueType,
       branch_name: input.branchName.trim() || '—',
+      latitude: input.latitude ?? null,
+      longitude: input.longitude ?? null,
+      address: input.address?.trim() || location,
     })
     .select('*')
     .single<DbMosqueRow>();
 
   if (error || !data) {
-    return { error: formatDbError(error, 'تعذر إضافة المسجد.') };
+    return {
+      error: formatDbError(error, 'تعذر إضافة المسجد.'),
+      schemaMissing: isSchemaError(error),
+    };
   }
 
   return {
-    data: {
-      id: data.id,
-      complexId: data.complex_id,
-      name: data.name,
-      location: data.location,
-      mosqueType: data.mosque_type,
-      branchName: data.branch_name,
-      createdAt: data.created_at,
-    },
+    data: mapDbMosque(data),
   };
 }
 
 export async function updateMosque(
   id: string,
-  input: { name: string; location: string; mosqueType: MosqueType; branchName: string }
+  input: {
+    name: string;
+    location: string;
+    mosqueType: MosqueType;
+    branchName: string;
+    latitude?: number | null;
+    longitude?: number | null;
+    address?: string;
+  }
 ): Promise<ServiceResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const name = input.name.trim();
   const location = input.location.trim();
   if (!name || !location) return { error: 'يرجى كتابة اسم المسجد وموقعه.' };
 
+  const patch: Record<string, unknown> = {
+    name,
+    location,
+    mosque_type: input.mosqueType,
+    branch_name: input.branchName.trim() || '—',
+  };
+  if (input.latitude !== undefined) patch.latitude = input.latitude;
+  if (input.longitude !== undefined) patch.longitude = input.longitude;
+  if (input.address !== undefined) patch.address = input.address.trim();
+
   const { error } = await supabase
     .from('mosques')
-    .update({
-      name,
-      location,
-      mosque_type: input.mosqueType,
-      branch_name: input.branchName.trim() || '—',
-    })
+    .update(patch)
     .eq('id', id);
 
-  if (error) return { error: formatDbError(error, 'تعذر تعديل بيانات المسجد.') };
+  if (error) {
+    return {
+      error: formatDbError(error, 'تعذر تعديل بيانات المسجد.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
   return {};
 }
 
@@ -714,6 +889,7 @@ export async function fetchComplexUsers(complexId: string): Promise<ServiceResul
 export interface UpsertAccountInput {
   name: string;
   nationalId: string;
+  phone?: string;
   role: UserRole;
   roleTitle?: string;
   complexId?: string | null;
@@ -738,6 +914,7 @@ export async function createAccount(input: UpsertAccountInput): Promise<ServiceR
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const cleanName = input.name.trim();
   const cleanId = input.nationalId.trim();
+  const cleanPhone = normalizePhoneInput(input.phone);
 
   if (!cleanName) return { error: 'يرجى كتابة الاسم الكامل.' };
   if (!/^\d{10}$/.test(cleanId)) {
@@ -752,6 +929,7 @@ export async function createAccount(input: UpsertAccountInput): Promise<ServiceR
     .insert({
       name: cleanName,
       national_id: cleanId,
+      phone: cleanPhone,
       role: input.role,
       role_title: roleTitle,
       complex_id: input.complexId || null,
@@ -804,6 +982,9 @@ export async function updateAccount(
       return { error: 'رقم الهوية يجب أن يتكون من 10 أرقام صحيحة.' };
     }
     patch.national_id = nid;
+  }
+  if (input.phone !== undefined) {
+    patch.phone = normalizePhoneInput(input.phone);
   }
   if (input.role !== undefined) {
     patch.role = input.role;
@@ -879,7 +1060,15 @@ export async function ensureDirectTokensForUsers(
 
 export async function bulkImportMosques(
   complexId: string,
-  items: Array<{ name: string; location: string; mosqueType?: MosqueType; branchName?: string }>
+  items: Array<{
+    name: string;
+    location: string;
+    mosqueType?: MosqueType;
+    branchName?: string;
+    latitude?: number | null;
+    longitude?: number | null;
+    address?: string;
+  }>
 ): Promise<ServiceResult<number>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const valid = items
@@ -892,6 +1081,9 @@ export async function bulkImportMosques(
         ? 'مسجد رئيسي'
         : 'تابع للمسجد الرئيسي') as MosqueType,
       branch_name: m.branchName?.trim() || '—',
+      latitude: m.latitude ?? null,
+      longitude: m.longitude ?? null,
+      address: m.address?.trim() || m.location.trim(),
     }));
 
   if (!valid.length) return { error: 'لم يتم العثور على سجلات مساجد صالحة في الملف.' };
@@ -907,6 +1099,7 @@ export async function bulkImportComplexUsers(
   items: Array<{
     name: string;
     nationalId: string;
+    phone?: string;
     role: UserRole;
     halqaName?: string;
     track?: string;
@@ -921,6 +1114,7 @@ export async function bulkImportComplexUsers(
     .map((item) => ({
       name: item.name.trim(),
       national_id: item.nationalId.trim(),
+      phone: normalizePhoneInput(item.phone),
       role: item.role,
       role_title: ROLE_TO_LABEL[item.role] || item.role,
       complex_id: complexId,
@@ -947,7 +1141,7 @@ export async function bulkImportComplexUsers(
 }
 
 // ============================================================================
-// Complex Manager Workspace Queries & Mutations (Real Supabase Data Only)
+// Complex Manager & Admin Supervisor Workspace Queries & Mutations
 // ============================================================================
 
 export interface ComplexWorkspaceSnapshot {
@@ -956,6 +1150,10 @@ export interface ComplexWorkspaceSnapshot {
   halaqat: HalqaRecord[];
   committees: QuranCommitteeRecord[];
   users: UserProfile[];
+  schedule: QuranDayScheduleRecord | null;
+  buses: TransportBusRecord[];
+  tasks: SupervisorTaskRecord[];
+  incidents: AdminIncidentRecord[];
 }
 
 export async function resolveManagerComplex(user: UserProfile): Promise<ServiceResult<ComplexRecord | null>> {
@@ -1020,7 +1218,17 @@ export async function fetchComplexWorkspaceSnapshot(
 ): Promise<ServiceResult<ComplexWorkspaceSnapshot>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
-  const [complexRes, mosquesRes, halaqatRes, committeesRes, usersRes] = await Promise.all([
+  const [
+    complexRes,
+    mosquesRes,
+    halaqatRes,
+    committeesRes,
+    usersRes,
+    scheduleRes,
+    busesRes,
+    tasksRes,
+    incidentsRes,
+  ] = await Promise.all([
     supabase.from('complexes').select('*').eq('id', complexId).maybeSingle<DbComplexRow>(),
     supabase.from('mosques').select('*').eq('complex_id', complexId).order('created_at', { ascending: true }),
     supabase.from('halaqat').select('*').eq('complex_id', complexId).order('created_at', { ascending: true }),
@@ -1035,19 +1243,45 @@ export async function fetchComplexWorkspaceSnapshot(
       .eq('complex_id', complexId)
       .eq('is_trial', false)
       .order('created_at', { ascending: true }),
+    supabase
+      .from('quran_day_schedules')
+      .select('*')
+      .eq('complex_id', complexId)
+      .maybeSingle<DbScheduleRow>(),
+    supabase
+      .from('transport_buses')
+      .select('*')
+      .eq('complex_id', complexId)
+      .order('created_at', { ascending: true }),
+    supabase
+      .from('supervisor_tasks')
+      .select('*')
+      .eq('complex_id', complexId)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('admin_incidents')
+      .select('*')
+      .eq('complex_id', complexId)
+      .order('created_at', { ascending: false }),
   ]);
 
-  const firstSchemaErr =
+  const coreSchemaErr =
     [complexRes.error, mosquesRes.error, halaqatRes.error, committeesRes.error, usersRes.error].find(
       (e) => isSchemaError(e)
     ) || null;
 
-  if (firstSchemaErr) {
+  if (coreSchemaErr) {
     return {
-      error: formatDbError(firstSchemaErr, 'الجداول الجديدة غير مفعلة بعد.'),
+      error: formatDbError(coreSchemaErr, 'الجداول الجديدة غير مفعلة بعد.'),
       schemaMissing: true,
     };
   }
+
+  const optionalSchemaMissing =
+    isSchemaError(scheduleRes.error) ||
+    isSchemaError(busesRes.error) ||
+    isSchemaError(tasksRes.error) ||
+    isSchemaError(incidentsRes.error);
 
   const firstFatal = [complexRes.error, mosquesRes.error, halaqatRes.error, committeesRes.error, usersRes.error].find(
     Boolean
@@ -1056,15 +1290,7 @@ export async function fetchComplexWorkspaceSnapshot(
     return { error: formatDbError(firstFatal, 'تعذر تحميل بيانات المجمع.') };
   }
 
-  const mosques = ((mosquesRes.data || []) as DbMosqueRow[]).map((m) => ({
-    id: m.id,
-    complexId: m.complex_id,
-    name: m.name,
-    location: m.location,
-    mosqueType: m.mosque_type,
-    branchName: m.branch_name || '—',
-    createdAt: m.created_at,
-  }));
+  const mosques = ((mosquesRes.data || []) as DbMosqueRow[]).map(mapDbMosque);
 
   const halaqat = ((halaqatRes.data || []) as DbHalqaRow[]).map((h) => ({
     id: h.id,
@@ -1081,8 +1307,10 @@ export async function fetchComplexWorkspaceSnapshot(
     mosqueId: c.mosque_id,
     name: c.name,
     sheikhNames: c.sheikh_names || '',
+    memberIds: parseStringArray(c.member_ids),
     leadTeacherId: c.lead_teacher_id,
     currentlyRecitingStudentId: c.currently_reciting_student_id,
+    currentAskerName: c.current_asker_name || undefined,
     status: c.status,
     createdAt: c.created_at,
   }));
@@ -1090,7 +1318,32 @@ export async function fetchComplexWorkspaceSnapshot(
   const users = ((usersRes.data || []) as DbUserRow[]).map(mapDbUser);
   const cRow = complexRes.data;
 
+  const schedule: QuranDayScheduleRecord | null =
+    !scheduleRes.error && scheduleRes.data
+      ? {
+          id: scheduleRes.data.id,
+          complexId: scheduleRes.data.complex_id,
+          hostMosqueId: scheduleRes.data.host_mosque_id ?? null,
+          startsAt: scheduleRes.data.starts_at,
+          endsAt: scheduleRes.data.ends_at,
+          updatedAt: scheduleRes.data.updated_at,
+        }
+      : null;
+
+  const buses: TransportBusRecord[] = !busesRes.error
+    ? ((busesRes.data || []) as DbBusRow[]).map(mapDbBus)
+    : [];
+
+  const tasks: SupervisorTaskRecord[] = !tasksRes.error
+    ? ((tasksRes.data || []) as DbTaskRow[]).map(mapDbTask)
+    : [];
+
+  const incidents: AdminIncidentRecord[] = !incidentsRes.error
+    ? ((incidentsRes.data || []) as DbIncidentRow[]).map(mapDbIncident)
+    : [];
+
   return {
+    schemaMissing: optionalSchemaMissing,
     data: {
       complex: cRow
         ? {
@@ -1111,6 +1364,10 @@ export async function fetchComplexWorkspaceSnapshot(
       halaqat,
       committees,
       users,
+      schedule,
+      buses,
+      tasks,
+      incidents,
     },
   };
 }
@@ -1343,7 +1600,9 @@ export async function createQuranCommittee(input: {
   mosqueId?: string | null;
   name: string;
   sheikhNames: string;
+  memberIds?: string[];
   leadTeacherId?: string | null;
+  currentAskerName?: string;
   status?: CommitteeStatus;
 }): Promise<ServiceResult<QuranCommitteeRecord>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
@@ -1357,7 +1616,9 @@ export async function createQuranCommittee(input: {
       mosque_id: input.mosqueId || null,
       name: cleanName,
       sheikh_names: input.sheikhNames.trim(),
+      member_ids: input.memberIds || [],
       lead_teacher_id: input.leadTeacherId || null,
+      current_asker_name: input.currentAskerName?.trim() || '',
       status: input.status || 'نشطة',
     })
     .select('*')
@@ -1370,11 +1631,13 @@ export async function createQuranCommittee(input: {
     };
   }
 
-  if (input.leadTeacherId) {
+  const allAssigned = new Set<string>(input.memberIds || []);
+  if (input.leadTeacherId) allAssigned.add(input.leadTeacherId);
+  if (allAssigned.size > 0) {
     await supabase
       .from('platform_users')
       .update({ quran_committee_id: data.id, assigned_committee: cleanName })
-      .eq('id', input.leadTeacherId);
+      .in('id', Array.from(allAssigned));
   }
 
   return {
@@ -1384,12 +1647,59 @@ export async function createQuranCommittee(input: {
       mosqueId: data.mosque_id,
       name: data.name,
       sheikhNames: data.sheikh_names,
+      memberIds: parseStringArray(data.member_ids),
       leadTeacherId: data.lead_teacher_id,
       currentlyRecitingStudentId: data.currently_reciting_student_id,
+      currentAskerName: data.current_asker_name || undefined,
       status: data.status,
       createdAt: data.created_at,
     },
   };
+}
+
+export async function updateQuranCommittee(
+  committeeId: string,
+  input: {
+    name?: string;
+    sheikhNames?: string;
+    memberIds?: string[];
+    mosqueId?: string | null;
+    leadTeacherId?: string | null;
+    currentlyRecitingStudentId?: string | null;
+    currentAskerName?: string;
+    status?: CommitteeStatus;
+  }
+): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const patch: Record<string, unknown> = {};
+  if (input.name !== undefined) {
+    const cleanName = input.name.trim();
+    if (!cleanName) return { error: 'يرجى إدخال اسم اللجنة.' };
+    patch.name = cleanName;
+  }
+  if (input.sheikhNames !== undefined) patch.sheikh_names = input.sheikhNames.trim();
+  if (input.memberIds !== undefined) patch.member_ids = input.memberIds;
+  if (input.mosqueId !== undefined) patch.mosque_id = input.mosqueId || null;
+  if (input.leadTeacherId !== undefined) patch.lead_teacher_id = input.leadTeacherId || null;
+  if (input.currentlyRecitingStudentId !== undefined)
+    patch.currently_reciting_student_id = input.currentlyRecitingStudentId || null;
+  if (input.currentAskerName !== undefined)
+    patch.current_asker_name = input.currentAskerName.trim();
+  if (input.status !== undefined) patch.status = input.status;
+
+  const { error } = await supabase
+    .from('quran_committees')
+    .update(patch)
+    .eq('id', committeeId);
+
+  if (error) {
+    return {
+      error: formatDbError(error, 'تعذر تحديث بيانات اللجنة.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+  return {};
 }
 
 export async function transferOrUpdateStudent(
@@ -1420,6 +1730,445 @@ export async function transferOrUpdateStudent(
     .eq('id', studentId);
 
   if (error) return { error: formatDbError(error, 'تعذر حفظ تعديل ونقل الطالب.') };
+  return {};
+}
+
+export async function upsertQuranDaySchedule(
+  complexId: string,
+  startsAtIso: string,
+  endsAtIso: string,
+  hostMosqueId?: string | null
+): Promise<ServiceResult<QuranDayScheduleRecord>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const startMs = new Date(startsAtIso).getTime();
+  const endMs = new Date(endsAtIso).getTime();
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+    return { error: 'يرجى التأكد من أن وقت الانتهاء بعد وقت البداية.' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const { data, error } = await supabase
+    .from('quran_day_schedules')
+    .upsert(
+      {
+        complex_id: complexId,
+        host_mosque_id: hostMosqueId || null,
+        starts_at: startsAtIso,
+        ends_at: endsAtIso,
+        updated_at: nowIso,
+      },
+      { onConflict: 'complex_id' }
+    )
+    .select('*')
+    .single<DbScheduleRow>();
+
+  if (error || !data) {
+    return {
+      error: formatDbError(error, 'تعذر حفظ موعد اليوم القرآني.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+
+  return {
+    data: {
+      id: data.id,
+      complexId: data.complex_id,
+      hostMosqueId: data.host_mosque_id ?? null,
+      startsAt: data.starts_at,
+      endsAt: data.ends_at,
+      updatedAt: data.updated_at,
+    },
+  };
+}
+
+export async function clearQuranDaySchedule(complexId: string): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const { error } = await supabase
+    .from('quran_day_schedules')
+    .delete()
+    .eq('complex_id', complexId);
+  if (error) {
+    return {
+      error: formatDbError(error, 'تعذر إلغاء موعد اليوم القرآني.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+  return {};
+}
+
+export async function createTransportBus(input: {
+  complexId: string;
+  mosqueId?: string | null;
+  name: string;
+  driverName: string;
+  status: BusStatus;
+  passengerIds?: string[];
+  currentLat?: number | null;
+  currentLng?: number | null;
+}): Promise<ServiceResult<TransportBusRecord>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const cleanName = input.name.trim();
+  const cleanDriver = input.driverName.trim();
+  if (!cleanName || !cleanDriver) {
+    return { error: 'يرجى إدخال اسم الباص واسم السائق.' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const { data, error } = await supabase
+    .from('transport_buses')
+    .insert({
+      complex_id: input.complexId,
+      mosque_id: input.mosqueId || null,
+      name: cleanName,
+      driver_name: cleanDriver,
+      status: input.status,
+      passenger_ids: input.passengerIds || [],
+      status_updated_at: nowIso,
+      filling_started_at: input.status === 'توّه يعبّي' ? nowIso : null,
+      departed_at: input.status === 'في الطريق' ? nowIso : null,
+      current_lat: input.currentLat ?? null,
+      current_lng: input.currentLng ?? null,
+    })
+    .select('*')
+    .single<DbBusRow>();
+
+  if (error || !data) {
+    return {
+      error: formatDbError(error, 'تعذر إضافة الباص.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+
+  return {
+    data: mapDbBus(data),
+  };
+}
+
+export async function updateTransportBus(
+  busId: string,
+  input: {
+    name?: string;
+    driverName?: string;
+    mosqueId?: string | null;
+    status?: BusStatus;
+    passengerIds?: string[];
+    currentLat?: number | null;
+    currentLng?: number | null;
+  }
+): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const patch: Record<string, unknown> = {};
+  if (input.name !== undefined) {
+    const clean = input.name.trim();
+    if (!clean) return { error: 'يرجى إدخال اسم الباص.' };
+    patch.name = clean;
+  }
+  if (input.driverName !== undefined) {
+    const cleanDriver = input.driverName.trim();
+    if (!cleanDriver) return { error: 'يرجى إدخال اسم السائق.' };
+    patch.driver_name = cleanDriver;
+  }
+  if (input.mosqueId !== undefined) patch.mosque_id = input.mosqueId || null;
+  if (input.status !== undefined) {
+    const nowIso = new Date().toISOString();
+    patch.status = input.status;
+    patch.status_updated_at = nowIso;
+    if (input.status === 'توّه يعبّي') {
+      patch.filling_started_at = nowIso;
+    } else if (input.status === 'في الطريق') {
+      patch.departed_at = nowIso;
+    }
+  }
+  if (input.passengerIds !== undefined) patch.passenger_ids = input.passengerIds;
+  if (input.currentLat !== undefined) patch.current_lat = input.currentLat;
+  if (input.currentLng !== undefined) patch.current_lng = input.currentLng;
+
+  const { error } = await supabase.from('transport_buses').update(patch).eq('id', busId);
+  if (error) {
+    return {
+      error: formatDbError(error, 'تعذر تحديث بيانات الباص.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+  return {};
+}
+
+export async function deleteTransportBus(busId: string): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const { error } = await supabase.from('transport_buses').delete().eq('id', busId);
+  if (error) return { error: formatDbError(error, 'تعذر حذف الباص.') };
+  return {};
+}
+
+export async function createSupervisorTask(input: {
+  complexId: string;
+  title: string;
+  description?: string;
+  assignedToId?: string | null;
+  createdById?: string | null;
+  status?: TaskStatus;
+}): Promise<ServiceResult<SupervisorTaskRecord>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const title = input.title.trim();
+  if (!title) return { error: 'يرجى كتابة عنوان المهمة.' };
+
+  const status = input.status || (input.assignedToId ? 'pending' : 'pending');
+  const nowIso = new Date().toISOString();
+  const { data, error } = await supabase
+    .from('supervisor_tasks')
+    .insert({
+      complex_id: input.complexId,
+      title,
+      description: input.description?.trim() || '',
+      assigned_to_id: input.assignedToId || null,
+      created_by_id: input.createdById || null,
+      status,
+      claimed_at: status === 'doing' ? nowIso : null,
+      completed_at: status === 'done' ? nowIso : null,
+    })
+    .select('*')
+    .single<DbTaskRow>();
+
+  if (error || !data) {
+    return {
+      error: formatDbError(error, 'تعذر إنشاء المهمة.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+
+  return { data: mapDbTask(data) };
+}
+
+export async function updateSupervisorTask(
+  taskId: string,
+  input: {
+    status?: TaskStatus;
+    assignedToId?: string | null;
+    title?: string;
+    description?: string;
+  }
+): Promise<ServiceResult<SupervisorTaskRecord>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const patch: Record<string, unknown> = {};
+  const nowIso = new Date().toISOString();
+  if (input.title !== undefined) {
+    const clean = input.title.trim();
+    if (!clean) return { error: 'يرجى كتابة عنوان المهمة.' };
+    patch.title = clean;
+  }
+  if (input.description !== undefined) patch.description = input.description.trim();
+  if (input.assignedToId !== undefined) patch.assigned_to_id = input.assignedToId || null;
+  if (input.status !== undefined) {
+    patch.status = input.status;
+    if (input.status === 'doing') {
+      patch.claimed_at = nowIso;
+    } else if (input.status === 'done') {
+      patch.completed_at = nowIso;
+    }
+  }
+
+  const { data, error } = await supabase
+    .from('supervisor_tasks')
+    .update(patch)
+    .eq('id', taskId)
+    .select('*')
+    .single<DbTaskRow>();
+
+  if (error || !data) {
+    return {
+      error: formatDbError(error, 'تعذر تحديث المهمة.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+  return { data: mapDbTask(data) };
+}
+
+export async function deleteSupervisorTask(taskId: string): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const { error } = await supabase.from('supervisor_tasks').delete().eq('id', taskId);
+  if (error) {
+    return {
+      error: formatDbError(error, 'تعذر حذف المهمة.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+  return {};
+}
+
+export async function createAdminIncident(input: {
+  complexId: string;
+  type: IncidentType;
+  severityLabel?: string;
+  title: string;
+  subLabel?: string;
+  description?: string;
+  contactName?: string;
+  contactPhone?: string;
+}): Promise<ServiceResult<AdminIncidentRecord>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const title = input.title.trim();
+  if (!title) return { error: 'يرجى إدخال عنوان البلاغ.' };
+
+  const { data, error } = await supabase
+    .from('admin_incidents')
+    .insert({
+      complex_id: input.complexId,
+      type: input.type,
+      severity_label: input.severityLabel?.trim() || 'تنبيه ميداني',
+      title,
+      sub_label: input.subLabel?.trim() || '',
+      description: input.description?.trim() || '',
+      contact_name: input.contactName?.trim() || '',
+      contact_phone: normalizePhoneInput(input.contactPhone),
+      solved: false,
+    })
+    .select('*')
+    .single<DbIncidentRow>();
+
+  if (error || !data) {
+    return {
+      error: formatDbError(error, 'تعذر تسجيل البلاغ.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+
+  return { data: mapDbIncident(data) };
+}
+
+export async function resolveAdminIncident(input: {
+  incidentId?: string;
+  complexId: string;
+  type: IncidentType;
+  severityLabel: string;
+  title: string;
+  subLabel: string;
+  description: string;
+  contactName: string;
+  contactPhone: string;
+  sourceKey?: string | null;
+  assignedAdminId?: string | null;
+  resolutionNote?: string;
+}): Promise<ServiceResult<AdminIncidentRecord>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const nowIso = new Date().toISOString();
+
+  if (input.incidentId && !input.incidentId.startsWith('auto:')) {
+    const { data, error } = await supabase
+      .from('admin_incidents')
+      .update({
+        solved: true,
+        assigned_admin_id: input.assignedAdminId || null,
+        resolution_note: input.resolutionNote?.trim() || 'تمت المعالجة',
+        solved_at: nowIso,
+      })
+      .eq('id', input.incidentId)
+      .select('*')
+      .single<DbIncidentRow>();
+
+    if (error || !data) {
+      return {
+        error: formatDbError(error, 'تعذر إغلاق البلاغ.'),
+        schemaMissing: isSchemaError(error),
+      };
+    }
+    return { data: mapDbIncident(data) };
+  }
+
+  if (input.sourceKey) {
+    const { data, error } = await supabase
+      .from('admin_incidents')
+      .upsert(
+        {
+          complex_id: input.complexId,
+          type: input.type,
+          severity_label: input.severityLabel,
+          title: input.title,
+          sub_label: input.subLabel,
+          description: input.description,
+          contact_name: input.contactName,
+          contact_phone: normalizePhoneInput(input.contactPhone),
+          source_key: input.sourceKey,
+          solved: true,
+          assigned_admin_id: input.assignedAdminId || null,
+          resolution_note: input.resolutionNote?.trim() || 'تمت المعالجة',
+          solved_at: nowIso,
+        },
+        { onConflict: 'complex_id,source_key' }
+      )
+      .select('*')
+      .single<DbIncidentRow>();
+
+    if (error || !data) {
+      return {
+        error: formatDbError(error, 'تعذر حفظ حل البلاغ.'),
+        schemaMissing: isSchemaError(error),
+      };
+    }
+    return { data: mapDbIncident(data) };
+  }
+
+  const { data, error } = await supabase
+    .from('admin_incidents')
+    .insert({
+      complex_id: input.complexId,
+      type: input.type,
+      severity_label: input.severityLabel,
+      title: input.title,
+      sub_label: input.subLabel,
+      description: input.description,
+      contact_name: input.contactName,
+      contact_phone: normalizePhoneInput(input.contactPhone),
+      solved: true,
+      assigned_admin_id: input.assignedAdminId || null,
+      resolution_note: input.resolutionNote?.trim() || 'تمت المعالجة',
+      solved_at: nowIso,
+    })
+    .select('*')
+    .single<DbIncidentRow>();
+
+  if (error || !data) {
+    return {
+      error: formatDbError(error, 'تعذر حفظ حل البلاغ.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+  return { data: mapDbIncident(data) };
+}
+
+export async function batchUpdateAttendance(
+  updates: Array<{ userId: string; attendanceStatus: AttendanceStatus }>
+): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  if (updates.length === 0) return {};
+
+  const groups: Record<AttendanceStatus, string[]> = {
+    'حاضر': [],
+    'متأخر': [],
+    'غائب': [],
+  };
+
+  for (const item of updates) {
+    groups[item.attendanceStatus].push(item.userId);
+  }
+
+  for (const status of ['حاضر', 'متأخر', 'غائب'] as AttendanceStatus[]) {
+    const ids = groups[status];
+    if (ids.length === 0) continue;
+    const { error } = await supabase
+      .from('platform_users')
+      .update({ attendance_status: status })
+      .in('id', ids);
+    if (error) {
+      return {
+        error: formatDbError(error, 'تعذر حفظ حالات الحضور والغياب.'),
+        schemaMissing: isSchemaError(error),
+      };
+    }
+  }
   return {};
 }
 

@@ -5,6 +5,7 @@ import { AdminComplexDetail } from './components/AdminComplexDetail';
 import { AdminComplexes } from './components/AdminComplexes';
 import { AdminHome } from './components/AdminHome';
 import { AdminLayout, ToastMessage } from './components/AdminLayout';
+import { AdminSupWorkspace } from './components/AdminSupWorkspace';
 import { BrandLogo, LivingBackground } from './components/BrandLogo';
 import { ComplexManagerWorkspace } from './components/ComplexManagerWorkspace';
 import { SectionSkeleton, SplashLoader } from './components/LoadingViews';
@@ -39,6 +40,13 @@ export default function App() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [schemaMissing, setSchemaMissing] = useState(false);
   const [adminTabSwitching, setAdminTabSwitching] = useState(false);
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
 
   const handleAuthenticated = useCallback((user: UserProfile) => {
     setCurrentUser(user);
@@ -123,6 +131,37 @@ export default function App() {
     }
   };
 
+  const quotaBanner = mapsQuotaExceeded ? (
+    <div
+      role="alert"
+      dir="rtl"
+      className="sticky top-0 z-50 w-full bg-warning-container text-on-warning-container border-b border-warning/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
+    >
+      <div className="flex items-center gap-2 text-body-sm">
+        <span className="material-symbols-outlined text-[18px]">warning</span>
+        <span>
+          تم بلوغ الحد المجاني لحصة استخدام خرائط جوجل (Google Maps API Quota). يرجى مراجعة تفاصيل الحصة والربط السحابي لإعادة التفعيل.
+        </span>
+        <a
+          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline font-label text-light-primary"
+        >
+          تفاصيل الحصة وحل المشكلة
+        </a>
+      </div>
+      <button
+        type="button"
+        onClick={() => setMapsQuotaExceeded(false)}
+        className="p-1 rounded-sm hover:bg-light-on-surface/10"
+        aria-label="إغلاق تنبيه الخرائط"
+      >
+        <span className="material-symbols-outlined text-[18px]">close</span>
+      </button>
+    </div>
+  ) : null;
+
   if (bootstrapping) {
     return (
       <SplashLoader
@@ -134,11 +173,30 @@ export default function App() {
   }
 
   if (!currentUser) {
-    return <LoginScreen initialError={loginError} onAuthenticated={handleAuthenticated} />;
+    return (
+      <>
+        {quotaBanner}
+        <LoginScreen initialError={loginError} onAuthenticated={handleAuthenticated} />
+      </>
+    );
   }
 
   if (currentUser.role === 'complex_manager') {
-    return <ComplexManagerWorkspace currentUser={currentUser} onLogout={handleLogout} />;
+    return (
+      <>
+        {quotaBanner}
+        <ComplexManagerWorkspace currentUser={currentUser} onLogout={handleLogout} />
+      </>
+    );
+  }
+
+  if (currentUser.role === 'admin_supervisor') {
+    return (
+      <>
+        {quotaBanner}
+        <AdminSupWorkspace currentUser={currentUser} onLogout={handleLogout} />
+      </>
+    );
   }
 
   // Non-system-admin authenticated landing view (until remaining role dashboards are added)
@@ -280,7 +338,9 @@ export default function App() {
       : activeTab;
 
   return (
-    <AdminLayout
+    <>
+      {quotaBanner}
+      <AdminLayout
       currentUser={currentUser}
       activeTab={activeTab}
       title={pageTitle}
@@ -364,5 +424,6 @@ export default function App() {
         </AnimatePresence>
       )}
     </AdminLayout>
+    </>
   );
 }

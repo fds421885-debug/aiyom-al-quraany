@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   HalqaRecord,
   MosqueRecord,
@@ -12,6 +12,7 @@ interface ComplexTeachersProps {
   halaqat: HalqaRecord[];
   committees: QuranCommitteeRecord[];
   users: UserProfile[];
+  defaultMode?: QuranDayMode;
 }
 
 const MOSQUE_BADGE_CLASSES = [
@@ -26,9 +27,14 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
   halaqat,
   committees,
   users,
+  defaultMode = 'outside',
 }) => {
-  const [mode, setMode] = useState<QuranDayMode>('outside');
+  const [mode, setMode] = useState<QuranDayMode>(defaultMode);
   const [selectedTeacher, setSelectedTeacher] = useState<UserProfile | null>(null);
+
+  useEffect(() => {
+    setMode(defaultMode);
+  }, [defaultMode]);
 
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
   const mosqueBadgeMap = useMemo(() => {
@@ -142,6 +148,10 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
                   {t.attendanceStatus === 'حاضر' ? (
                     <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">
                       حاضر
+                    </span>
+                  ) : t.attendanceStatus === 'متأخر' ? (
+                    <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container text-label-md">
+                      متأخر
                     </span>
                   ) : (
                     <span className="px-2.5 py-0.5 rounded-full bg-light-error/10 text-light-error text-label-md">

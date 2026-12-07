@@ -36,14 +36,18 @@ export const ROLE_TO_LABEL: Record<UserRole, string> = {
   coordinator: 'منسق مجمع',
 };
 
-export type AttendanceStatus = 'حاضر' | 'غائب';
+export type AttendanceStatus = 'حاضر' | 'متأخر' | 'غائب';
 export type RecitationStatus = 'لم يبدأ' | 'قيد التسميع' | 'سمّع كاملاً';
 export type CommitteeStatus = 'نشطة' | 'تسميع جارٍ' | 'متوقفة';
+export type BusStatus = 'وصل للمقر' | 'في الطريق' | 'توّه يعبّي' | 'معطل';
+export type TaskStatus = 'pending' | 'doing' | 'done';
+export type IncidentType = 'bus_fill' | 'route_delay' | 'unclaimed_task' | 'field_issues';
 
 export interface UserProfile {
   id: string;
   nationalId: string;
   name: string;
+  phone?: string;
   roleTitle: string;
   role: UserRole;
   assignedComplex?: string;
@@ -62,6 +66,7 @@ export interface UserProfile {
   hasTested: boolean;
   examScore?: number | null;
   examQuestions: string[];
+  examMistakes: string[];
   directToken?: string;
   isOnline: boolean;
   lastSeenAt?: string;
@@ -93,6 +98,9 @@ export interface MosqueRecord {
   location: string;
   mosqueType: MosqueType;
   branchName: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  address?: string;
   createdAt: string;
 }
 
@@ -111,9 +119,67 @@ export interface QuranCommitteeRecord {
   mosqueId?: string | null;
   name: string;
   sheikhNames: string;
+  memberIds: string[];
   leadTeacherId?: string | null;
   currentlyRecitingStudentId?: string | null;
+  currentAskerName?: string;
   status: CommitteeStatus;
+  createdAt: string;
+}
+
+export interface QuranDayScheduleRecord {
+  id: string;
+  complexId: string;
+  hostMosqueId?: string | null;
+  startsAt: string;
+  endsAt: string;
+  updatedAt: string;
+}
+
+export interface TransportBusRecord {
+  id: string;
+  complexId: string;
+  mosqueId?: string | null;
+  name: string;
+  driverName: string;
+  status: BusStatus;
+  passengerIds: string[];
+  statusUpdatedAt?: string;
+  fillingStartedAt?: string | null;
+  departedAt?: string | null;
+  currentLat?: number | null;
+  currentLng?: number | null;
+  createdAt: string;
+}
+
+export interface SupervisorTaskRecord {
+  id: string;
+  complexId: string;
+  title: string;
+  description: string;
+  assignedToId?: string | null;
+  status: TaskStatus;
+  createdById?: string | null;
+  claimedAt?: string | null;
+  completedAt?: string | null;
+  createdAt: string;
+}
+
+export interface AdminIncidentRecord {
+  id: string;
+  complexId: string;
+  type: IncidentType;
+  severityLabel: string;
+  title: string;
+  subLabel: string;
+  description: string;
+  contactName: string;
+  contactPhone: string;
+  sourceKey?: string | null;
+  solved: boolean;
+  assignedAdminId?: string | null;
+  resolutionNote: string;
+  solvedAt?: string | null;
   createdAt: string;
 }
 
@@ -140,11 +206,27 @@ export type ComplexSectionTab =
 
 export type ComplexManagerTab =
   | 'home'
+  | 'quran_day'
   | 'mosques'
   | 'halaqat'
   | 'students'
   | 'teachers'
-  | 'staff';
+  | 'staff'
+  | 'transport'
+  | 'attendance'
+  | 'committees'
+  | 'results'
+  | 'comparisons'
+  | 'reports';
+
+export type AdminSupTab =
+  | 'home'
+  | 'admins'
+  | 'fleets'
+  | 'attendance'
+  | 'incidents'
+  | 'tasks'
+  | 'reports';
 
 export type MosqueDetailTab =
   | 'halaqat'

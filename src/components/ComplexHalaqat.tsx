@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   createHalqaWithMembers,
   deleteHalqaWithDisposition,
@@ -20,6 +20,7 @@ interface ComplexHalaqatProps {
   halaqat: HalqaRecord[];
   committees: QuranCommitteeRecord[];
   users: UserProfile[];
+  defaultMode?: QuranDayMode;
   addModalOpen: boolean;
   onOpenAddModal: () => void;
   onCloseAddModal: () => void;
@@ -56,14 +57,19 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
   halaqat,
   committees,
   users,
+  defaultMode = 'outside',
   addModalOpen,
   onOpenAddModal,
   onCloseAddModal,
   onRefresh,
   onShowToast,
 }) => {
-  const [mode, setMode] = useState<QuranDayMode>('outside');
+  const [mode, setMode] = useState<QuranDayMode>(defaultMode);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setMode(defaultMode);
+  }, [defaultMode]);
 
   // Detail modal
   const [detailHalqa, setDetailHalqa] = useState<HalqaRecord | null>(null);
