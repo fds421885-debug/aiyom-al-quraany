@@ -257,18 +257,21 @@ BEGIN
   END IF;
 END $$;
 
--- 10. الإعدادات الأولية وحساب مدير النظام الأساسي (2311321349)
+-- 10. الإعدادات الأولية
 INSERT INTO public.app_settings (key, value, description) VALUES
   ('allow_trial_auto_register', 'false', 'إلزامية التحقق من الهوية المسجلة مسبقًا')
 ON CONFLICT (key) DO UPDATE SET value = 'false';
 
+-- 11. إنشاء حساب مدير النظام الأساسي (يُنفَّذ يدوياً بعد التثبيت — لا تحفظ رقم الهوية في المستودع)
+-- استبدل REPLACE_WITH_ADMIN_10_DIGIT_ID برقم هوية وطنية حقيقي مكوّن من 10 أرقام ثم نفّذ في Supabase SQL Editor:
+/*
 INSERT INTO public.platform_users (national_id, name, role, role_title, direct_token, is_trial, is_active)
 VALUES (
-  '2311321349',
+  'REPLACE_WITH_ADMIN_10_DIGIT_ID',
   'مدير النظام الرئيسي',
   'system_admin',
   'مدير النظام',
-  encode(gen_random_bytes(12), 'hex'),
+  encode(gen_random_bytes(16), 'hex'),
   false,
   true
 )
@@ -277,4 +280,5 @@ ON CONFLICT (national_id) DO UPDATE SET
   role_title = 'مدير النظام',
   is_trial = false,
   is_active = true,
-  direct_token = COALESCE(public.platform_users.direct_token, encode(gen_random_bytes(12), 'hex'));
+  direct_token = COALESCE(public.platform_users.direct_token, encode(gen_random_bytes(16), 'hex'));
+*/

@@ -283,20 +283,17 @@ interface DbIncidentRow {
 
 const ONLINE_WINDOW_MS = 5 * 60 * 1000;
 
+function generateSecureHex(byteLength: number): string {
+  if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
+    throw new Error('Secure cryptographic randomness (Web Crypto API) is unavailable in this environment.');
+  }
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export function generateDirectToken(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return 'qd_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
-  }
-  const bytes = new Uint8Array(12);
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    crypto.getRandomValues(bytes);
-  }
-  return (
-    'qd_' +
-    Array.from(bytes, (b) => b.toString(16).padStart(2, '0'))
-      .join('')
-      .slice(0, 16)
-  );
+  return 'qd_' + generateSecureHex(16);
 }
 
 function isSchemaError(error: { code?: string; message?: string } | null): boolean {
@@ -2863,10 +2860,7 @@ export async function completeStudentHalqaTransfer(
 // ============================================================================
 
 export function generateDriverToken(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return 'drv_' + crypto.randomUUID().replace(/-/g, '').slice(0, 18);
-  }
-  return 'drv_' + Math.random().toString(36).slice(2, 14) + Date.now().toString(36);
+  return 'drv_' + generateSecureHex(18);
 }
 
 export async function createMosqueStudent(input: {
