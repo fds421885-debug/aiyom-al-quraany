@@ -1,0 +1,310 @@
+import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { TeacherTab, UserProfile } from '../types';
+import { ToastMessage } from './AdminLayout';
+import { BrandLogo, LivingBackground } from './BrandLogo';
+
+interface TeacherLayoutProps {
+  currentUser: UserProfile;
+  mosqueName: string;
+  halqaSubtitle: string;
+  isInsideQuranDay: boolean;
+  distributionConfirmed: boolean;
+  activeTab: TeacherTab;
+  title: string;
+  subtitle?: string;
+  headerAction?: React.ReactNode;
+  rejectedCount?: number;
+  transferringStudents?: UserProfile[];
+  toast: ToastMessage | null;
+  onDismissToast: () => void;
+  onSelectTab: (tab: TeacherTab) => void;
+  onLogout: () => void;
+  children: React.ReactNode;
+}
+
+export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
+  currentUser,
+  mosqueName,
+  halqaSubtitle,
+  isInsideQuranDay,
+  distributionConfirmed,
+  activeTab,
+  title,
+  subtitle,
+  headerAction,
+  rejectedCount = 0,
+  transferringStudents = [],
+  toast,
+  onDismissToast,
+  onSelectTab,
+  onLogout,
+  children,
+}) => {
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const navItems: Array<{
+    id: TeacherTab;
+    label: string;
+    icon: string;
+    badge?: number;
+    highlight?: boolean;
+  }> = isInsideQuranDay
+    ? [
+        { id: 'home', label: 'الرئيسية', icon: 'dashboard' },
+        ...(distributionConfirmed
+          ? [{ id: 'recitation' as TeacherTab, label: 'قراءة', icon: 'menu_book', highlight: true }]
+          : []),
+      ]
+    : [
+        { id: 'home', label: 'الرئيسية', icon: 'dashboard' },
+        { id: 'students', label: 'الطلاب', icon: 'school' },
+        {
+          id: 'nominations',
+          label: 'المرشحون',
+          icon: 'how_to_reg',
+          badge: rejectedCount > 0 ? rejectedCount : undefined,
+        },
+      ];
+
+  const handleNavClick = (tab: TeacherTab) => {
+    setMobileOpen(false);
+    onSelectTab(tab);
+  };
+
+  return (
+    <div className="min-h-screen relative overflow-hidden flex flex-col lg:flex-row bg-light-surface">
+      <LivingBackground variant="platform" />
+
+      <AnimatePresence>
+        {mobileOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setMobileOpen(false)}
+            className="fixed inset-0 z-30 bg-light-on-surface/40 lg:hidden"
+          />
+        )}
+      </AnimatePresence>
+
+      <aside
+        className={`fixed lg:static inset-y-0 right-0 z-40 w-[260px] shrink-0 bg-light-surface-container-lowest/95 border-l border-light-outline-variant flex flex-col justify-between min-h-screen transition-transform duration-200 ease-out ${
+          mobileOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'
+        }`}
+      >
+        <div>
+          <div className="h-16 px-4 border-b border-light-outline-variant flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <BrandLogo size={34} />
+              <div className="min-w-0">
+                <span className="font-headline text-title-md text-light-on-surface block leading-tight truncate">
+                  اليوم القرآني
+                </span>
+                <span className="font-body text-body-sm text-light-primary block leading-tight truncate">
+                  {halqaSubtitle || `المعلم — ${currentUser.name}`}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              className="lg:hidden p-1.5 text-light-on-surface-variant"
+              aria-label="إغلاق القائمة"
+            >
+              <span className="material-symbols-outlined text-[20px]">close</span>
+            </button>
+          </div>
+
+          <nav className="p-3 flex flex-col gap-1">
+            <AnimatePresence initial={false}>
+              {navItems.map((item) => {
+                const isActive = activeTab === item.id;
+                return (
+                  <motion.button
+                    key={item.id}
+                    layout
+                    initial={{ opacity: 0, x: 12 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 12 }}
+                    transition={{ duration: 0.18, ease: 'easeOut' }}
+                    type="button"
+                    onClick={() => handleNavClick(item.id)}
+                    className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-sm font-label text-label-md transition-colors ${
+                      isActive
+                        ? 'bg-light-primary text-light-on-primary'
+                        : 'text-light-on-surface-variant hover:bg-light-surface-container-low'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span className="material-symbols-outlined text-[18px] shrink-0">
+                        {item.icon}
+                      </span>
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.badge !== undefined && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-mono shrink-0 ${
+                          isActive
+                            ? 'bg-light-on-primary/20 text-light-on-primary'
+                            : 'bg-light-error-container text-light-on-error-container'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                    {item.highlight && !isActive && (
+                      <span className="w-2 h-2 rounded-full bg-success animate-pulse shrink-0" />
+                    )}
+                  </motion.button>
+                );
+              })}
+            </AnimatePresence>
+          </nav>
+
+          {isInsideQuranDay && !distributionConfirmed && (
+            <div className="mx-3 mt-2 p-3 rounded-sm bg-warning-container/60 border border-warning/25 text-on-warning-container text-body-sm">
+              <div className="flex items-center gap-1.5 font-label text-label-sm mb-1">
+                <span className="material-symbols-outlined text-[16px]">lock_clock</span>
+                <span>تبويب «قراءة» مغلق مؤقتاً</span>
+              </div>
+              <p className="text-[11px] leading-relaxed">
+                سيظهر تبويب «قراءة» تلقائياً فور تأكيد الإداري لـ «تم التوزيع».
+              </p>
+            </div>
+          )}
+        </div>
+
+        <div className="p-3 border-t border-light-outline-variant flex flex-col gap-2">
+          <div className="px-3 py-2 rounded-sm bg-light-surface-container-low text-body-sm">
+            <span className="font-label text-light-on-surface block truncate">
+              {currentUser.name}
+            </span>
+            <span className="text-[11px] text-light-on-surface-variant block truncate">
+              {mosqueName || 'المسجد'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-sm text-light-error hover:bg-light-error-container/30 font-label text-label-md"
+          >
+            <span className="material-symbols-outlined text-[18px]">logout</span>
+            <span>تسجيل الخروج</span>
+          </button>
+        </div>
+      </aside>
+
+      <div className="flex-1 min-w-0 flex flex-col relative z-10">
+        <header className="min-h-16 py-2 bg-light-surface-container-lowest/95 border-b border-light-outline-variant px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="lg:hidden p-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low shrink-0"
+              aria-label="القائمة"
+            >
+              <span className="material-symbols-outlined text-[20px]">menu</span>
+            </button>
+            <div className="min-w-0">
+              <h1 className="font-title text-title-md text-light-on-surface truncate">{title}</h1>
+              {subtitle && (
+                <span className="text-body-sm text-light-on-surface-variant hidden sm:block truncate">
+                  {subtitle}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {headerAction}
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-label text-label-md whitespace-nowrap ${
+                isInsideQuranDay
+                  ? 'bg-success-container text-on-success-container'
+                  : 'bg-light-surface-container-high text-light-on-surface-variant'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  isInsideQuranDay ? 'bg-success animate-pulse' : 'bg-light-outline'
+                }`}
+              />
+              <span>{isInsideQuranDay ? 'داخل اليوم القرآني' : 'خارج اليوم القرآني'}</span>
+            </span>
+          </div>
+        </header>
+
+        {/* Compact non-blocking animated transfer status bar (disappears automatically when Admin Staff delivers student) */}
+        <AnimatePresence>
+          {transferringStudents.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.22, ease: 'easeOut' }}
+              className="overflow-hidden border-b border-light-primary/20 bg-info-container/85 text-on-info-container"
+            >
+              <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center gap-2 text-body-sm">
+                <motion.span
+                  animate={{ x: [0, -5, 0] }}
+                  transition={{ repeat: Infinity, duration: 1.4, ease: 'easeInOut' }}
+                  className="material-symbols-outlined text-[18px] text-light-primary shrink-0"
+                >
+                  directions_walk
+                </motion.span>
+                <span className="font-label text-label-md">
+                  جارٍ نقل {transferringStudents.length === 1 ? 'الطالب' : `${transferringStudents.length} طلاب`} إلى لجنة الاختبار:
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {transferringStudents.map((stu) => (
+                    <span
+                      key={stu.id}
+                      className="px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 border border-light-primary/25 text-light-primary font-label text-label-sm"
+                    >
+                      {stu.name} (بانتظار الإداري)
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Toast Feedback */}
+        <AnimatePresence>
+          {toast && (
+            <motion.div
+              initial={{ opacity: 0, y: -12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              className="fixed bottom-4 left-4 right-4 sm:right-auto sm:min-w-[320px] sm:max-w-md z-50"
+            >
+              <div
+                className={`px-4 py-3 rounded-md border shadow-md flex items-center justify-between gap-3 ${
+                  toast.type === 'error'
+                    ? 'bg-light-error-container text-light-on-error-container border-light-error/30'
+                    : toast.type === 'warning'
+                    ? 'bg-warning-container text-on-warning-container border-warning/30'
+                    : 'bg-success-container text-on-success-container border-success/30'
+                }`}
+              >
+                <span className="font-label text-label-md">{toast.text}</span>
+                <button
+                  type="button"
+                  onClick={onDismissToast}
+                  className="p-0.5 opacity-80 hover:opacity-100"
+                  aria-label="إغلاق التنبيه"
+                >
+                  <span className="material-symbols-outlined text-[18px]">close</span>
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">{children}</main>
+      </div>
+    </div>
+  );
+};

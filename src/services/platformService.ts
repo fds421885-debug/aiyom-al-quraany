@@ -84,8 +84,21 @@ interface DbUserRow {
   halqa_name: string | null;
   track: string | null;
   plan_mode?: 'juz' | 'pages' | null;
-  plan_approval_status?: 'pending' | 'approved' | 'rejected' | null;
+  plan_approval_status?: 'pending' | 'approved' | 'rejected' | 'excluded' | null;
   plan_rejection_note?: string | null;
+  plan_start_surah?: number | null;
+  plan_start_ayah?: number | null;
+  plan_end_surah?: number | null;
+  plan_end_ayah?: number | null;
+  plan_start_page?: number | null;
+  plan_end_page?: number | null;
+  plan_pages_count?: number | null;
+  recitation_stop_surah?: number | null;
+  recitation_stop_ayah?: number | null;
+  recitation_stop_page?: number | null;
+  active_reciting_student_id?: string | null;
+  active_reciting_surah?: string | null;
+  active_reciting_page?: number | null;
   failed_parts?: unknown;
   committee_transfer_status?: 'idle' | 'transferring' | 'arrived' | 'returning' | null;
   parent_national_id: string | null;
@@ -202,6 +215,7 @@ interface DbScheduleRow {
   complex_id: string;
   host_mosque_id?: string | null;
   passing_percentage?: number | null;
+  distribution_confirmed?: boolean | null;
   starts_at: string;
   ends_at: string;
   updated_at: string;
@@ -445,10 +459,29 @@ function mapDbUser(row: DbUserRow): UserProfile {
     track: row.track ?? undefined,
     planMode: row.plan_mode === 'pages' ? 'pages' : 'juz',
     planApprovalStatus:
-      row.plan_approval_status === 'pending' || row.plan_approval_status === 'rejected'
+      row.plan_approval_status === 'pending' ||
+      row.plan_approval_status === 'rejected' ||
+      row.plan_approval_status === 'excluded'
         ? row.plan_approval_status
         : 'approved',
     planRejectionNote: row.plan_rejection_note ?? '',
+    planStartSurah: typeof row.plan_start_surah === 'number' ? row.plan_start_surah : null,
+    planStartAyah: typeof row.plan_start_ayah === 'number' ? row.plan_start_ayah : null,
+    planEndSurah: typeof row.plan_end_surah === 'number' ? row.plan_end_surah : null,
+    planEndAyah: typeof row.plan_end_ayah === 'number' ? row.plan_end_ayah : null,
+    planStartPage: typeof row.plan_start_page === 'number' ? row.plan_start_page : null,
+    planEndPage: typeof row.plan_end_page === 'number' ? row.plan_end_page : null,
+    planPagesCount: typeof row.plan_pages_count === 'number' ? row.plan_pages_count : null,
+    recitationStopSurah:
+      typeof row.recitation_stop_surah === 'number' ? row.recitation_stop_surah : null,
+    recitationStopAyah:
+      typeof row.recitation_stop_ayah === 'number' ? row.recitation_stop_ayah : null,
+    recitationStopPage:
+      typeof row.recitation_stop_page === 'number' ? row.recitation_stop_page : null,
+    activeRecitingStudentId: row.active_reciting_student_id ?? null,
+    activeRecitingSurah: row.active_reciting_surah ?? '',
+    activeRecitingPage:
+      typeof row.active_reciting_page === 'number' ? row.active_reciting_page : null,
     failedParts: parseStringArray(row.failed_parts),
     committeeTransferStatus:
       row.committee_transfer_status === 'transferring' ||
@@ -1089,6 +1122,7 @@ export interface UpsertAccountInput {
   nationalId: string;
   age?: number | null;
   phone?: string;
+  parentPhone?: string;
   role: UserRole;
   roleTitle?: string;
   complexId?: string | null;
@@ -1195,6 +1229,9 @@ export async function updateAccount(
   }
   if (input.phone !== undefined) {
     patch.phone = normalizePhoneInput(input.phone);
+  }
+  if (input.parentPhone !== undefined) {
+    patch.parent_phone = normalizePhoneInput(input.parentPhone);
   }
   if (input.age !== undefined) {
     patch.age =
@@ -1593,6 +1630,10 @@ export async function fetchComplexWorkspaceSnapshot(
             Number.isFinite(scheduleRes.data.passing_percentage)
               ? scheduleRes.data.passing_percentage
               : 50,
+          distributionConfirmed:
+            typeof scheduleRes.data.distribution_confirmed === 'boolean'
+              ? scheduleRes.data.distribution_confirmed
+              : getSavedDistributionConfirmed(complexId),
           startsAt: scheduleRes.data.starts_at,
           endsAt: scheduleRes.data.ends_at,
           updatedAt: scheduleRes.data.updated_at,
@@ -4182,3 +4223,317 @@ export async function markStudentCommitteeTransfer(
 
 
 
+
+// ============================================================================
+// Teacher Workspace — Nominations, Recitation Bookmarks, Live Broadcast,
+// Schedule End/Extend & Distribution Lock
+// ============================================================================
+
+export function getSavedDistributionConfirmed(complexId: string): boolean {
+  try {
+    return localStorage.getItem(`qd_dist_confirmed_${complexId}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export async function setQuranDayDistributionConfirmed(
+  complexId: string,
+  confirmed: boolean
+): Promise<ServiceResult> {
+  try {
+    localStorage.setItem(`qd_dist_confirmed_${complexId}`, confirmed ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const { error } = await supabase
+    .from('quran_day_schedules')
+    .update({
+      distribution_confirmed: confirmed,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('complex_id', complexId);
+
+  if (error && !isSchemaError(error)) {
+    return { error: formatDbError(error, 'تعذر تحديث حالة تأكيد التوزيع.') };
+  }
+  return {};
+}
+
+export async function endQuranDayNow(complexId: string): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const nowMinusSec = new Date(Date.now() - 1000).toISOString();
+  const { error } = await supabase
+    .from('quran_day_schedules')
+    .update({
+      ends_at: nowMinusSec,
+      distribution_confirmed: false,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('complex_id', complexId);
+
+  if (error && isSchemaError(error)) {
+    const fallback = await supabase
+      .from('quran_day_schedules')
+      .update({
+        ends_at: nowMinusSec,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('complex_id', complexId);
+    if (fallback.error) {
+      return { error: formatDbError(fallback.error, 'تعذر إنهاء اليوم القرآني.') };
+    }
+  } else if (error) {
+    return { error: formatDbError(error, 'تعذر إنهاء اليوم القرآني.') };
+  }
+  try {
+    localStorage.setItem(`qd_dist_confirmed_${complexId}`, '0');
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+export async function extendQuranDaySchedule(
+  complexId: string,
+  currentEndsAtIso: string,
+  addMinutes: number
+): Promise<ServiceResult<{ endsAt: string }>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const mins = Math.max(1, Math.min(720, Math.round(addMinutes)));
+  const baseMs = Math.max(Date.now(), new Date(currentEndsAtIso).getTime());
+  const nextEndsAt = new Date(baseMs + mins * 60000).toISOString();
+
+  const { error } = await supabase
+    .from('quran_day_schedules')
+    .update({
+      ends_at: nextEndsAt,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('complex_id', complexId);
+
+  if (error) {
+    return { error: formatDbError(error, 'تعذر تمديد وقت اليوم القرآني.') };
+  }
+  return { data: { endsAt: nextEndsAt } };
+}
+
+export async function submitTeacherStudentNomination(input: {
+  studentId: string;
+  trackLabel: string;
+  planMode: 'juz' | 'pages';
+  startSurah: number;
+  startAyah: number;
+  endSurah: number;
+  endAyah: number;
+  startPage: number;
+  endPage: number;
+  pagesCount: number;
+}): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const fullPayload = {
+    track: input.trackLabel,
+    plan_mode: input.planMode,
+    plan_approval_status: 'pending' as const,
+    plan_rejection_note: null,
+    trip_approved: false,
+    plan_start_surah: input.startSurah,
+    plan_start_ayah: input.startAyah,
+    plan_end_surah: input.endSurah,
+    plan_end_ayah: input.endAyah,
+    plan_start_page: input.startPage,
+    plan_end_page: input.endPage,
+    plan_pages_count: input.pagesCount,
+    recitation_stop_surah: input.startSurah,
+    recitation_stop_ayah: input.startAyah,
+    recitation_stop_page: input.startPage,
+  };
+
+  try {
+    localStorage.setItem(
+      `qd_plan_range_${input.studentId}`,
+      JSON.stringify({
+        startSurah: input.startSurah,
+        startAyah: input.startAyah,
+        endSurah: input.endSurah,
+        endAyah: input.endAyah,
+        startPage: input.startPage,
+        endPage: input.endPage,
+        pagesCount: input.pagesCount,
+      })
+    );
+  } catch {
+    // ignore
+  }
+
+  const { error } = await supabase
+    .from('platform_users')
+    .update(fullPayload)
+    .eq('id', input.studentId);
+
+  if (error && isSchemaError(error)) {
+    const fb = await supabase
+      .from('platform_users')
+      .update({
+        track: input.trackLabel,
+        plan_mode: input.planMode,
+        plan_approval_status: 'pending',
+        plan_rejection_note: null,
+        trip_approved: false,
+      })
+      .eq('id', input.studentId);
+    if (fb.error) {
+      return { error: formatDbError(fb.error, 'تعذر إرسال ترشيح الطالب للمنسق التعليمي.') };
+    }
+    return {};
+  }
+
+  if (error) {
+    return { error: formatDbError(error, 'تعذر إرسال ترشيح الطالب للمنسق التعليمي.') };
+  }
+  return {};
+}
+
+export async function excludeTeacherStudentNomination(
+  studentId: string
+): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const { error } = await supabase
+    .from('platform_users')
+    .update({
+      plan_approval_status: 'excluded',
+      trip_approved: false,
+    })
+    .eq('id', studentId);
+
+  if (error) {
+    const fb = await supabase
+      .from('platform_users')
+      .update({ trip_approved: false })
+      .eq('id', studentId);
+    if (fb.error) {
+      return { error: formatDbError(fb.error, 'تعذر إلغاء ترشيح الطالب.') };
+    }
+  }
+  return {};
+}
+
+export async function setTeacherActiveRecitation(input: {
+  teacherId: string;
+  studentId: string | null;
+  surahName?: string;
+  pageNumber?: number | null;
+}): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const { error } = await supabase
+    .from('platform_users')
+    .update({
+      active_reciting_student_id: input.studentId,
+      active_reciting_surah: input.studentId ? input.surahName || '' : null,
+      active_reciting_page: input.studentId ? input.pageNumber ?? null : null,
+    })
+    .eq('id', input.teacherId);
+
+  if (error && !isSchemaError(error)) {
+    return { error: formatDbError(error, 'تعذر تحديث حالة التسميع المباشر.') };
+  }
+
+  if (input.studentId) {
+    await supabase
+      .from('platform_users')
+      .update({ recitation_status: 'قيد التسميع' })
+      .eq('id', input.studentId);
+  }
+
+  return {};
+}
+
+export async function saveStudentRecitationReview(input: {
+  teacherId: string;
+  studentId: string;
+  stopSurah: number;
+  stopAyah: number;
+  stopPage: number;
+}): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  try {
+    localStorage.setItem(
+      `qd_stop_${input.studentId}`,
+      JSON.stringify({
+        stopSurah: input.stopSurah,
+        stopAyah: input.stopAyah,
+        stopPage: input.stopPage,
+      })
+    );
+  } catch {
+    // ignore
+  }
+
+  const { error } = await supabase
+    .from('platform_users')
+    .update({
+      recitation_stop_surah: input.stopSurah,
+      recitation_stop_ayah: input.stopAyah,
+      recitation_stop_page: input.stopPage,
+      recitation_status: 'قيد التسميع',
+    })
+    .eq('id', input.studentId);
+
+  if (error && !isSchemaError(error)) {
+    return { error: formatDbError(error, 'تعذر حفظ موضع الوقوف للطالب.') };
+  }
+
+  await setTeacherActiveRecitation({ teacherId: input.teacherId, studentId: null });
+  return {};
+}
+
+export async function sendStudentToCommitteeExam(input: {
+  complexId: string;
+  teacherId: string;
+  teacherName: string;
+  halqaName: string;
+  student: UserProfile;
+}): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const { error } = await supabase
+    .from('platform_users')
+    .update({
+      recitation_status: 'سمّع كاملاً',
+      committee_transfer_status: 'transferring',
+    })
+    .eq('id', input.student.id);
+
+  if (error && isSchemaError(error)) {
+    const fb = await supabase
+      .from('platform_users')
+      .update({ recitation_status: 'سمّع كاملاً' })
+      .eq('id', input.student.id);
+    if (fb.error) {
+      return { error: formatDbError(fb.error, 'تعذر إرسال الطالب للاختبار.') };
+    }
+  } else if (error) {
+    return { error: formatDbError(error, 'تعذر إرسال الطالب للاختبار.') };
+  }
+
+  await setTeacherActiveRecitation({ teacherId: input.teacherId, studentId: null });
+
+  await supabase.from('supervisor_tasks').insert({
+    complex_id: input.complexId,
+    title: `نقل طالب للاختبار: ${input.student.name}`,
+    description: `أنهى الطالب التسميع في حلقة ${input.halqaName} مع ${input.teacherName} (${
+      input.student.track || 'المقرر'
+    }) — يُرجى نقله إلى لجنة الاختبار المناسبة.`,
+    task_type: 'committee_transfer',
+    target_halqa_name: input.halqaName,
+    target_student_id: input.student.id,
+    status: 'pending',
+    created_by_id: input.teacherId,
+  });
+
+  return {};
+}

@@ -1,8 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { clearQuranDaySchedule, upsertQuranDaySchedule } from '../services/platformService';
+import {
+  clearQuranDaySchedule,
+  endQuranDayNow,
+  extendQuranDaySchedule,
+  upsertQuranDaySchedule,
+} from '../services/platformService';
 import { MosqueRecord, QuranDayScheduleRecord } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
+import { ConfirmModal } from './ConfirmModal';
 
 export type QuranDayPhase = 'none' | 'upcoming' | 'live' | 'ended';
 
@@ -131,6 +137,8 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
     () => schedule?.hostMosqueId || defaultMainMosque
   );
   const [submitting, setSubmitting] = useState(false);
+  const [customExtendMins, setCustomExtendMins] = useState('30');
+  const [confirmEndOpen, setConfirmEndOpen] = useState(false);
 
   useEffect(() => {
     if (schedule) {
@@ -192,6 +200,43 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
     }
     await onRefresh();
     onShowToast({ type: 'success', text: 'تم إلغاء موعد اليوم القرآني المجدول.' });
+  };
+
+  const handleExtend = async (mins: number) => {
+    if (!schedule) return;
+    const safe = Math.round(mins);
+    if (!Number.isFinite(safe) || safe < 1 || safe > 720) {
+      onShowToast({ type: 'error', text: 'يرجى إدخال مدة تمديد بين 1 و 720 دقيقة.' });
+      return;
+    }
+    setSubmitting(true);
+    const res = await extendQuranDaySchedule(complexId, schedule.endsAt, safe);
+    setSubmitting(false);
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+    await onRefresh();
+    onShowToast({
+      type: 'success',
+      text: `تم تمديد وقت اليوم القرآني بمقدار ${safe} دقيقة بنجاح.`,
+    });
+  };
+
+  const handleEndNow = async () => {
+    setSubmitting(true);
+    const res = await endQuranDayNow(complexId);
+    setSubmitting(false);
+    setConfirmEndOpen(false);
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+    await onRefresh();
+    onShowToast({
+      type: 'success',
+      text: 'تم إنهاء اليوم القرآني الآن وعادت واجهات المعلمين للوضع العادي.',
+    });
   };
 
   const selectedHostMosque = hostMosqueId
@@ -308,28 +353,108 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
       </section>
 
       {/* Current Status Summary Card */}
-      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex flex-col gap-1.5">
-          <span className="font-label text-label-md text-light-on-surface-variant">
-            حالة اليوم القرآني الحالية
-          </span>
-          <h3 className="font-headline text-headline-sm text-light-on-surface">
-            {phaseInfo.cardTitle}
-          </h3>
-          <p className="text-body-md text-light-on-surface-variant">{phaseInfo.cardDesc}</p>
-          {activeHostMosque && (
-            <span className="inline-flex items-center gap-1.5 text-body-sm text-light-primary font-medium mt-1">
-              <span className="material-symbols-outlined text-[16px]">mosque</span>
-              <span>المسجد المستضيف: {activeHostMosque.name}</span>
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-6 flex flex-col gap-5">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex flex-col gap-1.5">
+            <span className="font-label text-label-md text-light-on-surface-variant">
+              حالة اليوم القرآني الحالية
             </span>
-          )}
+            <h3 className="font-headline text-headline-sm text-light-on-surface">
+              {phaseInfo.cardTitle}
+            </h3>
+            <p className="text-body-md text-light-on-surface-variant">{phaseInfo.cardDesc}</p>
+            {activeHostMosque && (
+              <span className="inline-flex items-center gap-1.5 text-body-sm text-light-primary font-medium mt-1">
+                <span className="material-symbols-outlined text-[16px]">mosque</span>
+                <span>المسجد المستضيف: {activeHostMosque.name}</span>
+              </span>
+            )}
+          </div>
+          <span
+            className={`px-3.5 py-1.5 rounded-full font-label text-label-md shrink-0 ${phaseInfo.badgeClass}`}
+          >
+            {phaseInfo.pillText}
+          </span>
         </div>
-        <span
-          className={`px-3.5 py-1.5 rounded-full font-label text-label-md shrink-0 ${phaseInfo.badgeClass}`}
-        >
-          {phaseInfo.pillText}
-        </span>
+
+        {/* Live / Active Day Quick Controls: Extend or End Immediately */}
+        {schedule && (phaseInfo.phase === 'live' || phaseInfo.phase === 'ended') && (
+          <div className="pt-4 border-t border-light-outline-variant flex flex-col gap-3">
+            <span className="font-label text-label-md text-light-on-surface">
+              إدارة اليوم القرآني الجاري (تمديد الوقت أو الإنهاء الفوري)
+            </span>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => handleExtend(15)}
+                  className="px-3 py-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low font-label text-label-md hover:border-light-primary disabled:opacity-60"
+                >
+                  +15 دقيقة
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => handleExtend(30)}
+                  className="px-3 py-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low font-label text-label-md hover:border-light-primary disabled:opacity-60"
+                >
+                  +30 دقيقة
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => handleExtend(60)}
+                  className="px-3 py-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low font-label text-label-md hover:border-light-primary disabled:opacity-60"
+                >
+                  +60 دقيقة
+                </button>
+                <div className="inline-flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={1}
+                    max={720}
+                    value={customExtendMins}
+                    onChange={(e) => setCustomExtendMins(e.target.value)}
+                    aria-label="دقائق التمديد"
+                    className="w-20 rounded-sm border border-light-outline-variant px-2.5 py-2 font-mono text-body-sm"
+                  />
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleExtend(Number(customExtendMins))}
+                    className="px-3 py-2 rounded-sm bg-info-container text-on-info-container font-label text-label-md hover:opacity-90 disabled:opacity-60"
+                  >
+                    تمديد (دقيقة)
+                  </button>
+                </div>
+              </div>
+
+              {phaseInfo.phase === 'live' && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setConfirmEndOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-light-error text-light-on-error font-label text-label-md hover:opacity-95 disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-[18px]">stop_circle</span>
+                  <span>إنهاء اليوم القرآني الآن</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </section>
+
+      <ConfirmModal
+        open={confirmEndOpen}
+        title="إنهاء اليوم القرآني الآن؟"
+        description="سيتم إنهاء اليوم القرآني الجاري فوراً وإعادة واجهات جميع المعلمين إلى الوضع العادي (خارج اليوم القرآني). يمكنك تمديد الوقت لاحقاً إذا رغبت."
+        confirmLabel="نعم، إنهاء اليوم الآن"
+        isBusy={submitting}
+        onCancel={() => setConfirmEndOpen(false)}
+        onConfirm={handleEndNow}
+      />
     </div>
   );
 };

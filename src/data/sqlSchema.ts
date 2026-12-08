@@ -1,6 +1,6 @@
 export const LATEST_SQL_SCHEMA = `-- ============================================================================
 -- منصة اليوم القرآني — المخطط المحدث لقاعدة البيانات (Supabase PostgreSQL)
--- آخر تحديث: معايير التقييم، تفاصيل تقييم الأسئلة، ونقل الطلاب المباشر للمشرف التعليمي
+-- آخر تحديث: واجهة المعلم والمصحف (604 صفحات)، الترشيحات ومواضع الوقوف، البث المباشر، قفل التوزيع، واجهة المنسق التعليمي واللجان المتزامنة والعمر الإلزامي
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS public.quran_day_schedules (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   complex_id UUID UNIQUE NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
   host_mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL,
+  passing_percentage INTEGER NOT NULL DEFAULT 50,
+  distribution_confirmed BOOLEAN NOT NULL DEFAULT false,
   starts_at TIMESTAMPTZ NOT NULL,
   ends_at TIMESTAMPTZ NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -70,12 +72,17 @@ CREATE TABLE IF NOT EXISTS public.quran_committees (
   name TEXT NOT NULL,
   sheikh_names TEXT NOT NULL DEFAULT '',
   member_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  branch_mosque_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
   lead_teacher_id UUID,
   currently_reciting_student_id UUID,
   current_asker_name TEXT NOT NULL DEFAULT '',
   current_question TEXT NOT NULL DEFAULT '',
   current_live_notes TEXT NOT NULL DEFAULT '',
   last_activity_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  supervisor_decision TEXT,
+  avg_exam_seconds INTEGER NOT NULL DEFAULT 510,
+  tested_count INTEGER NOT NULL DEFAULT 0,
+  live_session JSONB,
   status TEXT NOT NULL CHECK (status IN ('نشطة', 'تسميع جارٍ', 'متوقفة')) DEFAULT 'نشطة',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -114,6 +121,7 @@ CREATE TABLE IF NOT EXISTS public.platform_users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   national_id CHAR(10) UNIQUE NOT NULL CHECK (national_id ~ '^\\d{10}$'),
   name TEXT NOT NULL,
+  age INTEGER,
   phone TEXT NOT NULL DEFAULT '',
   parent_phone TEXT NOT NULL DEFAULT '',
   role TEXT NOT NULL,
@@ -126,6 +134,24 @@ CREATE TABLE IF NOT EXISTS public.platform_users (
   quran_committee_id UUID REFERENCES public.quran_committees(id) ON DELETE SET NULL,
   halqa_name TEXT,
   track TEXT,
+  plan_mode TEXT DEFAULT 'juz',
+  plan_approval_status TEXT DEFAULT 'approved',
+  plan_rejection_note TEXT DEFAULT '',
+  plan_start_surah INTEGER,
+  plan_start_ayah INTEGER,
+  plan_end_surah INTEGER,
+  plan_end_ayah INTEGER,
+  plan_start_page INTEGER,
+  plan_end_page INTEGER,
+  plan_pages_count INTEGER,
+  recitation_stop_surah INTEGER,
+  recitation_stop_ayah INTEGER,
+  recitation_stop_page INTEGER,
+  active_reciting_student_id UUID,
+  active_reciting_surah TEXT,
+  active_reciting_page INTEGER,
+  failed_parts JSONB DEFAULT '[]'::jsonb,
+  committee_transfer_status TEXT DEFAULT 'idle',
   parent_national_id TEXT,
   children_names TEXT,
   trip_approved BOOLEAN NOT NULL DEFAULT true,
@@ -244,6 +270,8 @@ ALTER TABLE public.mosques ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAUL
 ALTER TABLE public.mosques ADD COLUMN IF NOT EXISTS attendance_finalized BOOLEAN NOT NULL DEFAULT false;
 
 ALTER TABLE public.quran_day_schedules ADD COLUMN IF NOT EXISTS host_mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL;
+ALTER TABLE public.quran_day_schedules ADD COLUMN IF NOT EXISTS passing_percentage INTEGER DEFAULT 50;
+ALTER TABLE public.quran_day_schedules ADD COLUMN IF NOT EXISTS distribution_confirmed BOOLEAN DEFAULT false;
 
 ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS driver_national_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS driver_phone TEXT NOT NULL DEFAULT '';
@@ -261,10 +289,18 @@ ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS current_lng DOUBLE P
 CREATE UNIQUE INDEX IF NOT EXISTS idx_transport_buses_driver_token_uniq ON public.transport_buses(driver_token) WHERE driver_token IS NOT NULL;
 
 ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS member_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS branch_mosque_ids JSONB DEFAULT '[]'::jsonb;
 ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS current_asker_name TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS current_question TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS current_live_notes TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS last_activity_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS supervisor_decision TEXT;
+ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS avg_exam_seconds INTEGER DEFAULT 510;
+ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS tested_count INTEGER DEFAULT 0;
+ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS live_session JSONB;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_quran_committees_unique_name_per_complex
+  ON public.quran_committees (complex_id, lower(trim(name)));
 
 ALTER TABLE public.supervisor_tasks ADD COLUMN IF NOT EXISTS task_type TEXT NOT NULL DEFAULT 'general';
 ALTER TABLE public.supervisor_tasks ADD COLUMN IF NOT EXISTS target_halqa_name TEXT;
@@ -306,6 +342,31 @@ ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS exam_overall_note TEX
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS direct_token TEXT;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS is_online BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ;
+
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS age INTEGER;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS plan_mode TEXT DEFAULT 'juz';
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS plan_approval_status TEXT DEFAULT 'approved';
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS plan_rejection_note TEXT DEFAULT '';
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS plan_start_surah INTEGER;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS plan_start_ayah INTEGER;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS plan_end_surah INTEGER;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS plan_end_ayah INTEGER;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS plan_start_page INTEGER;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS plan_end_page INTEGER;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS plan_pages_count INTEGER;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS recitation_stop_surah INTEGER;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS recitation_stop_ayah INTEGER;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS recitation_stop_page INTEGER;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS active_reciting_student_id UUID;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS active_reciting_surah TEXT;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS active_reciting_page INTEGER;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS failed_parts JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS committee_transfer_status TEXT DEFAULT 'idle';
+
+ALTER TABLE public.platform_users DROP CONSTRAINT IF EXISTS platform_users_plan_approval_status_check;
+ALTER TABLE public.platform_users ADD CONSTRAINT platform_users_plan_approval_status_check CHECK (
+  plan_approval_status IS NULL OR plan_approval_status IN ('pending', 'approved', 'rejected', 'excluded')
+);
 
 ALTER TABLE public.platform_users DROP CONSTRAINT IF EXISTS platform_users_attendance_status_check;
 ALTER TABLE public.platform_users ADD CONSTRAINT platform_users_attendance_status_check CHECK (
@@ -379,6 +440,8 @@ CREATE INDEX IF NOT EXISTS idx_platform_users_mosque_id ON public.platform_users
 CREATE INDEX IF NOT EXISTS idx_platform_users_halqa_id ON public.platform_users(halqa_id);
 CREATE INDEX IF NOT EXISTS idx_platform_users_qcommittee_id ON public.platform_users(quran_committee_id);
 CREATE INDEX IF NOT EXISTS idx_platform_users_direct_token ON public.platform_users(direct_token);
+CREATE INDEX IF NOT EXISTS idx_platform_users_companion_user ON public.platform_users(companion_user_id) WHERE companion_user_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_platform_users_temp_teacher ON public.platform_users(temporary_teacher_id) WHERE temporary_teacher_id IS NOT NULL;
 
 -- 11. تفعيل أمان الصفوف (RLS)
 ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;

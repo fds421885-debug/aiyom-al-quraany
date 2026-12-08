@@ -7,6 +7,7 @@ import {
   markStudentDeliveredToHalqa,
   rebalanceLateTeacherStudents,
   runJuzBalancedAllocation,
+  setQuranDayDistributionConfirmed,
 } from '../services/platformService';
 import {
   AdminIncidentRecord,
@@ -24,6 +25,7 @@ interface AdminStaffAllocationProps {
   allUsers: UserProfile[];
   incidents: AdminIncidentRecord[];
   nowMs: number;
+  distributionConfirmed?: boolean;
   onGoToAttendance: () => void;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
@@ -39,6 +41,7 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
   allUsers,
   incidents,
   nowMs,
+  distributionConfirmed = false,
   onGoToAttendance,
   onRefresh,
   onShowToast,
@@ -365,15 +368,55 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={busy}
-          onClick={handleRunAllocation}
-          className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-60"
-        >
-          <span className="material-symbols-outlined text-[18px]">hub</span>
-          <span>{busy ? 'جارٍ التوزيع...' : 'تشغيل / تحديث التوزيع العادل'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleRunAllocation}
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-60"
+          >
+            <span className="material-symbols-outlined text-[18px]">hub</span>
+            <span>{busy ? 'جارٍ التوزيع...' : 'تشغيل / تحديث التوزيع العادل'}</span>
+          </button>
+
+          {sahabaGroups.length > 0 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                const next = !distributionConfirmed;
+                const res = await setQuranDayDistributionConfirmed(complexId, next);
+                setBusy(false);
+                if (res.error) {
+                  onShowToast({ type: 'error', text: res.error });
+                  return;
+                }
+                onShowToast({
+                  type: 'success',
+                  text: next
+                    ? 'تم تأكيد «تم التوزيع» — فُتح تبويب «قراءة» الآن لجميع المعلمين.'
+                    : 'تم إيقاف تبويب «قراءة» مؤقتاً حتى إعادة تأكيد التوزيع.',
+                });
+                await onRefresh();
+              }}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-sm font-label text-label-md disabled:opacity-60 ${
+                distributionConfirmed
+                  ? 'bg-success-container text-on-success-container border border-success/30'
+                  : 'bg-success text-on-success hover:opacity-95'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">
+                {distributionConfirmed ? 'verified' : 'check_circle'}
+              </span>
+              <span>
+                {distributionConfirmed
+                  ? 'تم التوزيع (تبويب قراءة مفتوح)'
+                  : 'تم التوزيع (فتح قراءة للمعلمين)'}
+              </span>
+            </button>
+          )}
+        </div>
       </section>
 
       {/* Animated Mosque Undelivered Queue ("لم يوزعوا بعد") */}
@@ -555,6 +598,25 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
                       {g.teacherStatus}
                     </span>
                   </div>
+
+                  {(() => {
+                    const tObj = g.teacherId ? teacherById.get(g.teacherId) : undefined;
+                    if (!tObj?.activeRecitingStudentId) return null;
+                    const recStu = allUsers.find((u) => u.id === tObj.activeRecitingStudentId);
+                    if (!recStu) return null;
+                    return (
+                      <div className="px-2.5 py-1.5 rounded-sm bg-success-container/70 text-on-success-container border border-success/25 text-label-sm flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[15px] animate-pulse shrink-0">
+                          menu_book
+                        </span>
+                        <span className="truncate">
+                          يسمّع الآن لـ <strong>{recStu.name}</strong>
+                          {tObj.activeRecitingSurah ? ` — ${tObj.activeRecitingSurah}` : ''}
+                          {tObj.activeRecitingPage ? ` (ص ${tObj.activeRecitingPage})` : ''}
+                        </span>
+                      </div>
+                    );
+                  })()}
 
                   <div className="flex flex-wrap items-center gap-2 text-label-sm font-label">
                     <span className="px-2 py-0.5 rounded bg-info-container/60 text-on-info-container tabular-nums">

@@ -1,0 +1,815 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  formatMushafAmount,
+  getJuzForPage,
+  getSurahMeta,
+  isAyahInRange,
+  toArabicIndicDigits,
+} from '../data/madinahMushafData';
+import { parseJuzCount } from '../data/sahabaNames';
+import {
+  saveStudentRecitationReview,
+  sendStudentToCommitteeExam,
+  setTeacherActiveRecitation,
+} from '../services/platformService';
+import {
+  QuranAyahItem,
+  UTHMANI_BISMILLAH,
+  cleanAyahDisplayText,
+  fetchPageUthmani,
+  prefetchAdjacentMushafPages,
+} from '../services/quranService';
+import { UserProfile } from '../types';
+import { ToastMessage } from './AdminLayout';
+
+interface TeacherRecitationProps {
+  complexId: string;
+  currentUser: UserProfile;
+  tempHalqaName: string;
+  dayStudents: UserProfile[];
+  onRefresh: () => Promise<void>;
+  onShowToast: (toast: ToastMessage) => void;
+}
+
+interface StudentPlanBounds {
+  startSurah: number;
+  startAyah: number;
+  endSurah: number;
+  endAyah: number;
+  startPage: number;
+  endPage: number;
+  pagesCount: number;
+  stopSurah: number;
+  stopAyah: number;
+  stopPage: number;
+  hasResumeBookmark: boolean;
+}
+
+function resolveStudentBounds(stu: UserProfile): StudentPlanBounds {
+  let localPlan: Partial<{
+    startSurah: number;
+    startAyah: number;
+    endSurah: number;
+    endAyah: number;
+    startPage: number;
+    endPage: number;
+    pagesCount: number;
+  }> = {};
+  let localStop: Partial<{
+    stopSurah: number;
+    stopAyah: number;
+    stopPage: number;
+  }> = {};
+
+  try {
+    const rp = localStorage.getItem(`qd_plan_range_${stu.id}`);
+    if (rp) localPlan = JSON.parse(rp);
+    const rs = localStorage.getItem(`qd_stop_${stu.id}`);
+    if (rs) localStop = JSON.parse(rs);
+  } catch {
+    // ignore
+  }
+
+  const startSurah = stu.planStartSurah || localPlan.startSurah || 2;
+  const startAyah = stu.planStartAyah || localPlan.startAyah || 1;
+  const endSurah = stu.planEndSurah || localPlan.endSurah || startSurah;
+  const endAyah =
+    stu.planEndAyah || localPlan.endAyah || getSurahMeta(endSurah).ayahCount;
+  const startPage =
+    stu.planStartPage || localPlan.startPage || getSurahMeta(startSurah).startPage;
+  const approxJuz = parseJuzCount(stu.track);
+  const pagesCount =
+    stu.planPagesCount ||
+    localPlan.pagesCount ||
+    (approxJuz > 0 ? approxJuz * 20 : 20);
+  const endPage =
+    stu.planEndPage ||
+    localPlan.endPage ||
+    Math.min(604, startPage + Math.max(0, pagesCount - 1));
+
+  const savedStopSurah = stu.recitationStopSurah || localStop.stopSurah || null;
+  const savedStopAyah = stu.recitationStopAyah || localStop.stopAyah || null;
+  const savedStopPage = stu.recitationStopPage || localStop.stopPage || null;
+
+  const hasResumeBookmark =
+    savedStopPage !== null &&
+    savedStopAyah !== null &&
+    savedStopSurah !== null &&
+    (savedStopPage !== startPage ||
+      savedStopAyah !== startAyah ||
+      savedStopSurah !== startSurah);
+
+  return {
+    startSurah,
+    startAyah,
+    endSurah,
+    endAyah,
+    startPage,
+    endPage,
+    pagesCount,
+    stopSurah: savedStopSurah ?? startSurah,
+    stopAyah: savedStopAyah ?? startAyah,
+    stopPage: savedStopPage ?? startPage,
+    hasResumeBookmark,
+  };
+}
+
+export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
+  complexId,
+  currentUser,
+  tempHalqaName,
+  dayStudents,
+  onRefresh,
+  onShowToast,
+}) => {
+  // Active queue: students still needing recitation (sorted LEAST -> MOST)
+  const queue = useMemo(() => {
+    const waiting = dayStudents.filter(
+      (s) =>
+        !s.hasTested &&
+        s.recitationStatus !== 'سمّع كاملاً' &&
+        s.committeeTransferStatus !== 'transferring' &&
+        s.committeeTransferStatus !== 'arrived'
+    );
+    return waiting.sort(
+      (a, b) => resolveStudentBounds(a).pagesCount - resolveStudentBounds(b).pagesCount
+    );
+  }, [dayStudents]);
+
+  const transferringStudents = useMemo(
+    () => dayStudents.filter((s) => s.committeeTransferStatus === 'transferring'),
+    [dayStudents]
+  );
+
+  const completedCount = useMemo(
+    () =>
+      dayStudents.filter(
+        (s) =>
+          s.hasTested ||
+          s.recitationStatus === 'سمّع كاملاً' ||
+          s.committeeTransferStatus === 'arrived' ||
+          s.committeeTransferStatus === 'transferring'
+      ).length,
+    [dayStudents]
+  );
+
+  const [promptIndex, setPromptIndex] = useState(0);
+  const [activeStudentId, setActiveStudentId] = useState<string | null>(
+    () => currentUser.activeRecitingStudentId || null
+  );
+  const [currentPage, setCurrentPage] = useState<number>(2);
+  const [pageInput, setPageInput] = useState<string>('2');
+  const [pageAyahs, setPageAyahs] = useState<QuranAyahItem[]>([]);
+  const [loadingPage, setLoadingPage] = useState(false);
+
+  const [stopMark, setStopMark] = useState<{
+    surah: number;
+    ayah: number;
+    page: number;
+  } | null>(null);
+  const [fontScale, setFontScale] = useState<'md' | 'lg' | 'xl'>('lg');
+  const [busy, setBusy] = useState(false);
+
+  const targetScrollAyahKeyRef = useRef<string | null>(null);
+  const ayahRefs = useRef<Map<string, HTMLSpanElement>>(new Map());
+  const lastTapRef = useRef<{ key: string; time: number } | null>(null);
+  const prevQueueIdsRef = useRef<string[]>([]);
+
+  // Clamp promptIndex when queue shrinks
+  useEffect(() => {
+    if (queue.length === 0) {
+      setPromptIndex(0);
+    } else if (promptIndex >= queue.length) {
+      setPromptIndex(0);
+    }
+  }, [queue.length, promptIndex]);
+
+  // If a student is newly transferred to this teacher while idle, highlight them for immediate start
+  useEffect(() => {
+    const prevIds = new Set(prevQueueIdsRef.current);
+    const newlyAdded = queue.find((s) => !prevIds.has(s.id));
+    if (prevQueueIdsRef.current.length > 0 && newlyAdded && !activeStudentId) {
+      const idx = queue.findIndex((s) => s.id === newlyAdded.id);
+      if (idx >= 0) {
+        onShowToast({
+          type: 'warning',
+          text: `تم نقل الطالب «${newlyAdded.name}» إلى حلقتك وتنظيمه في الدور حسب مقداره.`,
+        });
+        if (queue.length === 1) {
+          setPromptIndex(idx);
+        }
+      }
+    }
+    prevQueueIdsRef.current = queue.map((s) => s.id);
+  }, [queue, activeStudentId, onShowToast]);
+
+  const activeStudent = useMemo(
+    () => (activeStudentId ? queue.find((s) => s.id === activeStudentId) || null : null),
+    [queue, activeStudentId]
+  );
+
+  const activeBounds = useMemo(
+    () => (activeStudent ? resolveStudentBounds(activeStudent) : null),
+    [activeStudent]
+  );
+
+  const promptStudent = queue[promptIndex] || null;
+
+  const loadMushafPage = useCallback(async (page: number) => {
+    const safe = Math.max(1, Math.min(604, Math.round(page)));
+    setCurrentPage(safe);
+    setPageInput(String(safe));
+    setLoadingPage(true);
+    const ayahs = await fetchPageUthmani(safe);
+    setPageAyahs(ayahs);
+    setLoadingPage(false);
+    prefetchAdjacentMushafPages(safe);
+  }, []);
+
+  // Scroll smoothly to target start/resume ayah once page finishes rendering
+  useEffect(() => {
+    if (loadingPage || !targetScrollAyahKeyRef.current) return;
+    const key = targetScrollAyahKeyRef.current;
+    const el = ayahRefs.current.get(key);
+    if (el) {
+      window.setTimeout(() => {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 120);
+      targetScrollAyahKeyRef.current = null;
+    }
+  }, [loadingPage, pageAyahs]);
+
+  // Load initial page if teacher reloaded mid-session
+  useEffect(() => {
+    if (activeStudent && pageAyahs.length === 0 && !loadingPage) {
+      const b = resolveStudentBounds(activeStudent);
+      setStopMark({ surah: b.stopSurah, ayah: b.stopAyah, page: b.stopPage });
+      targetScrollAyahKeyRef.current = `${b.stopSurah}:${b.stopAyah}`;
+      void loadMushafPage(b.stopPage);
+    }
+  }, [activeStudent, pageAyahs.length, loadingPage, loadMushafPage]);
+
+  const startRecitingStudent = async (stu: UserProfile) => {
+    const b = resolveStudentBounds(stu);
+    setActiveStudentId(stu.id);
+    setStopMark({ surah: b.stopSurah, ayah: b.stopAyah, page: b.stopPage });
+    targetScrollAyahKeyRef.current = `${b.stopSurah}:${b.stopAyah}`;
+    await loadMushafPage(b.stopPage);
+
+    const surahName = `سورة ${getSurahMeta(b.stopSurah).name}`;
+    await setTeacherActiveRecitation({
+      teacherId: currentUser.id,
+      studentId: stu.id,
+      surahName,
+      pageNumber: b.stopPage,
+    });
+    await onRefresh();
+  };
+
+  const handleTurnPage = async (nextPage: number) => {
+    const safe = Math.max(1, Math.min(604, Math.round(nextPage)));
+    if (safe === currentPage) return;
+    await loadMushafPage(safe);
+    if (activeStudent) {
+      const ayahs = await fetchPageUthmani(safe);
+      const firstSurah = ayahs[0]?.surahNumber;
+      const surahLabel = firstSurah ? `سورة ${getSurahMeta(firstSurah).name}` : undefined;
+      void setTeacherActiveRecitation({
+        teacherId: currentUser.id,
+        studentId: activeStudent.id,
+        surahName: surahLabel,
+        pageNumber: safe,
+      });
+    }
+  };
+
+  const handleMarkAyah = (ayah: QuranAyahItem) => {
+    setStopMark({
+      surah: ayah.surahNumber,
+      ayah: ayah.numberInSurah,
+      page: currentPage,
+    });
+  };
+
+  // Support both desktop double-click AND mobile double-tap cleanly
+  const handleAyahTouchOrClick = (ayah: QuranAyahItem) => {
+    const key = `${ayah.surahNumber}:${ayah.numberInSurah}`;
+    const now = Date.now();
+    if (lastTapRef.current && lastTapRef.current.key === key && now - lastTapRef.current.time < 340) {
+      handleMarkAyah(ayah);
+      lastTapRef.current = null;
+    } else {
+      lastTapRef.current = { key, time: now };
+    }
+  };
+
+  const handleSkipNotReady = () => {
+    if (queue.length < 2) {
+      onShowToast({ type: 'warning', text: 'لا يوجد طالب آخر في الدور حالياً.' });
+      return;
+    }
+    setPromptIndex((prev) => (prev + 1) % queue.length);
+  };
+
+  const handleSaveReview = async () => {
+    if (!activeStudent) return;
+    const b = resolveStudentBounds(activeStudent);
+    const chosen = stopMark || {
+      surah: b.stopSurah,
+      ayah: b.stopAyah,
+      page: currentPage,
+    };
+
+    setBusy(true);
+    const res = await saveStudentRecitationReview({
+      teacherId: currentUser.id,
+      studentId: activeStudent.id,
+      stopSurah: chosen.surah,
+      stopAyah: chosen.ayah,
+      stopPage: chosen.page,
+    });
+    setBusy(false);
+
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+
+    const sName = getSurahMeta(chosen.surah).name;
+    onShowToast({
+      type: 'success',
+      text: `تم حفظ موضع المراجعة للطالب ${activeStudent.name} (سورة ${sName} — آية ${chosen.ayah} — ص ${chosen.page}).`,
+    });
+
+    // Advance prompt to next student while keeping reviewed student in sorted turn order
+    const curIdx = queue.findIndex((s) => s.id === activeStudent.id);
+    if (queue.length > 1 && curIdx >= 0) {
+      setPromptIndex((curIdx + 1) % queue.length);
+    }
+    setActiveStudentId(null);
+    await onRefresh();
+  };
+
+  const handleSendToExam = async () => {
+    if (!activeStudent) return;
+    setBusy(true);
+    const res = await sendStudentToCommitteeExam({
+      complexId,
+      teacherId: currentUser.id,
+      teacherName: currentUser.name,
+      halqaName: tempHalqaName || 'الحلقة',
+      student: activeStudent,
+    });
+    setBusy(false);
+
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+
+    onShowToast({
+      type: 'success',
+      text: `تم إرسال الطالب «${activeStudent.name}» للاختبار وإشعار الإداريين بنقله.`,
+    });
+    setActiveStudentId(null);
+    await onRefresh();
+  };
+
+  const pageSurahHeaderLabel = useMemo(() => {
+    if (pageAyahs.length === 0) return `صفحة ${currentPage}`;
+    const names = Array.from(
+      new Set(pageAyahs.map((a) => getSurahMeta(a.surahNumber).name))
+    );
+    return names.map((n) => `سورة ${n}`).join(' • ');
+  }, [pageAyahs, currentPage]);
+
+  const currentJuz = useMemo(
+    () => pageAyahs[0]?.juz || getJuzForPage(currentPage),
+    [pageAyahs, currentPage]
+  );
+
+  const fontSizeClass =
+    fontScale === 'xl'
+      ? 'text-[26px] sm:text-[31px] leading-[2.65]'
+      : fontScale === 'md'
+      ? 'text-[18px] sm:text-[21px] leading-[2.45]'
+      : 'text-[22px] sm:text-[26px] leading-[2.55]';
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Turn Prompt & Sorted Queue (Least -> Most) */}
+      <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col justify-between gap-4">
+          {promptStudent ? (
+            <>
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-body-sm text-light-primary font-label">
+                    الدور الحالي (من الأقل للأكثر)
+                  </span>
+                  <span className="text-label-sm font-mono text-light-on-surface-variant">
+                    {promptIndex + 1} / {queue.length}
+                  </span>
+                </div>
+                <h2 className="font-headline text-title-md text-light-on-surface mt-1.5">
+                  هل الطالب {promptStudent.name} جاهز؟
+                </h2>
+                {(() => {
+                  const b = resolveStudentBounds(promptStudent);
+                  const amt = formatMushafAmount(b.pagesCount).label;
+                  return (
+                    <div className="text-body-sm text-light-on-surface-variant mt-1 flex flex-col gap-0.5">
+                      <span>
+                        المقرر: <strong className="text-light-primary">{amt}</strong> (ص{' '}
+                        {b.startPage} إلى ص {b.endPage})
+                      </span>
+                      {b.hasResumeBookmark && (
+                        <span className="text-warning font-label">
+                          يكمل من: سورة {getSurahMeta(b.stopSurah).name} — آية {b.stopAyah} (ص{' '}
+                          {b.stopPage})
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => startRecitingStudent(promptStudent)}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-[18px]">menu_book</span>
+                  <span>جاهز (فتح المصحف)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || queue.length < 2}
+                  onClick={handleSkipNotReady}
+                  className="px-3.5 py-2.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md hover:border-light-primary disabled:opacity-50"
+                >
+                  غير جاهز (التالي)
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-col items-center text-center py-4 gap-2">
+              <span className="material-symbols-outlined text-[36px] text-success">
+                check_circle
+              </span>
+              <h2 className="font-headline text-title-md text-light-on-surface">
+                تم إرسال جميع الطلاب للاختبار
+              </h2>
+              <p className="text-body-sm text-light-on-surface-variant">
+                {transferringStudents.length > 0
+                  ? `يتبقى استلام ${transferringStudents.length} طالب من الإداري للجنة الاختبار.`
+                  : 'بارك الله في جهودك — لا يوجد طلاب في الانتظار حالياً.'}
+              </p>
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-2 bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-headline text-title-md text-light-on-surface">
+              طابور الحلقة (الأقل مقداراً أولاً — {queue.length} متبقٍ)
+            </h3>
+            <span className="text-label-sm font-label text-success">
+              أُرسل للاختبار: <strong className="font-mono">{completedCount}</strong> /{' '}
+              <strong className="font-mono">{dayStudents.length}</strong>
+            </span>
+          </div>
+
+          {queue.length === 0 ? (
+            <div className="p-4 rounded-sm bg-success-container/60 text-on-success-container text-label-md">
+              لا يوجد طلاب في طابور التسميع حالياً.
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2 max-h-[210px] overflow-y-auto pr-0.5">
+              {queue.map((stu, idx) => {
+                const b = resolveStudentBounds(stu);
+                const amt = formatMushafAmount(b.pagesCount).label;
+                const isRecitingNow = activeStudent?.id === stu.id;
+                const isPrompted = idx === promptIndex;
+
+                return (
+                  <div
+                    key={stu.id}
+                    onClick={() => {
+                      setPromptIndex(idx);
+                      void startRecitingStudent(stu);
+                    }}
+                    className={`p-2.5 rounded-sm border flex flex-wrap items-center justify-between gap-2 cursor-pointer transition-colors ${
+                      isRecitingNow
+                        ? 'border-success bg-success-container/40'
+                        : isPrompted
+                        ? 'border-light-primary bg-info-container/25'
+                        : 'border-light-outline-variant bg-light-surface-container-low hover:border-light-primary/60'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-6 h-6 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-mono text-[11px] flex items-center justify-center shrink-0">
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <strong className="font-title text-body-md text-light-on-surface truncate block">
+                          {stu.name}
+                        </strong>
+                        <span className="text-[12px] text-light-on-surface-variant block truncate">
+                          {amt} • ص {b.startPage}–{b.endPage}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isRecitingNow ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-success text-on-success font-label text-label-sm">
+                          يسمّع الآن
+                        </span>
+                      ) : b.hasResumeBookmark ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
+                          مراجعة (ص {b.stopPage} آية {b.stopAyah})
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm">
+                          {isPrompted ? 'عليه الدور' : 'في الدور'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Authentic 604-Page Uthmani Mushaf Viewer */}
+      <AnimatePresence mode="wait">
+        {activeStudent && activeBounds ? (
+          <motion.section
+            key={activeStudent.id}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+            className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-6 flex flex-col gap-4"
+          >
+            {/* Active Student Live Header */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+                    <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
+                    <span>تسميع مباشر (ظاهر للإداريين)</span>
+                  </span>
+                  <span className="text-body-sm font-label text-light-primary">
+                    {activeStudent.name}
+                  </span>
+                </div>
+                <h2 className="font-headline text-title-md text-light-on-surface mt-1">
+                  {pageSurahHeaderLabel} — صفحة {currentPage} (الجزء {currentJuz})
+                </h2>
+                <p className="text-body-sm text-light-on-surface-variant">
+                  الآيات المقررة للطالب مظلّلة تلقائياً • انقر مرتين على الآية التي وقف عندها الطالب لتحديدها
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {stopMark && (
+                  <span className="px-3 py-1.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
+                    نقطة الوقوف: {getSurahMeta(stopMark.surah).name} ({stopMark.ayah}) • ص{' '}
+                    {stopMark.page}
+                  </span>
+                )}
+                <div className="inline-flex items-center rounded-sm border border-light-outline-variant overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFontScale((s) => (s === 'xl' ? 'lg' : s === 'lg' ? 'md' : 'md'))
+                    }
+                    className="px-2.5 py-1 bg-light-surface-container-low text-label-md font-label hover:bg-light-surface-container"
+                    title="تصغير الخط"
+                  >
+                    أ-
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFontScale((s) => (s === 'md' ? 'lg' : s === 'lg' ? 'xl' : 'xl'))
+                    }
+                    className="px-2.5 py-1 bg-light-surface-container-low text-label-md font-label border-r border-light-outline-variant hover:bg-light-surface-container"
+                    title="تكبير الخط"
+                  >
+                    أ+
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Page Navigation Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-light-surface-container-low border border-light-outline-variant rounded-sm px-3 py-2">
+              <button
+                type="button"
+                disabled={currentPage <= 1 || loadingPage}
+                onClick={() => handleTurnPage(currentPage - 1)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-md hover:border-light-primary disabled:opacity-40"
+              >
+                <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+                <span>الصفحة السابقة</span>
+              </button>
+
+              <div className="flex items-center gap-2 text-body-sm font-label">
+                <span>صفحة</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={604}
+                  value={pageInput}
+                  onChange={(e) => setPageInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      const num = Number(pageInput);
+                      if (Number.isFinite(num) && num >= 1 && num <= 604) {
+                        void handleTurnPage(num);
+                      }
+                    }
+                  }}
+                  onBlur={() => {
+                    const num = Number(pageInput);
+                    if (Number.isFinite(num) && num >= 1 && num <= 604 && num !== currentPage) {
+                      void handleTurnPage(num);
+                    } else {
+                      setPageInput(String(currentPage));
+                    }
+                  }}
+                  aria-label="رقم الصفحة"
+                  className="w-16 text-center rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-1 font-mono text-body-sm"
+                />
+                <span className="text-light-on-surface-variant">من 604</span>
+                {currentPage !== activeBounds.stopPage && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      targetScrollAyahKeyRef.current = `${activeBounds.stopSurah}:${activeBounds.stopAyah}`;
+                      void handleTurnPage(activeBounds.stopPage);
+                    }}
+                    className="text-label-sm text-light-primary underline mr-1"
+                  >
+                    العودة لموضع الطالب
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={currentPage >= 604 || loadingPage}
+                onClick={() => handleTurnPage(currentPage + 1)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-md hover:border-light-primary disabled:opacity-40"
+              >
+                <span>الصفحة التالية</span>
+                <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+              </button>
+            </div>
+
+            {/* Ornate Mushaf Page Frame */}
+            <div className="rounded-md bg-[#FCF9F0] border-2 border-[#D4C7A6] shadow-inner p-4 sm:p-7 min-h-[420px] flex flex-col justify-between">
+              {/* Top page metadata row */}
+              <div className="flex items-center justify-between text-[12px] text-[#6B5B3E] font-label border-b border-[#E3D8BC] pb-2 mb-4">
+                <span>الجزء {toArabicIndicDigits(currentJuz)}</span>
+                <span>{pageSurahHeaderLabel}</span>
+              </div>
+
+              {loadingPage ? (
+                <div className="flex-1 flex flex-col items-center justify-center py-16 gap-2 text-[#6B5B3E]">
+                  <span className="material-symbols-outlined text-[32px] animate-spin">
+                    progress_activity
+                  </span>
+                  <span className="font-label text-label-md">جارٍ تحميل الصفحة...</span>
+                </div>
+              ) : (
+                <div
+                  dir="rtl"
+                  style={{ fontFamily: "'Amiri Quran', 'Rubik', serif" }}
+                  className={`${fontSizeClass} text-[#1A1610] text-justify select-none`}
+                >
+                  {pageAyahs.map((ayah) => {
+                    const key = `${ayah.surahNumber}:${ayah.numberInSurah}`;
+                    const meta = getSurahMeta(ayah.surahNumber);
+                    const isFirstAyahOfSurah = ayah.numberInSurah === 1;
+                    const inStudentRange = isAyahInRange(
+                      ayah.surahNumber,
+                      ayah.numberInSurah,
+                      activeBounds.startSurah,
+                      activeBounds.startAyah,
+                      activeBounds.endSurah,
+                      activeBounds.endAyah
+                    );
+                    const isStopPoint =
+                      stopMark?.surah === ayah.surahNumber &&
+                      stopMark?.ayah === ayah.numberInSurah;
+                    const displayText = cleanAyahDisplayText(ayah);
+
+                    return (
+                      <React.Fragment key={key}>
+                        {isFirstAyahOfSurah && (
+                          <div className="my-4 block text-center">
+                            <div className="inline-block w-full py-2 px-4 rounded-sm bg-[#EFE6CE] border border-[#C9B78A] text-[#004352] font-headline text-title-md">
+                              سُورَةُ {meta.name}
+                            </div>
+                            {meta.hasBismillah && (
+                              <div className="mt-2.5 text-[22px] sm:text-[26px] text-[#1A1610] leading-relaxed">
+                                {UTHMANI_BISMILLAH}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        <span
+                          ref={(node) => {
+                            if (node) ayahRefs.current.set(key, node);
+                            else ayahRefs.current.delete(key);
+                          }}
+                          onDoubleClick={() => handleMarkAyah(ayah)}
+                          onClick={() => handleAyahTouchOrClick(ayah)}
+                          title="انقر مرتين لتحديد موضع الوقوف"
+                          className={`inline cursor-pointer rounded px-0.5 transition-colors ${
+                            isStopPoint
+                              ? 'bg-[#FFE1A8] border-b-2 border-[#004352] text-[#191C1D]'
+                              : inStudentRange
+                              ? 'bg-[#D6EEF5]/70 hover:bg-[#C4E6F0]'
+                              : 'hover:bg-[#EFE8D5]/70'
+                          }`}
+                        >
+                          {displayText}{' '}
+                          <span className="text-[#0F5C6E] text-[0.82em] mx-0.5 whitespace-nowrap">
+                            ﴿{toArabicIndicDigits(ayah.numberInSurah)}﴾
+                          </span>{' '}
+                        </span>
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Bottom centered Arabic page number */}
+              <div className="mt-6 pt-2 border-t border-[#E3D8BC] flex items-center justify-center">
+                <span className="px-4 py-0.5 rounded-full bg-[#EFE6CE] border border-[#C9B78A] text-[#5C4B2C] font-label text-label-md">
+                  {toArabicIndicDigits(currentPage)}
+                </span>
+              </div>
+            </div>
+
+            {/* Bottom Actions: Review (Save Bookmark) vs Send to Exam */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-light-outline-variant">
+              <span className="text-body-sm text-light-on-surface-variant">
+                عند «مراجعة» يُحفظ موضع الآية والصفحة ليكمل الطالب منه في دوره القادم، وعند «إرسال للاختبار» يُطلب من الإداري نقله للجنة.
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleSaveReview}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-sm bg-warning-container text-on-warning-container border border-warning/30 font-label text-label-md hover:opacity-95 disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-[18px]">bookmark_add</span>
+                  <span>مراجعة (حفظ الموضع)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleSendToExam}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-[18px]">send</span>
+                  <span>إرسال للاختبار</span>
+                </button>
+              </div>
+            </div>
+          </motion.section>
+        ) : (
+          <motion.section
+            key="mushaf-idle"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="bg-light-surface-container-lowest/95 border border-dashed border-light-outline-variant rounded-md p-10 text-center flex flex-col items-center gap-2"
+          >
+            <span className="material-symbols-outlined text-[42px] text-light-primary/70">
+              auto_stories
+            </span>
+            <h3 className="font-headline text-title-md text-light-on-surface">
+              اختر طالباً أو اضغط «جاهز (فتح المصحف)» لبدء التسميع
+            </h3>
+            <p className="text-body-sm text-light-on-surface-variant max-w-md">
+              سيفتح المصحف تلقائياً على الصفحة والآية التي سيبدأ منها الطالب (أو آخر آية وقف عندها في المراجعة) مع تظليل مقرره كاملاً.
+            </p>
+          </motion.section>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};

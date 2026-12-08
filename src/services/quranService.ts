@@ -417,3 +417,84 @@ function getFallbackAyahsForJuz(juz: number): QuranAyahItem[] {
     charCount: countBaseArabicChars(s.text),
   }));
 }
+
+// ============================================================================
+// Exact Ayah -> Mushaf Page Lookup (604-page Madinah Edition) & Prefetching
+// ============================================================================
+
+const ayahPageMemoryCache = new Map<string, number>();
+
+export async function fetchExactAyahPage(
+  surahNumber: number,
+  ayahNumber: number
+): Promise<number | null> {
+  const s = Math.max(1, Math.min(114, Math.round(surahNumber)));
+  const a = Math.max(1, Math.round(ayahNumber));
+  const key = `${s}:${a}`;
+  if (ayahPageMemoryCache.has(key)) return ayahPageMemoryCache.get(key)!;
+
+  const storageKey = `qd_ayah_page_${key}_v1`;
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (saved) {
+      const num = Number(saved);
+      if (Number.isFinite(num) && num >= 1 && num <= 604) {
+        ayahPageMemoryCache.set(key, num);
+        return num;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(`https://api.alquran.cloud/v1/ayah/${s}:${a}/quran-uthmani`, {
+      signal: controller.signal,
+    });
+    window.clearTimeout(timer);
+    if (res.ok) {
+      const json = (await res.json()) as { data?: { page?: number } };
+      const p = json?.data?.page;
+      if (typeof p === 'number' && p >= 1 && p <= 604) {
+        ayahPageMemoryCache.set(key, p);
+        try {
+          localStorage.setItem(storageKey, String(p));
+        } catch {
+          // ignore
+        }
+        return p;
+      }
+    }
+  } catch {
+    // fallback handled by caller
+  }
+  return null;
+}
+
+/** Silently warms the cache for adjacent Mushaf pages for instant page turns */
+export function prefetchAdjacentMushafPages(pageNumber: number): void {
+  const prev = pageNumber - 1;
+  const next = pageNumber + 1;
+  if (next <= 604 && !pageMemoryCache.has(next)) {
+    void fetchPageUthmani(next);
+  }
+  if (prev >= 1 && !pageMemoryCache.has(prev)) {
+    void fetchPageUthmani(prev);
+  }
+}
+
+export const UTHMANI_BISMILLAH = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
+
+/** Removes prepended Bismillah from ayah 1 of surahs 2..114 (except 9) so UI shows it centered once */
+export function cleanAyahDisplayText(ayah: QuranAyahItem): string {
+  if (ayah.numberInSurah !== 1 || ayah.surahNumber === 1 || ayah.surahNumber === 9) {
+    return ayah.text;
+  }
+  // AlQuran Cloud Uthmani prepends Bismillah + space to ayah 1
+  const stripped = ayah.text
+    .replace(/^بِسْمِ\s+ٱ?للَّهِ\s+ٱ?لرَّحْمَٰنِ\s+ٱ?لرَّحِيمِ\s*/u, '')
+    .trim();
+  return stripped.length > 0 ? stripped : ayah.text;
+}

@@ -12,8 +12,10 @@ import { ComplexManagerWorkspace } from './components/ComplexManagerWorkspace';
 import { DriverPortal } from './components/DriverPortal';
 import { EduCoordWorkspace } from './components/EduCoordWorkspace';
 import { EduSupWorkspace } from './components/EduSupWorkspace';
+import { EscortNoticeBanner } from './components/EscortNoticeBanner';
 import { SectionSkeleton, SplashLoader } from './components/LoadingViews';
 import { LoginScreen } from './components/LoginScreen';
+import { TeacherWorkspace } from './components/TeacherWorkspace';
 import {
   authenticateByDirectLink,
   authenticateByNationalId,
@@ -201,6 +203,7 @@ export default function App() {
     return (
       <>
         {quotaBanner}
+        <EscortNoticeBanner currentUser={currentUser} />
         <ComplexManagerWorkspace currentUser={currentUser} onLogout={handleLogout} />
       </>
     );
@@ -210,6 +213,7 @@ export default function App() {
     return (
       <>
         {quotaBanner}
+        <EscortNoticeBanner currentUser={currentUser} />
         <AdminSupWorkspace currentUser={currentUser} onLogout={handleLogout} />
       </>
     );
@@ -219,6 +223,7 @@ export default function App() {
     return (
       <>
         {quotaBanner}
+        <EscortNoticeBanner currentUser={currentUser} />
         <EduSupWorkspace currentUser={currentUser} onLogout={handleLogout} />
       </>
     );
@@ -228,6 +233,7 @@ export default function App() {
     return (
       <>
         {quotaBanner}
+        <EscortNoticeBanner currentUser={currentUser} />
         <AdminStaffWorkspace currentUser={currentUser} onLogout={handleLogout} />
       </>
     );
@@ -237,16 +243,28 @@ export default function App() {
     return (
       <>
         {quotaBanner}
+        <EscortNoticeBanner currentUser={currentUser} />
         <EduCoordWorkspace currentUser={currentUser} onLogout={handleLogout} />
       </>
     );
   }
 
-  // Non-system-admin views (Parent, Teacher, Student, Evaluator/General)
+  if (currentUser.role === 'teacher') {
+    return (
+      <>
+        {quotaBanner}
+        <EscortNoticeBanner currentUser={currentUser} />
+        <TeacherWorkspace currentUser={currentUser} onLogout={handleLogout} />
+      </>
+    );
+  }
+
+  // Non-system-admin views (Parent, Student, Evaluator/General)
   if (currentUser.role !== 'system_admin') {
     return (
       <>
         {quotaBanner}
+        <EscortNoticeBanner currentUser={currentUser} />
         <CompanionTripView currentUser={currentUser} onLogout={handleLogout} />
       </>
     );

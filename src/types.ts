@@ -120,8 +120,21 @@ export interface UserProfile {
   halqaName?: string;
   track?: string;
   planMode?: 'juz' | 'pages';
-  planApprovalStatus?: 'pending' | 'approved' | 'rejected';
+  planApprovalStatus?: 'pending' | 'approved' | 'rejected' | 'excluded';
   planRejectionNote?: string;
+  planStartSurah?: number | null;
+  planStartAyah?: number | null;
+  planEndSurah?: number | null;
+  planEndAyah?: number | null;
+  planStartPage?: number | null;
+  planEndPage?: number | null;
+  planPagesCount?: number | null;
+  recitationStopSurah?: number | null;
+  recitationStopAyah?: number | null;
+  recitationStopPage?: number | null;
+  activeRecitingStudentId?: string | null;
+  activeRecitingSurah?: string;
+  activeRecitingPage?: number | null;
   failedParts?: string[];
   committeeTransferStatus?: 'idle' | 'transferring' | 'arrived' | 'returning';
   parentNationalId?: string;
@@ -280,6 +293,7 @@ export interface QuranDayScheduleRecord {
   complexId: string;
   hostMosqueId?: string | null;
   passingPercentage?: number;
+  distributionConfirmed?: boolean;
   startsAt: string;
   endsAt: string;
   updatedAt: string;
@@ -410,6 +424,7 @@ export type AdminStaffTab =
   | 'incidents';
 
 export type EduCoordTab = 'home' | 'halaqat' | 'approvals' | 'committee';
+export type TeacherTab = 'home' | 'students' | 'nominations' | 'recitation';
 
 export type MosqueDetailTab =
   | 'halaqat'

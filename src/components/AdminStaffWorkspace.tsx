@@ -441,6 +441,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                   allUsers={users}
                   incidents={incidents}
                   nowMs={nowMs}
+                  distributionConfirmed={Boolean(schedule?.distributionConfirmed)}
                   onGoToAttendance={() => setActiveTab('attendance')}
                   onRefresh={loadWorkspace}
                   onShowToast={setToast}
