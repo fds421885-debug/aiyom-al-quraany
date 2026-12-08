@@ -4537,3 +4537,138 @@ export async function sendStudentToCommitteeExam(input: {
 
   return {};
 }
+
+// ============================================================================
+// Parent Self-Delivery Choice & Admin Supervisor Student Return / Un-nomination
+// ============================================================================
+
+async function removeStudentFromAllComplexBuses(
+  complexId: string,
+  studentId: string
+): Promise<void> {
+  if (!supabase) return;
+  const { data: busRows } = await supabase
+    .from('transport_buses')
+    .select('id, passenger_ids')
+    .eq('complex_id', complexId);
+
+  if (!Array.isArray(busRows)) return;
+
+  for (const row of busRows as Array<{ id: string; passenger_ids: unknown }>) {
+    const ids = Array.isArray(row.passenger_ids)
+      ? row.passenger_ids.filter((x): x is string => typeof x === 'string')
+      : [];
+    if (ids.includes(studentId)) {
+      const nextIds = ids.filter((x) => x !== studentId);
+      await supabase
+        .from('transport_buses')
+        .update({ passenger_ids: nextIds })
+        .eq('id', row.id);
+    }
+  }
+}
+
+export async function setParentChildTransportChoice(input: {
+  complexId: string;
+  studentId: string;
+  parent: UserProfile;
+  mode: 'parent' | 'mosque';
+}): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  if (input.mode === 'parent') {
+    const { error } = await supabase
+      .from('platform_users')
+      .update({
+        transport_assignment: 'parent',
+        companion_user_id: input.parent.id,
+        companion_name: input.parent.name,
+        companion_phone: input.parent.phone || '',
+        arrival_method: 'مع ولي الأمر',
+        trip_status: 'بانتظار الانطلاق',
+      })
+      .eq('id', input.studentId);
+
+    if (error) {
+      return { error: formatDbError(error, 'تعذر تحديث اختيار التوصيل بنفسك.') };
+    }
+
+    await removeStudentFromAllComplexBuses(input.complexId, input.studentId);
+    return {};
+  }
+
+  // Return to mosque-managed transport so Admin Staff can assign bus/teacher
+  const { error } = await supabase
+    .from('platform_users')
+    .update({
+      transport_assignment: 'unassigned',
+      companion_user_id: null,
+      companion_name: '',
+      companion_phone: '',
+      arrival_method: 'عبر الجامع (بانتظار تحديد الوسيلة)',
+      trip_status: 'بانتظار الانطلاق',
+    })
+    .eq('id', input.studentId);
+
+  if (error) {
+    return { error: formatDbError(error, 'تعذر تحديث اختيار التوصيل عبر الجامع.') };
+  }
+  return {};
+}
+
+export async function adminSupervisorUnnominateStudent(input: {
+  complexId: string;
+  studentId: string;
+  recordedByName: string;
+  reason?: string;
+}): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const note = input.reason?.trim()
+    ? `إرجاع من المشرف الإداري: ${input.reason.trim()}`
+    : 'إرجاع وإلغاء ترشيح من المشرف الإداري';
+
+  const { error } = await supabase
+    .from('platform_users')
+    .update({
+      plan_approval_status: 'excluded',
+      trip_approved: false,
+      transport_assignment: 'unassigned',
+      companion_user_id: null,
+      companion_name: '',
+      companion_phone: '',
+      temporary_halqa_name: null,
+      temporary_teacher_id: null,
+      late_delivered: false,
+      returned_at: new Date().toISOString(),
+      returned_with: note,
+      return_recorded_by: input.recordedByName,
+      plan_rejection_note: note,
+    })
+    .eq('id', input.studentId);
+
+  if (error) {
+    // Graceful fallback if check constraint doesn't yet accept 'excluded'
+    const fb = await supabase
+      .from('platform_users')
+      .update({
+        trip_approved: false,
+        transport_assignment: 'unassigned',
+        companion_user_id: null,
+        companion_name: '',
+        companion_phone: '',
+        temporary_halqa_name: null,
+        temporary_teacher_id: null,
+        returned_at: new Date().toISOString(),
+        returned_with: note,
+        return_recorded_by: input.recordedByName,
+      })
+      .eq('id', input.studentId);
+    if (fb.error) {
+      return { error: formatDbError(fb.error, 'تعذر إرجاع الطالب وإلغاء ترشيحه.') };
+    }
+  }
+
+  await removeStudentFromAllComplexBuses(input.complexId, input.studentId);
+  return {};
+}

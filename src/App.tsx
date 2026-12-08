@@ -16,6 +16,8 @@ import { EduSupWorkspace } from './components/EduSupWorkspace';
 import { EscortNoticeBanner } from './components/EscortNoticeBanner';
 import { SectionSkeleton, SplashLoader } from './components/LoadingViews';
 import { LoginScreen } from './components/LoginScreen';
+import { ParentWorkspace } from './components/ParentWorkspace';
+import { StudentWorkspace } from './components/StudentWorkspace';
 import { TeacherWorkspace } from './components/TeacherWorkspace';
 import {
   authenticateByDirectLink,
@@ -456,7 +458,29 @@ export default function App() {
     );
   }
 
-  // Non-system-admin views (Parent, Student, Evaluator/General)
+  if (currentUser.role === 'parent') {
+    return renderAnimatedView(
+      `ws-parent-${currentUser.id}`,
+      <>
+        {quotaBanner}
+        <ParentWorkspace currentUser={currentUser} onLogout={handleLogout} />
+      </>,
+      'workspace'
+    );
+  }
+
+  if (currentUser.role === 'student') {
+    return renderAnimatedView(
+      `ws-student-${currentUser.id}`,
+      <>
+        {quotaBanner}
+        <StudentWorkspace currentUser={currentUser} onLogout={handleLogout} />
+      </>,
+      'workspace'
+    );
+  }
+
+  // Non-system-admin fallback views (Evaluator/General)
   if (currentUser.role !== 'system_admin') {
     return renderAnimatedView(
       `ws-companion-${currentUser.id}`,

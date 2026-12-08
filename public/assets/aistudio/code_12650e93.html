@@ -1,0 +1,304 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ولي الأمر — الرئيسية — منصة اليوم القرآني</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-teal': '#0F5C6E',
+        'brand-terracotta': '#C86442',
+        'success': '#136F4A',
+        'on-success': '#FFFFFF',
+        'success-container': '#D8F3E6',
+        'on-success-container': '#09432B',
+        'warning': '#945600',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFE8C8',
+        'on-warning-container': '#593200',
+        'info': '#0F5C6E',
+        'on-info': '#FFFFFF',
+        'info-container': '#DBF5FF',
+        'on-info-container': '#003642',
+        'light-primary': '#004352',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5C6E',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#9C4324',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FFDBD0',
+        'light-on-secondary-container': '#5D1800',
+        'light-tertiary': '#5C3305',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDCC1',
+        'light-on-tertiary-container': '#4C2700',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#690005',
+        'light-background': '#F8FAFA',
+        'light-on-background': '#191C1D',
+        'light-surface': '#F8FAFA',
+        'light-surface-dim': '#D8DADA',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F4F4',
+        'light-surface-container': '#ECEEEE',
+        'light-surface-container-high': '#E6E8E9',
+        'light-surface-container-highest': '#E1E3E3',
+        'light-on-surface': '#191C1D',
+        'light-surface-variant': '#DBE4E8',
+        'light-on-surface-variant': '#40484B',
+        'light-outline': '#70787C',
+        'light-outline-variant': '#BFC8CC',
+        'light-inverse-surface': '#2E3131',
+        'light-inverse-on-surface': '#EFF1F1',
+        'light-inverse-primary': '#90D0E5',
+        'dark-primary': '#90D0E5',
+        'dark-on-primary': '#003642',
+        'dark-primary-container': '#0F5C6E',
+        'dark-on-primary-container': '#DBF5FF',
+        'dark-secondary': '#FFB59D',
+        'dark-on-secondary': '#5D1800',
+        'dark-secondary-container': '#7D2C0F',
+        'dark-on-secondary-container': '#FFDBD0',
+        'dark-tertiary': '#FAB981',
+        'dark-on-tertiary': '#4C2700',
+        'dark-tertiary-container': '#78491B',
+        'dark-on-tertiary-container': '#FFDCC1',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111414',
+        'dark-on-background': '#E1E3E3',
+        'dark-surface': '#111414',
+        'dark-surface-dim': '#111414',
+        'dark-surface-bright': '#363A3A',
+        'dark-surface-container-lowest': '#0B0F0F',
+        'dark-surface-container-low': '#191C1D',
+        'dark-surface-container': '#1D2021',
+        'dark-surface-container-high': '#272B2B',
+        'dark-surface-container-highest': '#323536',
+        'dark-on-surface': '#E1E3E3',
+        'dark-surface-variant': '#40484B',
+        'dark-on-surface-variant': '#BFC8CC',
+        'dark-outline': '#899296',
+        'dark-outline-variant': '#40484B',
+        'dark-inverse-surface': '#E1E3E3',
+        'dark-inverse-on-surface': '#2E3131',
+        'dark-inverse-primary': '#206679',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Rubik"', 'sans-serif'],
+        'headline': ['"Rubik"', 'sans-serif'],
+        'title': ['"Rubik"', 'sans-serif'],
+        'body': ['"Rubik"', 'sans-serif'],
+        'label': ['"Rubik"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    @keyframes floatSlow { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(-24px, 18px, 0) scale(1.06); } }
+    @keyframes modalIn { from { opacity: 0; transform: scale(0.96) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+    .animate-float-slow { animation: floatSlow 14s ease-in-out infinite; }
+    .animate-modal-in { animation: modalIn 180ms ease-out; }
+    @media (prefers-reduced-motion: reduce) { .animate-float-slow, .animate-modal-in { animation: none; } }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] relative overflow-hidden flex flex-col bg-light-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div aria-hidden="true" class="pointer-events-none fixed inset-0 overflow-hidden z-0">
+      <div class="animate-float-slow absolute -top-32 -right-24 w-[520px] h-[520px] rounded-full bg-info-container/65 opacity-60"></div>
+    </div>
+
+    <header class="h-16 bg-light-surface-container-lowest/95 border-b border-light-outline-variant px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+      <div class="flex items-center gap-2.5">
+        <svg width="34" height="34" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="shrink-0"><rect width="36" height="36" rx="8" fill="#0F5C6E"></rect><path d="M9 12.5C9 11.6716 9.67157 11 10.5 11H15.5C16.8807 11 18 12.1193 18 13.5V25C18 23.8954 17.1046 23 16 23H10.5C9.67157 23 9 22.3284 9 21.5V12.5Z" fill="#FFFFFF"></path><path d="M27 12.5C27 11.6716 26.3284 11 25.5 11H20.5C19.1193 11 18 12.1193 18 13.5V25C18 23.8954 18.8954 23 20 23H25.5C26.3284 23 27 22.3284 27 21.5V12.5Z" fill="#90D0E5"></path><rect x="16.5" y="7" width="3" height="3" rx="0.75" transform="rotate(45 18 8.5)" fill="#FC8D67"></rect></svg>
+        <div>
+          <h1 class="font-headline text-title-md text-light-on-surface leading-tight">متابعة الأبناء — ولي الأمر</h1>
+          <span class="font-body text-body-sm text-light-primary block leading-tight">الأستاذ سعد بن عبد الله القحطاني</span>
+        </div>
+      </div>
+      <a href="../login/Login.html" class="flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-light-error font-label text-label-md hover:bg-light-error/10"><span class="material-symbols-outlined text-[18px]">logout</span><span>خروج</span></a>
+    </header>
+
+    <main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-5xl w-full mx-auto flex flex-col gap-5 relative z-10">
+      <div id="sys-toast" class="hidden items-center justify-between gap-3 px-4 py-3 rounded border bg-success-container text-on-success-container border-success/20">
+        <span id="sys-toast-msg" class="font-label text-label-md"></span>
+        <button type="button" onclick="this.parentElement.classList.add(&#39;hidden&#39;)" aria-label="إغلاق"><span class="material-symbols-outlined text-[18px]">close</span></button>
+      </div>
+
+      <!-- Children Cards -->
+      <section id="children-list" class="flex flex-col gap-4"></section>
+
+      <!-- Self-Delivery Trip Card (Shown when Parent chooses self-delivery) -->
+      <section id="self-trip-card" class="hidden bg-light-surface-container-lowest/95 border border-light-primary/40 rounded-md p-5 flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-headline text-title-md text-light-on-surface">رحلة التوصيل معك — المرافقون</h2>
+            <p class="text-body-sm text-light-on-surface-variant">تم تحديث الحالة تلقائياً عند المشرف الإداري وإزالة الابن من قائمة الباص</p>
+          </div>
+          <span id="trip-badge" class="px-3 py-1 rounded-full bg-info-container text-on-info-container font-label text-label-md">جاهز للانطلاق</span>
+        </div>
+        <p class="text-body-md">المرافقون معك: <strong>عبد الله بن سعد القحطاني</strong></p>
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-light-outline-variant">
+          <span class="text-body-sm text-light-on-surface-variant">عند الوصول للجامع اضغط «وصلت»، وإن نسيت سيؤكد الإداري وصولكما.</span>
+          <div class="flex gap-2">
+            <button type="button" onclick="setTrip(&#39;انطلقت الرحلة — جاري التوجه للجامع&#39;)" class="px-4 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md">انطلاق</button>
+            <button type="button" onclick="setTrip(&#39;وصلت بحمد الله — تم تسجيل الوصول&#39;)" class="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md">وصلت</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Child Full Stats Modal -->
+  <div id="child-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-light-on-surface/40 items-center justify-center p-4">
+    <div class="animate-modal-in bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-lg w-full p-6 flex flex-col gap-4 shadow-md">
+      <div class="flex items-center justify-between border-b border-light-outline-variant pb-3">
+        <h2 id="cm-name" class="font-headline text-headline-sm"></h2>
+        <button type="button" onclick="closeModal()" class="p-1 text-light-on-surface-variant" aria-label="إغلاق"><span class="material-symbols-outlined text-[20px]">close</span></button>
+      </div>
+      <div id="cm-body" class="flex flex-col gap-2.5 text-body-md"></div>
+    </div>
+  </div>
+
+  <script>
+    var children = [
+      {
+        name: 'عبد الله بن سعد القحطاني',
+        nominated: true,
+        track: 'الأجزاء 8 إلى 12',
+        transport: 'bus',
+        escort: 'أ. صالح الشهري • جوال: 0501234567',
+        liveStatus: 'في الحلقة — يسمّع سورة الأنعام (آية 111)',
+        score: 'قيد الاختبار لاحقاً',
+        stats: 'الحضور: 98% • آخر درجة: 99.5% • الأسئلة: سورة البقرة آية 142، آل عمران آية 92'
+      },
+      {
+        name: 'سلمان بن سعد القحطاني',
+        nominated: true,
+        track: '7 أوجه — سورة البقرة',
+        transport: 'bus',
+        escort: 'باص جامع أبي بكر (أ. طارق السالم • جوال: 0558765432)',
+        liveStatus: 'أتم الاختبار بحمد الله — الدرجة: 98.5% (اجتاز)',
+        score: '98.5%',
+        stats: 'الحضور: 95% • الدرجة اليوم: 98.5% • الأسئلة: سورة البقرة آية 1 إلى 25'
+      },
+      {
+        name: 'فيصل بن سعد القحطاني',
+        nominated: false,
+        track: '—',
+        transport: 'none',
+        escort: '—',
+        liveStatus: 'غير مرشح في هذا اليوم القرآني',
+        score: '—',
+        stats: 'الحضور العام: 90% • لم يترشح لهذا اليوم القرآني'
+      }
+    ];
+
+    function showToast(msg) {
+      var t = document.getElementById('sys-toast');
+      document.getElementById('sys-toast-msg').textContent = msg;
+      t.classList.remove('hidden'); t.classList.add('flex');
+    }
+    function chooseTransport(idx, mode) {
+      children[idx].transport = mode;
+      if (mode === 'self') {
+        document.getElementById('self-trip-card').classList.remove('hidden');
+        showToast('تم اختيار التوصيل بنفسك وتحديث حالة «' + children[idx].name + '» لدى المشرف الإداري.');
+      } else {
+        showToast('تم اختيار إيصال الابن عبر باص الجامع.');
+      }
+      render();
+    }
+    function setTrip(txt) { document.getElementById('trip-badge').textContent = txt; }
+    function openChild(idx) {
+      var c = children[idx];
+      document.getElementById('cm-name').textContent = c.name;
+      document.getElementById('cm-body').innerHTML = '<p><strong>الترشيح:</strong> ' + (c.nominated ? 'مرشح (' + c.track + ')' : 'غير مرشح') + '</p><p><strong>الحالة الآن:</strong> ' + c.liveStatus + '</p><div class="p-3 rounded bg-light-surface-container-low border border-light-outline-variant">' + c.stats + '</div>';
+      document.getElementById('child-modal').classList.remove('hidden'); document.getElementById('child-modal').classList.add('flex');
+    }
+    function closeModal() { document.getElementById('child-modal').classList.add('hidden'); document.getElementById('child-modal').classList.remove('flex'); }
+
+    function render() {
+      document.getElementById('children-list').innerHTML = children.map(function(c, i) {
+        var nomBadge = c.nominated
+          ? '<span class="px-3 py-1 rounded-full bg-success-container text-on-success-container text-label-md">مرشح (' + c.track + ')</span>'
+          : '<span class="px-3 py-1 rounded-full bg-light-surface-container-high text-light-on-surface text-label-md">غير مرشح</span>';
+        var transportBlock = !c.nominated ? '' : '<div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-light-outline-variant">' +
+          '<span class="text-body-sm text-light-on-surface-variant">المرافق / التواصل: <strong>' + c.escort + '</strong></span>' +
+          '<div class="flex flex-wrap gap-2">' +
+            '<button type="button" onclick="event.stopPropagation();chooseTransport(' + i + ',\'bus\')" class="px-3 py-1.5 rounded-sm font-label text-label-md ' + (c.transport === 'bus' ? 'bg-light-primary text-light-on-primary' : 'bg-light-surface-container-low border border-light-outline-variant') + '">إيصاله عبر الجامع</button>' +
+            '<button type="button" onclick="event.stopPropagation();chooseTransport(' + i + ',\'self\')" class="px-3 py-1.5 rounded-sm font-label text-label-md ' + (c.transport === 'self' ? 'bg-light-primary text-light-on-primary' : 'bg-light-surface-container-low border border-light-outline-variant') + '">توصيلهم بنفسي</button>' +
+          '</div></div>';
+        return '<article onclick="openChild(' + i + ')" class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3 cursor-pointer hover:border-light-primary">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2"><strong class="font-headline text-title-md">' + c.name + '</strong>' + nomBadge + '</div>' +
+          '<p class="text-body-md text-light-primary">' + c.liveStatus + '</p>' +
+          transportBlock +
+        '</article>';
+      }).join('');
+    }
+    render();
+  </script>
+
+
+</body></html>

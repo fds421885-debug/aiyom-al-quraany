@@ -1,8 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { batchUpdateAttendance } from '../services/platformService';
+import {
+  adminSupervisorUnnominateStudent,
+  batchUpdateAttendance,
+} from '../services/platformService';
 import { AttendanceStatus, HalqaRecord, MosqueRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
+import { ConfirmModal } from './ConfirmModal';
 
 interface ComplexAttendanceProps {
   mosques: MosqueRecord[];
@@ -10,6 +14,9 @@ interface ComplexAttendanceProps {
   users: UserProfile[];
   saveTrigger: number;
   restrictSupervisorsToAdminsOnly?: boolean;
+  allowUnnominateStudents?: boolean;
+  complexId?: string;
+  recordedByName?: string;
   onPendingCountChange?: (count: number) => void;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
@@ -23,6 +30,9 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
   users,
   saveTrigger,
   restrictSupervisorsToAdminsOnly = false,
+  allowUnnominateStudents = false,
+  complexId,
+  recordedByName,
   onPendingCountChange,
   onRefresh,
   onShowToast,
@@ -32,6 +42,8 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
   const [halqaFilter, setHalqaFilter] = useState('');
   const [draftStatuses, setDraftStatuses] = useState<Record<string, AttendanceStatus>>({});
   const [saving, setSaving] = useState(false);
+  const [returnTarget, setReturnTarget] = useState<UserProfile | null>(null);
+  const [returningBusy, setReturningBusy] = useState(false);
 
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m.name])), [mosques]);
   const halqaById = useMemo(() => new Map(halaqat.map((h) => [h.id, h])), [halaqat]);
@@ -279,16 +291,38 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
                       : 'bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container'
                   }`;
 
+                const isStudentExcluded =
+                  u.role === 'student' &&
+                  (u.planApprovalStatus === 'excluded' || u.tripApproved === false);
+
                 return (
                   <div
                     key={u.id}
-                    className="p-3.5 rounded bg-light-surface-container-lowest/95 border border-light-outline-variant flex flex-wrap items-center justify-between gap-3"
+                    className={`p-3.5 rounded border flex flex-wrap items-center justify-between gap-3 ${
+                      isStudentExcluded
+                        ? 'bg-light-surface-container-high/60 border-light-outline-variant/70'
+                        : 'bg-light-surface-container-lowest/95 border-light-outline-variant'
+                    }`}
                   >
                     <div>
-                      <strong className="block font-medium text-light-on-surface">{u.name}</strong>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <strong className="font-medium text-light-on-surface">{u.name}</strong>
+                        {u.role === 'student' && isStudentExcluded && (
+                          <span className="px-2 py-0.5 rounded-full bg-light-surface-container-highest text-light-on-surface-variant text-[11px] font-label">
+                            غير مرشح (تم إرجاعه)
+                          </span>
+                        )}
+                        {u.role === 'student' &&
+                          !isStudentExcluded &&
+                          u.transportAssignment === 'parent' && (
+                            <span className="px-2 py-0.5 rounded-full bg-info-container text-on-info-container text-[11px] font-label">
+                              مع ولي الأمر
+                            </span>
+                          )}
+                      </div>
                       <span className="text-body-sm text-light-on-surface-variant">{subText}</span>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => setStatus(u.id, 'حاضر')}
@@ -310,6 +344,22 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
                       >
                         غائب
                       </button>
+                      {allowUnnominateStudents &&
+                        u.role === 'student' &&
+                        !isStudentExcluded &&
+                        complexId && (
+                          <button
+                            type="button"
+                            onClick={() => setReturnTarget(u)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-sm border border-light-error/40 text-light-error hover:bg-light-error-container/40 font-label text-label-sm mr-1"
+                            title="إرجاع الطالب وإلغاء ترشيحه من اليوم القرآني"
+                          >
+                            <span className="material-symbols-outlined text-[15px]">
+                              person_remove
+                            </span>
+                            <span>إرجاع / إلغاء ترشيح</span>
+                          </button>
+                        )}
                     </div>
                   </div>
                 );
@@ -318,6 +368,35 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
           </div>
         ))}
       </section>
+
+      <ConfirmModal
+        open={returnTarget !== null}
+        title="إرجاع الطالب وإلغاء ترشيحه؟"
+        description={`سيتم إرجاع الطالب «${returnTarget?.name || ''}» وإزالة اسمه من قائمة الباص والتوزيع وتبديل حالته إلى «غير مرشح» في هذا اليوم القرآني.`}
+        confirmLabel="نعم، إرجاع وإلغاء الترشيح"
+        isBusy={returningBusy}
+        onCancel={() => setReturnTarget(null)}
+        onConfirm={async () => {
+          if (!returnTarget || !complexId) return;
+          setReturningBusy(true);
+          const res = await adminSupervisorUnnominateStudent({
+            complexId,
+            studentId: returnTarget.id,
+            recordedByName: recordedByName || 'المشرف الإداري',
+          });
+          setReturningBusy(false);
+          if (res.error) {
+            onShowToast({ type: 'error', text: res.error });
+            return;
+          }
+          onShowToast({
+            type: 'warning',
+            text: `تم إرجاع الطالب «${returnTarget.name}» وتبديل حالته إلى غير مرشح وإزالته من الباص.`,
+          });
+          setReturnTarget(null);
+          await onRefresh();
+        }}
+      />
     </div>
   );
 };

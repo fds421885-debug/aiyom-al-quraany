@@ -1,0 +1,307 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
+import { supabase } from '../lib/supabase';
+import {
+  fetchComplexWorkspaceSnapshot,
+  resolveManagerComplex,
+} from '../services/platformService';
+import {
+  HalqaRecord,
+  MosqueRecord,
+  QuranDayScheduleRecord,
+  UserProfile,
+} from '../types';
+import { BrandLogo, LivingBackground } from './BrandLogo';
+import { SectionSkeleton } from './LoadingViews';
+import { StudentEvaluationDetails } from './StudentEvaluationDetails';
+
+interface StudentWorkspaceProps {
+  currentUser: UserProfile;
+  onLogout: () => void;
+}
+
+export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
+  currentUser,
+  onLogout,
+}) => {
+  const [complexId, setComplexId] = useState<string>('');
+  const [mosques, setMosques] = useState<MosqueRecord[]>([]);
+  const [halaqat, setHalaqat] = useState<HalqaRecord[]>([]);
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [schedule, setSchedule] = useState<QuranDayScheduleRecord | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const loadData = useCallback(async () => {
+    const resolved = await resolveManagerComplex(currentUser);
+    if (!resolved.data) {
+      setLoading(false);
+      return;
+    }
+    setComplexId(resolved.data.id);
+    const snap = await fetchComplexWorkspaceSnapshot(resolved.data.id);
+    setLoading(false);
+    if (snap.data) {
+      setMosques(snap.data.mosques);
+      setHalaqat(snap.data.halaqat);
+      setUsers(snap.data.users);
+      setSchedule(snap.data.schedule);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    if (!supabase || !complexId) return;
+    const ch = supabase
+      .channel(`student-live-${currentUser.id}-${complexId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'platform_users',
+          filter: `id=eq.${currentUser.id}`,
+        },
+        () => loadData()
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'quran_day_schedules',
+          filter: `complex_id=eq.${complexId}`,
+        },
+        () => loadData()
+      )
+      .subscribe();
+    return () => {
+      supabase?.removeChannel(ch);
+    };
+  }, [complexId, currentUser.id, loadData]);
+
+  const liveStudent = useMemo(
+    () => users.find((u) => u.id === currentUser.id) || currentUser,
+    [users, currentUser]
+  );
+
+  const studentMosque = useMemo(
+    () => mosques.find((m) => m.id === liveStudent.mosqueId) || null,
+    [mosques, liveStudent.mosqueId]
+  );
+
+  const studentHalqa = useMemo(
+    () => halaqat.find((h) => h.id === liveStudent.halqaId) || null,
+    [halaqat, liveStudent.halqaId]
+  );
+
+  const isNominated =
+    liveStudent.planApprovalStatus === 'approved' &&
+    liveStudent.tripApproved !== false &&
+    !liveStudent.returnedAt;
+  const isPending =
+    liveStudent.planApprovalStatus === 'pending' && !liveStudent.returnedAt;
+
+  const passingPct = schedule?.passingPercentage ?? 50;
+  const effectiveScore =
+    typeof liveStudent.examScore === 'number'
+      ? liveStudent.examScore
+      : typeof liveStudent.outsideExamScore === 'number'
+      ? liveStudent.outsideExamScore
+      : null;
+
+  const passed = effectiveScore !== null ? effectiveScore >= passingPct : null;
+
+  const headerSubtitle = [
+    studentMosque?.name,
+    studentHalqa?.name || liveStudent.halqaName,
+  ]
+    .filter(Boolean)
+    .join(' — ');
+
+  return (
+    <div className="min-h-screen relative overflow-hidden flex flex-col bg-light-surface">
+      <LivingBackground variant="platform" />
+
+      {/* Simple Top Header matching attached Student design */}
+      <header className="h-16 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <BrandLogo size={34} />
+          <div className="min-w-0">
+            <h1 className="font-headline text-title-md text-light-on-surface leading-tight truncate">
+              بوابة الطالب — {liveStudent.name}
+            </h1>
+            {headerSubtitle && (
+              <span className="font-body text-body-sm text-light-primary block leading-tight truncate">
+                {headerSubtitle}
+              </span>
+            )}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onLogout}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-light-error font-label text-label-md hover:bg-light-error-container/40 shrink-0 transition-colors"
+        >
+          <span className="material-symbols-outlined text-[18px]">logout</span>
+          <span>خروج</span>
+        </button>
+      </header>
+
+      <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-4xl w-full mx-auto flex flex-col gap-5 relative z-10">
+        {loading ? (
+          <SectionSkeleton cardsCount={3} rowsCount={3} />
+        ) : (
+          <>
+            {/* Nomination Status Card */}
+            <motion.section
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22 }}
+              className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4"
+            >
+              <div className="flex flex-col gap-1 min-w-0">
+                <span className="text-body-sm text-light-on-surface-variant">
+                  حالة الترشيح لليوم القرآني
+                </span>
+                <h2
+                  className={`font-headline text-headline-sm ${
+                    isNominated
+                      ? 'text-success'
+                      : isPending
+                      ? 'text-warning'
+                      : 'text-light-on-surface-variant'
+                  }`}
+                >
+                  {isNominated
+                    ? 'أنت مرشح للمشاركة في اليوم القرآني'
+                    : isPending
+                    ? 'ترشيحك بانتظار موافقة المنسق التعليمي'
+                    : 'لست مرشحاً في هذا اليوم القرآني'}
+                </h2>
+                <p className="text-body-md text-light-on-surface-variant">
+                  {isNominated
+                    ? `المقرر المعتمد: ${liveStudent.track || 'سيُحدد مع المعلم'}`
+                    : isPending
+                    ? `المقرر المرفوع: ${liveStudent.track || '—'}`
+                    : 'يمكنك متابعة إحصائياتك ونتائجك السابقة أدناه.'}
+                </p>
+                {isNominated && liveStudent.temporaryHalqaName && (
+                  <span className="inline-flex items-center gap-1.5 text-body-sm text-light-primary font-label mt-1">
+                    <span className="material-symbols-outlined text-[16px]">groups</span>
+                    <span>حلقتك في اليوم القرآني: حلقة {liveStudent.temporaryHalqaName}</span>
+                  </span>
+                )}
+              </div>
+
+              <span
+                className={`px-3.5 py-2 rounded-full font-label text-label-md shrink-0 ${
+                  isNominated
+                    ? 'bg-success-container text-on-success-container'
+                    : isPending
+                    ? 'bg-warning-container text-on-warning-container'
+                    : 'bg-light-surface-container-high text-light-on-surface-variant'
+                }`}
+              >
+                {isNominated ? 'مرشح' : isPending ? 'قيد المراجعة' : 'غير مرشح'}
+              </span>
+            </motion.section>
+
+            {/* Exam Statistics KPI Cards */}
+            <motion.section
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.24, delay: 0.04 }}
+              className="grid grid-cols-1 sm:grid-cols-3 gap-4"
+            >
+              <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5">
+                <span className="text-body-sm text-light-on-surface-variant">
+                  الدرجة النهائية
+                </span>
+                <strong
+                  className={`block font-display text-display-lg mt-1 tabular-nums ${
+                    passed === true
+                      ? 'text-success'
+                      : passed === false
+                      ? 'text-light-error'
+                      : 'text-light-on-surface-variant'
+                  }`}
+                >
+                  {effectiveScore !== null ? `${effectiveScore}%` : '—'}
+                </strong>
+                {effectiveScore !== null &&
+                  liveStudent.examScore == null &&
+                  liveStudent.outsideExamScore != null && (
+                    <span className="text-[11px] text-light-on-surface-variant">
+                      تقييم سابق
+                    </span>
+                  )}
+              </div>
+
+              <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5">
+                <span className="text-body-sm text-light-on-surface-variant">النتيجة</span>
+                <strong
+                  className={`block font-headline text-headline-sm mt-2 ${
+                    passed === true
+                      ? 'text-light-primary'
+                      : passed === false
+                      ? 'text-light-error'
+                      : 'text-light-on-surface-variant'
+                  }`}
+                >
+                  {passed === true
+                    ? 'اجتاز بنجاح'
+                    : passed === false
+                    ? 'لم يجتز'
+                    : 'لم يختبر بعد'}
+                </strong>
+                {effectiveScore !== null && (
+                  <span className="text-[11px] text-light-on-surface-variant">
+                    درجة النجاح المعتمدة: {passingPct}%
+                  </span>
+                )}
+              </div>
+
+              <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5">
+                <span className="text-body-sm text-light-on-surface-variant">
+                  حالة الحضور
+                </span>
+                <strong className="block font-headline text-headline-sm text-light-on-surface mt-2">
+                  {liveStudent.attendanceStatus}
+                </strong>
+                <span className="text-[11px] text-light-on-surface-variant">
+                  التسميع: {liveStudent.recitationStatus}
+                </span>
+              </div>
+            </motion.section>
+
+            {/* Failed Parts Reminder if any */}
+            {liveStudent.failedParts && liveStudent.failedParts.length > 0 && (
+              <section className="px-4 py-3.5 rounded-md bg-warning-container/60 border border-warning/30 text-on-warning-container text-body-md flex items-center gap-2">
+                <span className="material-symbols-outlined text-[20px] shrink-0">info</span>
+                <span>
+                  <strong>الأجزاء المطلوب إعادتها:</strong> {liveStudent.failedParts.join('، ')}
+                </span>
+              </section>
+            )}
+
+            {/* Full Evaluation & Questions Details */}
+            <motion.section
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.26, delay: 0.08 }}
+              className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3"
+            >
+              <h3 className="font-headline text-title-md text-light-on-surface">
+                تفاصيل التقييم والأسئلة في الاختبار
+              </h3>
+              <StudentEvaluationDetails student={liveStudent} />
+            </motion.section>
+          </>
+        )}
+      </main>
+    </div>
+  );
+};
