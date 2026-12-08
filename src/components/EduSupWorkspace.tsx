@@ -13,6 +13,7 @@ import {
   QuranCommitteeRecord,
   QuranDayScheduleRecord,
   StudentTransferRecord,
+  SupervisorTaskRecord,
   UserProfile,
 } from '../types';
 import { ToastMessage } from './AdminLayout';
@@ -26,6 +27,7 @@ import { EduSupLayout } from './EduSupLayout';
 import { EduSupLiveOps } from './EduSupLiveOps';
 import { EduSupMembersPerf } from './EduSupMembersPerf';
 import { EduSupMosques } from './EduSupMosques';
+import { EduSupStumbles } from './EduSupStumbles';
 import { EduSupTeachers } from './EduSupTeachers';
 import { SectionSkeleton } from './LoadingViews';
 
@@ -49,6 +51,7 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
   const [schedule, setSchedule] = useState<QuranDayScheduleRecord | null>(null);
   const [criteria, setCriteria] = useState<EvaluationCriterionRecord[]>([]);
   const [transfers, setTransfers] = useState<StudentTransferRecord[]>([]);
+  const [tasks, setTasks] = useState<SupervisorTaskRecord[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [loading, setLoading] = useState(true);
@@ -101,6 +104,7 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
       setSchedule(snap.data.schedule);
       setCriteria(snap.data.criteria);
       setTransfers(snap.data.transfers);
+      setTasks(snap.data.tasks);
       setNowMs(Date.now());
     }
   }, [currentUser]);
@@ -157,6 +161,10 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
         <span>إدراج معيار</span>
       </button>
     );
+  } else if (activeTab === 'stumbles') {
+    pageTitle = 'المشاكل والتعثرات — متابعة الأقل إنجازاً';
+    pageSubtitle = 'ترتيب الحلقات واللجان من الأقل إنجازاً للأعلى وتوجيه الإداريين للدعم الفوري';
+    headerAction = undefined;
   } else if (activeTab === 'members_perf') {
     pageTitle = 'أداء الأعضاء — تحليل المحكّمين حسب المساجد';
     pageSubtitle = 'متوسط تقييم كل عضو في اللجنة موزعاً على المساجد وتقييم طلاب مسجده';
@@ -274,6 +282,21 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
                 criteria={criteria}
                 createModalOpen={createCriterionModalOpen}
                 onCloseCreateModal={() => setCreateCriterionModalOpen(false)}
+                onRefresh={loadWorkspace}
+                onShowToast={setToast}
+              />
+            )}
+
+            {activeTab === 'stumbles' && (
+              <EduSupStumbles
+                complexId={complex.id}
+                currentUserId={currentUser.id}
+                mosques={mosques}
+                committees={committees}
+                users={users}
+                tasks={tasks}
+                phaseInfo={phaseInfo}
+                nowMs={nowMs}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}
               />

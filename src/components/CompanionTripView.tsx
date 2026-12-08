@@ -1,0 +1,375 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { supabase } from '../lib/supabase';
+import {
+  fetchComplexWorkspaceSnapshot,
+  resolveManagerComplex,
+  updateStudentTripProgress,
+} from '../services/platformService';
+import {
+  MosqueRecord,
+  QuranDayScheduleRecord,
+  ROLE_TO_LABEL,
+  TransportBusRecord,
+  UserProfile,
+} from '../types';
+import { BrandLogo, LivingBackground } from './BrandLogo';
+import { LiveTripNavigationCard } from './GoogleMapsWidgets';
+
+interface CompanionTripViewProps {
+  currentUser: UserProfile;
+  onLogout: () => void;
+}
+
+export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
+  currentUser,
+  onLogout,
+}) => {
+  const [mosques, setMosques] = useState<MosqueRecord[]>([]);
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [buses, setBuses] = useState<TransportBusRecord[]>([]);
+  const [schedule, setSchedule] = useState<QuranDayScheduleRecord | null>(null);
+  const [complexId, setComplexId] = useState<string>('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<string>('');
+
+  const loadData = useCallback(async () => {
+    const resolved = await resolveManagerComplex(currentUser);
+    if (!resolved.data) {
+      setLoading(false);
+      return;
+    }
+    setComplexId(resolved.data.id);
+    const snap = await fetchComplexWorkspaceSnapshot(resolved.data.id);
+    setLoading(false);
+    if (snap.data) {
+      setMosques(snap.data.mosques);
+      setUsers(snap.data.users);
+      setBuses(snap.data.buses);
+      setSchedule(snap.data.schedule);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    if (!supabase || !complexId) return;
+    const ch = supabase
+      .channel(`companion-live-${complexId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'platform_users',
+          filter: `complex_id=eq.${complexId}`,
+        },
+        () => loadData()
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'transport_buses',
+          filter: `complex_id=eq.${complexId}`,
+        },
+        () => loadData()
+      )
+      .subscribe();
+    return () => {
+      supabase?.removeChannel(ch);
+    };
+  }, [complexId, loadData]);
+
+  const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
+
+  const hostMosque = useMemo(() => {
+    if (schedule?.hostMosqueId) {
+      const m = mosques.find((x) => x.id === schedule.hostMosqueId);
+      if (m) return m;
+    }
+    return mosques.find((m) => m.mosqueType === 'مسجد رئيسي') || mosques[0] || null;
+  }, [schedule, mosques]);
+
+  const relevantStudents = useMemo(() => {
+    const students = users.filter((u) => u.role === 'student');
+    if (currentUser.role === 'parent') {
+      return students.filter(
+        (s) =>
+          (currentUser.nationalId && s.parentNationalId === currentUser.nationalId) ||
+          (currentUser.phone && s.parentPhone === currentUser.phone)
+      );
+    }
+    if (currentUser.role === 'teacher') {
+      const accompanied = students.filter(
+        (s) => s.transportAssignment === 'teacher' && s.companionUserId === currentUser.id
+      );
+      return accompanied.length > 0
+        ? accompanied
+        : students.filter((s) => s.halqaId && s.halqaId === currentUser.halqaId);
+    }
+    if (currentUser.role === 'student') {
+      return students.filter((s) => s.id === currentUser.id);
+    }
+    return [];
+  }, [users, currentUser]);
+
+  const userMosque =
+    (currentUser.mosqueId && mosqueById.get(currentUser.mosqueId)) ||
+    (relevantStudents[0]?.mosqueId && mosqueById.get(relevantStudents[0].mosqueId)) ||
+    null;
+
+  const activeBus = useMemo(() => {
+    for (const s of relevantStudents) {
+      if (s.transportAssignment === 'bus') {
+        const found = buses.find(
+          (b) => b.passengerIds.includes(s.id) || b.mosqueId === s.mosqueId
+        );
+        if (found) return found;
+      }
+    }
+    return null;
+  }, [relevantStudents, buses]);
+
+  const handleTripAction = async (
+    studentIds: string[],
+    nextStatus: 'في الطريق' | 'وصل للمقر'
+  ) => {
+    if (studentIds.length === 0) return;
+    setBusy(true);
+    const res = await updateStudentTripProgress({
+      studentIds,
+      tripStatus: nextStatus,
+    });
+    setBusy(false);
+    if (res.error) {
+      setFeedback(res.error);
+      return;
+    }
+    setFeedback(
+      nextStatus === 'في الطريق'
+        ? 'تم تسجيل انطلاق الرحلة وإبلاغ الإداري بنجاح.'
+        : 'تم تأكيد الوصول للمقر وإبلاغ إداري المسجد للتحضير.'
+    );
+    await loadData();
+  };
+
+  const renderTransportBanner = (stu: UserProfile) => {
+    if (stu.transportAssignment === 'teacher') {
+      return `مرافق للمعلم: ${stu.companionName || 'المعلم المرافق'}${
+        stu.companionPhone ? ` — جواله: ${stu.companionPhone}` : ''
+      }`;
+    }
+    if (stu.transportAssignment === 'bus') {
+      return `${stu.arrivalMethod || 'باص المسجد'}${
+        stu.companionPhone ? ` — جوال السائق: ${stu.companionPhone}` : ''
+      }`;
+    }
+    if (stu.transportAssignment === 'parent') {
+      return 'مع ولي الأمر';
+    }
+    return 'بانتظار تحديد وسيلة النقل من الإداري';
+  };
+
+  const isTripTrackerRole =
+    currentUser.role === 'parent' ||
+    currentUser.role === 'teacher' ||
+    currentUser.role === 'student';
+
+  return (
+    <div className="min-h-screen relative overflow-x-hidden flex flex-col justify-between p-4 sm:p-8 bg-light-surface">
+      <div className="fixed inset-0 z-0 pointer-events-none">
+        <LivingBackground variant="platform" />
+      </div>
+
+      <header className="relative z-10 max-w-4xl w-full mx-auto flex items-center justify-between gap-4 pb-6">
+        <div className="flex items-center gap-3">
+          <BrandLogo size={40} />
+          <div>
+            <span className="font-headline text-title-md text-light-on-surface block leading-tight">
+              اليوم القرآني
+            </span>
+            <span className="font-body text-body-sm text-light-primary block leading-tight">
+              {ROLE_TO_LABEL[currentUser.role] || currentUser.roleTitle}
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onLogout}
+          className="inline-flex items-center gap-2 px-4 py-2 min-h-[44px] rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-light-error font-label text-label-md"
+        >
+          <span className="material-symbols-outlined text-[18px]">logout</span>
+          <span>تسجيل الخروج</span>
+        </button>
+      </header>
+
+      <main className="relative z-10 max-w-4xl w-full mx-auto flex-1 flex flex-col gap-5">
+        <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-6 flex flex-wrap items-center justify-between gap-4 shadow-sm">
+          <div>
+            <h1 className="font-headline text-headline-sm text-light-on-surface">
+              مرحبًا، {currentUser.name}
+            </h1>
+            <p className="text-body-md text-light-on-surface-variant">
+              {currentUser.assignedComplex ? `${currentUser.assignedComplex} • ` : ''}
+              رقم الهوية: <span className="font-mono">{currentUser.nationalId}</span>
+            </p>
+          </div>
+          {hostMosque && (
+            <span className="px-3.5 py-1.5 rounded-full bg-info-container text-on-info-container font-label text-label-md">
+              المقر المستضيف: {hostMosque.name}
+            </span>
+          )}
+        </section>
+
+        {feedback && (
+          <div className="px-4 py-3 rounded border bg-success-container text-on-success-container border-success/25 font-label text-label-md">
+            {feedback}
+          </div>
+        )}
+
+        {isTripTrackerRole && !loading && (
+          <>
+            <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
+              <h2 className="font-headline text-headline-sm text-light-on-surface">
+                {currentUser.role === 'parent'
+                  ? `متابعة الأبناء في اليوم القرآني (${relevantStudents.length})`
+                  : currentUser.role === 'teacher'
+                  ? `الطلاب المرافقون والمرتبطون بك (${relevantStudents.length})`
+                  : 'تفاصيل رحلتي لليوم القرآني'}
+              </h2>
+
+              {relevantStudents.length === 0 ? (
+                <p className="text-body-md text-light-on-surface-variant">
+                  لا توجد بيانات طلاب أو رحلات مرتبطة بحسابك حالياً.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {relevantStudents.map((stu) => {
+                    const canControlTrip =
+                      (currentUser.role === 'parent' &&
+                        stu.transportAssignment === 'parent') ||
+                      (currentUser.role === 'teacher' &&
+                        stu.transportAssignment === 'teacher' &&
+                        stu.companionUserId === currentUser.id);
+                    return (
+                      <div
+                        key={stu.id}
+                        className="p-4 rounded border border-light-outline-variant bg-light-surface-container-low/60 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="flex flex-col gap-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <strong className="font-headline text-title-md text-light-on-surface">
+                              {stu.name}
+                            </strong>
+                            <span className="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container font-label text-[12px]">
+                              {stu.tripStatus || 'بانتظار الانطلاق'}
+                            </span>
+                            {stu.temporaryHalqaName && (
+                              <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-[12px]">
+                                حلقة {stu.temporaryHalqaName}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-body-md text-light-primary font-label">
+                            {renderTransportBanner(stu)}
+                          </span>
+                        </div>
+
+                        {canControlTrip && (
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={
+                                busy ||
+                                stu.tripStatus === 'في الطريق' ||
+                                stu.tripStatus === 'وصل للمقر'
+                              }
+                              onClick={() => handleTripAction([stu.id], 'في الطريق')}
+                              className="px-4 py-2 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-50"
+                            >
+                              انطلق
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy || stu.tripStatus === 'وصل للمقر'}
+                              onClick={() => handleTripAction([stu.id], 'وصل للمقر')}
+                              className="px-4 py-2 min-h-[44px] rounded-sm bg-success text-white font-label text-label-md disabled:opacity-50"
+                            >
+                              وصول
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Live Google Maps Route to Host Mosque */}
+            {hostMosque && (
+              <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
+                <h2 className="font-headline text-headline-sm text-light-on-surface">
+                  مسار الوصول المباشر إلى مقر اليوم القرآني
+                </h2>
+                <LiveTripNavigationCard
+                  mapElementId={`companion-trip-map-${currentUser.id}`}
+                  originLat={activeBus?.currentLat ?? userMosque?.latitude ?? null}
+                  originLng={activeBus?.currentLng ?? userMosque?.longitude ?? null}
+                  originTitle={
+                    activeBus
+                      ? `${activeBus.name} (${activeBus.status})`
+                      : userMosque?.name || 'مسجد الانطلاق'
+                  }
+                  destLat={hostMosque.latitude ?? null}
+                  destLng={hostMosque.longitude ?? null}
+                  destTitle={hostMosque.name}
+                  liveGpsCoords={
+                    activeBus?.currentLat != null && activeBus?.currentLng != null
+                      ? { lat: activeBus.currentLat, lng: activeBus.currentLng }
+                      : null
+                  }
+                  height="300px"
+                  busy={busy}
+                  onStartTrip={
+                    currentUser.role === 'teacher' &&
+                    relevantStudents.some((s) => s.transportAssignment === 'teacher')
+                      ? () =>
+                          handleTripAction(
+                            relevantStudents
+                              .filter((s) => s.transportAssignment === 'teacher')
+                              .map((s) => s.id),
+                            'في الطريق'
+                          )
+                      : undefined
+                  }
+                  onArriveTrip={
+                    currentUser.role === 'teacher' &&
+                    relevantStudents.some((s) => s.transportAssignment === 'teacher')
+                      ? () =>
+                          handleTripAction(
+                            relevantStudents
+                              .filter((s) => s.transportAssignment === 'teacher')
+                              .map((s) => s.id),
+                            'وصل للمقر'
+                          )
+                      : undefined
+                  }
+                  actionLabels={{ start: 'انطلق بالطلاب', arrive: 'تأكيد الوصول للمقر' }}
+                />
+              </section>
+            )}
+          </>
+        )}
+      </main>
+
+      <footer className="relative z-10 max-w-4xl w-full mx-auto text-center text-body-sm text-light-on-surface-variant pt-6">
+        منصة اليوم القرآني المستقلة
+      </footer>
+    </div>
+  );
+};

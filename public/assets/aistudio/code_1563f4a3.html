@@ -1,0 +1,347 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>الإداري — التوزيع — منصة اليوم القرآني</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-teal': '#0F5C6E',
+        'brand-terracotta': '#C86442',
+        'success': '#136F4A',
+        'on-success': '#FFFFFF',
+        'success-container': '#D8F3E6',
+        'on-success-container': '#09432B',
+        'warning': '#945600',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFE8C8',
+        'on-warning-container': '#593200',
+        'info': '#0F5C6E',
+        'on-info': '#FFFFFF',
+        'info-container': '#DBF5FF',
+        'on-info-container': '#003642',
+        'light-primary': '#004352',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5C6E',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#9C4324',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FFDBD0',
+        'light-on-secondary-container': '#5D1800',
+        'light-tertiary': '#5C3305',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDCC1',
+        'light-on-tertiary-container': '#4C2700',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#690005',
+        'light-background': '#F8FAFA',
+        'light-on-background': '#191C1D',
+        'light-surface': '#F8FAFA',
+        'light-surface-dim': '#D8DADA',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F4F4',
+        'light-surface-container': '#ECEEEE',
+        'light-surface-container-high': '#E6E8E9',
+        'light-surface-container-highest': '#E1E3E3',
+        'light-on-surface': '#191C1D',
+        'light-surface-variant': '#DBE4E8',
+        'light-on-surface-variant': '#40484B',
+        'light-outline': '#70787C',
+        'light-outline-variant': '#BFC8CC',
+        'light-inverse-surface': '#2E3131',
+        'light-inverse-on-surface': '#EFF1F1',
+        'light-inverse-primary': '#90D0E5',
+        'dark-primary': '#90D0E5',
+        'dark-on-primary': '#003642',
+        'dark-primary-container': '#0F5C6E',
+        'dark-on-primary-container': '#DBF5FF',
+        'dark-secondary': '#FFB59D',
+        'dark-on-secondary': '#5D1800',
+        'dark-secondary-container': '#7D2C0F',
+        'dark-on-secondary-container': '#FFDBD0',
+        'dark-tertiary': '#FAB981',
+        'dark-on-tertiary': '#4C2700',
+        'dark-tertiary-container': '#78491B',
+        'dark-on-tertiary-container': '#FFDCC1',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111414',
+        'dark-on-background': '#E1E3E3',
+        'dark-surface': '#111414',
+        'dark-surface-dim': '#111414',
+        'dark-surface-bright': '#363A3A',
+        'dark-surface-container-lowest': '#0B0F0F',
+        'dark-surface-container-low': '#191C1D',
+        'dark-surface-container': '#1D2021',
+        'dark-surface-container-high': '#272B2B',
+        'dark-surface-container-highest': '#323536',
+        'dark-on-surface': '#E1E3E3',
+        'dark-surface-variant': '#40484B',
+        'dark-on-surface-variant': '#BFC8CC',
+        'dark-outline': '#899296',
+        'dark-outline-variant': '#40484B',
+        'dark-inverse-surface': '#E1E3E3',
+        'dark-inverse-on-surface': '#2E3131',
+        'dark-inverse-primary': '#206679',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Rubik"', 'sans-serif'],
+        'headline': ['"Rubik"', 'sans-serif'],
+        'title': ['"Rubik"', 'sans-serif'],
+        'body': ['"Rubik"', 'sans-serif'],
+        'label': ['"Rubik"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    @keyframes floatSlow { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(-24px, 18px, 0) scale(1.06); } }
+    .animate-float-slow { animation: floatSlow 14s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .animate-float-slow { animation: none; } }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] relative overflow-hidden flex flex-col lg:flex-row bg-light-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div aria-hidden="true" class="pointer-events-none fixed inset-0 overflow-hidden z-0">
+      <div class="animate-float-slow absolute -top-32 -right-24 w-[520px] h-[520px] rounded-full bg-info-container/65 opacity-60"></div>
+    </div>
+
+    <div id="mobile-backdrop" onclick="toggleMobileNav(false)" class="hidden fixed inset-0 z-30 bg-light-on-surface/40 lg:hidden"></div>
+    <aside id="app-sidebar" class="fixed lg:static inset-y-0 right-0 z-40 w-[260px] shrink-0 bg-light-surface-container-lowest/95 border-l border-light-outline-variant flex flex-col justify-between min-h-[1024px] translate-x-full lg:translate-x-0 transition-transform duration-surface-enter" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div>
+        <div class="h-16 px-4 border-b border-light-outline-variant flex items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2.5">
+            <svg width="34" height="34" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="shrink-0"><rect width="36" height="36" rx="8" fill="#0F5C6E"></rect><path d="M9 12.5C9 11.6716 9.67157 11 10.5 11H15.5C16.8807 11 18 12.1193 18 13.5V25C18 23.8954 17.1046 23 16 23H10.5C9.67157 23 9 22.3284 9 21.5V12.5Z" fill="#FFFFFF"></path><path d="M27 12.5C27 11.6716 26.3284 11 25.5 11H20.5C19.1193 11 18 12.1193 18 13.5V25C18 23.8954 18.8954 23 20 23H25.5C26.3284 23 27 22.3284 27 21.5V12.5Z" fill="#90D0E5"></path><rect x="16.5" y="7" width="3" height="3" rx="0.75" transform="rotate(45 18 8.5)" fill="#FC8D67"></rect></svg>
+            <div><span class="font-headline text-title-md text-light-on-surface block leading-tight">اليوم القرآني</span><span class="font-body text-body-sm text-light-primary block leading-tight">الإداري — جامع أبي بكر</span></div>
+          </div>
+          <button type="button" onclick="toggleMobileNav(false)" class="lg:hidden p-1.5 text-light-on-surface-variant" aria-label="إغلاق"><span class="material-symbols-outlined text-[20px]">close</span></button>
+        </div>
+        <nav class="p-3 flex flex-col gap-1">
+          <a href="../ops-admin-dashboard/OpsAdminDashboard.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">dashboard</span><span>الرئيسية</span></a>
+          <a href="../ops-admin-students/OpsAdminStudents.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">school</span><span>الطلاب</span></a>
+          <a href="../ops-admin-transport/OpsAdminTransport.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">directions_bus</span><span>النقل</span></a>
+          <a href="../ops-admin-attendance/OpsAdminAttendance.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">fact_check</span><span>التحضير</span></a>
+          <a href="OpsAdminAllocation.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"><span class="material-symbols-outlined text-[18px]">shuffle</span><span>التوزيع</span></a>
+          <a href="../ops-admin-tasks/OpsAdminTasks.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">notifications_active</span><span>المهام اللحظية</span></a>
+          <a href="../ops-admin-history/OpsAdminHistory.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">history</span><span>سجل مهامي</span></a>
+          <a href="../ops-admin-incidents/OpsAdminIncidents.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">report_problem</span><span>البلاغات</span></a>
+        </nav>
+      </div>
+      <div class="p-3 border-t border-light-outline-variant"><a href="../login/Login.html" class="flex items-center gap-2.5 px-3 py-2 text-light-error font-label text-label-md"><span class="material-symbols-outlined text-[18px]">logout</span><span>تسجيل الخروج</span></a></div>
+    </aside>
+
+    <div class="flex-1 min-w-0 flex flex-col relative z-10">
+      <header class="h-16 bg-light-surface-container-lowest/95 border-b border-light-outline-variant px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+        <div class="flex items-center gap-3 min-w-0">
+          <button type="button" onclick="toggleMobileNav(true)" class="lg:hidden p-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low" aria-label="القائمة"><span class="material-symbols-outlined text-[20px]">menu</span></button>
+          <div class="min-w-0">
+            <h1 class="font-title text-title-md text-light-on-surface truncate">التوزيع التلقائي العادل — حلقات الصحابة</h1>
+            <span class="text-body-sm text-light-on-surface-variant hidden sm:block">توزيع متساوٍ بعدد الأجزاء مع منع إسناد الطالب لمعلم حلقته وخلط المساجد</span>
+          </div>
+        </div>
+        <button type="button" id="state-toggle-btn" onclick="toggleReadyState()" class="px-3.5 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md shrink-0 whitespace-nowrap">حالة التحضير: مكتمل</button>
+      </header>
+
+      <main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto flex flex-col gap-5">
+        <section id="waiting-panel" class="hidden bg-warning-container border border-warning/30 rounded-md p-6 text-center flex flex-col items-center gap-3">
+          <span class="material-symbols-outlined text-[40px] text-on-warning-container">hourglass_top</span>
+          <h2 class="font-title text-title-lg text-on-warning-container">بانتظار اكتمال تحضير الإداريين الباقين</h2>
+          <p class="text-body-md text-on-warning-container max-w-xl">تم اعتماد تحضير جامع أبي بكر الصديق. سيعمل التوزيع التلقائي فور انتهاء إداري جامع عمر بن الخطاب وإداري جامع عثمان بن عفان من التحضير.</p>
+          <div class="flex flex-wrap justify-center gap-2 mt-1">
+            <span class="px-3 py-1 rounded-full bg-success-container text-on-success-container text-label-md">جامع أبي بكر: اكتمل</span>
+            <span class="px-3 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface text-label-md">جامع عمر: جاري التحضير</span>
+            <span class="px-3 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface text-label-md">جامع عثمان: جاري التحضير</span>
+          </div>
+        </section>
+
+        <div id="ready-panel" class="flex flex-col gap-5">
+          <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4">
+              <span class="text-body-sm text-light-on-surface-variant">إجمالي الأجزاء</span>
+              <p class="font-mono text-headline-md text-light-primary mt-1">120 جزءاً</p>
+            </div>
+            <div class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4">
+              <span class="text-body-sm text-light-on-surface-variant">نصيب كل معلم (10 معلمين)</span>
+              <p class="font-mono text-headline-md text-light-on-surface mt-1">12 جزءاً</p>
+            </div>
+            <div class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4">
+              <span class="text-body-sm text-light-on-surface-variant">قواعد التوزيع المطبقة</span>
+              <p class="text-body-md text-light-on-surface mt-1">لا يُسند الطالب لمعلمه • خلط المساجد</p>
+            </div>
+            <div class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4">
+              <span class="text-body-sm text-light-on-surface-variant">تسمية الحلقات</span>
+              <p class="text-body-md text-light-primary mt-1">من قائمة 100 صحابي جليل</p>
+            </div>
+          </section>
+
+          <section class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="font-title text-title-md text-light-on-surface">لم يوزعوا بعد — طلاب مسجدي</h2>
+                <p class="text-body-sm text-light-on-surface-variant">وجّه كل طالب لحلقته واضغط «تم» ليختفي من القائمة ويرتفع التالي تلقائياً</p>
+              </div>
+              <span id="remaining-badge" class="px-3 py-1 rounded-full bg-info-container text-on-info-container font-label text-label-md">متبقي: 4 طلاب</span>
+            </div>
+            <div id="unassigned-list" class="flex flex-col gap-2.5"></div>
+          </section>
+
+          <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="font-title text-title-md text-light-on-surface">طالب متأخر عن الحضور</h3>
+                <span id="late-timer" class="font-mono text-label-md px-2.5 py-1 rounded-sm bg-warning-container text-on-warning-container">04:52</span>
+              </div>
+              <p class="text-body-md text-light-on-surface">الطالب: <strong>سعد بن خالد السبيعي</strong> (جامع أبي بكر — 10 أجزاء) • حُوّل آلياً لحلقة <strong>الزبير بن العوام</strong> (أ. صالح الشهري).</p>
+              <p class="text-body-sm text-light-on-surface-variant">إذا لم يتم توصيله خلال 5 دقائق سيصل تنبيه تلقائي للمشرف الإداري.</p>
+              <div id="late-alert-box" class="hidden px-3 py-2 rounded-sm bg-light-error/10 text-light-error text-label-md">تم إرسال تنبيه تأخر التوصيل (تجاوز 5 دقائق) إلى المشرف الإداري.</div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="deliverLateStudent()" class="px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md">تم توصيله للحلقة</button>
+                <button type="button" onclick="simulateFiveMin()" class="px-3.5 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md">محاكاة مرور 5 دقائق</button>
+              </div>
+            </div>
+
+            <div class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="font-title text-title-md text-light-on-surface">معلم متأخر — إعادة إسناد تلقائية</h3>
+                <span class="px-2.5 py-1 rounded-full bg-info-container text-on-info-container text-label-md">توزيع ذكي</span>
+              </div>
+              <p class="text-body-md text-light-on-surface">تأخر المعلم <strong>أ. ماجد بن علي القرني</strong> عن الموعد؛ أُعيد توزيع طلابه (3 طلاب) تلقائياً على المعلمين الفاضين في نفس المقر مع الحفاظ على توازن الأجزاء.</p>
+              <div class="p-3 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-body-sm text-light-on-surface-variant">
+                الطالب عبد الرحمن الحربي ← حلقة <strong>سعد بن أبي وقاص</strong> (أ. فهد العتيبي)
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+  <script>
+    var sahabaNames = [
+      'أبو بكر الصديق','عمر بن الخطاب','عثمان بن عفان','علي بن أبي طالب','طلحة بن عبيد الله','الزبير بن العوام','عبد الرحمن بن عوف','سعد بن أبي وقاص','سعيد بن زيد','أبو عبيدة بن الجراح',
+      'بلال بن رباح','سلمان الفارسي','صهيب الرومي','عمار بن ياسر','خالد بن الوليد','عمرو بن العاص','عبد الله بن مسعود','عبد الله بن عباس','عبد الله بن عمر','عبد الله بن عمرو',
+      'معاذ بن جبل','أبي بن كعب','زيد بن ثابت','أبو ذر الغفاري','أبو الدرداء','أبو هريرة','أنس بن مالك','جابر بن عبد الله','حذيفة بن اليمان','مصعب بن عمير',
+      'حمزة بن عبد المطلب','جعفر بن أبي طالب','زيد بن حارثة','أسامة بن زيد','سعد بن معاذ','سعد بن عبادة','أبو أيوب الأنصاري','أبو موسى الأشعري','البراء بن مالك','النعمان بن مقرن',
+      'ثابت بن قيس','حسان بن ثابت','عمران بن حصين','المقداد بن الأسود','خباب بن الأرت','عثمان بن مظعون','الأرقم بن أبي الأرقم','سهيل بن عمرو','عكرمة بن أبي جهل','عبادة بن الصامت',
+      'أبو سعيد الخدري','سلمة بن الأكوع','جندب بن عبد الله','الطفيل بن عمرو','ضرار بن الأزور','القعقاع بن عمرو','المثنى بن حارثة','أبو طلحة الأنصاري','البراء بن عازب','كعب بن مالك',
+      'مرارة بن الربيع','هلال بن أمية','أبو لبابة الأنصاري','خبيب بن عدي','زيد بن الدثنة','عاصم بن ثابت','سالم مولى أبي حذيفة','أبو حذيفة بن عتبة','أبو سلمة بن عبد الأسد','عامر بن فهيرة',
+      'سراقة بن مالك','تميم الداري','عدي بن حاتم','جرير بن عبد الله','واثلة بن الأسقع','أبو أمامة الباهلي','شداد بن أوس','أبو برزة الأسلمي','سمرة بن جندب','عقبة بن عامر',
+      'معاوية بن أبي سفيان','المغيرة بن شعبة','يزيد بن أبي سفيان','شرحبيل بن حسنة','أبو دجانة الأنصاري','حاطب بن أبي بلتعة','سعيد بن عامر','عمير بن وهب','عمير بن سعد','فروة بن مسيك',
+      'الأشعث بن قيس','قيس بن سعد','محمد بن مسلمة','رافع بن خديج','سهل بن سعد','أبو قتادة الأنصاري','نعيم بن مسعود','أبو جندل','عبد الله بن رواحة','أبو دجانة سماك'
+    ];
+    var isReady = true;
+    var queue = [
+      { id: 1, name: 'عبد الله بن سعد القحطاني', juz: 15, teacher: 'أ. صالح بن محمد الشهري', halqa: sahabaNames[7], mosque: 'جامع أبي بكر' },
+      { id: 2, name: 'أنس بن محمد الزهراني', juz: 12, teacher: 'أ. فهد بن ناصر العتيبي', halqa: sahabaNames[14], mosque: 'جامع أبي بكر' },
+      { id: 3, name: 'سلمان بن حمد الدوسري', juz: 10, teacher: 'أ. إبراهيم بن خالد السبيعي', halqa: sahabaNames[20], mosque: 'جامع أبي بكر' },
+      { id: 4, name: 'ريان بن علي الغامدي', juz: 11, teacher: 'أ. عبد العزيز بن فهد الحربي', halqa: sahabaNames[24], mosque: 'جامع أبي بكر' }
+    ];
+    function toggleMobileNav(open) {
+      document.getElementById('app-sidebar').classList.toggle('translate-x-full', !open);
+      document.getElementById('mobile-backdrop').classList.toggle('hidden', !open);
+    }
+    function toggleReadyState() {
+      isReady = !isReady;
+      document.getElementById('waiting-panel').classList.toggle('hidden', isReady);
+      document.getElementById('ready-panel').classList.toggle('hidden', !isReady);
+      document.getElementById('state-toggle-btn').textContent = isReady ? 'حالة التحضير: مكتمل' : 'حالة التحضير: بانتظار الباقين';
+    }
+    function markDone(id) {
+      var el = document.getElementById('stu-row-' + id);
+      if (el) {
+        el.classList.add('opacity-0', '-translate-x-4');
+        setTimeout(function() {
+          queue = queue.filter(function(item) { return item.id !== id; });
+          renderQueue();
+        }, 240);
+      }
+    }
+    function deliverLateStudent() {
+      document.getElementById('late-timer').textContent = 'تم التوصيل';
+      document.getElementById('late-timer').className = 'font-mono text-label-md px-2.5 py-1 rounded-full bg-success-container text-on-success-container';
+      document.getElementById('late-alert-box').classList.add('hidden');
+    }
+    function simulateFiveMin() {
+      document.getElementById('late-timer').textContent = '00:00';
+      document.getElementById('late-timer').className = 'font-mono text-label-md px-2.5 py-1 rounded-sm bg-light-error/10 text-light-error';
+      document.getElementById('late-alert-box').classList.remove('hidden');
+    }
+    function renderQueue() {
+      document.getElementById('remaining-badge').textContent = 'متبقي: ' + queue.length + ' طلاب';
+      if (queue.length === 0) {
+        document.getElementById('unassigned-list').innerHTML = '<div class="p-4 rounded-sm bg-success-container text-on-success-container text-center font-label text-label-md">تم توجيه جميع طلاب مسجدك إلى حلقاتهم بنجاح.</div>';
+        return;
+      }
+      document.getElementById('unassigned-list').innerHTML = queue.map(function(s) {
+        return '<div id="stu-row-' + s.id + '" class="transition-all duration-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant">' +
+          '<div><p class="font-title text-title-sm text-light-on-surface">' + s.name + ' <span class="font-mono text-body-sm text-light-primary">(' + s.juz + ' جزءاً)</span></p>' +
+          '<p class="text-body-sm text-light-on-surface-variant">الحلقة: <strong>حلقة ' + s.halqa + '</strong> • المعلم: <strong>' + s.teacher + '</strong></p></div>' +
+          '<button type="button" onclick="markDone(' + s.id + ')" class="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md shrink-0">تم</button>' +
+        '</div>';
+      }).join('');
+    }
+    renderQueue();
+  </script>
+
+
+</body></html>

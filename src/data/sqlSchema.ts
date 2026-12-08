@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS public.mosques (
   latitude DOUBLE PRECISION,
   longitude DOUBLE PRECISION,
   address TEXT NOT NULL DEFAULT '',
+  attendance_finalized BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -74,19 +75,27 @@ CREATE TABLE IF NOT EXISTS public.quran_committees (
   current_asker_name TEXT NOT NULL DEFAULT '',
   current_question TEXT NOT NULL DEFAULT '',
   current_live_notes TEXT NOT NULL DEFAULT '',
+  last_activity_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   status TEXT NOT NULL CHECK (status IN ('نشطة', 'تسميع جارٍ', 'متوقفة')) DEFAULT 'نشطة',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_quran_committees_complex_id ON public.quran_committees(complex_id);
 
--- 7. باصات النقل الخاصة بالمساجد والمجمع (مع تتبع زمن التعبئة والانطلاق والإحداثيات)
+-- 7. باصات النقل الخاصة بالمساجد والمجمع (مع تتبع زمن التعبئة والانطلاق والإحداثيات ورابط السائق)
 CREATE TABLE IF NOT EXISTS public.transport_buses (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   complex_id UUID NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
   mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL,
   name TEXT NOT NULL,
   driver_name TEXT NOT NULL DEFAULT '',
+  driver_national_id TEXT NOT NULL DEFAULT '',
+  driver_phone TEXT NOT NULL DEFAULT '',
+  trip_direction TEXT NOT NULL CHECK (trip_direction IN ('go', 'return')) DEFAULT 'go',
+  is_accompanied BOOLEAN NOT NULL DEFAULT true,
+  boarding_stage TEXT NOT NULL CHECK (boarding_stage IN ('idle', 'boarding', 'ready')) DEFAULT 'idle',
+  driver_token TEXT UNIQUE,
+  driver_link_expires_at TIMESTAMPTZ,
   status TEXT NOT NULL CHECK (status IN ('وصل للمقر', 'في الطريق', 'توّه يعبّي', 'معطل')) DEFAULT 'في الطريق',
   passenger_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
   status_updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -98,6 +107,7 @@ CREATE TABLE IF NOT EXISTS public.transport_buses (
 );
 
 CREATE INDEX IF NOT EXISTS idx_transport_buses_complex_id ON public.transport_buses(complex_id);
+CREATE INDEX IF NOT EXISTS idx_transport_buses_driver_token ON public.transport_buses(driver_token);
 
 -- 8. مستخدمو وحسابات المنصة (كافة الأدوار والصلاحيات)
 CREATE TABLE IF NOT EXISTS public.platform_users (
@@ -105,6 +115,7 @@ CREATE TABLE IF NOT EXISTS public.platform_users (
   national_id CHAR(10) UNIQUE NOT NULL CHECK (national_id ~ '^\\d{10}$'),
   name TEXT NOT NULL,
   phone TEXT NOT NULL DEFAULT '',
+  parent_phone TEXT NOT NULL DEFAULT '',
   role TEXT NOT NULL,
   role_title TEXT NOT NULL,
   assigned_complex TEXT,
@@ -117,6 +128,19 @@ CREATE TABLE IF NOT EXISTS public.platform_users (
   track TEXT,
   parent_national_id TEXT,
   children_names TEXT,
+  trip_approved BOOLEAN NOT NULL DEFAULT true,
+  transport_assignment TEXT NOT NULL DEFAULT 'unassigned',
+  companion_user_id UUID,
+  companion_name TEXT NOT NULL DEFAULT '',
+  companion_phone TEXT NOT NULL DEFAULT '',
+  trip_status TEXT NOT NULL DEFAULT 'بانتظار الانطلاق',
+  delivery_verified_at TIMESTAMPTZ,
+  returned_at TIMESTAMPTZ,
+  returned_with TEXT NOT NULL DEFAULT '',
+  return_recorded_by TEXT NOT NULL DEFAULT '',
+  temporary_halqa_name TEXT,
+  temporary_teacher_id UUID,
+  late_delivered BOOLEAN NOT NULL DEFAULT false,
   attendance_status TEXT NOT NULL DEFAULT 'غائب' CHECK (attendance_status IN ('حاضر', 'متأخر', 'غائب')),
   arrival_method TEXT DEFAULT 'لم يحضر بعد',
   recitation_status TEXT DEFAULT 'لم يبدأ' CHECK (recitation_status IN ('لم يبدأ', 'قيد التسميع', 'سمّع كاملاً')),
@@ -142,6 +166,9 @@ CREATE TABLE IF NOT EXISTS public.supervisor_tasks (
   complex_id UUID NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
+  task_type TEXT NOT NULL DEFAULT 'general',
+  target_halqa_name TEXT,
+  target_student_id UUID,
   assigned_to_id UUID REFERENCES public.platform_users(id) ON DELETE SET NULL,
   status TEXT NOT NULL CHECK (status IN ('pending', 'doing', 'done')) DEFAULT 'pending',
   created_by_id UUID REFERENCES public.platform_users(id) ON DELETE SET NULL,
@@ -214,21 +241,37 @@ ALTER TABLE public.complexes ADD COLUMN IF NOT EXISTS manager_id UUID;
 ALTER TABLE public.mosques ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION;
 ALTER TABLE public.mosques ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
 ALTER TABLE public.mosques ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.mosques ADD COLUMN IF NOT EXISTS attendance_finalized BOOLEAN NOT NULL DEFAULT false;
 
 ALTER TABLE public.quran_day_schedules ADD COLUMN IF NOT EXISTS host_mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL;
 
+ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS driver_national_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS driver_phone TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS trip_direction TEXT NOT NULL DEFAULT 'go';
+ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS is_accompanied BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS boarding_stage TEXT NOT NULL DEFAULT 'idle';
+ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS driver_token TEXT;
+ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS driver_link_expires_at TIMESTAMPTZ;
 ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS status_updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS filling_started_at TIMESTAMPTZ;
 ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS departed_at TIMESTAMPTZ;
 ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS current_lat DOUBLE PRECISION;
 ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS current_lng DOUBLE PRECISION;
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_transport_buses_driver_token_uniq ON public.transport_buses(driver_token) WHERE driver_token IS NOT NULL;
+
 ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS member_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS current_asker_name TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS current_question TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS current_live_notes TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.quran_committees ADD COLUMN IF NOT EXISTS last_activity_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+ALTER TABLE public.supervisor_tasks ADD COLUMN IF NOT EXISTS task_type TEXT NOT NULL DEFAULT 'general';
+ALTER TABLE public.supervisor_tasks ADD COLUMN IF NOT EXISTS target_halqa_name TEXT;
+ALTER TABLE public.supervisor_tasks ADD COLUMN IF NOT EXISTS target_student_id UUID;
 
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS parent_phone TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS complex_id UUID REFERENCES public.complexes(id) ON DELETE SET NULL;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS halqa_id UUID REFERENCES public.halaqat(id) ON DELETE SET NULL;
@@ -237,6 +280,19 @@ ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS halqa_name TEXT;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS track TEXT;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS parent_national_id TEXT;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS children_names TEXT;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS trip_approved BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS transport_assignment TEXT NOT NULL DEFAULT 'unassigned';
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS companion_user_id UUID;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS companion_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS companion_phone TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS trip_status TEXT NOT NULL DEFAULT 'بانتظار الانطلاق';
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS delivery_verified_at TIMESTAMPTZ;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS returned_at TIMESTAMPTZ;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS returned_with TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS return_recorded_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS temporary_halqa_name TEXT;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS temporary_teacher_id UUID;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS late_delivered BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS attendance_status TEXT NOT NULL DEFAULT 'غائب';
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS arrival_method TEXT DEFAULT 'لم يحضر بعد';
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS recitation_status TEXT DEFAULT 'لم يبدأ';

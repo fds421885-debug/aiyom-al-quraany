@@ -42,6 +42,16 @@ export type CommitteeStatus = 'نشطة' | 'تسميع جارٍ' | 'متوقفة
 export type BusStatus = 'وصل للمقر' | 'في الطريق' | 'توّه يعبّي' | 'معطل';
 export type TaskStatus = 'pending' | 'doing' | 'done';
 export type IncidentType = 'bus_fill' | 'route_delay' | 'unclaimed_task' | 'field_issues';
+export type TripDirection = 'go' | 'return';
+export type TransportAssignmentType = 'parent' | 'teacher' | 'bus' | 'unassigned';
+export type StudentTripStatus = 'بانتظار الانطلاق' | 'في الطريق' | 'وصل للمقر' | 'عائد' | 'عاد';
+export type TaskType =
+  | 'idle_sheikh'
+  | 'teacher_request'
+  | 'committee_transfer'
+  | 'late_student'
+  | 'early_return_replace'
+  | 'general';
 
 export type CriterionMode = 'numbers' | 'stars';
 
@@ -97,6 +107,7 @@ export interface UserProfile {
   nationalId: string;
   name: string;
   phone?: string;
+  parentPhone?: string;
   roleTitle: string;
   role: UserRole;
   assignedComplex?: string;
@@ -109,6 +120,19 @@ export interface UserProfile {
   track?: string;
   parentNationalId?: string;
   childrenNames?: string;
+  tripApproved?: boolean;
+  transportAssignment?: TransportAssignmentType;
+  companionUserId?: string | null;
+  companionName?: string;
+  companionPhone?: string;
+  tripStatus?: StudentTripStatus;
+  deliveryVerifiedAt?: string | null;
+  returnedAt?: string | null;
+  returnedWith?: string;
+  returnRecordedBy?: string;
+  temporaryHalqaName?: string;
+  temporaryTeacherId?: string | null;
+  lateDelivered?: boolean;
   attendanceStatus: AttendanceStatus;
   arrivalMethod: string;
   recitationStatus: RecitationStatus;
@@ -153,6 +177,7 @@ export interface MosqueRecord {
   latitude?: number | null;
   longitude?: number | null;
   address?: string;
+  attendanceFinalized?: boolean;
   createdAt: string;
 }
 
@@ -177,6 +202,7 @@ export interface QuranCommitteeRecord {
   currentAskerName?: string;
   currentQuestion?: string;
   currentLiveNotes?: string;
+  lastActivityAt?: string;
   status: CommitteeStatus;
   createdAt: string;
 }
@@ -196,6 +222,13 @@ export interface TransportBusRecord {
   mosqueId?: string | null;
   name: string;
   driverName: string;
+  driverNationalId?: string;
+  driverPhone?: string;
+  tripDirection?: TripDirection;
+  isAccompanied?: boolean;
+  boardingStage?: 'idle' | 'boarding' | 'ready';
+  driverToken?: string | null;
+  driverLinkExpiresAt?: string | null;
   status: BusStatus;
   passengerIds: string[];
   statusUpdatedAt?: string;
@@ -211,6 +244,9 @@ export interface SupervisorTaskRecord {
   complexId: string;
   title: string;
   description: string;
+  taskType?: TaskType;
+  targetHalqaName?: string;
+  targetStudentId?: string | null;
   assignedToId?: string | null;
   status: TaskStatus;
   createdById?: string | null;
@@ -287,11 +323,22 @@ export type EduSupTab =
   | 'committees'
   | 'approved_results'
   | 'criteria'
+  | 'stumbles'
   | 'members_perf'
   | 'teachers'
   | 'mosques'
   | 'live_ops'
   | 'reports';
+
+export type AdminStaffTab =
+  | 'home'
+  | 'students'
+  | 'transport'
+  | 'attendance'
+  | 'allocation'
+  | 'live_tasks'
+  | 'history'
+  | 'incidents';
 
 export type MosqueDetailTab =
   | 'halaqat'

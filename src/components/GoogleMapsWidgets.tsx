@@ -645,3 +645,382 @@ export const LiveBusRouteMapModal: React.FC<{
     </div>
   );
 };
+
+interface GenericTripCanvasProps {
+  mapIdKey: string;
+  originLat: number;
+  originLng: number;
+  destLat: number;
+  destLng: number;
+  originTitle: string;
+  destTitle: string;
+  liveGpsCoords?: { lat: number; lng: number } | null;
+  height?: string;
+  onRouteComputed: (summary: RouteSummary | null, errorMsg: string) => void;
+}
+
+const GenericTripCanvas: React.FC<GenericTripCanvasProps> = ({
+  mapIdKey,
+  originLat,
+  originLng,
+  destLat,
+  destLng,
+  originTitle,
+  destTitle,
+  liveGpsCoords,
+  height = '300px',
+  onRouteComputed,
+}) => {
+  const map = useMap(mapIdKey);
+  const routesLib = useMapsLibrary('routes');
+  const polylinesRef = useRef<google.maps.Polyline[]>([]);
+  const inFlightRef = useRef(false);
+  const lastFetchedKeyRef = useRef('');
+  const onRouteRef = useRef(onRouteComputed);
+  onRouteRef.current = onRouteComputed;
+
+  const [originMarkerRef, originMarker] = useAdvancedMarkerRef();
+  const [destMarkerRef, destMarker] = useAdvancedMarkerRef();
+  const [gpsMarkerRef, gpsMarker] = useAdvancedMarkerRef();
+  const [openPin, setOpenPin] = useState<'origin' | 'dest' | 'gps' | null>(null);
+
+  const effectiveOriginLat = liveGpsCoords?.lat ?? originLat;
+  const effectiveOriginLng = liveGpsCoords?.lng ?? originLng;
+  const originKey = `${effectiveOriginLat.toFixed(4)},${effectiveOriginLng.toFixed(4)}`;
+  const destKey = `${destLat.toFixed(4)},${destLng.toFixed(4)}`;
+
+  useEffect(() => {
+    if (!routesLib || !map) return;
+    const reqKey = `${originKey}->${destKey}`;
+    if (inFlightRef.current || lastFetchedKeyRef.current === reqKey) return;
+
+    inFlightRef.current = true;
+    lastFetchedKeyRef.current = reqKey;
+    let cancelled = false;
+
+    const runCompute = async () => {
+      try {
+        const result = await routesLib.Route.computeRoutes({
+          origin: { lat: effectiveOriginLat, lng: effectiveOriginLng },
+          destination: { lat: destLat, lng: destLng },
+          travelMode: 'DRIVING',
+          fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
+        });
+        if (cancelled) return;
+
+        for (const p of polylinesRef.current) p.setMap(null);
+        polylinesRef.current = [];
+
+        const primaryRoute = result.routes?.[0];
+        if (!primaryRoute) {
+          onRouteRef.current(null, 'تعذر العثور على مسار مروري متاح بين النقطتين.');
+          return;
+        }
+
+        const created = primaryRoute.createPolylines();
+        created.forEach((poly: google.maps.Polyline) => {
+          poly.setOptions({
+            strokeColor: '#004352',
+            strokeOpacity: 0.92,
+            strokeWeight: 6,
+          });
+          poly.setMap(map);
+        });
+        polylinesRef.current = created;
+
+        if (primaryRoute.viewport) {
+          map.fitBounds(primaryRoute.viewport);
+        }
+
+        const durationMs = primaryRoute.durationMillis ?? 0;
+        const durationMinutes = Math.max(1, Math.round(durationMs / 60000));
+        const distanceMeters = primaryRoute.distanceMeters ?? 0;
+        const distanceKm = (distanceMeters / 1000).toFixed(1);
+        const avgSpeedKmh =
+          durationMinutes > 0 ? (distanceMeters / 1000) / (durationMinutes / 60) : 45;
+        const trafficNote =
+          avgSpeedKmh < 24
+            ? 'حركة المرور مزدحمة'
+            : avgSpeedKmh < 40
+            ? 'حركة المرور متوسطة'
+            : 'الطريق سالك';
+
+        onRouteRef.current({ durationMinutes, distanceKm, trafficNote }, '');
+      } catch (err) {
+        if (cancelled) return;
+        dispatchGmpQuotaIfNeeded(err);
+        onRouteRef.current(null, 'تعذر احتساب المسار والزمن المتوقع من خرائط Google.');
+      } finally {
+        inFlightRef.current = false;
+      }
+    };
+
+    runCompute();
+    return () => {
+      cancelled = true;
+      for (const p of polylinesRef.current) p.setMap(null);
+      polylinesRef.current = [];
+    };
+  }, [routesLib, map, originKey, destKey, effectiveOriginLat, effectiveOriginLng, destLat, destLng]);
+
+  const midpoint = {
+    lat: (effectiveOriginLat + destLat) / 2,
+    lng: (effectiveOriginLng + destLng) / 2,
+  };
+
+  return (
+    <GoogleMap
+      id={mapIdKey}
+      mapId="DEMO_MAP_ID"
+      internalUsageAttributionIds={GMP_ATTRIBUTION_IDS}
+      defaultCenter={midpoint}
+      defaultZoom={12}
+      gestureHandling="greedy"
+      streetViewControl={false}
+      style={{ width: '100%', height }}
+    >
+      <AdvancedMarker
+        ref={originMarkerRef}
+        position={{ lat: originLat, lng: originLng }}
+        title={originTitle}
+        onClick={() => setOpenPin(openPin === 'origin' ? null : 'origin')}
+      >
+        <Pin background="#0F5C6E" borderColor="#FFFFFF" glyphColor="#FFFFFF" />
+      </AdvancedMarker>
+      {openPin === 'origin' && (
+        <InfoWindow anchor={originMarker} onCloseClick={() => setOpenPin(null)}>
+          <div className="text-right text-body-sm p-1">
+            <strong className="block text-light-primary">{originTitle}</strong>
+          </div>
+        </InfoWindow>
+      )}
+
+      {liveGpsCoords && (
+        <>
+          <AdvancedMarker
+            ref={gpsMarkerRef}
+            position={liveGpsCoords}
+            title="الموقع المباشر الآن"
+            onClick={() => setOpenPin(openPin === 'gps' ? null : 'gps')}
+          >
+            <Pin background="#C46B00" borderColor="#FFFFFF" glyphColor="#FFFFFF" />
+          </AdvancedMarker>
+          {openPin === 'gps' && (
+            <InfoWindow anchor={gpsMarker} onCloseClick={() => setOpenPin(null)}>
+              <div className="text-right text-body-sm p-1">
+                <strong className="block text-warning">الموقع الحي المباشر (GPS)</strong>
+              </div>
+            </InfoWindow>
+          )}
+        </>
+      )}
+
+      <AdvancedMarker
+        ref={destMarkerRef}
+        position={{ lat: destLat, lng: destLng }}
+        title={destTitle}
+        onClick={() => setOpenPin(openPin === 'dest' ? null : 'dest')}
+      >
+        <Pin background="#136F4A" borderColor="#FFFFFF" glyphColor="#FFFFFF" />
+      </AdvancedMarker>
+      {openPin === 'dest' && (
+        <InfoWindow anchor={destMarker} onCloseClick={() => setOpenPin(null)}>
+          <div className="text-right text-body-sm p-1">
+            <strong className="block text-success">{destTitle}</strong>
+          </div>
+        </InfoWindow>
+      )}
+    </GoogleMap>
+  );
+};
+
+export interface LiveTripNavigationCardProps {
+  mapElementId?: string;
+  originLat?: number | null;
+  originLng?: number | null;
+  originTitle: string;
+  destLat?: number | null;
+  destLng?: number | null;
+  destTitle: string;
+  liveGpsCoords?: { lat: number; lng: number } | null;
+  language?: string;
+  height?: string;
+  labels?: {
+    duration?: string;
+    distance?: string;
+    traffic?: string;
+    missingCoords?: string;
+    computing?: string;
+    openExternal?: string;
+  };
+  onStartTrip?: () => void;
+  onArriveTrip?: () => void;
+  actionLabels?: {
+    start?: string;
+    arrive?: string;
+  };
+  busy?: boolean;
+  tripStarted?: boolean;
+  tripArrived?: boolean;
+}
+
+export const LiveTripNavigationCard: React.FC<LiveTripNavigationCardProps> = ({
+  mapElementId = 'live-trip-nav-map',
+  originLat,
+  originLng,
+  originTitle,
+  destLat,
+  destLng,
+  destTitle,
+  liveGpsCoords,
+  language = 'ar',
+  height = '300px',
+  labels,
+  onStartTrip,
+  onArriveTrip,
+  actionLabels,
+  busy = false,
+  tripStarted = false,
+  tripArrived = false,
+}) => {
+  const [summary, setSummary] = useState<RouteSummary | null>(null);
+  const [routeError, setRouteError] = useState('');
+
+  const effectiveOrigLat = liveGpsCoords?.lat ?? originLat ?? DEFAULT_RIYADH_CENTER.lat;
+  const effectiveOrigLng = liveGpsCoords?.lng ?? originLng ?? DEFAULT_RIYADH_CENTER.lng;
+  const hasOrigin =
+    liveGpsCoords != null || (originLat != null && originLng != null);
+  const hasDest = destLat != null && destLng != null;
+
+  const googleMapsDirUrl = hasDest
+    ? `https://www.google.com/maps/dir/?api=1&destination=${destLat},${destLng}${
+        hasOrigin ? `&origin=${effectiveOrigLat},${effectiveOrigLng}` : ''
+      }&travelmode=driving`
+    : '';
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-body-sm">
+        <div className="p-3 rounded bg-light-surface-container-low border border-light-outline-variant">
+          <span className="text-light-on-surface-variant block">من</span>
+          <strong className="text-light-primary">{originTitle}</strong>
+        </div>
+        <div className="p-3 rounded bg-light-surface-container-low border border-light-outline-variant">
+          <span className="text-light-on-surface-variant block">إلى</span>
+          <strong className="text-success">{destTitle}</strong>
+        </div>
+      </div>
+
+      {!GOOGLE_MAPS_API_KEY ? (
+        <div className="p-3 rounded border border-warning/40 bg-warning-container text-on-warning-container text-body-sm">
+          مفتاح خرائط Google غير مفعّل في البيئة الحالية (`VITE_GOOGLE_MAPS_API_KEY`).
+        </div>
+      ) : !hasDest ? (
+        <div className="p-4 rounded border border-light-outline-variant bg-light-surface-container-low flex items-center gap-2 text-body-sm text-warning">
+          <span className="material-symbols-outlined text-[20px]">location_off</span>
+          <span>
+            {labels?.missingCoords ||
+              'لم يتم تثبيت إحداثيات الوجهة على الخريطة من إعدادات المسجد بعد.'}
+          </span>
+        </div>
+      ) : (
+        <>
+          <div className="rounded overflow-hidden border border-light-outline-variant">
+            <APIProvider apiKey={GOOGLE_MAPS_API_KEY} language={language} region="SA">
+              <GenericTripCanvas
+                mapIdKey={mapElementId}
+                originLat={hasOrigin ? effectiveOrigLat : destLat!}
+                originLng={hasOrigin ? effectiveOrigLng : destLng!}
+                destLat={destLat!}
+                destLng={destLng!}
+                originTitle={originTitle}
+                destTitle={destTitle}
+                liveGpsCoords={liveGpsCoords}
+                height={height}
+                onRouteComputed={(res, err) => {
+                  setSummary(res);
+                  setRouteError(err);
+                }}
+              />
+            </APIProvider>
+          </div>
+
+          {routeError ? (
+            <div className="p-3 rounded bg-light-error-container text-light-on-error-container text-body-sm">
+              {routeError}
+            </div>
+          ) : summary ? (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="p-3 rounded bg-info-container text-on-info-container">
+                <span className="text-body-sm block">
+                  {labels?.duration || 'الزمن المتوقع للوصول'}
+                </span>
+                <strong className="font-headline text-title-md tabular-nums">
+                  {summary.durationMinutes} دقيقة
+                </strong>
+              </div>
+              <div className="p-3 rounded bg-light-surface-container-low border border-light-outline-variant">
+                <span className="text-body-sm text-light-on-surface-variant block">
+                  {labels?.distance || 'المسافة المتبقية'}
+                </span>
+                <strong className="font-headline text-title-md tabular-nums">
+                  {summary.distanceKm} كم
+                </strong>
+              </div>
+              <div className="p-3 rounded bg-success-container text-on-success-container">
+                <span className="text-body-sm block">
+                  {labels?.traffic || 'حالة المسار'}
+                </span>
+                <strong className="font-label text-label-md">{summary.trafficNote}</strong>
+              </div>
+            </div>
+          ) : (
+            <div className="p-3 rounded bg-light-surface-container-low text-body-sm text-light-on-surface-variant">
+              {labels?.computing || 'جارٍ رسم المسار المروري المباشر...'}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {googleMapsDirUrl && (
+              <a
+                href={googleMapsDirUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-light-primary font-label text-label-md hover:bg-light-surface-container-low"
+              >
+                <span className="material-symbols-outlined text-[18px]">directions</span>
+                <span>{labels?.openExternal || 'فتح الملاحة في خرائط Google'}</span>
+              </a>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              {onStartTrip && (
+                <button
+                  type="button"
+                  disabled={busy || tripStarted || tripArrived}
+                  onClick={onStartTrip}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-50"
+                >
+                  <span className="material-symbols-outlined text-[18px]">play_arrow</span>
+                  <span>{actionLabels?.start || 'انطلق'}</span>
+                </button>
+              )}
+              {onArriveTrip && (
+                <button
+                  type="button"
+                  disabled={busy || tripArrived}
+                  onClick={onArriveTrip}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-sm bg-success text-white font-label text-label-md hover:opacity-90 disabled:opacity-50"
+                >
+                  <span className="material-symbols-outlined text-[18px]">check_circle</span>
+                  <span>{actionLabels?.arrive || 'تم الوصول'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+

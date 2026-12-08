@@ -1,0 +1,377 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>الإداري — النقل والباصات — منصة اليوم القرآني</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-teal': '#0F5C6E',
+        'brand-terracotta': '#C86442',
+        'success': '#136F4A',
+        'on-success': '#FFFFFF',
+        'success-container': '#D8F3E6',
+        'on-success-container': '#09432B',
+        'warning': '#945600',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFE8C8',
+        'on-warning-container': '#593200',
+        'info': '#0F5C6E',
+        'on-info': '#FFFFFF',
+        'info-container': '#DBF5FF',
+        'on-info-container': '#003642',
+        'light-primary': '#004352',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5C6E',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#9C4324',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FFDBD0',
+        'light-on-secondary-container': '#5D1800',
+        'light-tertiary': '#5C3305',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDCC1',
+        'light-on-tertiary-container': '#4C2700',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#690005',
+        'light-background': '#F8FAFA',
+        'light-on-background': '#191C1D',
+        'light-surface': '#F8FAFA',
+        'light-surface-dim': '#D8DADA',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F4F4',
+        'light-surface-container': '#ECEEEE',
+        'light-surface-container-high': '#E6E8E9',
+        'light-surface-container-highest': '#E1E3E3',
+        'light-on-surface': '#191C1D',
+        'light-surface-variant': '#DBE4E8',
+        'light-on-surface-variant': '#40484B',
+        'light-outline': '#70787C',
+        'light-outline-variant': '#BFC8CC',
+        'light-inverse-surface': '#2E3131',
+        'light-inverse-on-surface': '#EFF1F1',
+        'light-inverse-primary': '#90D0E5',
+        'dark-primary': '#90D0E5',
+        'dark-on-primary': '#003642',
+        'dark-primary-container': '#0F5C6E',
+        'dark-on-primary-container': '#DBF5FF',
+        'dark-secondary': '#FFB59D',
+        'dark-on-secondary': '#5D1800',
+        'dark-secondary-container': '#7D2C0F',
+        'dark-on-secondary-container': '#FFDBD0',
+        'dark-tertiary': '#FAB981',
+        'dark-on-tertiary': '#4C2700',
+        'dark-tertiary-container': '#78491B',
+        'dark-on-tertiary-container': '#FFDCC1',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111414',
+        'dark-on-background': '#E1E3E3',
+        'dark-surface': '#111414',
+        'dark-surface-dim': '#111414',
+        'dark-surface-bright': '#363A3A',
+        'dark-surface-container-lowest': '#0B0F0F',
+        'dark-surface-container-low': '#191C1D',
+        'dark-surface-container': '#1D2021',
+        'dark-surface-container-high': '#272B2B',
+        'dark-surface-container-highest': '#323536',
+        'dark-on-surface': '#E1E3E3',
+        'dark-surface-variant': '#40484B',
+        'dark-on-surface-variant': '#BFC8CC',
+        'dark-outline': '#899296',
+        'dark-outline-variant': '#40484B',
+        'dark-inverse-surface': '#E1E3E3',
+        'dark-inverse-on-surface': '#2E3131',
+        'dark-inverse-primary': '#206679',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Rubik"', 'sans-serif'],
+        'headline': ['"Rubik"', 'sans-serif'],
+        'title': ['"Rubik"', 'sans-serif'],
+        'body': ['"Rubik"', 'sans-serif'],
+        'label': ['"Rubik"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    @keyframes floatSlow { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(-24px, 18px, 0) scale(1.06); } }
+    @keyframes modalIn { from { opacity: 0; transform: scale(0.96) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+    .animate-float-slow { animation: floatSlow 14s ease-in-out infinite; }
+    .animate-modal-in { animation: modalIn 180ms ease-out; }
+    @media (prefers-reduced-motion: reduce) { .animate-float-slow, .animate-modal-in { animation: none; } }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] relative overflow-hidden flex flex-col lg:flex-row bg-light-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div aria-hidden="true" class="pointer-events-none fixed inset-0 overflow-hidden z-0">
+      <div class="animate-float-slow absolute -top-32 -right-24 w-[520px] h-[520px] rounded-full bg-info-container/65 opacity-60"></div>
+    </div>
+
+    <div id="mobile-backdrop" onclick="toggleMobileNav(false)" class="hidden fixed inset-0 z-30 bg-light-on-surface/40 lg:hidden"></div>
+    <aside id="app-sidebar" class="fixed lg:static inset-y-0 right-0 z-40 w-[260px] shrink-0 bg-light-surface-container-lowest/95 border-l border-light-outline-variant flex flex-col justify-between min-h-[1024px] translate-x-full lg:translate-x-0 transition-transform duration-surface-enter" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div>
+        <div class="h-16 px-4 border-b border-light-outline-variant flex items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2.5">
+            <svg width="34" height="34" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="shrink-0"><rect width="36" height="36" rx="8" fill="#0F5C6E"></rect><path d="M9 12.5C9 11.6716 9.67157 11 10.5 11H15.5C16.8807 11 18 12.1193 18 13.5V25C18 23.8954 17.1046 23 16 23H10.5C9.67157 23 9 22.3284 9 21.5V12.5Z" fill="#FFFFFF"></path><path d="M27 12.5C27 11.6716 26.3284 11 25.5 11H20.5C19.1193 11 18 12.1193 18 13.5V25C18 23.8954 18.8954 23 20 23H25.5C26.3284 23 27 22.3284 27 21.5V12.5Z" fill="#90D0E5"></path><rect x="16.5" y="7" width="3" height="3" rx="0.75" transform="rotate(45 18 8.5)" fill="#FC8D67"></rect></svg>
+            <div><span class="font-headline text-title-md text-light-on-surface block leading-tight">اليوم القرآني</span><span class="font-body text-body-sm text-light-primary block leading-tight">الإداري — جامع أبي بكر</span></div>
+          </div>
+          <button type="button" onclick="toggleMobileNav(false)" class="lg:hidden p-1.5 text-light-on-surface-variant" aria-label="إغلاق"><span class="material-symbols-outlined text-[20px]">close</span></button>
+        </div>
+        <nav class="p-3 flex flex-col gap-1">
+          <a href="../ops-admin-dashboard/OpsAdminDashboard.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">dashboard</span><span>الرئيسية</span></a>
+          <a href="../ops-admin-students/OpsAdminStudents.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">school</span><span>الطلاب</span></a>
+          <a href="OpsAdminTransport.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"><span class="material-symbols-outlined text-[18px]">directions_bus</span><span>النقل</span></a>
+          <a href="../ops-admin-attendance/OpsAdminAttendance.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">fact_check</span><span>التحضير</span></a>
+          <a href="../ops-admin-allocation/OpsAdminAllocation.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">shuffle</span><span>التوزيع</span></a>
+          <a href="../ops-admin-tasks/OpsAdminTasks.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">notifications_active</span><span>المهام اللحظية</span></a>
+          <a href="../ops-admin-history/OpsAdminHistory.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">history</span><span>سجل مهامي</span></a>
+          <a href="../ops-admin-incidents/OpsAdminIncidents.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">report_problem</span><span>البلاغات</span></a>
+        </nav>
+      </div>
+      <div class="p-3 border-t border-light-outline-variant"><a href="../login/Login.html" class="flex items-center gap-2.5 px-3 py-2 text-light-error font-label text-label-md"><span class="material-symbols-outlined text-[18px]">logout</span><span>تسجيل الخروج</span></a></div>
+    </aside>
+
+    <div class="flex-1 min-w-0 flex flex-col relative z-10">
+      <header class="h-16 bg-light-surface-container-lowest/95 border-b border-light-outline-variant px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+        <div class="flex items-center gap-3 min-w-0">
+          <button type="button" onclick="toggleMobileNav(true)" class="lg:hidden p-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low" aria-label="القائمة"><span class="material-symbols-outlined text-[20px]">menu</span></button>
+          <div class="min-w-0">
+            <h1 class="font-title text-title-md text-light-on-surface truncate">النقل — الذهاب والعودة وتوجيه الطلاب</h1>
+            <span id="trip-dest-lbl" class="text-body-sm text-light-primary hidden sm:block">وجهة الخريطة: المسجد المستضيف لليوم القرآني (جامع النور)</span>
+          </div>
+        </div>
+        <div class="flex gap-2 shrink-0">
+          <button type="button" id="trip-go" onclick="setTrip(&#39;go&#39;)" class="px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md whitespace-nowrap">رحلة الذهاب</button>
+          <button type="button" id="trip-ret" onclick="setTrip(&#39;return&#39;)" class="px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md whitespace-nowrap">رحلة العودة</button>
+        </div>
+      </header>
+
+      <main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto flex flex-col gap-5">
+        <div id="sys-toast" class="hidden items-center justify-between gap-3 px-4 py-3 rounded border bg-success-container text-on-success-container border-success/20">
+          <span id="sys-toast-msg" class="font-label text-label-md"></span>
+          <button type="button" onclick="this.parentElement.classList.add(&#39;hidden&#39;)" aria-label="إغلاق"><span class="material-symbols-outlined text-[18px]">close</span></button>
+        </div>
+
+        <!-- Multi-select students & assign transport -->
+        <section class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="font-headline text-headline-sm">تحديد الطلاب وتوجيه وسيلة النقل</h2>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="assignMode(&#39;ولي الأمر&#39;)" class="px-3.5 py-2 rounded-sm bg-info-container text-on-info-container font-label text-label-md">مع ولي الأمر</button>
+              <button type="button" onclick="assignMode(&#39;المعلم&#39;)" class="px-3.5 py-2 rounded-sm bg-warning-container text-on-warning-container font-label text-label-md">مع المعلم</button>
+              <button type="button" onclick="openBusSetup()" class="px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md">تعيين باص</button>
+            </div>
+          </div>
+          <div id="st-select-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
+        </section>
+
+        <!-- Bus Boarding & Accompaniment Controls -->
+        <section id="bus-card" class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-3">
+            <div>
+              <h2 class="font-headline text-headline-sm">باص جامع أبي بكر الصديق</h2>
+              <span id="bus-driver-info" class="text-body-sm text-light-on-surface-variant">السائق: أ. صالح الشهري • الهوية: 1088776655 • الجوال: 0504419283</span>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="btn-board-start" onclick="toggleBoarding(true)" class="px-3 py-1.5 rounded-sm bg-warning-container text-on-warning-container font-label text-label-md">ترتيب الطلاب: بداية</button>
+              <button type="button" id="btn-board-end" onclick="toggleBoarding(false)" class="px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md">نهاية</button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex gap-2">
+              <button type="button" id="acc-yes" onclick="setAccompanied(true)" class="px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md">مرافق للباص</button>
+              <button type="button" id="acc-no" onclick="setAccompanied(false)" class="px-3.5 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md">غير مرافق (رابط 100 لغة للسائق)</button>
+            </div>
+            <div id="acc-controls" class="flex flex-wrap gap-2">
+              <button type="button" onclick="startBusTrip()" class="px-4 py-2 rounded-sm bg-info-container text-on-info-container font-label text-label-md">انطلق</button>
+              <button type="button" onclick="finishBusTrip()" class="px-4 py-2 rounded-sm bg-success-container text-on-success-container font-label text-label-md">تم (وصول الباص)</button>
+            </div>
+          </div>
+          <div id="driver-link-box" class="hidden p-3.5 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <span class="font-label text-label-md">رابط السائق (يدعم 100 لغة):</span>
+              <select class="rounded-sm border border-light-outline-variant py-1 pr-2 pl-7 text-body-sm">
+                <option>العربية</option><option>English</option><option>اردو (Urdu)</option><option>Bahasa Indonesia</option><option>Türkçe</option><option>Français</option><option>বাংলা (Bengali)</option><option>+93 لغة أخرى...</option>
+              </select>
+            </div>
+            <div class="flex gap-2">
+              <button type="button" onclick="showToast(&#39;تم نسخ رابط السائق متعدد اللغات.&#39;)" class="px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md">نسخ الرابط</button>
+              <button type="button" onclick="simulateDriverFinish()" class="px-3 py-1.5 rounded-sm bg-success-container text-on-success-container font-label text-label-md">محاكاة: السائق ضغط تم</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Delivery Status Boxes -->
+        <section class="flex flex-col gap-3">
+          <h2 class="font-headline text-headline-sm">حالات التوصيل المباشرة</h2>
+          <div id="delivery-boxes" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Centered Animated Bus Setup Modal -->
+  <div id="bus-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-light-on-surface/40 items-center justify-center p-4">
+    <div class="animate-modal-in bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-6 flex flex-col gap-4 shadow-md">
+      <div class="flex items-center justify-between border-b border-light-outline-variant pb-3">
+        <h2 class="font-headline text-headline-sm">بيانات سائق باص جامع أبي بكر</h2>
+        <button type="button" onclick="closeBusSetup()" class="p-1 text-light-on-surface-variant" aria-label="إغلاق"><span class="material-symbols-outlined text-[20px]">close</span></button>
+      </div>
+      <div class="flex flex-col gap-3">
+        <label class="flex flex-col gap-1"><span class="font-label text-label-md">اسم السائق</span><input id="bs-name" type="text" value="أ. صالح الشهري" class="rounded-sm border border-light-outline-variant px-3 py-2 text-body-md"></label>
+        <label class="flex flex-col gap-1"><span class="font-label text-label-md">رقم الهوية</span><input id="bs-nid" type="text" value="1088776655" class="rounded-sm border border-light-outline-variant px-3 py-2 font-mono text-body-md"></label>
+        <label class="flex flex-col gap-1"><span class="font-label text-label-md">رقم التواصل</span><input id="bs-phone" type="tel" value="0504419283" class="rounded-sm border border-light-outline-variant px-3 py-2 font-mono text-body-md"></label>
+      </div>
+      <div class="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
+        <button type="button" onclick="closeBusSetup()" class="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md">إلغاء</button>
+        <button type="button" onclick="saveBusSetup()" class="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md">حفظ وتعيين</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    var tripMode = 'go';
+    var deliveries = [
+      { name: 'عبد الله بن سعد القحطاني', mode: 'مرافق لولي أمره', status: 'وصل ولم يُحضّر', badge: 'bg-info-container text-on-info-container' },
+      { name: 'أنس بن محمد الزهراني', mode: 'باص جامع أبي بكر', status: 'في الطريق', badge: 'bg-warning-container text-on-warning-container' },
+      { name: 'سلمان بن حمد الدوسري', mode: 'مرافق للمعلم أ. فهد', status: 'وصل وحُضّر', badge: 'bg-success-container text-on-success-container' },
+      { name: 'يوسف بن خالد الغامدي', mode: 'باص جامع أبي بكر', status: 'بانتظار الانطلاق', badge: 'bg-light-surface-container-high text-light-on-surface-variant' }
+    ];
+    function toggleMobileNav(open) {
+      document.getElementById('app-sidebar').classList.toggle('translate-x-full', !open);
+      document.getElementById('mobile-backdrop').classList.toggle('hidden', !open);
+    }
+    function showToast(msg) {
+      var t = document.getElementById('sys-toast');
+      document.getElementById('sys-toast-msg').textContent = msg;
+      t.classList.remove('hidden'); t.classList.add('flex');
+    }
+    function setTrip(m) {
+      tripMode = m;
+      document.getElementById('trip-go').className = m === 'go' ? 'px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md whitespace-nowrap' : 'px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md whitespace-nowrap';
+      document.getElementById('trip-ret').className = m === 'return' ? 'px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md whitespace-nowrap' : 'px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md whitespace-nowrap';
+      document.getElementById('trip-dest-lbl').textContent = m === 'go' ? 'وجهة الخريطة: المسجد المستضيف لليوم القرآني (جامع النور)' : 'وجهة الخريطة: المسجد الأساسي (جامع أبي بكر الصديق) + سجل العائدين';
+      showToast(m === 'go' ? 'تم ضبط خريطة النقل على رحلة الذهاب.' : 'تم ضبط النقل على رحلة العودة (مسجدك الأساسي).');
+    }
+    function assignMode(m) {
+      var checks = document.querySelectorAll('.st-chk:checked');
+      if (!checks.length) { showToast('اختر طالباً واحداً على الأقل.'); return; }
+      checks.forEach(function(c) {
+        var idx = Number(c.value);
+        deliveries[idx].mode = m === 'ولي الأمر' ? 'مرافق لولي أمره' : 'مرافق للمعلم أ. فهد';
+        deliveries[idx].status = tripMode === 'return' && m === 'ولي الأمر' ? 'عاد مع ولي أمره (أُزيل من الحسبة)' : 'أُرسل الموقع للانطلاق';
+        deliveries[idx].badge = 'bg-info-container text-on-info-container';
+        c.checked = false;
+      });
+      renderAll();
+      showToast('تم تحديث وسيلة النقل وإشعار المعنيين.');
+    }
+    function toggleBoarding(start) {
+      showToast(start ? 'تم تفعيل مرحلة ترتيب الطلاب في الباص.' : 'تم إنهاء ترتيب الطلاب في الباص.');
+    }
+    function setAccompanied(yes) {
+      document.getElementById('acc-yes').className = yes ? 'px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md' : 'px-3.5 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md';
+      document.getElementById('acc-no').className = !yes ? 'px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md' : 'px-3.5 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md';
+      document.getElementById('acc-controls').classList.toggle('hidden', !yes);
+      document.getElementById('driver-link-box').classList.toggle('hidden', yes);
+    }
+    function startBusTrip() {
+      deliveries.forEach(function(d){ if (d.mode.indexOf('باص')!==-1) { d.status = 'في الطريق (المسار حي)'; d.badge = 'bg-warning-container text-on-warning-container'; }});
+      renderAll(); showToast('انطلق الباص وبدأ التتبع الحي لأولياء الأمور والمشرفين.');
+    }
+    function finishBusTrip() {
+      deliveries.forEach(function(d){ if (d.mode.indexOf('باص')!==-1) { d.status = 'وصل الباص — بانتظار التحضير'; d.badge = 'bg-success-container text-on-success-container'; }});
+      renderAll(); showToast('وصل الباص للمقر — يمكنك الآن تحضير الطلاب.');
+    }
+    function simulateDriverFinish() {
+      finishBusTrip();
+      showToast('ضغط السائق «تم» — ظهرت رسالة «شكراً» وسيُغلق الرابط تلقائياً بعد دقيقة واحدة.');
+    }
+    function openBusSetup() { document.getElementById('bus-modal').classList.remove('hidden'); document.getElementById('bus-modal').classList.add('flex'); }
+    function closeBusSetup() { document.getElementById('bus-modal').classList.add('hidden'); document.getElementById('bus-modal').classList.remove('flex'); }
+    function saveBusSetup() {
+      document.getElementById('bus-driver-info').textContent = 'السائق: ' + document.getElementById('bs-name').value + ' • الهوية: ' + document.getElementById('bs-nid').value + ' • الجوال: ' + document.getElementById('bs-phone').value;
+      closeBusSetup(); showToast('تم تعيين سائق باص جامع أبي بكر الصديق.');
+    }
+    function renderAll() {
+      document.getElementById('st-select-list').innerHTML = deliveries.map(function(d, idx) {
+        return '<label class="p-2.5 rounded border border-light-outline-variant bg-light-surface-container-low flex items-center gap-2 cursor-pointer">' +
+          '<input type="checkbox" value="' + idx + '" class="st-chk rounded border-light-outline-variant">' +
+          '<span class="text-body-md font-medium truncate">' + d.name + '</span>' +
+        '</label>';
+      }).join('');
+      document.getElementById('delivery-boxes').innerHTML = deliveries.map(function(d) {
+        return '<article class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-col gap-2">' +
+          '<strong class="font-headline text-title-md">' + d.name + '</strong>' +
+          '<span class="text-body-sm text-light-primary">' + d.mode + '</span>' +
+          '<span class="self-start px-2.5 py-0.5 rounded-full ' + d.badge + ' font-label text-label-md">' + d.status + '</span>' +
+        '</article>';
+      }).join('');
+    }
+    renderAll();
+  </script>
+
+
+</body></html>

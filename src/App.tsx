@@ -5,9 +5,11 @@ import { AdminComplexDetail } from './components/AdminComplexDetail';
 import { AdminComplexes } from './components/AdminComplexes';
 import { AdminHome } from './components/AdminHome';
 import { AdminLayout, ToastMessage } from './components/AdminLayout';
+import { AdminStaffWorkspace } from './components/AdminStaffWorkspace';
 import { AdminSupWorkspace } from './components/AdminSupWorkspace';
-import { BrandLogo, LivingBackground } from './components/BrandLogo';
+import { CompanionTripView } from './components/CompanionTripView';
 import { ComplexManagerWorkspace } from './components/ComplexManagerWorkspace';
+import { DriverPortal } from './components/DriverPortal';
 import { EduSupWorkspace } from './components/EduSupWorkspace';
 import { SectionSkeleton, SplashLoader } from './components/LoadingViews';
 import { LoginScreen } from './components/LoginScreen';
@@ -21,7 +23,6 @@ import {
   AdminNavTab,
   ComplexRecord,
   ComplexSectionTab,
-  ROLE_TO_LABEL,
   UserProfile,
 } from './types';
 
@@ -42,6 +43,10 @@ export default function App() {
   const [schemaMissing, setSchemaMissing] = useState(false);
   const [adminTabSwitching, setAdminTabSwitching] = useState(false);
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+  const [driverToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('driverToken');
+  });
 
   useEffect(() => {
     const onQuotaExceeded = () => setMapsQuotaExceeded(true);
@@ -163,6 +168,15 @@ export default function App() {
     </div>
   ) : null;
 
+  if (driverToken) {
+    return (
+      <>
+        {quotaBanner}
+        <DriverPortal token={driverToken} />
+      </>
+    );
+  }
+
   if (bootstrapping) {
     return (
       <SplashLoader
@@ -209,65 +223,22 @@ export default function App() {
     );
   }
 
-  // Non-system-admin authenticated landing view (until remaining role dashboards are added)
+  if (currentUser.role === 'admin_staff') {
+    return (
+      <>
+        {quotaBanner}
+        <AdminStaffWorkspace currentUser={currentUser} onLogout={handleLogout} />
+      </>
+    );
+  }
+
+  // Non-system-admin views (Parent, Teacher, Student, Evaluator/General)
   if (currentUser.role !== 'system_admin') {
     return (
-      <div className="min-h-screen relative overflow-hidden flex flex-col justify-between p-6 sm:p-10 bg-light-surface">
-        <LivingBackground variant="platform" />
-        <header className="relative z-10 max-w-4xl w-full mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <BrandLogo size={40} />
-            <div>
-              <span className="font-headline text-title-md text-light-on-surface block leading-tight">
-                اليوم القرآني
-              </span>
-              <span className="font-body text-body-sm text-light-primary block leading-tight">
-                {ROLE_TO_LABEL[currentUser.role] || currentUser.roleTitle}
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-light-error font-label text-label-md"
-          >
-            <span className="material-symbols-outlined text-[18px]">logout</span>
-            <span>تسجيل الخروج</span>
-          </button>
-        </header>
-
-        <main className="relative z-10 max-w-lg w-full mx-auto bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-8 flex flex-col gap-4 text-center shadow-sm">
-          <div className="w-12 h-12 mx-auto rounded-full bg-success-container text-on-success-container flex items-center justify-center">
-            <span className="material-symbols-outlined text-[26px]">verified_user</span>
-          </div>
-          <h1 className="font-headline text-headline-md text-light-on-surface">
-            مرحبًا، {currentUser.name}
-          </h1>
-          <p className="text-body-md text-light-on-surface-variant">{currentUser.redirectMessage}</p>
-          <div className="bg-light-surface-container-low border border-light-outline-variant rounded p-4 text-right flex flex-col gap-1.5 text-body-sm">
-            <div>
-              <span className="text-light-on-surface-variant">الصفة: </span>
-              <strong className="text-light-primary">
-                {ROLE_TO_LABEL[currentUser.role] || currentUser.roleTitle}
-              </strong>
-            </div>
-            <div>
-              <span className="text-light-on-surface-variant">رقم الهوية: </span>
-              <span className="font-mono tabular-nums">{currentUser.nationalId}</span>
-            </div>
-            {currentUser.assignedComplex && (
-              <div>
-                <span className="text-light-on-surface-variant">المجمع: </span>
-                <strong>{currentUser.assignedComplex}</strong>
-              </div>
-            )}
-          </div>
-        </main>
-
-        <footer className="relative z-10 max-w-4xl w-full mx-auto text-center text-body-sm text-light-on-surface-variant">
-          منصة اليوم القرآني المستقلة
-        </footer>
-      </div>
+      <>
+        {quotaBanner}
+        <CompanionTripView currentUser={currentUser} onLogout={handleLogout} />
+      </>
     );
   }
 

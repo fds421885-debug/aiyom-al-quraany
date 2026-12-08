@@ -1,0 +1,548 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { supabase } from '../lib/supabase';
+import {
+  createLiveOperationalTask,
+  fetchComplexWorkspaceSnapshot,
+  resolveManagerComplex,
+  updateSupervisorTask,
+} from '../services/platformService';
+import {
+  AdminIncidentRecord,
+  AdminStaffTab,
+  ComplexRecord,
+  HalqaRecord,
+  MosqueRecord,
+  QuranCommitteeRecord,
+  QuranDayScheduleRecord,
+  SupervisorTaskRecord,
+  TransportBusRecord,
+  UserProfile,
+} from '../types';
+import { ToastMessage } from './AdminLayout';
+import { AdminStaffAllocation } from './AdminStaffAllocation';
+import { AdminStaffAttendance } from './AdminStaffAttendance';
+import { AdminStaffHistory } from './AdminStaffHistory';
+import { AdminStaffIncidents } from './AdminStaffIncidents';
+import { AdminStaffLayout } from './AdminStaffLayout';
+import { AdminStaffStudents } from './AdminStaffStudents';
+import { AdminStaffTasks } from './AdminStaffTasks';
+import { AdminStaffTransport } from './AdminStaffTransport';
+import { ComplexDashboard } from './ComplexDashboard';
+import { computeQuranDayPhase } from './ComplexQuranDay';
+import { SectionSkeleton } from './LoadingViews';
+
+interface AdminStaffWorkspaceProps {
+  currentUser: UserProfile;
+  onLogout: () => void;
+}
+
+const TWO_MIN_MS = 2 * 60 * 1000;
+
+export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
+  currentUser,
+  onLogout,
+}) => {
+  const [activeTab, setActiveTab] = useState<AdminStaffTab>('home');
+  const [tabSwitching, setTabSwitching] = useState(false);
+
+  const [complex, setComplex] = useState<ComplexRecord | null>(null);
+  const [mosques, setMosques] = useState<MosqueRecord[]>([]);
+  const [halaqat, setHalaqat] = useState<HalqaRecord[]>([]);
+  const [committees, setCommittees] = useState<QuranCommitteeRecord[]>([]);
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [schedule, setSchedule] = useState<QuranDayScheduleRecord | null>(null);
+  const [buses, setBuses] = useState<TransportBusRecord[]>([]);
+  const [tasks, setTasks] = useState<SupervisorTaskRecord[]>([]);
+  const [incidents, setIncidents] = useState<AdminIncidentRecord[]>([]);
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [loading, setLoading] = useState(true);
+  const [schemaMissing, setSchemaMissing] = useState(false);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const [addStudentModalOpen, setAddStudentModalOpen] = useState(false);
+  const [transportPreselectedIds, setTransportPreselectedIds] = useState<string[]>([]);
+  const [completingLockedTask, setCompletingLockedTask] = useState(false);
+
+  const idleAutoDispatchedRef = useRef<Set<string>>(new Set());
+
+  const loadWorkspace = useCallback(async () => {
+    const resolved = await resolveManagerComplex(currentUser);
+    if (resolved.schemaMissing) setSchemaMissing(true);
+    if (resolved.error) {
+      setLoading(false);
+      setToast({ type: 'error', text: resolved.error });
+      return;
+    }
+
+    const targetComplex = resolved.data;
+    if (!targetComplex) {
+      setComplex(null);
+      setLoading(false);
+      return;
+    }
+
+    const snap = await fetchComplexWorkspaceSnapshot(targetComplex.id);
+    setLoading(false);
+
+    if (snap.schemaMissing) setSchemaMissing(true);
+    if (snap.error) {
+      setToast({ type: 'error', text: snap.error });
+      return;
+    }
+
+    if (snap.data) {
+      setComplex(snap.data.complex || targetComplex);
+      setMosques(snap.data.mosques);
+      setHalaqat(snap.data.halaqat);
+      setCommittees(snap.data.committees);
+      setUsers(snap.data.users);
+      setSchedule(snap.data.schedule);
+      setBuses(snap.data.buses);
+      setTasks(snap.data.tasks);
+      setIncidents(snap.data.incidents);
+      setNowMs(Date.now());
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    loadWorkspace();
+  }, [loadWorkspace]);
+
+  // 15s live tick for timers & idle committee detection
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 15000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Supabase Realtime subscriptions for instant task claim lock, bus GPS/arrivals & attendance finalization
+  useEffect(() => {
+    if (!supabase || !complex?.id) return;
+    const channel = supabase
+      .channel(`admin-staff-live-${complex.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'supervisor_tasks',
+          filter: `complex_id=eq.${complex.id}`,
+        },
+        () => {
+          loadWorkspace();
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'transport_buses',
+          filter: `complex_id=eq.${complex.id}`,
+        },
+        () => {
+          loadWorkspace();
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'mosques',
+          filter: `complex_id=eq.${complex.id}`,
+        },
+        () => {
+          loadWorkspace();
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'platform_users',
+          filter: `complex_id=eq.${complex.id}`,
+        },
+        () => {
+          loadWorkspace();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase?.removeChannel(channel);
+    };
+  }, [complex?.id, loadWorkspace]);
+
+  const phaseInfo = computeQuranDayPhase(schedule, nowMs);
+
+  // Detect > 2 min idle committees during live Quran Day and auto-create idle_sheikh tasks once
+  useEffect(() => {
+    if (!complex?.id || phaseInfo.phase !== 'live') return;
+    for (const comm of committees) {
+      if (comm.status === 'متوقفة') continue;
+      const lastAct = comm.lastActivityAt
+        ? new Date(comm.lastActivityAt).getTime()
+        : new Date(comm.createdAt).getTime();
+      if (nowMs - lastAct < TWO_MIN_MS) continue;
+
+      const alreadyOpen = tasks.some(
+        (t) =>
+          t.status !== 'done' &&
+          t.taskType === 'idle_sheikh' &&
+          t.targetHalqaName === comm.name
+      );
+      if (alreadyOpen || idleAutoDispatchedRef.current.has(comm.id)) continue;
+
+      idleAutoDispatchedRef.current.add(comm.id);
+      createLiveOperationalTask({
+        complexId: complex.id,
+        title: `متابعة توقف ${comm.name} لأكثر من دقيقتين`,
+        description: `لم يُسجل نشاط تسميع في «${comm.name}» (${comm.sheikhNames || 'المشايخ'}) لأكثر من دقيقتين؛ يرجى تفقد سير اللجنة أو إحضار الطالب التالي.`,
+        taskType: 'idle_sheikh',
+        targetHalqaName: comm.name,
+        createdById: currentUser.id,
+      });
+    }
+  }, [complex?.id, phaseInfo.phase, committees, tasks, nowMs, currentUser.id]);
+
+  // Strict Mosque Scoping for currentUser.mosqueId
+  const adminMosque = useMemo(
+    () =>
+      mosques.find((m) => m.id === currentUser.mosqueId) || null,
+    [mosques, currentUser.mosqueId]
+  );
+
+  const mosqueUsers = useMemo(
+    () =>
+      adminMosque ? users.filter((u) => u.mosqueId === adminMosque.id) : [],
+    [users, adminMosque]
+  );
+
+  const mosqueStudents = useMemo(
+    () => mosqueUsers.filter((u) => u.role === 'student'),
+    [mosqueUsers]
+  );
+
+  const mosqueHalaqat = useMemo(
+    () =>
+      adminMosque ? halaqat.filter((h) => h.mosqueId === adminMosque.id) : [],
+    [halaqat, adminMosque]
+  );
+
+  const mosqueCommittees = useMemo(
+    () =>
+      adminMosque ? committees.filter((c) => c.mosqueId === adminMosque.id) : [],
+    [committees, adminMosque]
+  );
+
+  const mosqueBus = useMemo(
+    () =>
+      adminMosque ? buses.find((b) => b.mosqueId === adminMosque.id) || null : null,
+    [buses, adminMosque]
+  );
+
+  const complexTeachers = useMemo(
+    () => users.filter((u) => u.role === 'teacher'),
+    [users]
+  );
+
+  const myDoingTask = useMemo(
+    () =>
+      tasks.find((t) => t.assignedToId === currentUser.id && t.status === 'doing') ||
+      null,
+    [tasks, currentUser.id]
+  );
+
+  const pendingTasksCount = useMemo(
+    () => tasks.filter((t) => t.status === 'pending').length,
+    [tasks]
+  );
+
+  const handleNavigateTab = (tab: AdminStaffTab) => {
+    if (tab === activeTab) return;
+    setTabSwitching(true);
+    setActiveTab(tab);
+    window.setTimeout(() => setTabSwitching(false), 160);
+  };
+
+  const handleCompleteLockedTask = async () => {
+    if (!myDoingTask) return;
+    setCompletingLockedTask(true);
+    const res = await updateSupervisorTask(myDoingTask.id, { status: 'done' });
+    setCompletingLockedTask(false);
+    if (res.error) {
+      setToast({ type: 'error', text: res.error });
+      return;
+    }
+    setToast({ type: 'success', text: 'تم إنهاء المهمة بنجاح وفتح مساحة العمل.' });
+    await loadWorkspace();
+  };
+
+  const complexName = complex?.name || currentUser.assignedComplex || 'مجمعك القرآني';
+  const mosqueName = adminMosque?.name || 'مسجدك المعيّن';
+
+  let pageTitle = `${mosqueName} — لوحة الإداري الميداني`;
+  let pageSubtitle: string | undefined = `إحصائيات وبيانات ${mosqueName} فقط داخل ${complexName}`;
+  let headerAction: React.ReactNode = (
+    <span className={`px-3 py-1 rounded-full font-label text-label-md shrink-0 ${phaseInfo.badgeClass}`}>
+      {phaseInfo.badgeText}
+    </span>
+  );
+
+  if (activeTab === 'students') {
+    pageTitle = `الطلاب — ${mosqueName}`;
+    pageSubtitle = 'الطلاب المعتمدون لليوم القرآني وجميع طلاب المسجد وتحديد وسائل النقل';
+    headerAction = (
+      <button
+        type="button"
+        onClick={() => setAddStudentModalOpen(true)}
+        className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container shrink-0"
+      >
+        <span className="material-symbols-outlined text-[18px]">person_add</span>
+        <span>إضافة طالب</span>
+      </button>
+    );
+  } else if (activeTab === 'transport') {
+    pageTitle = `النقل والمواصلات — ${mosqueName}`;
+    pageSubtitle = 'إدارة رحلة الذهاب والعودة، الباص، المعلمين المرافقين، ورابط السائق العالمي';
+    headerAction = undefined;
+  } else if (activeTab === 'attendance') {
+    pageTitle = `التحضير الميداني — ${mosqueName}`;
+    pageSubtitle = 'تحضير طلاب ومعلمي ومنسقي المسجد واعتماد جاهزية المسجد للتوزيع';
+    headerAction = undefined;
+  } else if (activeTab === 'allocation') {
+    pageTitle = 'التوزيع العادل بالأجزاء على حلقات الصحابة';
+    pageSubtitle = 'إسناد الطلاب بعدل الأجزاء وتسليم طلاب مسجدك ومعالجة المتأخرين';
+    headerAction = undefined;
+  } else if (activeTab === 'live_tasks') {
+    pageTitle = 'المهام اللحظية الميدانية';
+    pageSubtitle = 'استلام مهام اللجان والشيخ المتوقف وطلبات المعلمين بنظام الأسبقية الذري';
+    headerAction = undefined;
+  } else if (activeTab === 'history') {
+    pageTitle = 'سجل مهامي المنجزة';
+    pageSubtitle = 'توثيق زمني لكل المهام التي استلمتها وأتممتها في اليوم القرآني';
+    headerAction = undefined;
+  } else if (activeTab === 'incidents') {
+    pageTitle = `البلاغات الميدانية — ${mosqueName}`;
+    pageSubtitle = 'رفع البلاغات الطارئة للمشرف الإداري ومتابعة حالة معالجتها';
+    headerAction = undefined;
+  }
+
+  return (
+    <>
+      <AdminStaffLayout
+        currentUser={currentUser}
+        mosqueName={adminMosque?.name}
+        complexName={complex?.name}
+        activeTab={activeTab}
+        pendingTasksCount={pendingTasksCount}
+        myDoingTask={myDoingTask}
+        title={pageTitle}
+        subtitle={pageSubtitle}
+        headerAction={headerAction}
+        toast={toast}
+        schemaMissing={schemaMissing}
+        onDismissToast={() => setToast(null)}
+        onShowToast={setToast}
+        onNavigateTab={handleNavigateTab}
+        onLogout={onLogout}
+      >
+        {loading || tabSwitching ? (
+          <SectionSkeleton cardsCount={3} rowsCount={4} />
+        ) : !complex || !adminMosque ? (
+          <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-10 text-center flex flex-col items-center gap-3">
+            <span className="material-symbols-outlined text-[38px] text-light-primary">
+              mosque
+            </span>
+            <h2 className="font-headline text-headline-sm text-light-on-surface">
+              حسابك غير مرتبط بمسجد داخل المجمع بعد
+            </h2>
+            <p className="text-body-md text-light-on-surface-variant max-w-md">
+              صلاحية الإداري الميداني مقيّدة ببيانات مسجده فقط. يرجى من مدير المجمع ربط حسابك ({currentUser.nationalId}) بالمسجد التابع له.
+            </p>
+          </section>
+        ) : (
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18, ease: 'easeOut' }}
+            >
+              {activeTab === 'home' && (
+                <ComplexDashboard
+                  complexId={complex.id}
+                  mosques={[adminMosque]}
+                  committees={mosqueCommittees.length > 0 ? mosqueCommittees : committees}
+                  users={mosqueUsers}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
+
+              {activeTab === 'students' && (
+                <AdminStaffStudents
+                  complexId={complex.id}
+                  complexName={complex.name}
+                  mosque={adminMosque}
+                  mosqueHalaqat={mosqueHalaqat}
+                  mosqueStudents={mosqueStudents}
+                  addModalOpen={addStudentModalOpen}
+                  onCloseAddModal={() => setAddStudentModalOpen(false)}
+                  onOpenAddModal={() => setAddStudentModalOpen(true)}
+                  onJumpToTransportWithStudents={(ids) => {
+                    setTransportPreselectedIds(ids);
+                    setActiveTab('transport');
+                  }}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
+
+              {activeTab === 'transport' && (
+                <AdminStaffTransport
+                  complexId={complex.id}
+                  currentUser={currentUser}
+                  mosque={adminMosque}
+                  allMosques={mosques}
+                  mosqueStudents={mosqueStudents}
+                  complexTeachers={complexTeachers}
+                  mosqueBus={mosqueBus}
+                  schedule={schedule}
+                  phaseInfo={phaseInfo}
+                  preselectedStudentIds={transportPreselectedIds}
+                  onClearPreselected={() => setTransportPreselectedIds([])}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
+
+              {activeTab === 'attendance' && (
+                <AdminStaffAttendance
+                  mosque={adminMosque}
+                  allMosques={mosques}
+                  mosqueUsers={mosqueUsers}
+                  mosqueBus={mosqueBus}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
+
+              {activeTab === 'allocation' && (
+                <AdminStaffAllocation
+                  complexId={complex.id}
+                  currentUser={currentUser}
+                  mosque={adminMosque}
+                  allMosques={mosques}
+                  allUsers={users}
+                  incidents={incidents}
+                  nowMs={nowMs}
+                  onGoToAttendance={() => setActiveTab('attendance')}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
+
+              {activeTab === 'live_tasks' && (
+                <AdminStaffTasks
+                  currentUser={currentUser}
+                  tasks={tasks}
+                  users={users}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
+
+              {activeTab === 'history' && (
+                <AdminStaffHistory
+                  currentUserId={currentUser.id}
+                  tasks={tasks}
+                />
+              )}
+
+              {activeTab === 'incidents' && (
+                <AdminStaffIncidents
+                  complexId={complex.id}
+                  currentUser={currentUser}
+                  mosque={adminMosque}
+                  incidents={incidents}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        )}
+      </AdminStaffLayout>
+
+      {/* Full-Screen Task Lock Overlay while holding an active 'doing' task */}
+      {myDoingTask && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          dir="rtl"
+          className="fixed inset-0 z-50 bg-light-surface/95 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div className="bg-light-surface-container-lowest border-2 border-light-primary/35 rounded-md max-w-lg w-full p-6 sm:p-8 shadow-2xl flex flex-col gap-5 text-center">
+            <div className="w-16 h-16 mx-auto rounded-full bg-warning-container text-on-warning-container flex items-center justify-center">
+              <span className="material-symbols-outlined text-[32px]">lock</span>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md text-warning">
+                مهمة ميدانية قيد التنفيذ الآن — الشاشة مقفلة حتى الإتمام
+              </span>
+              <h2 className="font-headline text-headline-md text-light-on-surface">
+                {myDoingTask.title}
+              </h2>
+              {myDoingTask.description && (
+                <p className="text-body-md text-light-on-surface-variant">
+                  {myDoingTask.description}
+                </p>
+              )}
+            </div>
+
+            <div className="bg-light-surface-container-low border border-light-outline-variant rounded p-4 text-right flex flex-col gap-1.5 text-body-sm">
+              {myDoingTask.targetHalqaName && (
+                <div>
+                  <span className="text-light-on-surface-variant">الوجهة: </span>
+                  <strong className="text-light-primary">
+                    حلقة {myDoingTask.targetHalqaName}
+                  </strong>
+                </div>
+              )}
+              {myDoingTask.claimedAt && (
+                <div>
+                  <span className="text-light-on-surface-variant">وقت الاستلام: </span>
+                  <span className="font-mono tabular-nums">
+                    {new Date(myDoingTask.claimedAt).toLocaleTimeString('ar-SA', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit',
+                    })}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={completingLockedTask}
+              onClick={handleCompleteLockedTask}
+              className="w-full py-3.5 min-h-[52px] rounded-sm bg-success text-white font-headline text-title-md hover:opacity-95 disabled:opacity-60 flex items-center justify-center gap-2"
+            >
+              <span className="material-symbols-outlined text-[22px]">task_alt</span>
+              <span>
+                {completingLockedTask ? 'جارٍ الإغلاق...' : 'تم — إنهاء المهمة وإلغاء القفل'}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};

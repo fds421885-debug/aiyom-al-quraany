@@ -1,0 +1,988 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { DRIVER_LANGUAGES } from '../data/driverLanguages';
+import {
+  assignStudentsTransport,
+  recordEarlyStudentReturn,
+  updateBusWorkflow,
+  upsertMosqueBus,
+} from '../services/platformService';
+import {
+  MosqueRecord,
+  QuranDayScheduleRecord,
+  TransportBusRecord,
+  TripDirection,
+  UserProfile,
+} from '../types';
+import { ToastMessage } from './AdminLayout';
+import { AppSelect } from './AppSelect';
+import { QuranDayPhaseInfo } from './ComplexQuranDay';
+import { LiveTripNavigationCard } from './GoogleMapsWidgets';
+import { ModalShell } from './ModalShell';
+
+interface AdminStaffTransportProps {
+  complexId: string;
+  currentUser: UserProfile;
+  mosque: MosqueRecord;
+  allMosques: MosqueRecord[];
+  mosqueStudents: UserProfile[];
+  complexTeachers: UserProfile[];
+  mosqueBus: TransportBusRecord | null;
+  schedule: QuranDayScheduleRecord | null;
+  phaseInfo: QuranDayPhaseInfo;
+  preselectedStudentIds: string[];
+  onClearPreselected: () => void;
+  onRefresh: () => Promise<void>;
+  onShowToast: (toast: ToastMessage) => void;
+}
+
+export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
+  complexId,
+  currentUser,
+  mosque,
+  allMosques,
+  mosqueStudents,
+  complexTeachers,
+  mosqueBus,
+  schedule,
+  phaseInfo,
+  preselectedStudentIds,
+  onClearPreselected,
+  onRefresh,
+  onShowToast,
+}) => {
+  const [tripDir, setTripDir] = useState<TripDirection>(
+    phaseInfo.phase === 'ended' ? 'return' : 'go'
+  );
+  const [selectedIds, setSelectedIds] = useState<string[]>(preselectedStudentIds);
+  const [busy, setBusy] = useState(false);
+
+  // Assign Teacher Modal
+  const [teacherModalOpen, setTeacherModalOpen] = useState(false);
+  const [pickedTeacherId, setPickedTeacherId] = useState('');
+
+  // Assign / Edit Bus Modal
+  const [busModalOpen, setBusModalOpen] = useState(false);
+  const [driverName, setDriverName] = useState(mosqueBus?.driverName || '');
+  const [driverNid, setDriverNid] = useState(mosqueBus?.driverNationalId || '');
+  const [driverPhone, setDriverPhone] = useState(mosqueBus?.driverPhone || '');
+
+  // Unaccompanied driver link preview language
+  const [driverPreviewLang, setDriverPreviewLang] = useState('ar');
+
+  // Early departure log
+  const [earlySearch, setEarlySearch] = useState('');
+  const [earlyStudentId, setEarlyStudentId] = useState('');
+  const [earlyMode, setEarlyMode] = useState<'parent' | 'teacher' | 'bus'>('parent');
+  const [earlyCompanionText, setEarlyCompanionText] = useState('');
+  const [replacementStudentId, setReplacementStudentId] = useState('');
+
+  useEffect(() => {
+    if (preselectedStudentIds.length > 0) {
+      setSelectedIds(preselectedStudentIds);
+      onClearPreselected();
+    }
+  }, [preselectedStudentIds, onClearPreselected]);
+
+  useEffect(() => {
+    if (phaseInfo.phase === 'ended') {
+      setTripDir('return');
+    }
+  }, [phaseInfo.phase]);
+
+  useEffect(() => {
+    if (mosqueBus) {
+      setDriverName(mosqueBus.driverName || '');
+      setDriverNid(mosqueBus.driverNationalId || '');
+      setDriverPhone(mosqueBus.driverPhone || '');
+    }
+  }, [mosqueBus]);
+
+  const approvedStudents = useMemo(
+    () => mosqueStudents.filter((s) => s.tripApproved !== false),
+    [mosqueStudents]
+  );
+
+  const hostMosque = useMemo(() => {
+    if (schedule?.hostMosqueId) {
+      const m = allMosques.find((x) => x.id === schedule.hostMosqueId);
+      if (m) return m;
+    }
+    return (
+      allMosques.find((m) => m.mosqueType === 'مسجد رئيسي') ||
+      allMosques[0] ||
+      mosque
+    );
+  }, [schedule, allMosques, mosque]);
+
+  const mapOrigin = tripDir === 'go' ? mosque : hostMosque;
+  const mapDest = tripDir === 'go' ? hostMosque : mosque;
+
+  const teacherOptions = useMemo(
+    () =>
+      complexTeachers
+        .slice()
+        .sort((a, b) => {
+          const aOwn = a.mosqueId === mosque.id ? 0 : 1;
+          const bOwn = b.mosqueId === mosque.id ? 0 : 1;
+          return aOwn - bOwn;
+        })
+        .map((t) => ({
+          value: t.id,
+          label: t.name,
+          subLabel: `${t.mosqueId === mosque.id ? 'معلم في مسجدك' : 'معلم بالمجمع'} • ${t.phone || t.nationalId}`,
+        })),
+    [complexTeachers, mosque.id]
+  );
+
+  const langOptions = useMemo(
+    () =>
+      DRIVER_LANGUAGES.map((l) => ({
+        value: l.code,
+        label: `${l.nativeName} — ${l.name}`,
+      })),
+    []
+  );
+
+  const earlyStudentOptions = useMemo(() => {
+    const q = earlySearch.trim().toLowerCase();
+    return approvedStudents
+      .filter(
+        (s) =>
+          !s.returnedAt &&
+          (!q || s.name.toLowerCase().includes(q) || s.nationalId.includes(q))
+      )
+      .map((s) => ({
+        value: s.id,
+        label: s.name,
+        subLabel: `${s.nationalId} • ${s.temporaryHalqaName ? `حلقة ${s.temporaryHalqaName}` : s.halqaName || ''}`,
+      }));
+  }, [approvedStudents, earlySearch]);
+
+  const waitingReplacementOptions = useMemo(
+    () =>
+      mosqueStudents
+        .filter((s) => s.id !== earlyStudentId && !s.returnedAt && s.attendanceStatus === 'حاضر' && !s.hasTested)
+        .map((s) => ({
+          value: s.id,
+          label: s.name,
+          subLabel: s.track || 'طالب بالمسجد',
+        })),
+    [mosqueStudents, earlyStudentId]
+  );
+
+  const deliveryStats = useMemo(() => {
+    const arrivedNotAttended = approvedStudents.filter(
+      (s) => s.tripStatus === 'وصل للمقر' && s.attendanceStatus !== 'حاضر'
+    ).length;
+    const arrivedAndAttended = approvedStudents.filter(
+      (s) => s.attendanceStatus === 'حاضر' && !s.returnedAt
+    ).length;
+    const onTheWay = approvedStudents.filter((s) => s.tripStatus === 'في الطريق').length;
+    const waitingDeparture = approvedStudents.filter(
+      (s) => !s.tripStatus || s.tripStatus === 'بانتظار الانطلاق'
+    ).length;
+    const returning = approvedStudents.filter((s) => s.tripStatus === 'عائد').length;
+    const returnedWithParent = approvedStudents.filter(
+      (s) => Boolean(s.returnedAt) && (s.returnedWith?.includes('ولي') || s.transportAssignment === 'parent')
+    ).length;
+
+    return {
+      arrivedNotAttended,
+      arrivedAndAttended,
+      onTheWay,
+      waitingDeparture,
+      returning,
+      returnedWithParent,
+    };
+  }, [approvedStudents]);
+
+  const returnedStudentsLog = useMemo(
+    () =>
+      approvedStudents
+        .filter((s) => Boolean(s.returnedAt))
+        .sort(
+          (a, b) =>
+            new Date(b.returnedAt!).getTime() - new Date(a.returnedAt!).getTime()
+        ),
+    [approvedStudents]
+  );
+
+  const toggleSelectStudent = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleSwitchTripDirection = async (dir: TripDirection) => {
+    setTripDir(dir);
+    if (mosqueBus) {
+      await updateBusWorkflow(mosqueBus.id, { tripDirection: dir });
+      await onRefresh();
+    }
+  };
+
+  const handleAssignWithParent = async () => {
+    if (selectedIds.length === 0) {
+      onShowToast({ type: 'error', text: 'يرجى تحديد طالب واحد على الأقل أولاً.' });
+      return;
+    }
+    setBusy(true);
+    const res = await assignStudentsTransport({
+      studentIds: selectedIds,
+      mode: 'parent',
+      companionName: 'ولي الأمر',
+      tripDirection: tripDir,
+    });
+    setBusy(false);
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+    onShowToast({ type: 'success', text: 'تم تعيين النقل مع ولي الأمر بنجاح.' });
+    setSelectedIds([]);
+    await onRefresh();
+  };
+
+  const handleAssignWithTeacher = async () => {
+    if (selectedIds.length === 0 || !pickedTeacherId) {
+      onShowToast({ type: 'error', text: 'يرجى تحديد المعلم المرافق.' });
+      return;
+    }
+    const teacher = complexTeachers.find((t) => t.id === pickedTeacherId);
+    if (!teacher) return;
+
+    setBusy(true);
+    const res = await assignStudentsTransport({
+      studentIds: selectedIds,
+      mode: 'teacher',
+      companionUserId: teacher.id,
+      companionName: teacher.name,
+      companionPhone: teacher.phone || '',
+      tripDirection: tripDir,
+    });
+    setBusy(false);
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+    onShowToast({
+      type: 'success',
+      text: `تم إسناد الطلاب مع المعلم ${teacher.name} وتحديث شاشة ولي الأمر برقم جواله.`,
+    });
+    setTeacherModalOpen(false);
+    setSelectedIds([]);
+    await onRefresh();
+  };
+
+  const handleSaveBusAssignment = async () => {
+    setBusy(true);
+    const busRes = await upsertMosqueBus({
+      busId: mosqueBus?.id || null,
+      complexId,
+      mosqueId: mosque.id,
+      mosqueName: mosque.name,
+      driverName,
+      driverNationalId: driverNid,
+      driverPhone,
+      passengerIds: selectedIds,
+      tripDirection: tripDir,
+      isAccompanied: mosqueBus?.isAccompanied ?? true,
+    });
+
+    if (busRes.error || !busRes.data) {
+      setBusy(false);
+      onShowToast({ type: 'error', text: busRes.error || 'تعذر حفظ الباص.' });
+      return;
+    }
+
+    if (selectedIds.length > 0) {
+      await assignStudentsTransport({
+        studentIds: selectedIds,
+        mode: 'bus',
+        busId: busRes.data.id,
+        busName: busRes.data.name,
+        companionName: busRes.data.driverName,
+        companionPhone: busRes.data.driverPhone,
+        tripDirection: tripDir,
+      });
+    }
+
+    setBusy(false);
+    setBusModalOpen(false);
+    setSelectedIds([]);
+    onShowToast({ type: 'success', text: `تم حفظ ${busRes.data.name} وإلحاق الركاب.` });
+    await onRefresh();
+  };
+
+  const handleBusWorkflow = async (
+    patch: Parameters<typeof updateBusWorkflow>[1],
+    successText: string
+  ) => {
+    if (!mosqueBus) return;
+    setBusy(true);
+    const res = await updateBusWorkflow(mosqueBus.id, patch);
+    setBusy(false);
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+    onShowToast({ type: 'success', text: successText });
+    await onRefresh();
+  };
+
+  const driverShareUrl = useMemo(() => {
+    if (!mosqueBus?.driverToken) return '';
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://quranday.app';
+    return `${origin}/?driverToken=${encodeURIComponent(mosqueBus.driverToken)}`;
+  }, [mosqueBus?.driverToken]);
+
+  const handleCopyDriverLink = async () => {
+    if (!driverShareUrl) return;
+    try {
+      await navigator.clipboard?.writeText(driverShareUrl);
+      onShowToast({
+        type: 'success',
+        text: 'تم نسخ رابط السائق المباشر (يدعم 100 لغة).',
+      });
+    } catch {
+      onShowToast({ type: 'error', text: 'تعذر النسخ التلقائي للرابط.' });
+    }
+  };
+
+  const handleRecordEarlyReturn = async () => {
+    const stu = approvedStudents.find((s) => s.id === earlyStudentId);
+    if (!stu) {
+      onShowToast({ type: 'error', text: 'يرجى اختيار الطالب المنصرف مبكراً.' });
+      return;
+    }
+    const waitingRep = replacementStudentId
+      ? mosqueStudents.find((s) => s.id === replacementStudentId) || null
+      : null;
+    const withLabel =
+      earlyCompanionText.trim() ||
+      (earlyMode === 'parent'
+        ? 'ولي الأمر'
+        : earlyMode === 'teacher'
+        ? 'مع معلم'
+        : mosqueBus?.name || 'الباص');
+
+    setBusy(true);
+    const res = await recordEarlyStudentReturn({
+      complexId,
+      student: stu,
+      mode: earlyMode,
+      returnedWith: withLabel,
+      recordedByName: currentUser.name,
+      waitingReplacementStudent: waitingRep,
+    });
+    setBusy(false);
+
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+    onShowToast({
+      type: 'success',
+      text:
+        earlyMode === 'parent'
+          ? 'تم تسجيل الانصراف المبكر مع ولي الأمر وإخراج الطالب من إحصاء التسميع.'
+          : 'تم توثيق رحلة العودة المبكرة للطالب.',
+    });
+    setEarlyStudentId('');
+    setEarlyCompanionText('');
+    setReplacementStudentId('');
+    await onRefresh();
+  };
+
+  const busPassengers = useMemo(
+    () =>
+      mosqueBus
+        ? approvedStudents.filter(
+            (s) =>
+              mosqueBus.passengerIds.includes(s.id) ||
+              s.transportAssignment === 'bus'
+          )
+        : [],
+    [mosqueBus, approvedStudents]
+  );
+
+  return (
+    <div className="flex flex-col gap-6">
+      {/* Trip Direction Toggle + Delivery Status Cards */}
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-headline text-headline-sm text-light-on-surface">
+              وجهة ومسار النقل — {mosque.name}
+            </h2>
+            <span className="text-body-sm text-light-on-surface-variant">
+              {tripDir === 'go'
+                ? `رحلة الذهاب: من ${mosque.name} إلى ${hostMosque.name}`
+                : `رحلة العودة: من ${hostMosque.name} إلى ${mosque.name}`}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleSwitchTripDirection('go')}
+              className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md transition-colors ${
+                tripDir === 'go'
+                  ? 'bg-light-primary text-light-on-primary'
+                  : 'bg-light-surface-container-low text-light-on-surface-variant'
+              }`}
+            >
+              رحلة الذهاب
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchTripDirection('return')}
+              className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md transition-colors ${
+                tripDir === 'return'
+                  ? 'bg-light-primary text-light-on-primary'
+                  : 'bg-light-surface-container-low text-light-on-surface-variant'
+              }`}
+            >
+              رحلة العودة
+            </button>
+          </div>
+        </div>
+
+        {/* 6 Live Status Boxes */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="p-3 rounded bg-warning-container text-on-warning-container">
+            <span className="text-body-sm block">وصل ولم يُحضّر</span>
+            <strong className="font-headline text-title-md tabular-nums">
+              {deliveryStats.arrivedNotAttended}
+            </strong>
+          </div>
+          <div className="p-3 rounded bg-success-container text-on-success-container">
+            <span className="text-body-sm block">وصل وحُضّر</span>
+            <strong className="font-headline text-title-md tabular-nums">
+              {deliveryStats.arrivedAndAttended}
+            </strong>
+          </div>
+          <div className="p-3 rounded bg-info-container text-on-info-container">
+            <span className="text-body-sm block">في الطريق</span>
+            <strong className="font-headline text-title-md tabular-nums">
+              {deliveryStats.onTheWay}
+            </strong>
+          </div>
+          <div className="p-3 rounded bg-light-surface-container-low border border-light-outline-variant">
+            <span className="text-body-sm text-light-on-surface-variant block">
+              بانتظار الانطلاق
+            </span>
+            <strong className="font-headline text-title-md tabular-nums">
+              {deliveryStats.waitingDeparture}
+            </strong>
+          </div>
+          <div className="p-3 rounded bg-info-container/70 text-on-info-container">
+            <span className="text-body-sm block">عائد للمسجد</span>
+            <strong className="font-headline text-title-md tabular-nums">
+              {deliveryStats.returning}
+            </strong>
+          </div>
+          <div className="p-3 rounded bg-light-surface-container-low border border-light-outline-variant">
+            <span className="text-body-sm text-light-on-surface-variant block">
+              عاد مع ولي أمره
+            </span>
+            <strong className="font-headline text-title-md tabular-nums">
+              {deliveryStats.returnedWithParent}
+            </strong>
+          </div>
+        </div>
+      </section>
+
+      {/* Multi-Select Student Transport Assignment */}
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-headline text-headline-sm text-light-on-surface">
+              توزيع الطلاب على وسائل النقل ({approvedStudents.length})
+            </h3>
+            <span className="text-body-sm text-light-on-surface-variant">
+              حدد الطلاب من القائمة ثم اختر وسيلة النقل المناسبة
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busy || selectedIds.length === 0}
+              onClick={handleAssignWithParent}
+              className="px-3.5 py-2 min-h-[44px] rounded-sm border border-light-outline-variant bg-light-surface-container-low font-label text-label-md hover:bg-light-surface-container disabled:opacity-50"
+            >
+              مع ولي الأمر
+            </button>
+            <button
+              type="button"
+              disabled={busy || selectedIds.length === 0}
+              onClick={() => {
+                setPickedTeacherId(teacherOptions[0]?.value || '');
+                setTeacherModalOpen(true);
+              }}
+              className="px-3.5 py-2 min-h-[44px] rounded-sm border border-light-outline-variant bg-light-surface-container-low font-label text-label-md hover:bg-light-surface-container disabled:opacity-50"
+            >
+              مع معلم
+            </button>
+            <button
+              type="button"
+              disabled={busy || (selectedIds.length === 0 && !mosqueBus)}
+              onClick={() => setBusModalOpen(true)}
+              className="px-4 py-2 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-50"
+            >
+              {mosqueBus ? `إضافة إلى ${mosqueBus.name}` : 'تعيين باص المسجد'}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-72 overflow-y-auto p-1">
+          {approvedStudents.map((stu) => {
+            const isChecked = selectedIds.includes(stu.id);
+            return (
+              <label
+                key={stu.id}
+                className={`p-3 rounded border cursor-pointer flex items-start gap-2.5 transition-colors ${
+                  isChecked
+                    ? 'border-light-primary bg-light-primary/8'
+                    : 'border-light-outline-variant bg-light-surface-container-low/50 hover:bg-light-surface-container-low'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={isChecked}
+                  onChange={() => toggleSelectStudent(stu.id)}
+                  className="mt-1 w-4 h-4 accent-light-primary"
+                />
+                <div className="min-w-0 flex-1 text-body-sm">
+                  <strong className="block text-light-on-surface truncate">
+                    {stu.name}
+                  </strong>
+                  <span className="block text-light-on-surface-variant truncate">
+                    {stu.arrivalMethod || 'غير محدد'}
+                    {stu.companionPhone ? ` • ${stu.companionPhone}` : ''}
+                  </span>
+                  <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-light-surface-container text-[11px]">
+                    {stu.tripStatus || 'بانتظار الانطلاق'}
+                  </span>
+                </div>
+              </label>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Mosque Bus Live Workflow & Map */}
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-headline text-headline-sm text-light-on-surface">
+              {mosqueBus ? mosqueBus.name : `باص ${mosque.name}`}
+            </h3>
+            <span className="text-body-sm text-light-on-surface-variant">
+              {mosqueBus
+                ? `السائق: ${mosqueBus.driverName} • الجوال: ${mosqueBus.driverPhone || '—'} • الركاب: ${busPassengers.length} • الحالة: ${mosqueBus.status}`
+                : 'لم يتم إدخال بيانات باص المسجد بعد'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBusModalOpen(true)}
+            className="px-3.5 py-2 min-h-[42px] rounded-sm border border-light-outline-variant bg-light-surface-container-low font-label text-label-md"
+          >
+            {mosqueBus ? 'تعديل بيانات السائق' : 'إعداد باص المسجد'}
+          </button>
+        </div>
+
+        {mosqueBus && (
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Boarding Controls */}
+              <div className="p-4 rounded border border-light-outline-variant bg-light-surface-container-low/60 flex flex-col gap-3">
+                <span className="font-label text-label-md text-light-on-surface">
+                  مرحلة ركوب الطلاب (الإركاب)
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      handleBusWorkflow(
+                        { boardingStage: 'boarding' },
+                        'تم تفعيل حالة توّه يعبّي (بداية الإركاب).'
+                      )
+                    }
+                    className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md ${
+                      mosqueBus.boardingStage === 'boarding'
+                        ? 'bg-warning text-white'
+                        : 'border border-light-outline-variant bg-light-surface-container-lowest'
+                    }`}
+                  >
+                    بداية (توّه يعبّي)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      handleBusWorkflow(
+                        { boardingStage: 'ready' },
+                        'تم إنهاء الإركاب وتأكيد جاهزية الباص للانطلاق.'
+                      )
+                    }
+                    className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md ${
+                      mosqueBus.boardingStage === 'ready'
+                        ? 'bg-success text-white'
+                        : 'border border-light-outline-variant bg-light-surface-container-lowest'
+                    }`}
+                  >
+                    نهاية (تم الإركاب)
+                  </button>
+                </div>
+              </div>
+
+              {/* Accompanied vs Unaccompanied Switch */}
+              <div className="p-4 rounded border border-light-outline-variant bg-light-surface-container-low/60 flex flex-col gap-3">
+                <span className="font-label text-label-md text-light-on-surface">
+                  المرافقة والملاحة
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      handleBusWorkflow(
+                        { isAccompanied: true },
+                        'تم التبديل لوضع باص مرافق.'
+                      )
+                    }
+                    className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md ${
+                      mosqueBus.isAccompanied !== false
+                        ? 'bg-light-primary text-light-on-primary'
+                        : 'border border-light-outline-variant bg-light-surface-container-lowest'
+                    }`}
+                  >
+                    مرافق (إشراف إداري مباشر)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      handleBusWorkflow(
+                        { isAccompanied: false },
+                        'تم التبديل لوضع غير مرافق وتجهيز رابط السائق.'
+                      )
+                    }
+                    className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md ${
+                      mosqueBus.isAccompanied === false
+                        ? 'bg-light-primary text-light-on-primary'
+                        : 'border border-light-outline-variant bg-light-surface-container-lowest'
+                    }`}
+                  >
+                    غير مرافق (رابط السائق)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {mosqueBus.isAccompanied !== false ? (
+              <LiveTripNavigationCard
+                mapElementId={`admin-staff-bus-map-${mosqueBus.id}-${tripDir}`}
+                originLat={mosqueBus.currentLat ?? mapOrigin.latitude ?? null}
+                originLng={mosqueBus.currentLng ?? mapOrigin.longitude ?? null}
+                originTitle={mapOrigin.name}
+                destLat={mapDest.latitude ?? null}
+                destLng={mapDest.longitude ?? null}
+                destTitle={mapDest.name}
+                liveGpsCoords={
+                  mosqueBus.currentLat != null && mosqueBus.currentLng != null
+                    ? { lat: mosqueBus.currentLat, lng: mosqueBus.currentLng }
+                    : null
+                }
+                busy={busy}
+                tripStarted={mosqueBus.status === 'في الطريق'}
+                tripArrived={mosqueBus.status === 'وصل للمقر'}
+                actionLabels={{ start: 'انطلق', arrive: 'تم (تأكيد الوصول للمقر)' }}
+                onStartTrip={() =>
+                  handleBusWorkflow(
+                    { action: 'depart', tripDirection: tripDir },
+                    'تم تأكيد انطلاق الباص في الطريق.'
+                  )
+                }
+                onArriveTrip={() =>
+                  handleBusWorkflow(
+                    { action: 'arrive', tripDirection: tripDir },
+                    'تم تأكيد وصول الباص للمقر — يمكنك الآن تحضير طلاب الباص.'
+                  )
+                }
+              />
+            ) : (
+              <div className="p-4 rounded border border-light-primary/30 bg-info-container/40 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <strong className="font-label text-label-md text-light-primary block">
+                      رابط بوابة السائق الخارجية (يدعم 100 لغة + تتبع GPS)
+                    </strong>
+                    <span className="text-body-sm text-light-on-surface-variant">
+                      يفتح بدون تسجيل دخول وينتهي تلقائياً بعد 60 ثانية من ضغط السائق على «تم».
+                    </span>
+                  </div>
+                  <div className="w-full sm:w-56">
+                    <AppSelect
+                      value={driverPreviewLang}
+                      onChange={setDriverPreviewLang}
+                      options={langOptions}
+                      searchable
+                      placeholder="لغة البوابة..."
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={driverShareUrl}
+                    dir="ltr"
+                    className="flex-1 min-w-[220px] h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-mono text-body-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCopyDriverLink}
+                    className="px-4 py-2 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
+                  >
+                    نسخ رابط السائق
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      handleBusWorkflow(
+                        { regenerateToken: true },
+                        'تم تجديد رابط السائق وإلغاء الرابط السابق.'
+                      )
+                    }
+                    className="px-3.5 py-2 min-h-[44px] rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-md"
+                  >
+                    تجديد الرابط
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
+      {/* Early Departure & Live Return Log */}
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-4">
+        <div>
+          <h3 className="font-headline text-headline-sm text-light-on-surface">
+            تسجيل الانصراف والعودة المبكرة خلال اليوم القرآني
+          </h3>
+          <span className="text-body-sm text-light-on-surface-variant">
+            في حال انصراف الطالب مع ولي أمره مبكراً يُسحب تلقائياً من حلقة التسميع ويُرسل إشعار تعويض بطالب منتظر.
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div>
+            <label className="block font-label text-label-md mb-1">بحث واختيار الطالب</label>
+            <AppSelect
+              value={earlyStudentId}
+              onChange={setEarlyStudentId}
+              options={earlyStudentOptions}
+              placeholder="ابحث عن الطالب..."
+              searchable
+            />
+          </div>
+          <div>
+            <label className="block font-label text-label-md mb-1">جهة الانصراف</label>
+            <AppSelect
+              value={earlyMode}
+              onChange={(v) => setEarlyMode(v as 'parent' | 'teacher' | 'bus')}
+              options={[
+                { value: 'parent', label: 'مع ولي الأمر (انصراف نهائي)' },
+                { value: 'teacher', label: 'مع معلم' },
+                { value: 'bus', label: 'عبر الباص' },
+              ]}
+              searchable={false}
+            />
+          </div>
+          <div>
+            <label className="block font-label text-label-md mb-1">اسم المرافق / ملاحظة</label>
+            <input
+              type="text"
+              value={earlyCompanionText}
+              onChange={(e) => setEarlyCompanionText(e.target.value)}
+              placeholder="مثال: والده / المعلم..."
+              className="w-full h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-md"
+            />
+          </div>
+          <div>
+            <label className="block font-label text-label-md mb-1">طالب بديل منتظر (اختياري)</label>
+            <AppSelect
+              value={replacementStudentId}
+              onChange={setReplacementStudentId}
+              options={waitingReplacementOptions}
+              placeholder="اختيار طالب بديل..."
+              searchable
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <input
+            type="text"
+            value={earlySearch}
+            onChange={(e) => setEarlySearch(e.target.value)}
+            placeholder="تصفية سريعة لقائمة المنصرفين..."
+            className="h-10 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm w-full sm:w-64"
+          />
+          <button
+            type="button"
+            disabled={busy || !earlyStudentId}
+            onClick={handleRecordEarlyReturn}
+            className="px-4 py-2 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-50"
+          >
+            توثيق الانصراف والعودة
+          </button>
+        </div>
+
+        {returnedStudentsLog.length > 0 && (
+          <div className="overflow-x-auto border border-light-outline-variant rounded">
+            <table className="w-full text-right text-body-sm">
+              <thead className="bg-light-surface-container-low border-b border-light-outline-variant text-light-on-surface-variant">
+                <tr>
+                  <th className="px-3 py-2.5">الطالب</th>
+                  <th className="px-3 py-2.5">عاد مع</th>
+                  <th className="px-3 py-2.5">سجل بواسطة</th>
+                  <th className="px-3 py-2.5">وقت التوثيق</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant">
+                {returnedStudentsLog.map((stu) => (
+                  <tr key={stu.id}>
+                    <td className="px-3 py-2.5 font-medium">{stu.name}</td>
+                    <td className="px-3 py-2.5">{stu.returnedWith || 'ولي الأمر'}</td>
+                    <td className="px-3 py-2.5">{stu.returnRecordedBy || currentUser.name}</td>
+                    <td className="px-3 py-2.5 font-mono tabular-nums">
+                      {stu.returnedAt
+                        ? new Date(stu.returnedAt).toLocaleTimeString('ar-SA', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Pick Accompanying Teacher Modal */}
+      <ModalShell
+        open={teacherModalOpen}
+        onClose={() => setTeacherModalOpen(false)}
+        title="إسناد الطلاب لمرافقة معلم"
+        subtitle="سيظهر اسم المعلم ورقم جواله مباشرة في صفحة ولي الأمر"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setTeacherModalOpen(false)}
+              className="px-4 py-2 min-h-[42px] rounded-sm border border-light-outline-variant font-label text-label-md"
+            >
+              إلغاء
+            </button>
+            <button
+              type="button"
+              disabled={busy || !pickedTeacherId}
+              onClick={handleAssignWithTeacher}
+              className="px-4 py-2 min-h-[42px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
+            >
+              تأكيد الإسناد للمعلم
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <label className="font-label text-label-md">اختر المعلم المرافق</label>
+          <AppSelect
+            value={pickedTeacherId}
+            onChange={setPickedTeacherId}
+            options={teacherOptions}
+            searchable
+            placeholder="اختر المعلم..."
+          />
+        </div>
+      </ModalShell>
+
+      {/* Bus Driver Setup Modal */}
+      <ModalShell
+        open={busModalOpen}
+        onClose={() => setBusModalOpen(false)}
+        title={`بيانات سائق باص ${mosque.name}`}
+        subtitle="يتم تسمية الباص تلقائياً باسم المسجد"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setBusModalOpen(false)}
+              className="px-4 py-2 min-h-[42px] rounded-sm border border-light-outline-variant font-label text-label-md"
+            >
+              إلغاء
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleSaveBusAssignment}
+              className="px-4 py-2 min-h-[42px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
+            >
+              {busy ? 'جارٍ الحفظ...' : 'حفظ بيانات الباص'}
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3.5">
+          <div>
+            <label className="block font-label text-label-md mb-1">اسم السائق *</label>
+            <input
+              type="text"
+              value={driverName}
+              onChange={(e) => setDriverName(e.target.value)}
+              placeholder="الاسم الكامل للسائق"
+              className="w-full h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-md"
+            />
+          </div>
+          <div>
+            <label className="block font-label text-label-md mb-1">رقم الهوية / الإقامة (10 أرقام)</label>
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={10}
+              value={driverNid}
+              onChange={(e) => setDriverNid(e.target.value.replace(/\D/g, '').slice(0, 10))}
+              placeholder="10xxxxxxxx / 20xxxxxxxx"
+              className="w-full h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-mono text-body-md"
+              dir="ltr"
+            />
+          </div>
+          <div>
+            <label className="block font-label text-label-md mb-1">رقم تواصل السائق *</label>
+            <input
+              type="tel"
+              value={driverPhone}
+              onChange={(e) => setDriverPhone(e.target.value)}
+              placeholder="05xxxxxxxx"
+              className="w-full h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-mono text-body-md"
+              dir="ltr"
+            />
+          </div>
+        </div>
+      </ModalShell>
+    </div>
+  );
+};
