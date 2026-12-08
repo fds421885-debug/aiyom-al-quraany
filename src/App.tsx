@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { AdminAccounts } from './components/AdminAccounts';
 import { AdminComplexDetail } from './components/AdminComplexDetail';
 import { AdminComplexes } from './components/AdminComplexes';
@@ -7,6 +7,7 @@ import { AdminHome } from './components/AdminHome';
 import { AdminLayout, ToastMessage } from './components/AdminLayout';
 import { AdminStaffWorkspace } from './components/AdminStaffWorkspace';
 import { AdminSupWorkspace } from './components/AdminSupWorkspace';
+import { BrandLogo } from './components/BrandLogo';
 import { CompanionTripView } from './components/CompanionTripView';
 import { ComplexManagerWorkspace } from './components/ComplexManagerWorkspace';
 import { DriverPortal } from './components/DriverPortal';
@@ -57,18 +58,57 @@ export default function App() {
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
 
-  const handleAuthenticated = useCallback((user: UserProfile) => {
-    setCurrentUser(user);
-    setLoginError(null);
-    setActiveTab('home');
-    setSelectedComplex(null);
-    setComplexSection('overview');
-    try {
-      sessionStorage.setItem(SESSION_KEY, user.nationalId);
-    } catch {
-      // ignore storage errors
-    }
+  const prefersReducedMotion = useReducedMotion();
+  const [authTransition, setAuthTransition] = useState<{
+    mode: 'entering' | 'leaving';
+    userName?: string;
+    roleTitle?: string;
+  } | null>(null);
+  const transitionTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+      }
+    };
   }, []);
+
+  const handleAuthenticated = useCallback(
+    (user: UserProfile) => {
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+      }
+      setLoginError(null);
+      setActiveTab('home');
+      setSelectedComplex(null);
+      setComplexSection('overview');
+      try {
+        sessionStorage.setItem(SESSION_KEY, user.nationalId);
+      } catch {
+        // ignore storage errors
+      }
+
+      if (prefersReducedMotion) {
+        setCurrentUser(user);
+        return;
+      }
+
+      setAuthTransition({
+        mode: 'entering',
+        userName: user.name,
+        roleTitle: user.roleTitle,
+      });
+
+      transitionTimerRef.current = window.setTimeout(() => {
+        setCurrentUser(user);
+        transitionTimerRef.current = window.setTimeout(() => {
+          setAuthTransition(null);
+        }, 280);
+      }, 420);
+    },
+    [prefersReducedMotion]
+  );
 
   useEffect(() => {
     let active = true;
@@ -126,18 +166,50 @@ export default function App() {
   }, [currentUser]);
 
   const handleLogout = async () => {
+    if (authTransition?.mode === 'leaving') return;
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current);
+    }
     const uid = currentUser?.id;
+    const leavingName = currentUser?.name;
+
     try {
       sessionStorage.removeItem(SESSION_KEY);
     } catch {
       // ignore
     }
+
+    if (prefersReducedMotion) {
+      setCurrentUser(null);
+      setToast(null);
+      setSchemaMissing(false);
+      if (uid) {
+        await markUserOffline(uid);
+      }
+      return;
+    }
+
+    setAuthTransition({
+      mode: 'leaving',
+      userName: leavingName,
+    });
+
+    const offlinePromise = uid ? markUserOffline(uid).catch(() => undefined) : Promise.resolve();
+
+    await Promise.all([
+      offlinePromise,
+      new Promise<void>((resolve) => {
+        transitionTimerRef.current = window.setTimeout(resolve, 420);
+      }),
+    ]);
+
     setCurrentUser(null);
     setToast(null);
     setSchemaMissing(false);
-    if (uid) {
-      await markUserOffline(uid);
-    }
+
+    transitionTimerRef.current = window.setTimeout(() => {
+      setAuthTransition(null);
+    }, 240);
   };
 
   const quotaBanner = mapsQuotaExceeded ? (
@@ -180,93 +252,220 @@ export default function App() {
     );
   }
 
-  if (bootstrapping) {
+  const authTransitionOverlay = (
+    <AnimatePresence>
+      {authTransition && (
+        <motion.div
+          key={`auth-overlay-${authTransition.mode}`}
+          dir="rtl"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-light-surface/95 backdrop-blur-md p-6"
+        >
+          <motion.div
+            aria-hidden="true"
+            initial={{ scale: 0.75, opacity: 0 }}
+            animate={{ scale: 1.15, opacity: 0.55 }}
+            exit={{ scale: 1.35, opacity: 0 }}
+            transition={{ duration: 0.5, ease: 'easeOut' }}
+            className={`pointer-events-none absolute w-[420px] h-[420px] rounded-full blur-3xl ${
+              authTransition.mode === 'entering'
+                ? 'bg-info-container'
+                : 'bg-light-surface-variant'
+            }`}
+          />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.9, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 1.04, y: -10 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            className="relative flex flex-col items-center text-center gap-4 max-w-sm w-full"
+          >
+            <motion.div
+              initial={{ scale: 0.85, rotate: authTransition.mode === 'entering' ? -6 : 6 }}
+              animate={{ scale: 1, rotate: 0 }}
+              transition={{ type: 'spring', stiffness: 280, damping: 22 }}
+              className="p-3 rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-md"
+            >
+              <BrandLogo size={52} />
+            </motion.div>
+
+            <div className="flex flex-col gap-1">
+              <h2 className="font-headline text-headline-sm text-light-on-surface">
+                {authTransition.mode === 'entering'
+                  ? `أهلاً بك، ${authTransition.userName || 'مستخدم المنصة'}`
+                  : 'تم تسجيل الخروج بأمان'}
+              </h2>
+              <p className="text-body-sm text-light-on-surface-variant">
+                {authTransition.mode === 'entering'
+                  ? `جارٍ فتح واجهة ${authTransition.roleTitle || 'اليوم القرآني'}...`
+                  : 'جارٍ الانتقال إلى صفحة تسجيل الدخول...'}
+              </p>
+            </div>
+
+            <div className="w-48 h-1.5 rounded-full bg-light-surface-container-high overflow-hidden">
+              <motion.div
+                initial={{ x: '100%' }}
+                animate={{ x: '0%' }}
+                transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+                className={`h-full w-full rounded-full ${
+                  authTransition.mode === 'entering' ? 'bg-light-primary' : 'bg-brand-terracotta'
+                }`}
+              />
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+
+  const renderAnimatedView = (
+    viewKey: string,
+    content: React.ReactNode,
+    variant: 'splash' | 'login' | 'workspace'
+  ) => {
+    const initialAnim = prefersReducedMotion
+      ? { opacity: 1 }
+      : variant === 'login'
+      ? { opacity: 0, y: 18, scale: 0.985 }
+      : variant === 'workspace'
+      ? { opacity: 0, y: 12, scale: 0.992 }
+      : { opacity: 0 };
+
+    const exitAnim = prefersReducedMotion
+      ? { opacity: 1 }
+      : variant === 'login'
+      ? { opacity: 0, y: -14, scale: 0.985 }
+      : variant === 'workspace'
+      ? { opacity: 0, scale: 0.99 }
+      : { opacity: 0 };
+
     return (
+      <>
+        {authTransitionOverlay}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={viewKey}
+            initial={initialAnim}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={exitAnim}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            className="min-h-screen"
+          >
+            {content}
+          </motion.div>
+        </AnimatePresence>
+      </>
+    );
+  };
+
+  if (bootstrapping) {
+    return renderAnimatedView(
+      'bootstrapping',
       <SplashLoader
         statusMessage="جارٍ التحقق من الجلسة ومزامنة البيانات..."
         stepLabel="الخطوة 1 من 2"
         percent={55}
-      />
+      />,
+      'splash'
     );
   }
 
   if (!currentUser) {
-    return (
+    return renderAnimatedView(
+      'login-screen',
       <>
         {quotaBanner}
         <LoginScreen initialError={loginError} onAuthenticated={handleAuthenticated} />
-      </>
+      </>,
+      'login'
     );
   }
 
   if (currentUser.role === 'complex_manager') {
-    return (
+    return renderAnimatedView(
+      `ws-complex-${currentUser.id}`,
       <>
         {quotaBanner}
         <EscortNoticeBanner currentUser={currentUser} />
         <ComplexManagerWorkspace currentUser={currentUser} onLogout={handleLogout} />
-      </>
+      </>,
+      'workspace'
     );
   }
 
   if (currentUser.role === 'admin_supervisor') {
-    return (
+    return renderAnimatedView(
+      `ws-admin-sup-${currentUser.id}`,
       <>
         {quotaBanner}
         <EscortNoticeBanner currentUser={currentUser} />
         <AdminSupWorkspace currentUser={currentUser} onLogout={handleLogout} />
-      </>
+      </>,
+      'workspace'
     );
   }
 
   if (currentUser.role === 'edu_supervisor') {
-    return (
+    return renderAnimatedView(
+      `ws-edu-sup-${currentUser.id}`,
       <>
         {quotaBanner}
         <EscortNoticeBanner currentUser={currentUser} />
         <EduSupWorkspace currentUser={currentUser} onLogout={handleLogout} />
-      </>
+      </>,
+      'workspace'
     );
   }
 
   if (currentUser.role === 'admin_staff') {
-    return (
+    return renderAnimatedView(
+      `ws-admin-staff-${currentUser.id}`,
       <>
         {quotaBanner}
         <EscortNoticeBanner currentUser={currentUser} />
         <AdminStaffWorkspace currentUser={currentUser} onLogout={handleLogout} />
-      </>
+      </>,
+      'workspace'
     );
   }
 
   if (currentUser.role === 'edu_coordinator' || currentUser.role === 'coordinator') {
-    return (
+    return renderAnimatedView(
+      `ws-edu-coord-${currentUser.id}`,
       <>
         {quotaBanner}
         <EscortNoticeBanner currentUser={currentUser} />
         <EduCoordWorkspace currentUser={currentUser} onLogout={handleLogout} />
-      </>
+      </>,
+      'workspace'
     );
   }
 
   if (currentUser.role === 'teacher') {
-    return (
+    return renderAnimatedView(
+      `ws-teacher-${currentUser.id}`,
       <>
         {quotaBanner}
         <EscortNoticeBanner currentUser={currentUser} />
         <TeacherWorkspace currentUser={currentUser} onLogout={handleLogout} />
-      </>
+      </>,
+      'workspace'
     );
   }
 
   // Non-system-admin views (Parent, Student, Evaluator/General)
   if (currentUser.role !== 'system_admin') {
-    return (
+    return renderAnimatedView(
+      `ws-companion-${currentUser.id}`,
       <>
         {quotaBanner}
         <EscortNoticeBanner currentUser={currentUser} />
         <CompanionTripView currentUser={currentUser} onLogout={handleLogout} />
-      </>
+      </>,
+      'workspace'
     );
   }
 
@@ -346,7 +545,8 @@ export default function App() {
       ? `complex-${selectedComplex.id}-${complexSection === 'overview' ? 'overview' : 'sub'}`
       : activeTab;
 
-  return (
+  return renderAnimatedView(
+    `ws-system-admin-${currentUser.id}`,
     <>
       {quotaBanner}
       <AdminLayout
@@ -433,6 +633,7 @@ export default function App() {
         </AnimatePresence>
       )}
     </AdminLayout>
-    </>
+    </>,
+    'workspace'
   );
 }
