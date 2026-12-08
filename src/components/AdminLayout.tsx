@@ -4,7 +4,7 @@ import { BrandLogo, LivingBackground } from './BrandLogo';
 import { LATEST_SQL_SCHEMA } from '../data/sqlSchema';
 
 export interface ToastMessage {
-  type: 'success' | 'error';
+  type: 'success' | 'error' | 'warning';
   text: string;
 }
 

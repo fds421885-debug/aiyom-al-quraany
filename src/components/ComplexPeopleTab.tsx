@@ -54,6 +54,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
 }) => {
   const [name, setName] = useState('');
   const [nationalId, setNationalId] = useState('');
+  const [studentAge, setStudentAge] = useState('');
   const [phone, setPhone] = useState('');
   const [supCategory, setSupCategory] = useState<SupervisorCategory>('مشرف تعليمي');
   const [halqaName, setHalqaName] = useState('');
@@ -112,10 +113,19 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
     else if (kind === 'teachers') role = 'teacher';
     else if (kind === 'parents') role = 'parent';
 
+    if (kind === 'students') {
+      const parsedAge = Number(studentAge);
+      if (!Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 80) {
+        onShowToast({ type: 'error', text: 'عمر الطالب إلزامي (بين 4 و 80 سنة).' });
+        return;
+      }
+    }
+
     setBusy(true);
     const res = await createAccount({
       name: cleanName,
       nationalId: cleanNid,
+      age: kind === 'students' ? Number(studentAge) : null,
       phone,
       role,
       roleTitle: ROLE_TO_LABEL[role],
@@ -135,6 +145,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
 
     setName('');
     setNationalId('');
+    setStudentAge('');
     setPhone('');
     setHalqaName('');
     setTrack('');
@@ -449,6 +460,22 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
               className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
             />
           </label>
+
+          {kind === 'students' && (
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-label-md">العمر (إلزامي) *</span>
+              <input
+                type="number"
+                min={4}
+                max={80}
+                required
+                value={studentAge}
+                onChange={(e) => setStudentAge(e.target.value)}
+                placeholder="مثال: 13"
+                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+              />
+            </label>
+          )}
 
           {kind === 'supervisors' && (
             <div className="flex flex-col gap-1">

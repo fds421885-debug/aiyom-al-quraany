@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   createEvaluationCriterion,
   deleteEvaluationCriterion,
+  getSavedPassingPercentage,
+  updateComplexPassingPercentage,
   updateEvaluationCriterion,
 } from '../services/platformService';
 import { CriterionMode, EvaluationCriterionRecord } from '../types';
@@ -13,6 +15,7 @@ import { ModalShell } from './ModalShell';
 interface EduSupCriteriaProps {
   complexId: string;
   criteria: EvaluationCriterionRecord[];
+  passingPercentage?: number;
   createModalOpen: boolean;
   onCloseCreateModal: () => void;
   onRefresh: () => Promise<void>;
@@ -81,6 +84,7 @@ const CriterionPreviewWidget: React.FC<{
 export const EduSupCriteria: React.FC<EduSupCriteriaProps> = ({
   complexId,
   criteria,
+  passingPercentage,
   createModalOpen,
   onCloseCreateModal,
   onRefresh,
@@ -95,6 +99,36 @@ export const EduSupCriteria: React.FC<EduSupCriteriaProps> = ({
   const [modalPreviewVal, setModalPreviewVal] = useState(3);
   const [cardPreviewValues, setCardPreviewValues] = useState<Record<string, number>>({});
   const [submitting, setSubmitting] = useState(false);
+
+  const [passPct, setPassPct] = useState<number>(() =>
+    getSavedPassingPercentage(complexId, passingPercentage)
+  );
+  const [savingPct, setSavingPct] = useState(false);
+
+  useEffect(() => {
+    setPassPct(getSavedPassingPercentage(complexId, passingPercentage));
+  }, [complexId, passingPercentage]);
+
+  const totalMaxCriteria = criteria.reduce((acc, c) => acc + c.maxValue, 0);
+  const exampleTotal = totalMaxCriteria > 0 ? totalMaxCriteria : 80;
+  const exampleMinScore = Math.ceil((exampleTotal * passPct) / 100);
+
+  const handleSavePassPct = async () => {
+    const clamped = Math.max(10, Math.min(100, Math.round(passPct)));
+    setPassPct(clamped);
+    setSavingPct(true);
+    const res = await updateComplexPassingPercentage(complexId, clamped);
+    setSavingPct(false);
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+    await onRefresh();
+    onShowToast({
+      type: 'success',
+      text: `تم اعتماد أقل درجة للنجاح بنسبة ${clamped}% في جميع اللجان.`,
+    });
+  };
 
   const formOpen = createModalOpen || Boolean(editingCriterion);
 
@@ -165,6 +199,46 @@ export const EduSupCriteria: React.FC<EduSupCriteriaProps> = ({
 
   return (
     <div className="flex flex-col gap-5">
+      {/* Minimum Passing Percentage Card */}
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-[22px] text-success">verified</span>
+            <h2 className="font-headline text-title-md text-light-on-surface">
+              أقل درجة للنجاح في الاختبار (من 100%)
+            </h2>
+          </div>
+          <p className="text-body-sm text-light-on-surface-variant">
+            يجمع البرنامج جميع معايير التقييم تلقائياً لكل جزء أو وجه؛ مثال حي: مجموع المعايير{' '}
+            <strong className="font-mono text-light-primary">{exampleTotal}</strong> ← ينجح الطالب من{' '}
+            <strong className="font-mono text-success">{exampleMinScore}</strong> فأكثر ({passPct}%).
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 bg-light-surface-container-low border border-light-outline-variant rounded-sm px-3 py-1.5">
+            <input
+              type="number"
+              min={10}
+              max={100}
+              value={passPct}
+              onChange={(e) => setPassPct(Number(e.target.value) || 0)}
+              aria-label="نسبة النجاح المئوية"
+              className="w-16 bg-transparent border-0 p-0 text-center font-mono text-title-md font-bold text-light-primary focus:ring-0"
+            />
+            <span className="font-mono text-body-md text-light-on-surface-variant">%</span>
+          </div>
+          <button
+            type="button"
+            disabled={savingPct}
+            onClick={handleSavePassPct}
+            className="px-4 py-2.5 min-h-[42px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-60"
+          >
+            {savingPct ? 'جارٍ الحفظ...' : 'حفظ النسبة'}
+          </button>
+        </div>
+      </section>
+
       {criteria.length === 0 ? (
         <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-10 text-center flex flex-col items-center gap-3">
           <span className="material-symbols-outlined text-[36px] text-light-primary">tune</span>

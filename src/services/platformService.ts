@@ -1,10 +1,12 @@
-import { SAHABA_HALQA_NAMES, parseJuzCount } from '../data/sahabaNames';
+import { GHAZAWAT_COMMITTEE_NAMES, SAHABA_HALQA_NAMES, parseJuzCount } from '../data/sahabaNames';
 import { supabase } from '../lib/supabase';
 import {
   AdminIncidentRecord,
   AttendanceStatus,
   BusStatus,
+  CommitteeLiveSession,
   CommitteeStatus,
+  CommitteeSupervisorDecision,
   ComplexRecord,
   CriterionMode,
   EvaluationCriterionRecord,
@@ -68,6 +70,7 @@ interface DbUserRow {
   id: string;
   national_id: string;
   name: string;
+  age?: number | null;
   phone?: string | null;
   parent_phone?: string | null;
   role: UserRole;
@@ -80,6 +83,11 @@ interface DbUserRow {
   quran_committee_id: string | null;
   halqa_name: string | null;
   track: string | null;
+  plan_mode?: 'juz' | 'pages' | null;
+  plan_approval_status?: 'pending' | 'approved' | 'rejected' | null;
+  plan_rejection_note?: string | null;
+  failed_parts?: unknown;
+  committee_transfer_status?: 'idle' | 'transferring' | 'arrived' | 'returning' | null;
   parent_national_id: string | null;
   children_names: string | null;
   trip_approved?: boolean | null;
@@ -150,12 +158,17 @@ interface DbCommitteeRow {
   name: string;
   sheikh_names: string;
   member_ids?: unknown;
+  branch_mosque_ids?: unknown;
   lead_teacher_id: string | null;
   currently_reciting_student_id: string | null;
   current_asker_name?: string | null;
   current_question?: string | null;
   current_live_notes?: string | null;
   last_activity_at?: string | null;
+  supervisor_decision?: CommitteeSupervisorDecision | null;
+  avg_exam_seconds?: number | null;
+  tested_count?: number | null;
+  live_session?: unknown;
   status: CommitteeStatus;
   created_at: string;
 }
@@ -188,6 +201,7 @@ interface DbScheduleRow {
   id: string;
   complex_id: string;
   host_mosque_id?: string | null;
+  passing_percentage?: number | null;
   starts_at: string;
   ends_at: string;
   updated_at: string;
@@ -416,6 +430,7 @@ function mapDbUser(row: DbUserRow): UserProfile {
     id: row.id,
     nationalId: row.national_id.trim(),
     name: row.name,
+    age: typeof row.age === 'number' && Number.isFinite(row.age) ? row.age : null,
     phone: row.phone ? row.phone.trim() : '',
     parentPhone: row.parent_phone ? row.parent_phone.trim() : '',
     role: row.role,
@@ -428,6 +443,19 @@ function mapDbUser(row: DbUserRow): UserProfile {
     quranCommitteeId: row.quran_committee_id ?? undefined,
     halqaName: row.halqa_name ?? undefined,
     track: row.track ?? undefined,
+    planMode: row.plan_mode === 'pages' ? 'pages' : 'juz',
+    planApprovalStatus:
+      row.plan_approval_status === 'pending' || row.plan_approval_status === 'rejected'
+        ? row.plan_approval_status
+        : 'approved',
+    planRejectionNote: row.plan_rejection_note ?? '',
+    failedParts: parseStringArray(row.failed_parts),
+    committeeTransferStatus:
+      row.committee_transfer_status === 'transferring' ||
+      row.committee_transfer_status === 'arrived' ||
+      row.committee_transfer_status === 'returning'
+        ? row.committee_transfer_status
+        : 'idle',
     parentNationalId: row.parent_national_id ?? undefined,
     childrenNames: row.children_names ?? undefined,
     tripApproved: row.trip_approved ?? true,
@@ -1059,6 +1087,7 @@ export async function fetchComplexUsers(complexId: string): Promise<ServiceResul
 export interface UpsertAccountInput {
   name: string;
   nationalId: string;
+  age?: number | null;
   phone?: string;
   role: UserRole;
   roleTitle?: string;
@@ -1090,37 +1119,48 @@ export async function createAccount(input: UpsertAccountInput): Promise<ServiceR
   if (!/^\d{10}$/.test(cleanId)) {
     return { error: 'رقم الهوية يجب أن يتكون من 10 أرقام صحيحة.' };
   }
+  if (input.role === 'student') {
+    const parsedAge = Number(input.age);
+    if (!Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 80) {
+      return { error: 'عمر الطالب إلزامي (بين 4 و 80 سنة) للتوزيع المتقارب في العمر.' };
+    }
+  }
 
   const token = generateDirectToken();
   const roleTitle = input.roleTitle?.trim() || ROLE_TO_LABEL[input.role] || input.role;
 
+  const insertPayload: Record<string, unknown> = {
+    name: cleanName,
+    national_id: cleanId,
+    phone: cleanPhone,
+    role: input.role,
+    role_title: roleTitle,
+    complex_id: input.complexId || null,
+    mosque_id: input.mosqueId || null,
+    halqa_id: input.halqaId || null,
+    quran_committee_id: input.quranCommitteeId || null,
+    assigned_complex: input.assignedComplex?.trim() || null,
+    halqa_name: input.halqaName?.trim() || null,
+    track: input.track?.trim() || null,
+    parent_national_id: input.parentNationalId?.trim() || null,
+    children_names: input.childrenNames?.trim() || null,
+    attendance_status: input.attendanceStatus || 'غائب',
+    arrival_method: input.arrivalMethod?.trim() || 'لم يحضر بعد',
+    recitation_status: input.recitationStatus || 'لم يبدأ',
+    has_tested: input.hasTested ?? false,
+    exam_score: input.examScore ?? null,
+    exam_questions: input.examQuestions ?? [],
+    direct_token: token,
+    is_trial: false,
+    is_active: input.isActive ?? true,
+  };
+  if (input.age !== undefined && input.age !== null && Number.isFinite(Number(input.age))) {
+    insertPayload.age = Math.round(Number(input.age));
+  }
+
   const { data, error } = await supabase
     .from('platform_users')
-    .insert({
-      name: cleanName,
-      national_id: cleanId,
-      phone: cleanPhone,
-      role: input.role,
-      role_title: roleTitle,
-      complex_id: input.complexId || null,
-      mosque_id: input.mosqueId || null,
-      halqa_id: input.halqaId || null,
-      quran_committee_id: input.quranCommitteeId || null,
-      assigned_complex: input.assignedComplex?.trim() || null,
-      halqa_name: input.halqaName?.trim() || null,
-      track: input.track?.trim() || null,
-      parent_national_id: input.parentNationalId?.trim() || null,
-      children_names: input.childrenNames?.trim() || null,
-      attendance_status: input.attendanceStatus || 'غائب',
-      arrival_method: input.arrivalMethod?.trim() || 'لم يحضر بعد',
-      recitation_status: input.recitationStatus || 'لم يبدأ',
-      has_tested: input.hasTested ?? false,
-      exam_score: input.examScore ?? null,
-      exam_questions: input.examQuestions ?? [],
-      direct_token: token,
-      is_trial: false,
-      is_active: input.isActive ?? true,
-    })
+    .insert(insertPayload)
     .select('*')
     .single<DbUserRow>();
 
@@ -1155,6 +1195,12 @@ export async function updateAccount(
   }
   if (input.phone !== undefined) {
     patch.phone = normalizePhoneInput(input.phone);
+  }
+  if (input.age !== undefined) {
+    patch.age =
+      input.age !== null && Number.isFinite(Number(input.age))
+        ? Math.round(Number(input.age))
+        : null;
   }
   if (input.role !== undefined) {
     patch.role = input.role;
@@ -1269,6 +1315,7 @@ export async function bulkImportComplexUsers(
   items: Array<{
     name: string;
     nationalId: string;
+    age?: number | null;
     phone?: string;
     role: UserRole;
     halqaName?: string;
@@ -1279,11 +1326,28 @@ export async function bulkImportComplexUsers(
 ): Promise<ServiceResult<number>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
+  const missingAgeStudent = items.find(
+    (item) =>
+      item.role === 'student' &&
+      item.name?.trim() &&
+      /^\d{10}$/.test((item.nationalId || '').trim()) &&
+      (!item.age || !Number.isFinite(Number(item.age)) || Number(item.age) < 4 || Number(item.age) > 80)
+  );
+  if (missingAgeStudent) {
+    return {
+      error: `عمر الطالب «${missingAgeStudent.name}» إلزامي في ملف الاستيراد (عمود العمر / age).`,
+    };
+  }
+
   const validRows = items
     .filter((item) => item.name?.trim() && /^\d{10}$/.test((item.nationalId || '').trim()))
     .map((item) => ({
       name: item.name.trim(),
       national_id: item.nationalId.trim(),
+      age:
+        item.age !== undefined && item.age !== null && Number.isFinite(Number(item.age))
+          ? Math.round(Number(item.age))
+          : null,
       phone: normalizePhoneInput(item.phone),
       role: item.role,
       role_title: ROLE_TO_LABEL[item.role] || item.role,
@@ -1494,12 +1558,23 @@ export async function fetchComplexWorkspaceSnapshot(
     name: c.name,
     sheikhNames: c.sheikh_names || '',
     memberIds: parseStringArray(c.member_ids),
+    branchMosqueIds: parseStringArray(c.branch_mosque_ids),
     leadTeacherId: c.lead_teacher_id,
     currentlyRecitingStudentId: c.currently_reciting_student_id,
     currentAskerName: c.current_asker_name || undefined,
     currentQuestion: c.current_question || undefined,
     currentLiveNotes: c.current_live_notes || undefined,
     lastActivityAt: c.last_activity_at || c.created_at,
+    supervisorDecision: c.supervisor_decision ?? null,
+    avgExamSeconds:
+      typeof c.avg_exam_seconds === 'number' && c.avg_exam_seconds > 0
+        ? c.avg_exam_seconds
+        : 510,
+    testedCount: typeof c.tested_count === 'number' ? c.tested_count : 0,
+    liveSession:
+      c.live_session && typeof c.live_session === 'object'
+        ? (c.live_session as CommitteeLiveSession)
+        : null,
     status: c.status,
     createdAt: c.created_at,
   }));
@@ -1513,6 +1588,11 @@ export async function fetchComplexWorkspaceSnapshot(
           id: scheduleRes.data.id,
           complexId: scheduleRes.data.complex_id,
           hostMosqueId: scheduleRes.data.host_mosque_id ?? null,
+          passingPercentage:
+            typeof scheduleRes.data.passing_percentage === 'number' &&
+            Number.isFinite(scheduleRes.data.passing_percentage)
+              ? scheduleRes.data.passing_percentage
+              : 50,
           startsAt: scheduleRes.data.starts_at,
           endsAt: scheduleRes.data.ends_at,
           updatedAt: scheduleRes.data.updated_at,
@@ -1809,6 +1889,19 @@ export async function createQuranCommittee(input: {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const cleanName = input.name.trim();
   if (!cleanName) return { error: 'يرجى إدخال اسم اللجنة.' };
+
+  // Prevent duplicate committee name (Ghazwa name) within the same complex
+  const { data: existingCommittees } = await supabase
+    .from('quran_committees')
+    .select('id, name')
+    .eq('complex_id', input.complexId);
+  if (
+    (existingCommittees || []).some(
+      (ec) => (ec.name || '').trim().toLowerCase() === cleanName.toLowerCase()
+    )
+  ) {
+    return { error: `اسم اللجنة «${cleanName}» مستخدم بالفعل في لجنة أخرى. يمنع تكرار اسم الغزوة.` };
+  }
 
   const { data, error } = await supabase
     .from('quran_committees')
@@ -2735,6 +2828,7 @@ export async function createMosqueStudent(input: {
   mosqueId: string;
   name: string;
   nationalId: string;
+  age: number;
   parentPhone: string;
   studentPhone?: string;
   halqaId?: string | null;
@@ -2744,12 +2838,16 @@ export async function createMosqueStudent(input: {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const cleanName = input.name.trim();
   const cleanNid = input.nationalId.trim();
+  const cleanAge = Number(input.age);
   const cleanParentPhone = normalizePhoneInput(input.parentPhone);
   const cleanStudentPhone = normalizePhoneInput(input.studentPhone);
 
   if (!cleanName) return { error: 'يرجى إدخال اسم الطالب.' };
   if (!/^\d{10}$/.test(cleanNid)) {
     return { error: 'رقم الهوية يجب أن يتكون من 10 أرقام صحيحة.' };
+  }
+  if (!Number.isFinite(cleanAge) || cleanAge < 4 || cleanAge > 80) {
+    return { error: 'عمر الطالب إلزامي (بين 4 و 80 سنة) للتوزيع المتقارب في العمر.' };
   }
   if (!cleanParentPhone || cleanParentPhone.replace(/\D/g, '').length < 9) {
     return { error: 'رقم جوال ولي الأمر إلزامي.' };
@@ -2760,6 +2858,7 @@ export async function createMosqueStudent(input: {
     .insert({
       name: cleanName,
       national_id: cleanNid,
+      age: Math.round(cleanAge),
       phone: cleanStudentPhone,
       parent_phone: cleanParentPhone,
       role: 'student',
@@ -2771,6 +2870,7 @@ export async function createMosqueStudent(input: {
       halqa_name: input.halqaName || null,
       track: input.track || '5 أجزاء',
       trip_approved: true,
+      plan_approval_status: 'approved',
       transport_assignment: 'unassigned',
       trip_status: 'بانتظار الانطلاق',
       attendance_status: 'غائب',
@@ -3256,18 +3356,40 @@ export async function runJuzBalancedAllocation(input: {
     sahabaName: SAHABA_HALQA_NAMES[idx % SAHABA_HALQA_NAMES.length],
     totalJuz: 0,
     studentCount: 0,
+    ages: [] as number[],
     mosqueSet: new Set<string>(),
   }));
 
-  // Sort students heaviest Juz first (LPT heuristic for fair Juz load)
-  const sortedStudents = [...eligibleStudents].sort(
-    (a, b) => parseJuzCount(b.track) - parseJuzCount(a.track)
-  );
+  // Shuffle slightly within same age/juz bracket for organized randomness, then cluster by age proximity & Juz balance
+  const withJitter = eligibleStudents.map((s) => ({
+    student: s,
+    age: typeof s.age === 'number' && Number.isFinite(s.age) ? s.age : 13,
+    juz: parseJuzCount(s.track),
+    jitter: Math.random() * 0.5,
+  }));
+  // Sort by age ascending first (so age cohorts naturally seed buckets), breaking ties by heaviest Juz
+  withJitter.sort((a, b) => {
+    const ageBandA = Math.floor(a.age / 2);
+    const ageBandB = Math.floor(b.age / 2);
+    if (ageBandA !== ageBandB) return ageBandA - ageBandB;
+    if (b.juz !== a.juz) return b.juz - a.juz;
+    return a.jitter - b.jitter;
+  });
+
+  const avgJuzTarget =
+    Math.max(
+      1,
+      eligibleStudents.reduce((acc, s) => acc + parseJuzCount(s.track), 0) /
+        eligibleTeachers.length
+    );
+  const maxStudentsPerTeacher = Math.ceil(eligibleStudents.length / eligibleTeachers.length) + 1;
 
   let updatedCount = 0;
 
-  for (const stu of sortedStudents) {
-    const stuJuz = parseJuzCount(stu.track);
+  for (const entry of withJitter) {
+    const stu = entry.student;
+    const stuJuz = entry.juz;
+    const stuAge = entry.age;
     const stuHalqaId = stu.halqaId || '';
 
     // Rule 1: Never assign to own regular halqa teacher unless no alternative exists
@@ -3282,18 +3404,26 @@ export async function runJuzBalancedAllocation(input: {
     );
     const pool = crossMosque.length > 0 ? crossMosque : candidates;
 
-    // Rule 3: Balance total Juz + promote mosque diversity within the halqa
-    pool.sort((a, b) => {
-      if (a.totalJuz !== b.totalJuz) return a.totalJuz - b.totalJuz;
-      const aHasMosque = stu.mosqueId && a.mosqueSet.has(stu.mosqueId) ? 1 : 0;
-      const bHasMosque = stu.mosqueId && b.mosqueSet.has(stu.mosqueId) ? 1 : 0;
-      if (aHasMosque !== bHasMosque) return aHasMosque - bHasMosque;
-      return a.studentCount - b.studentCount;
-    });
+    // Rule 3: Combined score balancing Juz fairness + Age proximity + Mosque diversity
+    const scoreBucket = (b: (typeof teacherBuckets)[number]) => {
+      const juzRatio = (b.totalJuz + stuJuz) / avgJuzTarget;
+      const overloadPenalty = b.studentCount >= maxStudentsPerTeacher ? 25 : 0;
+      const mosquePenalty = stu.mosqueId && b.mosqueSet.has(stu.mosqueId) ? 1.4 : 0;
+      let agePenalty = 0;
+      if (b.ages.length > 0) {
+        const meanAge = b.ages.reduce((x, y) => x + y, 0) / b.ages.length;
+        // Closer in age = much better score!
+        agePenalty = Math.abs(stuAge - meanAge) * 0.85;
+      }
+      return juzRatio * 2.2 + agePenalty + mosquePenalty + overloadPenalty + b.studentCount * 0.25;
+    };
+
+    pool.sort((a, b) => scoreBucket(a) - scoreBucket(b));
 
     const chosen = pool[0];
     chosen.totalJuz += stuJuz;
     chosen.studentCount += 1;
+    chosen.ages.push(stuAge);
     if (stu.mosqueId) chosen.mosqueSet.add(stu.mosqueId);
 
     const { error } = await supabase
@@ -3350,7 +3480,11 @@ export async function assignSingleLateStudent(input: {
       currentAssigned.find((s) => s.temporaryHalqaName)?.temporaryHalqaName ||
       SAHABA_HALQA_NAMES[idx % SAHABA_HALQA_NAMES.length];
     const juzSum = currentAssigned.reduce((sum, s) => sum + parseJuzCount(s.track), 0);
-    return { teacher, sahabaName: existingSahaba, juzSum };
+    const ages = currentAssigned
+      .map((s) => s.age)
+      .filter((a): a is number => typeof a === 'number' && Number.isFinite(a));
+    const meanAge = ages.length > 0 ? ages.reduce((x, y) => x + y, 0) / ages.length : null;
+    return { teacher, sahabaName: existingSahaba, juzSum, meanAge };
   });
 
   let candidates = teacherStats.filter(
@@ -3362,7 +3496,15 @@ export async function assignSingleLateStudent(input: {
     (b) => !input.student.mosqueId || b.teacher.mosqueId !== input.student.mosqueId
   );
   const pool = cross.length > 0 ? cross : candidates;
-  pool.sort((a, b) => a.juzSum - b.juzSum);
+  const stuAge =
+    typeof input.student.age === 'number' && Number.isFinite(input.student.age)
+      ? input.student.age
+      : null;
+  pool.sort((a, b) => {
+    const ageDiffA = stuAge !== null && a.meanAge !== null ? Math.abs(stuAge - a.meanAge) * 1.5 : 0;
+    const ageDiffB = stuAge !== null && b.meanAge !== null ? Math.abs(stuAge - b.meanAge) * 1.5 : 0;
+    return a.juzSum + ageDiffA - (b.juzSum + ageDiffB);
+  });
 
   const chosen = pool[0];
   const { error } = await supabase
@@ -3560,5 +3702,483 @@ export async function createLiveOperationalTask(input: {
   }
   return { data: mapDbTask(data) };
 }
+
+// ============================================================================
+// Educational Coordinator & Supervisor Passing Score / Ghazawat Committees
+// ============================================================================
+
+export async function updateComplexPassingPercentage(
+  complexId: string,
+  passingPercentage: number
+): Promise<ServiceResult<number>> {
+  const safe = Math.max(10, Math.min(100, Math.round(passingPercentage)));
+  try {
+    localStorage.setItem(`qd_pass_pct_${complexId}`, String(safe));
+  } catch {
+    // ignore storage errors
+  }
+  if (!supabase) return { data: safe };
+
+  const { data: existing } = await supabase
+    .from('quran_day_schedules')
+    .select('id')
+    .eq('complex_id', complexId)
+    .maybeSingle();
+
+  if (existing?.id) {
+    const { error } = await supabase
+      .from('quran_day_schedules')
+      .update({ passing_percentage: safe, updated_at: new Date().toISOString() })
+      .eq('id', existing.id);
+    if (error) {
+      return {
+        data: safe,
+        error: isSchemaError(error) ? undefined : formatDbError(error, 'تعذر حفظ نسبة النجاح.'),
+        schemaMissing: isSchemaError(error),
+      };
+    }
+  } else {
+    const now = new Date();
+    const later = new Date(now.getTime() + 4 * 3600 * 1000);
+    await supabase.from('quran_day_schedules').insert({
+      complex_id: complexId,
+      starts_at: now.toISOString(),
+      ends_at: later.toISOString(),
+      passing_percentage: safe,
+      updated_at: now.toISOString(),
+    });
+  }
+  return { data: safe };
+}
+
+export function getSavedPassingPercentage(complexId: string, schedulePct?: number): number {
+  if (typeof schedulePct === 'number' && Number.isFinite(schedulePct) && schedulePct >= 10) {
+    return schedulePct;
+  }
+  try {
+    const raw = localStorage.getItem(`qd_pass_pct_${complexId}`);
+    if (raw) {
+      const n = Number(raw);
+      if (Number.isFinite(n) && n >= 10 && n <= 100) return n;
+    }
+  } catch {
+    // ignore
+  }
+  return 50;
+}
+
+export async function approveOrRejectStudentPlan(input: {
+  studentId: string;
+  decision: 'approved' | 'rejected';
+  rejectionNote?: string;
+}): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const isApprove = input.decision === 'approved';
+  const { error } = await supabase
+    .from('platform_users')
+    .update({
+      trip_approved: isApprove,
+      plan_approval_status: input.decision,
+      plan_rejection_note: isApprove ? '' : (input.rejectionNote || '').trim(),
+    })
+    .eq('id', input.studentId);
+
+  if (error) {
+    return {
+      error: formatDbError(error, 'تعذر تحديث حالة موافقة الطالب.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+  return {};
+}
+
+/**
+ * Automatically pairs educational coordinators into committees of 2 from DIFFERENT mosques,
+ * assigns unique famous Ghazawat names (never duplicated), and suspends any unpaired
+ * coordinator pending Educational Supervisor decision + sends an alert task.
+ */
+export async function autoDistributeCoordinatorCommittees(input: {
+  complexId: string;
+  coordinators: UserProfile[];
+  existingCommittees: QuranCommitteeRecord[];
+  mosques: MosqueRecord[];
+  createdById?: string;
+}): Promise<ServiceResult<{ created: number; suspended: number }>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const activeCoords = input.coordinators.filter(
+    (c) => (c.role === 'edu_coordinator' || c.role === 'coordinator') && c.isActive
+  );
+  if (activeCoords.length === 0) {
+    return { error: 'لا يوجد منسقون تعليميون متاحون للتوزيع.' };
+  }
+
+  const usedNames = new Set(
+    input.existingCommittees.map((c) => c.name.trim().toLowerCase())
+  );
+  const pickUniqueGhazwa = (): string => {
+    for (const g of GHAZAWAT_COMMITTEE_NAMES) {
+      if (!usedNames.has(g.trim().toLowerCase())) {
+        usedNames.add(g.trim().toLowerCase());
+        return g;
+      }
+    }
+    let idx = input.existingCommittees.length + 1;
+    while (usedNames.has(`لجنة غزوة #${idx}`.toLowerCase())) idx++;
+    const fallback = `لجنة غزوة #${idx}`;
+    usedNames.add(fallback.toLowerCase());
+    return fallback;
+  };
+
+  // Already assigned coordinator IDs
+  const alreadyAssigned = new Set<string>();
+  for (const c of input.existingCommittees) {
+    if (c.status === 'متوقفة' && c.supervisorDecision === 'closed') continue;
+    for (const id of c.memberIds || []) alreadyAssigned.add(id);
+  }
+
+  const pool = activeCoords.filter((c) => !alreadyAssigned.has(c.id));
+  if (pool.length === 0) {
+    return { error: 'جميع المنسقين التعليميين موزّعون بالفعل على لجان.' };
+  }
+
+  const mosqueNameById = new Map(input.mosques.map((m) => [m.id, m.name]));
+  const pairs: UserProfile[][] = [];
+  const unmatched: UserProfile[] = [];
+  const remaining = [...pool];
+
+  while (remaining.length > 0) {
+    const first = remaining.shift()!;
+    // Strictly prefer pairing with a coordinator from a DIFFERENT mosque!
+    const diffIdx = remaining.findIndex(
+      (other) => first.mosqueId && other.mosqueId && other.mosqueId !== first.mosqueId
+    );
+    if (diffIdx >= 0) {
+      const second = remaining.splice(diffIdx, 1)[0];
+      pairs.push([first, second]);
+    } else {
+      unmatched.push(first);
+    }
+  }
+
+  let created = 0;
+  let suspended = 0;
+
+  for (const [c1, c2] of pairs) {
+    const gName = pickUniqueGhazwa();
+    const branchIds = Array.from(
+      new Set([c1.mosqueId, c2.mosqueId].filter((id): id is string => Boolean(id)))
+    );
+    const { data, error } = await supabase
+      .from('quran_committees')
+      .insert({
+        complex_id: input.complexId,
+        mosque_id: c1.mosqueId || null,
+        name: gName,
+        sheikh_names: `${c1.name}، ${c2.name}`,
+        member_ids: [c1.id, c2.id],
+        branch_mosque_ids: branchIds,
+        lead_teacher_id: c1.id,
+        supervisor_decision: 'assigned_partner',
+        avg_exam_seconds: 510,
+        tested_count: 0,
+        status: 'نشطة',
+      })
+      .select('id')
+      .single();
+
+    if (!error && data) {
+      created++;
+      await supabase
+        .from('platform_users')
+        .update({ quran_committee_id: data.id, assigned_committee: gName })
+        .in('id', [c1.id, c2.id]);
+    }
+  }
+
+  for (const solo of unmatched) {
+    const gName = pickUniqueGhazwa();
+    const mName = solo.mosqueId ? mosqueNameById.get(solo.mosqueId) || 'مسجد' : 'غير محدد';
+    const branchIds = solo.mosqueId ? [solo.mosqueId] : [];
+    const { data, error } = await supabase
+      .from('quran_committees')
+      .insert({
+        complex_id: input.complexId,
+        mosque_id: solo.mosqueId || null,
+        name: gName,
+        sheikh_names: solo.name,
+        member_ids: [solo.id],
+        branch_mosque_ids: branchIds,
+        lead_teacher_id: solo.id,
+        supervisor_decision: 'pending',
+        avg_exam_seconds: 510,
+        tested_count: 0,
+        status: 'متوقفة',
+      })
+      .select('id')
+      .single();
+
+    if (!error && data) {
+      created++;
+      suspended++;
+      await supabase
+        .from('platform_users')
+        .update({ quran_committee_id: data.id, assigned_committee: gName })
+        .eq('id', solo.id);
+
+      // Direct notification/alert for Educational Supervisor
+      await supabase.from('supervisor_tasks').insert({
+        complex_id: input.complexId,
+        title: `تعليق ${gName} — نقص منسق ثانٍ`,
+        description: `المنسق ${solo.name} (${mName}) بدون منسق شريك من مسجد آخر. اللجنة معطلة حتى يصدر المشرف التعليمي قراراً (إكمال بمنسق واحد، تعيين كادر بديل، أو إغلاق اللجنة).`,
+        task_type: 'general',
+        target_halqa_name: gName,
+        status: 'pending',
+        created_by_id: input.createdById || null,
+      });
+    }
+  }
+
+  return { data: { created, suspended } };
+}
+
+export async function applyCommitteeSupervisorDecision(input: {
+  committee: QuranCommitteeRecord;
+  decision: 'continue_solo' | 'assigned_partner' | 'closed';
+  partnerUser?: UserProfile;
+  otherActiveCommittees?: QuranCommitteeRecord[];
+  committeeStudents?: UserProfile[];
+}): Promise<ServiceResult<{ reassignedStudents: number }>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  if (input.decision === 'continue_solo') {
+    const { error } = await supabase
+      .from('quran_committees')
+      .update({
+        status: 'نشطة',
+        supervisor_decision: 'continue_solo',
+        last_activity_at: new Date().toISOString(),
+      })
+      .eq('id', input.committee.id);
+    if (error) return { error: formatDbError(error, 'تعذر تفعيل اللجنة بمنسق واحد.') };
+    return { data: { reassignedStudents: 0 } };
+  }
+
+  if (input.decision === 'assigned_partner') {
+    if (!input.partnerUser) return { error: 'يرجى اختيار الكادر البديل لتعيينه في اللجنة.' };
+    const nextIds = Array.from(new Set([...(input.committee.memberIds || []), input.partnerUser.id]));
+    const nextNames = input.committee.sheikhNames
+      ? `${input.committee.sheikhNames}، ${input.partnerUser.name}`
+      : input.partnerUser.name;
+    const nextBranches = Array.from(
+      new Set(
+        [
+          ...(input.committee.branchMosqueIds || []),
+          input.committee.mosqueId,
+          input.partnerUser.mosqueId,
+        ].filter((id): id is string => Boolean(id))
+      )
+    );
+
+    const { error } = await supabase
+      .from('quran_committees')
+      .update({
+        member_ids: nextIds,
+        sheikh_names: nextNames,
+        branch_mosque_ids: nextBranches,
+        status: 'نشطة',
+        supervisor_decision: 'assigned_partner',
+        last_activity_at: new Date().toISOString(),
+      })
+      .eq('id', input.committee.id);
+    if (error) return { error: formatDbError(error, 'تعذر تعيين الكادر البديل.') };
+
+    await supabase
+      .from('platform_users')
+      .update({
+        quran_committee_id: input.committee.id,
+        assigned_committee: input.committee.name,
+      })
+      .eq('id', input.partnerUser.id);
+
+    return { data: { reassignedStudents: 0 } };
+  }
+
+  // decision === 'closed' -> close committee & redistribute waiting students across active committees
+  const { error } = await supabase
+    .from('quran_committees')
+    .update({
+      status: 'متوقفة',
+      supervisor_decision: 'closed',
+      currently_reciting_student_id: null,
+      live_session: null,
+      last_activity_at: new Date().toISOString(),
+    })
+    .eq('id', input.committee.id);
+  if (error) return { error: formatDbError(error, 'تعذر إغلاق اللجنة.') };
+
+  const waiting = (input.committeeStudents || []).filter(
+    (s) => !s.hasTested && s.recitationStatus !== 'سمّع كاملاً'
+  );
+  const targets = (input.otherActiveCommittees || []).filter(
+    (c) => c.id !== input.committee.id && c.supervisorDecision !== 'closed'
+  );
+
+  let reassigned = 0;
+  if (waiting.length > 0 && targets.length > 0) {
+    for (let i = 0; i < waiting.length; i++) {
+      const stu = waiting[i];
+      // Prefer a committee whose branches include this student's mosque
+      const matchingBranch = targets.find(
+        (t) => stu.mosqueId && (t.branchMosqueIds || []).includes(stu.mosqueId)
+      );
+      const dest = matchingBranch || targets[i % targets.length];
+      const { error: uErr } = await supabase
+        .from('platform_users')
+        .update({
+          quran_committee_id: dest.id,
+          assigned_committee: dest.name,
+        })
+        .eq('id', stu.id);
+      if (!uErr) reassigned++;
+    }
+  }
+
+  return { data: { reassignedStudents: reassigned } };
+}
+
+export async function updateCommitteeLiveSession(
+  committeeId: string,
+  session: CommitteeLiveSession | null,
+  meta?: {
+    currentlyRecitingStudentId?: string | null;
+    currentAskerName?: string;
+    currentQuestion?: string;
+    status?: CommitteeStatus;
+  }
+): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const patch: Record<string, unknown> = {
+    live_session: session,
+    last_activity_at: new Date().toISOString(),
+  };
+  if (meta?.currentlyRecitingStudentId !== undefined) {
+    patch.currently_reciting_student_id = meta.currentlyRecitingStudentId;
+  }
+  if (meta?.currentAskerName !== undefined) {
+    patch.current_asker_name = meta.currentAskerName;
+  }
+  if (meta?.currentQuestion !== undefined) {
+    patch.current_question = meta.currentQuestion;
+  }
+  if (meta?.status !== undefined) {
+    patch.status = meta.status;
+  }
+
+  const { error } = await supabase
+    .from('quran_committees')
+    .update(patch)
+    .eq('id', committeeId);
+  if (error) {
+    return {
+      error: formatDbError(error, 'تعذر مزامنة جلسة الاختبار.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+  return {};
+}
+
+export async function finalizeCommitteeExamResult(input: {
+  complexId: string;
+  committee: QuranCommitteeRecord;
+  student: UserProfile;
+  session: CommitteeLiveSession;
+  passedAll: boolean;
+  finalPercent: number;
+  failedUnits: string[];
+  durationSeconds: number;
+  createdById: string;
+}): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const prevCount = input.committee.testedCount || 0;
+  const prevAvg = input.committee.avgExamSeconds || 510;
+  const clampedDur = Math.max(60, Math.min(3600, Math.round(input.durationSeconds)));
+  const nextCount = prevCount + 1;
+  const nextAvg = Math.round((prevAvg * prevCount + clampedDur) / nextCount);
+
+  const summaryNote = input.passedAll
+    ? `اجتاز جميع أجزاء/أوجه الاختبار بنجاح (${input.finalPercent}%).`
+    : `لم يجتز في: ${input.failedUnits.join('، ')} (${input.finalPercent}%) — يُراجع فقط ما تعثر فيه.`;
+
+  const { error: stuErr } = await supabase
+    .from('platform_users')
+    .update({
+      has_tested: true,
+      recitation_status: input.passedAll ? 'سمّع كاملاً' : 'لم يبدأ',
+      exam_score: input.finalPercent,
+      exam_questions: input.session.recordedQuestions,
+      exam_mistakes: input.session.recordedMistakes,
+      exam_evaluations: input.session.recordedEvaluations,
+      exam_overall_note: summaryNote,
+      failed_parts: input.passedAll ? [] : input.failedUnits,
+      committee_transfer_status: input.passedAll ? 'idle' : 'returning',
+    })
+    .eq('id', input.student.id);
+
+  if (stuErr) {
+    return { error: formatDbError(stuErr, 'تعذر حفظ نتيجة اختبار الطالب.') };
+  }
+
+  await supabase
+    .from('quran_committees')
+    .update({
+      currently_reciting_student_id: null,
+      current_question: '',
+      avg_exam_seconds: nextAvg,
+      tested_count: nextCount,
+      status: 'نشطة',
+      live_session: {
+        ...input.session,
+        finished: true,
+        passedAll: input.passedAll,
+        failedUnits: input.failedUnits,
+        finalPercent: input.finalPercent,
+      },
+      last_activity_at: new Date().toISOString(),
+    })
+    .eq('id', input.committee.id);
+
+  // If failed in any part, dispatch automatic Admin Staff transfer task back to the student's halqa
+  if (!input.passedAll) {
+    const destHalqa = input.student.temporaryHalqaName || input.student.halqaName || 'حلقته';
+    await supabase.from('supervisor_tasks').insert({
+      complex_id: input.complexId,
+      title: `إرجاع طالب متعثر لحلقته: ${input.student.name}`,
+      description: `لم يجتز الطالب «${input.student.name}» في ${input.committee.name} — الأجزاء/الأوجه المطلوب مراجعتها فقط: ${input.failedUnits.join('، ')}. يرجى نقله إلى ${destHalqa}.`,
+      task_type: 'committee_transfer',
+      target_halqa_name: destHalqa,
+      target_student_id: input.student.id,
+      status: 'pending',
+      created_by_id: input.createdById,
+    });
+  }
+
+  return {};
+}
+
+export async function markStudentCommitteeTransfer(
+  studentId: string,
+  status: 'idle' | 'transferring' | 'arrived' | 'returning'
+): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const { error } = await supabase
+    .from('platform_users')
+    .update({ committee_transfer_status: status })
+    .eq('id', studentId);
+  if (error) return { error: formatDbError(error, 'تعذر تحديث حالة نقل الطالب للجنة.') };
+  return {};
+}
+
 
 

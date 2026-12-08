@@ -50,6 +50,7 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
   // Create Student Modal fields (mosque locked to currentUser.mosqueId)
   const [newName, setNewName] = useState('');
   const [newNid, setNewNid] = useState('');
+  const [newAge, setNewAge] = useState('');
   const [newParentPhone, setNewParentPhone] = useState('');
   const [newStudentPhone, setNewStudentPhone] = useState('');
   const [newHalqaId, setNewHalqaId] = useState('');
@@ -106,6 +107,14 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
   };
 
   const handleCreateStudent = async () => {
+    const parsedAge = Number(newAge);
+    if (!Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 80) {
+      onShowToast({
+        type: 'error',
+        text: 'يرجى إدخال عمر الطالب (إلزامي، بين 4 و 80 سنة) للتوزيع المتقارب في العمر.',
+      });
+      return;
+    }
     const pickedHalqa = newHalqaId ? halqaById.get(newHalqaId) : undefined;
     setSaving(true);
     const res = await createMosqueStudent({
@@ -114,6 +123,7 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
       mosqueId: mosque.id,
       name: newName,
       nationalId: newNid,
+      age: parsedAge,
       parentPhone: newParentPhone,
       studentPhone: newStudentPhone,
       halqaId: pickedHalqa?.id || null,
@@ -130,6 +140,7 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
     onShowToast({ type: 'success', text: 'تمت إضافة الطالب وربطه بمسجدك بنجاح.' });
     setNewName('');
     setNewNid('');
+    setNewAge('');
     setNewParentPhone('');
     setNewStudentPhone('');
     setNewHalqaId('');
@@ -342,15 +353,30 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
         }
       >
         <div className="flex flex-col gap-3.5">
-          <div>
-            <label className="block font-label text-label-md mb-1">اسم الطالب الرباعي *</label>
-            <input
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="مثال: عبد الله محمد الأحمد"
-              className="w-full h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-md"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block font-label text-label-md mb-1">اسم الطالب الرباعي *</label>
+              <input
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="مثال: عبد الله محمد الأحمد"
+                className="w-full h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-md"
+              />
+            </div>
+            <div>
+              <label className="block font-label text-label-md mb-1">العمر (إلزامي) *</label>
+              <input
+                type="number"
+                min={4}
+                max={80}
+                required
+                value={newAge}
+                onChange={(e) => setNewAge(e.target.value)}
+                placeholder="مثال: 13"
+                className="w-full h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-mono text-body-md"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -70,6 +70,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
   const [mName, setMName] = useState('');
   const [mNid, setMNid] = useState('');
   const [mPhone, setMPhone] = useState('');
+  const [mAge, setMAge] = useState('');
   const [mRole, setMRole] = useState<UserRole>('edu_supervisor');
   const [mExtra, setMExtra] = useState('');
   const [mHalqaId, setMHalqaId] = useState('');
@@ -261,6 +262,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
     setMName('');
     setMNid('');
     setMPhone('');
+    setMAge('');
     setMRole(defaultRoleForTab(activeTab));
     setMExtra('');
     setMHalqaId(mosqueHalaqat[0]?.id || '');
@@ -272,6 +274,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
     setMName(u.name);
     setMNid(u.nationalId);
     setMPhone(u.phone || '');
+    setMAge(u.age ? String(u.age) : '');
     setMRole(u.role);
     setMHalqaId(u.halqaId || '');
     if (u.role === 'student') setMExtra(u.track || '');
@@ -286,12 +289,21 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
       return;
     }
 
+    if (activeTab === 'students') {
+      const parsedAge = Number(mAge);
+      if (!Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 80) {
+        onShowToast({ type: 'error', text: 'عمر الطالب إلزامي (بين 4 و 80 سنة).' });
+        return;
+      }
+    }
+
     const chosenHalqa = mHalqaId ? halqaById.get(mHalqaId) : undefined;
     setSubmitting(true);
     const res = editingMember
       ? await updateAccount(editingMember.id, {
           name: mName,
           nationalId: mNid,
+          age: activeTab === 'students' ? Number(mAge) : undefined,
           phone: mPhone,
           role: mRole,
           roleTitle: ROLE_TO_LABEL[mRole],
@@ -309,6 +321,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
       : await createAccount({
           name: mName,
           nationalId: mNid,
+          age: activeTab === 'students' ? Number(mAge) : null,
           phone: mPhone,
           role: mRole,
           roleTitle: ROLE_TO_LABEL[mRole],
@@ -916,6 +929,21 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                   className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
                 />
               </label>
+              {activeTab === 'students' && (
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-md">العمر (إلزامي للتوزيع المتقارب) *</span>
+                  <input
+                    type="number"
+                    min={4}
+                    max={80}
+                    required
+                    value={mAge}
+                    onChange={(e) => setMAge(e.target.value)}
+                    placeholder="مثال: 13"
+                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+                  />
+                </label>
+              )}
               {activeTab === 'supervisors' && (
                 <div className="flex flex-col gap-1">
                   <span className="font-label text-label-md">نوع الإشراف</span>

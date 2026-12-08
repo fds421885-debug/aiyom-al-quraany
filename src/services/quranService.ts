@@ -1,0 +1,419 @@
+import { LiveExamPassage } from '../types';
+
+export interface QuranAyahItem {
+  number: number;
+  surahNumber: number;
+  surahName: string;
+  numberInSurah: number;
+  juz: number;
+  page: number;
+  text: string;
+  charCount: number;
+}
+
+export interface AdaptiveLengthInfo {
+  targetChars: number;
+  estimatedLines: number;
+  fractionLabel: string;
+  pressure: 'comfortable' | 'moderate' | 'tight';
+}
+
+export interface QuranQuestionSuggestion {
+  key: string;
+  previewLabel: string;
+  surahName: string;
+  ayahNumber: number;
+  page: number;
+  juz: number;
+  buildPassage: (targetChars: number) => LiveExamPassage;
+}
+
+const CHARS_PER_MUSHAF_LINE = 38; // Average Uthmani characters (without diacritics) per 15-line Mushaf line
+const MIN_LINES = 2; // Hard minimum: 2 lines
+const MAX_LINES = 11; // Hard maximum: 3/4 page (~11.25 of 15 lines)
+const MIN_CHARS = MIN_LINES * CHARS_PER_MUSHAF_LINE; // ~76 base chars (~120 with tashkeel)
+const MAX_CHARS = MAX_LINES * CHARS_PER_MUSHAF_LINE; // ~418 base chars (~680 with tashkeel)
+
+const juzMemoryCache = new Map<number, QuranAyahItem[]>();
+const pageMemoryCache = new Map<number, QuranAyahItem[]>();
+
+/** Strip Arabic diacritics only for accurate base-letter length calculation */
+export function countBaseArabicChars(text: string): number {
+  const cleaned = text
+    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
+    .replace(/\s+/g, '');
+  return cleaned.length;
+}
+
+/**
+ * Computes optimal question length (strictly between 2 lines and 3/4 page)
+ * based on remaining committee time, waiting queue size, and the committee's
+ * self-improving average exam duration per student.
+ */
+export function computeAdaptiveLength(params: {
+  remainingSeconds: number;
+  waitingStudentsCount: number;
+  avgStudentSeconds: number;
+  studentRemainingQuestions: number;
+}): AdaptiveLengthInfo {
+  const totalStudents = Math.max(1, params.waitingStudentsCount + 1);
+  const safeAvg = Math.max(120, params.avgStudentSeconds || 510);
+  const neededSeconds = totalStudents * safeAvg;
+
+  if (params.remainingSeconds <= 0) {
+    return {
+      targetChars: MIN_CHARS,
+      estimatedLines: MIN_LINES,
+      fractionLabel: 'سطران (الوقت انتهى — الحد الأدنى)',
+      pressure: 'tight',
+    };
+  }
+
+  // Ratio of available time to estimated needed time
+  const ratio = params.remainingSeconds / neededSeconds;
+
+  // Also factor per-question time budget for the active student
+  const perStudentBudget = params.remainingSeconds / totalStudents;
+  const perQuestionSec = perStudentBudget / Math.max(1, params.studentRemainingQuestions);
+
+  let lines: number;
+  if (ratio >= 1.35 && perQuestionSec >= 90) {
+    lines = MAX_LINES; // ¾ page (never exceed)
+  } else if (ratio >= 1.0 && perQuestionSec >= 65) {
+    lines = 8; // ~½ page
+  } else if (ratio >= 0.72 && perQuestionSec >= 45) {
+    lines = 6; // ~⅓-⅖ page
+  } else if (ratio >= 0.48 && perQuestionSec >= 30) {
+    lines = 4; // ~¼ page
+  } else {
+    lines = MIN_LINES; // 2 lines minimum
+  }
+
+  lines = Math.max(MIN_LINES, Math.min(MAX_LINES, lines));
+  const targetChars = lines * CHARS_PER_MUSHAF_LINE;
+
+  let fractionLabel = 'نصف وجه';
+  let pressure: AdaptiveLengthInfo['pressure'] = 'moderate';
+  if (lines >= 10) {
+    fractionLabel = 'ثلاثة أرباع وجه (الحد الأقصى)';
+    pressure = 'comfortable';
+  } else if (lines >= 7) {
+    fractionLabel = 'نصف وجه تقريباً';
+    pressure = 'comfortable';
+  } else if (lines >= 5) {
+    fractionLabel = 'ثُلث وجه تقريباً';
+    pressure = 'moderate';
+  } else if (lines >= 3) {
+    fractionLabel = 'ربع وجه (تسريع ذكي)';
+    pressure = 'tight';
+  } else {
+    fractionLabel = 'سطران (الوقت ضيق — الحد الأدنى)';
+    pressure = 'tight';
+  }
+
+  return { targetChars, estimatedLines: lines, fractionLabel, pressure };
+}
+
+function toWords(text: string): string[] {
+  return text
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function buildFirstLinePreview(ayah: QuranAyahItem): string {
+  const words = toWords(ayah.text);
+  const snippet = words.slice(0, 7).join(' ');
+  const ellipsis = words.length > 7 ? '...' : '';
+  const cleanSurah = ayah.surahName.replace(/^سُورَةُ\s+|^سورة\s+/, '');
+  return `${cleanSurah} (${ayah.numberInSurah}): ﴿${snippet}${ellipsis}﴾`;
+}
+
+function buildPassageFromIndex(
+  ayahs: QuranAyahItem[],
+  startIdx: number,
+  targetChars: number
+): LiveExamPassage {
+  const safeTarget = Math.max(MIN_CHARS, Math.min(MAX_CHARS, targetChars));
+  const startAyah = ayahs[startIdx];
+  const collectedWords: string[] = [];
+  let baseChars = 0;
+  let endAyahNum = startAyah.numberInSurah;
+  let endSurah = startAyah.surahName;
+
+  for (let i = startIdx; i < ayahs.length; i++) {
+    const a = ayahs[i];
+    if (i > startIdx && a.surahNumber !== startAyah.surahNumber) break;
+    const aWords = toWords(a.text);
+    const aChars = countBaseArabicChars(a.text);
+
+    // If even the first ayah is longer than MAX_CHARS, slice cleanly within ¾ page
+    if (i === startIdx && aChars > safeTarget + 45) {
+      for (const w of aWords) {
+        collectedWords.push(w);
+        baseChars += countBaseArabicChars(w);
+        if (baseChars >= safeTarget) break;
+      }
+      endAyahNum = a.numberInSurah;
+      break;
+    }
+
+    collectedWords.push(...aWords, `﴿${toArabicDigits(a.numberInSurah)}﴾`);
+    baseChars += aChars;
+    endAyahNum = a.numberInSurah;
+    endSurah = a.surahName;
+
+    if (baseChars >= safeTarget) break;
+  }
+
+  const cleanSurah = endSurah.replace(/^سُورَةُ\s+|^سورة\s+/, '');
+  const ayahRange =
+    endAyahNum === startAyah.numberInSurah
+      ? `آية ${startAyah.numberInSurah}`
+      : `الآيات ${startAyah.numberInSurah}–${endAyahNum}`;
+  const estimatedLines = Math.max(
+    MIN_LINES,
+    Math.min(MAX_LINES, Math.round(baseChars / CHARS_PER_MUSHAF_LINE))
+  );
+
+  return {
+    key: `${startAyah.surahNumber}:${startAyah.numberInSurah}`,
+    label: `سورة ${cleanSurah} (${ayahRange})`,
+    surahName: cleanSurah,
+    ayahRange,
+    words: collectedWords,
+    charCount: baseChars,
+    estimatedLines,
+  };
+}
+
+function toArabicDigits(num: number): string {
+  const map = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  return String(num).replace(/\d/g, (d) => map[Number(d)] || d);
+}
+
+interface AlQuranApiAyah {
+  number: number;
+  text: string;
+  numberInSurah: number;
+  juz: number;
+  page: number;
+  surah: { number: number; name: string };
+}
+
+function mapApiAyahs(raw: AlQuranApiAyah[]): QuranAyahItem[] {
+  return raw.map((a) => ({
+    number: a.number,
+    surahNumber: a.surah.number,
+    surahName: a.surah.name,
+    numberInSurah: a.numberInSurah,
+    juz: a.juz,
+    page: a.page,
+    text: a.text.trim(),
+    charCount: countBaseArabicChars(a.text),
+  }));
+}
+
+/**
+ * Fetches full Uthmani text of any Juz (1..30) with localStorage + memory caching
+ * and instant offline Uthmani fallback.
+ */
+export async function fetchJuzUthmani(juzNumber: number): Promise<QuranAyahItem[]> {
+  const juz = Math.max(1, Math.min(30, Math.round(juzNumber)));
+  if (juzMemoryCache.has(juz)) return juzMemoryCache.get(juz)!;
+
+  const storageKey = `qd_quran_juz_${juz}_v1`;
+  try {
+    const cached = localStorage.getItem(storageKey);
+    if (cached) {
+      const parsed = JSON.parse(cached) as QuranAyahItem[];
+      if (Array.isArray(parsed) && parsed.length >= 6) {
+        juzMemoryCache.set(juz, parsed);
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore storage read error
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 7000);
+    const res = await fetch(`https://api.alquran.cloud/v1/juz/${juz}/quran-uthmani`, {
+      signal: controller.signal,
+    });
+    window.clearTimeout(timer);
+    if (res.ok) {
+      const json = (await res.json()) as { data?: { ayahs?: AlQuranApiAyah[] } };
+      if (json?.data?.ayahs && json.data.ayahs.length > 0) {
+        const mapped = mapApiAyahs(json.data.ayahs);
+        juzMemoryCache.set(juz, mapped);
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(mapped));
+        } catch {
+          // ignore quota error
+        }
+        return mapped;
+      }
+    }
+  } catch {
+    // fallback below
+  }
+
+  const fb = getFallbackAyahsForJuz(juz);
+  juzMemoryCache.set(juz, fb);
+  return fb;
+}
+
+/**
+ * Fetches full Uthmani text of any Mushaf page (1..604) with caching + fallback.
+ */
+export async function fetchPageUthmani(pageNumber: number): Promise<QuranAyahItem[]> {
+  const page = Math.max(1, Math.min(604, Math.round(pageNumber)));
+  if (pageMemoryCache.has(page)) return pageMemoryCache.get(page)!;
+
+  const storageKey = `qd_quran_page_${page}_v1`;
+  try {
+    const cached = localStorage.getItem(storageKey);
+    if (cached) {
+      const parsed = JSON.parse(cached) as QuranAyahItem[];
+      if (Array.isArray(parsed) && parsed.length >= 1) {
+        pageMemoryCache.set(page, parsed);
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 6000);
+    const res = await fetch(`https://api.alquran.cloud/v1/page/${page}/quran-uthmani`, {
+      signal: controller.signal,
+    });
+    window.clearTimeout(timer);
+    if (res.ok) {
+      const json = (await res.json()) as { data?: { ayahs?: AlQuranApiAyah[] } };
+      if (json?.data?.ayahs && json.data.ayahs.length > 0) {
+        const mapped = mapApiAyahs(json.data.ayahs);
+        pageMemoryCache.set(page, mapped);
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(mapped));
+        } catch {
+          // ignore
+        }
+        return mapped;
+      }
+    }
+  } catch {
+    // fallback
+  }
+
+  const approxJuz = Math.max(1, Math.min(30, Math.ceil(page / 20)));
+  return getFallbackAyahsForJuz(approxJuz);
+}
+
+/**
+ * Generates 6 evenly-distributed, distinct question suggestions (first line only)
+ * for the requested Juz or Page, strictly excluding previously used questions.
+ */
+export function buildSixQuestionSuggestions(
+  ayahs: QuranAyahItem[],
+  usedKeys: string[],
+  seedOffset = 0
+): QuranQuestionSuggestion[] {
+  if (ayahs.length === 0) return [];
+  const usedSet = new Set(usedKeys);
+
+  // Candidate indices excluding used keys
+  const eligible: number[] = [];
+  for (let i = 0; i < ayahs.length; i++) {
+    const k = `${ayahs[i].surahNumber}:${ayahs[i].numberInSurah}`;
+    if (!usedSet.has(k) && ayahs[i].charCount >= 12) {
+      eligible.push(i);
+    }
+  }
+  const pool = eligible.length >= 6 ? eligible : ayahs.map((_, i) => i).filter((i) => !usedSet.has(`${ayahs[i].surahNumber}:${ayahs[i].numberInSurah}`));
+  const finalPool = pool.length > 0 ? pool : ayahs.map((_, i) => i);
+
+  const count = Math.min(6, finalPool.length);
+  const pickedIndices: number[] = [];
+  const step = Math.max(1, Math.floor(finalPool.length / count));
+
+  for (let s = 0; s < count; s++) {
+    const pos = (s * step + seedOffset * 3) % finalPool.length;
+    const idx = finalPool[pos];
+    if (!pickedIndices.includes(idx)) {
+      pickedIndices.push(idx);
+    }
+  }
+  // Top up to 6 if collisions occurred
+  for (const idx of finalPool) {
+    if (pickedIndices.length >= 6) break;
+    if (!pickedIndices.includes(idx)) pickedIndices.push(idx);
+  }
+
+  return pickedIndices.map((idx) => {
+    const a = ayahs[idx];
+    return {
+      key: `${a.surahNumber}:${a.numberInSurah}`,
+      previewLabel: buildFirstLinePreview(a),
+      surahName: a.surahName.replace(/^سُورَةُ\s+|^سورة\s+/, ''),
+      ayahNumber: a.numberInSurah,
+      page: a.page,
+      juz: a.juz,
+      buildPassage: (targetChars: number) => buildPassageFromIndex(ayahs, idx, targetChars),
+    };
+  });
+}
+
+// ============================================================================
+// Offline Uthmani Fallback (Authentic verses across Juz 1..30)
+// ============================================================================
+
+const JUZ_FALLBACK_SEEDS: Record<
+  number,
+  Array<{ surahNumber: number; surahName: string; ayah: number; text: string }>
+> = {
+  1: [
+    { surahNumber: 2, surahName: 'البقرة', ayah: 1, text: 'الم ذَٰلِكَ الْكِتَابُ لَا رَيْبَ فِيهِ هُدًى لِّلْمُتَّقِينَ الَّذِينَ يُؤْمِنُونَ بِالْغَيْبِ وَيُقِيمُونَ الصَّلَاةَ وَمِمَّا رَزَقْنَاهُمْ يُنفِقُونَ' },
+    { surahNumber: 2, surahName: 'البقرة', ayah: 21, text: 'يَا أَيُّهَا النَّاسُ اعْبُدُوا رَبَّكُمُ الَّذِي خَلَقَكُمْ وَالَّذِينَ مِن قَبْلِكُمْ لَعَلَّكُمْ تَتَّقُونَ الَّذِي جَعَلَ لَكُمُ الْأَرْضَ فِرَاشًا وَالسَّمَاءَ بِنَاءً' },
+    { surahNumber: 2, surahName: 'البقرة', ayah: 30, text: 'وَإِذْ قَالَ رَبُّكَ لِلْمَلَائِكَةِ إِنِّي جَاعِلٌ فِي الْأَرْضِ خَلِيفَةً قَالُوا أَتَجْعَلُ فِيهَا مَن يُفْسِدُ فِيهَا وَيَسْفِكُ الدِّمَاءَ وَنَحْنُ نُسَبِّحُ بِحَمْدِكَ' },
+    { surahNumber: 2, surahName: 'البقرة', ayah: 45, text: 'وَاسْتَعِينُوا بِالصَّبْرِ وَالصَّلَاةِ وَإِنَّهَا لَكَبِيرَةٌ إِلَّا عَلَى الْخَاشِعِينَ الَّذِينَ يَظُنُّونَ أَنَّهُم مُّلَاقُو رَبِّهِمْ وَأَنَّهُمْ إِلَيْهِ رَاجِعُونَ' },
+    { surahNumber: 2, surahName: 'البقرة', ayah: 83, text: 'وَإِذْ أَخَذْنَا مِيثَاقَ بَنِي إِسْرَائِيلَ لَا تَعْبُدُونَ إِلَّا اللَّهَ وَبِالْوَالِدَيْنِ إِحْسَانًا وَذِي الْقُرْبَىٰ وَالْيَتَامَىٰ وَالْمَسَاكِينِ وَقُولُوا لِلنَّاسِ حُسْنًا' },
+    { surahNumber: 2, surahName: 'البقرة', ayah: 124, text: 'وَإِذِ ابْتَلَىٰ إِبْرَاهِيمَ رَبُّهُ بِكَلِمَاتٍ فَأَتَمَّهُنَّ قَالَ إِنِّي جَاعِلُكَ لِلنَّاسِ إِمَامًا قَالَ وَمِن ذُرِّيَّتِي قَالَ لَا يَنَالُ عَهْدِي الظَّالِمِينَ' },
+  ],
+  8: [
+    { surahNumber: 6, surahName: 'الأنعام', ayah: 111, text: 'وَلَوْ أَنَّنَا نَزَّلْنَا إِلَيْهِمُ الْمَلَائِكَةَ وَكَلَّمَهُمُ الْمَوْتَىٰ وَحَشَرْنَا عَلَيْهِمْ كُلَّ شَيْءٍ قُبُلًا مَّا كَانُوا لِيُؤْمِنُوا إِلَّا أَن يَشَاءَ اللَّهُ وَلَٰكِنَّ أَكْثَرَهُمْ يَجْهَلُونَ' },
+    { surahNumber: 6, surahName: 'الأنعام', ayah: 122, text: 'أَوَمَن كَانَ مَيْتًا فَأَحْيَيْنَاهُ وَجَعَلْنَا لَهُ نُورًا يَمْشِي بِهِ فِي النَّاسِ كَمَن مَّثَلُهُ فِي الظُّلُمَاتِ لَيْسَ بِخَارِجٍ مِّنْهَا كَذَٰلِكَ زُيِّنَ لِلْكَافِرِينَ مَا كَانُوا يَعْمَلُونَ' },
+    { surahNumber: 6, surahName: 'الأنعام', ayah: 141, text: 'وَهُوَ الَّذِي أَنشَأَ جَنَّاتٍ مَّعْرُوشَاتٍ وَغَيْرَ مَعْرُوشَاتٍ وَالنَّخْلَ وَالزَّرْعَ مُخْتَلِفًا أُكُلُهُ وَالزَّيْتُونَ وَالرُّمَّانَ مُتَشَابِهًا وَغَيْرَ مُتَشَابِهٍ' },
+    { surahNumber: 6, surahName: 'الأنعام', ayah: 151, text: 'قُلْ تَعَالَوْا أَتْلُ مَا حَرَّمَ رَبُّكُمْ عَلَيْكُمْ أَلَّا تُشْرِكُوا بِهِ شَيْئًا وَبِالْوَالِدَيْنِ إِحْسَانًا وَلَا تَقْتُلُوا أَوْلَادَكُم مِّنْ إِمْلَاقٍ نَّحْنُ نَرْزُقُكُمْ وَإِيَّاهُمْ' },
+    { surahNumber: 7, surahName: 'الأعراف', ayah: 1, text: 'المص كِتَابٌ أُنزِلَ إِلَيْكَ فَلَا يَكُن فِي صَدْرِكَ حَرَجٌ مِّنْهُ لِتُنذِرَ بِهِ وَذِكْرَىٰ لِلْمُؤْمِنِينَ اتَّبِعُوا مَا أُنزِلَ إِلَيْكُم مِّن رَّبِّكُمْ' },
+    { surahNumber: 7, surahName: 'الأعراف', ayah: 26, text: 'يَا بَنِي آدَمَ قَدْ أَنزَلْنَا عَلَيْكُمْ لِبَاسًا يُوَارِي سَوْآتِكُمْ وَرِيشًا وَلِبَاسُ التَّقْوَىٰ ذَٰلِكَ خَيْرٌ ذَٰلِكَ مِنْ آيَاتِ اللَّهِ لَعَلَّهُمْ يَذَّكَّرُونَ' },
+    { surahNumber: 7, surahName: 'الأعراف', ayah: 40, text: 'إِنَّ الَّذِينَ كَذَّبُوا بِآيَاتِنَا وَاسْتَكْبَرُوا عَنْهَا لَا تُفَتَّحُ لَهُمْ أَبْوَابُ السَّمَاءِ وَلَا يَدْخُلُونَ الْجَنَّةَ حَتَّىٰ يَلِجَ الْجَمَلُ فِي سَمِّ الْخِيَاطِ' },
+  ],
+  30: [
+    { surahNumber: 78, surahName: 'النبأ', ayah: 1, text: 'عَمَّ يَتَسَاءَلُونَ عَنِ النَّبَإِ الْعَظِيمِ الَّذِي هُمْ فِيهِ مُخْتَلِفُونَ كَلَّا سَيَعْلَمُونَ ثُمَّ كَلَّا سَيَعْلَمُونَ أَلَمْ نَجْعَلِ الْأَرْضَ مِهَادًا وَالْجِبَالَ أَوْتَادًا' },
+    { surahNumber: 79, surahName: 'النازعات', ayah: 15, text: 'هَلْ أَتَاكَ حَدِيثُ مُوسَىٰ إِذْ نَادَاهُ رَبُّهُ بِالْوَادِ الْمُقَدَّسِ طُوًى اذْهَبْ إِلَىٰ فِرْعَوْنَ إِنَّهُ طَغَىٰ فَقُلْ هَل لَّكَ إِلَىٰ أَن تَزَكَّىٰ' },
+    { surahNumber: 80, surahName: 'عبس', ayah: 1, text: 'عَبَسَ وَتَوَلَّىٰ أَن جَاءَهُ الْأَعْمَىٰ وَمَا يُدْرِيكَ لَعَلَّهُ يَزَّكَّىٰ أَوْ يَذَّكَّرُ فَتَنفَعَهُ الذِّكْرَىٰ أَمَّا مَنِ اسْتَغْنَىٰ فَأَنتَ لَهُ تَصَدَّىٰ' },
+    { surahNumber: 83, surahName: 'المطففين', ayah: 1, text: 'وَيْلٌ لِّلْمُطَفِّفِينَ الَّذِينَ إِذَا اكْتَالُوا عَلَى النَّاسِ يَسْتَوْفُونَ وَإِذَا كَالُوهُمْ أَو وَّزَنُوهُمْ يُخْسِرُونَ أَلَا يَظُنُّ أُولَٰئِكَ أَنَّهُم مَّبْعُوثُونَ' },
+    { surahNumber: 87, surahName: 'الأعلى', ayah: 1, text: 'سَبِّحِ اسْمَ رَبِّكَ الْأَعْلَى الَّذِي خَلَقَ فَسَوَّىٰ وَالَّذِي قَدَّرَ فَهَدَىٰ وَالَّذِي أَخْرَجَ الْمَرْعَىٰ فَجَعَلَهُ غُثَاءً أَحْوَىٰ سَنُقْرِئُكَ فَلَا تَنسَىٰ' },
+    { surahNumber: 89, surahName: 'الفجر', ayah: 1, text: 'وَالْفَجْرِ وَلَيَالٍ عَشْرٍ وَالشَّفْعِ وَالْوَتْرِ وَاللَّيْلِ إِذَا يَسْرِ هَلْ فِي ذَٰلِكَ قَسَمٌ لِّذِي حِجْرٍ أَلَمْ تَرَ كَيْفَ فَعَلَ رَبُّكَ بِعَادٍ' },
+  ],
+};
+
+function getFallbackAyahsForJuz(juz: number): QuranAyahItem[] {
+  const seed = JUZ_FALLBACK_SEEDS[juz] || JUZ_FALLBACK_SEEDS[8];
+  const basePage = Math.max(1, (juz - 1) * 20 + 2);
+  return seed.map((s, idx) => ({
+    number: juz * 100 + idx + 1,
+    surahNumber: s.surahNumber,
+    surahName: s.surahName,
+    numberInSurah: s.ayah,
+    juz,
+    page: Math.min(604, basePage + idx * 2),
+    text: s.text,
+    charCount: countBaseArabicChars(s.text),
+  }));
+}

@@ -144,9 +144,14 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
       string,
       {
         sahabaName: string;
+        teacherId: string | null;
         teacherName: string;
+        teacherStatus: string;
+        teacherMosque: string;
         studentsCount: number;
         totalJuz: number;
+        students: UserProfile[];
+        ages: number[];
         mosques: Set<string>;
       }
     >();
@@ -160,21 +165,35 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
           : undefined;
         grp = {
           sahabaName: stu.temporaryHalqaName,
+          teacherId: t?.id || null,
           teacherName: t?.name || '—',
+          teacherStatus: t?.attendanceStatus || 'حاضر',
+          teacherMosque: t?.mosqueId ? mosqueById.get(t.mosqueId)?.name || '' : '',
           studentsCount: 0,
           totalJuz: 0,
+          students: [],
+          ages: [],
           mosques: new Set<string>(),
         };
         map.set(stu.temporaryHalqaName, grp);
       }
       grp.studentsCount += 1;
       grp.totalJuz += parseJuzCount(stu.track);
+      grp.students.push(stu);
+      if (typeof stu.age === 'number' && Number.isFinite(stu.age)) {
+        grp.ages.push(stu.age);
+      }
       if (stu.mosqueId) {
         grp.mosques.add(mosqueById.get(stu.mosqueId)?.name || 'مسجد');
       }
     }
     return Array.from(map.values()).sort((a, b) => b.totalJuz - a.totalJuz);
   }, [presentStudents, teacherById, mosqueById]);
+
+  const unassignedTeachers = useMemo(() => {
+    const assignedIds = new Set(sahabaGroups.map((g) => g.teacherId).filter(Boolean));
+    return allTeachers.filter((t) => !assignedIds.has(t.id));
+  }, [allTeachers, sahabaGroups]);
 
   const lateStudentOptions = useMemo(
     () =>
@@ -341,7 +360,8 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
             إجمالي أجزاء الحاضرين:{' '}
             <strong className="font-mono text-light-primary">{totalJuz}</strong> جزءاً • المعلمون الحاضرون:{' '}
             <strong className="font-mono text-light-primary">{presentTeachers.length}</strong> • النصاب التقريبي للمعلم:{' '}
-            <strong className="font-mono text-success">{fairTarget}</strong> جزءاً • منع تكرار معلم الحلقة الأصلي ودمج المساجد.
+            <strong className="font-mono text-success">{fairTarget}</strong> جزءاً • توزيع عشوائي منظم يراعي{' '}
+            <strong className="text-light-primary">تقارب أعمار الطلاب</strong> ومنع تكرار معلم الحلقة الأصلي ودمج المساجد.
           </p>
         </div>
 
@@ -479,44 +499,138 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
         </div>
       </section>
 
-      {/* Sahaba Halaqat Distribution Overview */}
+      {/* Teacher Distribution Cards — shows each teacher, Sahaba halqa, arrival status, and age-clustered students underneath */}
       {sahabaGroups.length > 0 && (
-        <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md overflow-hidden">
-          <div className="px-5 py-4 border-b border-light-outline-variant">
-            <h3 className="font-headline text-headline-sm text-light-on-surface">
-              ملخص توزيع الأجزاء على حلقات الصحابة ({sahabaGroups.length})
-            </h3>
+        <section className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-headline text-headline-sm text-light-on-surface">
+                توزيع المعلمين وحلقاتهم والطلاب المختارين ({sahabaGroups.length} حلقة)
+              </h3>
+              <p className="text-body-sm text-light-on-surface-variant">
+                يظهر تحت كل معلم طلابه الموزّعون بالطريقة العشوائية المنظمة مع مراعاة تقارب الأعمار
+              </p>
+            </div>
+            {unassignedTeachers.length > 0 && (
+              <span className="px-3 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-label-md">
+                معلمون غير موزعين (متأخر/غائب): {unassignedTeachers.length}
+              </span>
+            )}
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-right">
-              <thead className="bg-light-surface-container-low border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
-                <tr>
-                  <th className="px-4 py-3 font-medium">اسم الحلقة (الصحابي)</th>
-                  <th className="px-4 py-3 font-medium">المعلم المستضيف</th>
-                  <th className="px-4 py-3 font-medium">عدد الطلاب</th>
-                  <th className="px-4 py-3 font-medium">إجمالي الأجزاء</th>
-                  <th className="px-4 py-3 font-medium">المساجد المدمجة</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-light-outline-variant text-body-md">
-                {sahabaGroups.map((g) => (
-                  <tr key={g.sahabaName}>
-                    <td className="px-4 py-3 font-medium text-light-primary">
-                      حلقة {g.sahabaName}
-                    </td>
-                    <td className="px-4 py-3">{g.teacherName}</td>
-                    <td className="px-4 py-3 font-mono tabular-nums">{g.studentsCount}</td>
-                    <td className="px-4 py-3 font-mono tabular-nums font-semibold text-success">
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {sahabaGroups.map((g) => {
+              const minAge = g.ages.length > 0 ? Math.min(...g.ages) : null;
+              const maxAge = g.ages.length > 0 ? Math.max(...g.ages) : null;
+              const isLate = g.teacherStatus === 'متأخر';
+              const isAbsent = g.teacherStatus === 'غائب';
+              return (
+                <article
+                  key={g.sahabaName}
+                  className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-col gap-3"
+                >
+                  <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant pb-2.5">
+                    <div className="min-w-0">
+                      <h4 className="font-headline text-title-md text-light-primary truncate">
+                        حلقة {g.sahabaName}
+                      </h4>
+                      <span className="text-body-sm font-medium text-light-on-surface block truncate">
+                        {g.teacherName}
+                      </span>
+                      {g.teacherMosque && (
+                        <span className="text-label-sm text-light-on-surface-variant block">
+                          {g.teacherMosque}
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-label-sm font-label shrink-0 ${
+                        isAbsent
+                          ? 'bg-light-error-container text-light-on-error-container'
+                          : isLate
+                          ? 'bg-warning-container text-on-warning-container'
+                          : 'bg-success-container text-on-success-container'
+                      }`}
+                    >
+                      {g.teacherStatus}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-label-sm font-label">
+                    <span className="px-2 py-0.5 rounded bg-info-container/60 text-on-info-container tabular-nums">
+                      {g.studentsCount} طلاب
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-success-container/70 text-on-success-container tabular-nums">
                       {g.totalJuz} جزء
-                    </td>
-                    <td className="px-4 py-3 text-body-sm text-light-on-surface-variant">
-                      {Array.from(g.mosques).join('، ')}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </span>
+                    {minAge !== null && maxAge !== null && (
+                      <span className="px-2 py-0.5 rounded bg-light-surface-container text-light-on-surface-variant tabular-nums">
+                        الأعمار: {minAge === maxAge ? `${minAge} سنة` : `${minAge}–${maxAge} سنة`}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mr-2 border-r-2 border-light-primary/35 flex flex-col gap-1.5 py-0.5">
+                    {g.students
+                      .slice()
+                      .sort((a, b) => (a.age || 99) - (b.age || 99))
+                      .map((stu) => (
+                        <div
+                          key={stu.id}
+                          className="relative flex items-center justify-between gap-2 pr-4 text-body-sm"
+                        >
+                          <span
+                            className={`absolute -right-[6px] w-2.5 h-2.5 rounded-full border-2 border-light-surface-container-lowest ${
+                              stu.lateDelivered ? 'bg-success' : 'bg-light-primary'
+                            }`}
+                          />
+                          <div className="min-w-0">
+                            <span className="font-medium text-light-on-surface block truncate">
+                              {stu.name}
+                              {stu.age ? (
+                                <span className="text-light-on-surface-variant font-normal">
+                                  {' '}
+                                  ({stu.age} سنة)
+                                </span>
+                              ) : null}
+                            </span>
+                            <span className="text-[11px] text-light-on-surface-variant block truncate">
+                              {stu.mosqueId ? mosqueById.get(stu.mosqueId)?.name : ''} •{' '}
+                              {stu.track || '5 أجزاء'}
+                            </span>
+                          </div>
+                          {stu.lateDelivered ? (
+                            <span className="material-symbols-outlined text-[16px] text-success shrink-0" title="تم التسليم">
+                              check_circle
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-warning shrink-0">بانتظار</span>
+                          )}
+                        </div>
+                      ))}
+                  </div>
+                </article>
+              );
+            })}
           </div>
+
+          {unassignedTeachers.length > 0 && (
+            <div className="bg-light-surface-container-lowest/95 border border-warning/30 rounded-md p-4 flex flex-col gap-2">
+              <span className="font-label text-label-md text-warning">
+                معلمون لم يُوزّعوا بعد (متأخرون / غائبون — عند حضورهم أعد التوزيع أو ألحق بهم طلاباً):
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {unassignedTeachers.map((t) => (
+                  <span
+                    key={t.id}
+                    className="px-2.5 py-1 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-body-sm"
+                  >
+                    {t.name} ({t.attendanceStatus})
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
       )}
     </div>

@@ -257,6 +257,8 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
 
             {activeTab === 'committees' && (
               <EduSupCommittees
+                complexId={complex.id}
+                currentUserId={currentUser.id}
                 mosques={mosques}
                 committees={committees}
                 users={users}
@@ -280,6 +282,7 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
               <EduSupCriteria
                 complexId={complex.id}
                 criteria={criteria}
+                passingPercentage={schedule?.passingPercentage}
                 createModalOpen={createCriterionModalOpen}
                 onCloseCreateModal={() => setCreateCriterionModalOpen(false)}
                 onRefresh={loadWorkspace}

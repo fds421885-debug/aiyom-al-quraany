@@ -10,6 +10,7 @@ import { AdminSupWorkspace } from './components/AdminSupWorkspace';
 import { CompanionTripView } from './components/CompanionTripView';
 import { ComplexManagerWorkspace } from './components/ComplexManagerWorkspace';
 import { DriverPortal } from './components/DriverPortal';
+import { EduCoordWorkspace } from './components/EduCoordWorkspace';
 import { EduSupWorkspace } from './components/EduSupWorkspace';
 import { SectionSkeleton, SplashLoader } from './components/LoadingViews';
 import { LoginScreen } from './components/LoginScreen';
@@ -228,6 +229,15 @@ export default function App() {
       <>
         {quotaBanner}
         <AdminStaffWorkspace currentUser={currentUser} onLogout={handleLogout} />
+      </>
+    );
+  }
+
+  if (currentUser.role === 'edu_coordinator' || currentUser.role === 'coordinator') {
+    return (
+      <>
+        {quotaBanner}
+        <EduCoordWorkspace currentUser={currentUser} onLogout={handleLogout} />
       </>
     );
   }

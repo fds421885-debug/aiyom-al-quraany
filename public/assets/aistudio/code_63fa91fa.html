@@ -1,0 +1,421 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>المنسق التعليمي — اللجنة والاختبار الحي — منصة اليوم القرآني</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-teal': '#0F5C6E',
+        'brand-terracotta': '#C86442',
+        'success': '#136F4A',
+        'on-success': '#FFFFFF',
+        'success-container': '#D8F3E6',
+        'on-success-container': '#09432B',
+        'warning': '#945600',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFE8C8',
+        'on-warning-container': '#593200',
+        'info': '#0F5C6E',
+        'on-info': '#FFFFFF',
+        'info-container': '#DBF5FF',
+        'on-info-container': '#003642',
+        'light-primary': '#004352',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5C6E',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#9C4324',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FFDBD0',
+        'light-on-secondary-container': '#5D1800',
+        'light-tertiary': '#5C3305',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDCC1',
+        'light-on-tertiary-container': '#4C2700',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#690005',
+        'light-background': '#F8FAFA',
+        'light-on-background': '#191C1D',
+        'light-surface': '#F8FAFA',
+        'light-surface-dim': '#D8DADA',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F4F4',
+        'light-surface-container': '#ECEEEE',
+        'light-surface-container-high': '#E6E8E9',
+        'light-surface-container-highest': '#E1E3E3',
+        'light-on-surface': '#191C1D',
+        'light-surface-variant': '#DBE4E8',
+        'light-on-surface-variant': '#40484B',
+        'light-outline': '#70787C',
+        'light-outline-variant': '#BFC8CC',
+        'light-inverse-surface': '#2E3131',
+        'light-inverse-on-surface': '#EFF1F1',
+        'light-inverse-primary': '#90D0E5',
+        'dark-primary': '#90D0E5',
+        'dark-on-primary': '#003642',
+        'dark-primary-container': '#0F5C6E',
+        'dark-on-primary-container': '#DBF5FF',
+        'dark-secondary': '#FFB59D',
+        'dark-on-secondary': '#5D1800',
+        'dark-secondary-container': '#7D2C0F',
+        'dark-on-secondary-container': '#FFDBD0',
+        'dark-tertiary': '#FAB981',
+        'dark-on-tertiary': '#4C2700',
+        'dark-tertiary-container': '#78491B',
+        'dark-on-tertiary-container': '#FFDCC1',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111414',
+        'dark-on-background': '#E1E3E3',
+        'dark-surface': '#111414',
+        'dark-surface-dim': '#111414',
+        'dark-surface-bright': '#363A3A',
+        'dark-surface-container-lowest': '#0B0F0F',
+        'dark-surface-container-low': '#191C1D',
+        'dark-surface-container': '#1D2021',
+        'dark-surface-container-high': '#272B2B',
+        'dark-surface-container-highest': '#323536',
+        'dark-on-surface': '#E1E3E3',
+        'dark-surface-variant': '#40484B',
+        'dark-on-surface-variant': '#BFC8CC',
+        'dark-outline': '#899296',
+        'dark-outline-variant': '#40484B',
+        'dark-inverse-surface': '#E1E3E3',
+        'dark-inverse-on-surface': '#2E3131',
+        'dark-inverse-primary': '#206679',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Rubik"', 'sans-serif'],
+        'headline': ['"Rubik"', 'sans-serif'],
+        'title': ['"Rubik"', 'sans-serif'],
+        'body': ['"Rubik"', 'sans-serif'],
+        'label': ['"Rubik"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&amp;family=Rubik:wght@400;500;600;700&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .uthmani-text { font-family: 'Amiri Quran', 'Rubik', serif; line-height: 2.3; }
+    @keyframes floatSlow { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(-24px, 18px, 0) scale(1.06); } }
+    @keyframes stampIn { 0% { opacity: 0; transform: scale(1.5); } 100% { opacity: 1; transform: scale(1); } }
+    .animate-float-slow { animation: floatSlow 14s ease-in-out infinite; }
+    .animate-stamp { animation: stampIn 260ms ease-out; }
+    @media (prefers-reduced-motion: reduce) { .animate-float-slow, .animate-stamp { animation: none; } }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] relative overflow-hidden flex flex-col lg:flex-row bg-light-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div aria-hidden="true" class="pointer-events-none fixed inset-0 overflow-hidden z-0">
+      <div class="animate-float-slow absolute -top-32 -right-24 w-[520px] h-[520px] rounded-full bg-info-container/65 opacity-60"></div>
+    </div>
+
+    <div id="mobile-backdrop" onclick="toggleMobileNav(false)" class="hidden fixed inset-0 z-30 bg-light-on-surface/40 lg:hidden"></div>
+    <aside id="app-sidebar" class="fixed lg:static inset-y-0 right-0 z-40 w-[260px] shrink-0 bg-light-surface-container-lowest/95 border-l border-light-outline-variant flex flex-col justify-between min-h-[1024px] translate-x-full lg:translate-x-0 transition-transform duration-surface-enter" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div>
+        <div class="h-16 px-4 border-b border-light-outline-variant flex items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2.5">
+            <svg width="34" height="34" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="shrink-0"><rect width="36" height="36" rx="8" fill="#0F5C6E"></rect><path d="M9 12.5C9 11.6716 9.67157 11 10.5 11H15.5C16.8807 11 18 12.1193 18 13.5V25C18 23.8954 17.1046 23 16 23H10.5C9.67157 23 9 22.3284 9 21.5V12.5Z" fill="#FFFFFF"></path><path d="M27 12.5C27 11.6716 26.3284 11 25.5 11H20.5C19.1193 11 18 12.1193 18 13.5V25C18 23.8954 18.8954 23 20 23H25.5C26.3284 23 27 22.3284 27 21.5V12.5Z" fill="#90D0E5"></path><rect x="16.5" y="7" width="3" height="3" rx="0.75" transform="rotate(45 18 8.5)" fill="#FC8D67"></rect></svg>
+            <div><span class="font-headline text-title-md text-light-on-surface block leading-tight">اليوم القرآني</span><span class="font-body text-body-sm text-light-primary block leading-tight">المنسق التعليمي — القادسية</span></div>
+          </div>
+          <button type="button" onclick="toggleMobileNav(false)" class="lg:hidden p-1.5 text-light-on-surface-variant" aria-label="إغلاق"><span class="material-symbols-outlined text-[20px]">close</span></button>
+        </div>
+        <nav class="p-3 flex flex-col gap-1">
+          <a href="../coord-dashboard/CoordDashboard.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">dashboard</span><span>الرئيسية</span></a>
+          <a href="../coord-halaqat/CoordHalaqat.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">menu_book</span><span>الحلقات</span></a>
+          <a href="../coord-approvals/CoordApprovals.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md"><span class="material-symbols-outlined text-[18px]">fact_check</span><span>موافقات</span></a>
+          <a href="CoordCommittee.html" class="flex items-center gap-2.5 px-3 py-2.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"><span class="material-symbols-outlined text-[18px]">groups</span><span>اللجنة والاختبار</span></a>
+        </nav>
+      </div>
+      <div class="p-3 border-t border-light-outline-variant"><a href="../login/Login.html" class="flex items-center gap-2.5 px-3 py-2 text-light-error font-label text-label-md"><span class="material-symbols-outlined text-[18px]">logout</span><span>تسجيل الخروج</span></a></div>
+    </aside>
+
+    <div class="flex-1 min-w-0 flex flex-col relative z-10">
+      <header class="h-16 bg-light-surface-container-lowest/95 border-b border-light-outline-variant px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+        <div class="flex items-center gap-3 min-w-0">
+          <button type="button" onclick="toggleMobileNav(true)" class="lg:hidden p-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low" aria-label="القائمة"><span class="material-symbols-outlined text-[20px]">menu</span></button>
+          <div class="min-w-0">
+            <h1 class="font-title text-title-md text-light-on-surface truncate">لجنة غزوة بدر الكبرى — الاختبار المتزامن</h1>
+            <span class="text-body-sm text-light-on-surface-variant hidden sm:block">المنسقان: أ. سلطان الغامدي (القادسية) • أ. ماجد القحطاني (إشبيلية)</span>
+          </div>
+        </div>
+        <button type="button" onclick="toggleMissingPartner()" id="partner-btn" class="px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md shrink-0 whitespace-nowrap">حالة اللجنة: مكتملة (منسقان)</button>
+      </header>
+
+      <main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto flex flex-col gap-5">
+        <!-- Missing Partner Suspended State -->
+        <section id="suspended-banner" class="hidden bg-warning-container border border-warning/30 rounded-md p-5 flex flex-col gap-2">
+          <div class="flex items-center gap-2 text-on-warning-container">
+            <span class="material-symbols-outlined text-[24px]">pause_circle</span>
+            <h2 class="font-headline text-title-md">اللجنة معطلة مؤقتاً — بانتظار قرار المشرف التعليمي</h2>
+          </div>
+          <p class="text-body-md text-on-warning-container">لا يوجد منسق ثانٍ متاح حالياً. أُرسل إشعار مباشر للمشرف التعليمي لاختيار: إكمال اللجنة بمنسق واحد، أو تعيين كادر بديل (معلم/إداري/مشرف)، أو إغلاق اللجنة وإعادة جدولة الاختبارات.</p>
+        </section>
+
+        <!-- Smart Queue Time Estimator & Waiting List -->
+        <section class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-col gap-1">
+            <span class="text-body-sm text-light-on-surface-variant">الوقت المتبقي للجنة والطابور</span>
+            <strong class="font-mono text-title-md text-light-primary">01:45:00 • متوسط الطالب: 08:30 د</strong>
+            <span class="text-body-sm text-light-on-surface-variant">تتحسن الحسبة تلقائياً بعد كل طالب • طول السؤال يتكيف مع الوقت</span>
+          </div>
+          <div class="lg:col-span-2 bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-col gap-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="font-headline text-title-md">قائمة الانتظار (طلاب القادسية وإشبيلية فقط)</h2>
+              <span class="text-body-sm text-light-on-surface-variant">ممنوع اختبار طالب من خارج فرعي اللجنة</span>
+            </div>
+            <div id="queue-list" class="flex flex-col gap-2"></div>
+          </div>
+        </section>
+
+        <!-- Live Exam Workspace -->
+        <section id="exam-workspace" class="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-5">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 id="ex-student" class="font-headline text-headline-sm text-light-on-surface">عبد الله بن سعد القحطاني (فرع القادسية)</h2>
+                <span class="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container text-label-md">متزامن بين المنسقين</span>
+              </div>
+              <p id="ex-progress" class="text-body-sm text-light-primary mt-1">الاختبار من الجزء 8 إلى 12 — حالياً: الجزء 8 • السؤال 1 (يختاره منسق القادسية)</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="switchMode(&#39;juz&#39;)" id="btn-juz" class="px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md">نظام الأجزاء (سؤالان/جزء)</button>
+              <button type="button" onclick="switchMode(&#39;pages&#39;)" id="btn-pages" class="px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md">نظام الأوجه (سؤال/وجه بالتناوب)</button>
+            </div>
+          </div>
+
+          <!-- 6 Suggested Openings -->
+          <div class="flex flex-col gap-2">
+            <span class="font-label text-label-md text-light-on-surface-variant">اختر أحد 6 مقترحات للآية الأولى (يظهر السطر الأول فقط حتى تفتحه):</span>
+            <div id="suggestions-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
+          </div>
+
+          <!-- Uthmani Passage with Double-Click Error Marking -->
+          <div class="p-5 rounded-md bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-label text-label-md text-light-primary">المقطع بالخط العثماني (بحد أقصى ¾ وجه وبحد أدنى سطرين) — انقر مرتين على أي كلمة لتعليم الخطأ</span>
+              <span id="err-count" class="font-mono text-body-sm text-light-error">الأخطاء: 0</span>
+            </div>
+            <div id="uthmani-passage" class="uthmani-text text-xl sm:text-2xl text-light-on-surface select-none leading-loose"></div>
+          </div>
+
+          <!-- Criteria Evaluation + Sync Confirm -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <label class="p-3 rounded-sm bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+              <span class="font-label text-label-md">التجويد (من 10)</span>
+              <input id="c-tajweed" type="number" min="0" max="10" value="9" oninput="calcTotal()" class="rounded-sm border-light-outline-variant font-mono">
+            </label>
+            <label class="p-3 rounded-sm bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+              <span class="font-label text-label-md">الحفظ والإتقان (من 10)</span>
+              <input id="c-hifz" type="number" min="0" max="10" value="9" oninput="calcTotal()" class="rounded-sm border-light-outline-variant font-mono">
+            </label>
+            <label class="p-3 rounded-sm bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+              <span class="font-label text-label-md">الصوت والأداء (من 10)</span>
+              <input id="c-voice" type="number" min="0" max="10" value="8" oninput="calcTotal()" class="rounded-sm border-light-outline-variant font-mono">
+            </label>
+            <label class="p-3 rounded-sm bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+              <span class="font-label text-label-md">الوقف والابتداء (من 5)</span>
+              <input id="c-waqf" type="number" min="0" max="5" value="4" oninput="calcTotal()" class="rounded-sm border-light-outline-variant font-mono">
+            </label>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 border-t border-light-outline-variant pt-4">
+            <div id="sync-status" class="font-label text-label-md text-light-on-surface-variant">المجموع الحالي: 30 / 35 (الحد الأدنى للنجاح 50%)</div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="confirmQuestion()" class="px-5 py-2.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md">تأكيد السؤال والانتقال</button>
+              <button type="button" onclick="finishExam(true)" class="px-4 py-2.5 rounded-sm bg-success-container text-on-success-container font-label text-label-md">إنهاء (اجتياز الكل)</button>
+              <button type="button" onclick="finishExam(false)" class="px-4 py-2.5 rounded-sm bg-light-error/10 text-light-error font-label text-label-md">إنهاء (تعثر في الجزء 9)</button>
+            </div>
+          </div>
+
+          <!-- Animated Result Stamp -->
+          <div id="result-panel" class="hidden p-5 rounded-md border border-light-outline-variant bg-light-surface-container-low flex flex-col items-center gap-4 text-center">
+            <div id="juz-badges" class="flex flex-wrap justify-center gap-2"></div>
+            <div id="final-stamp" class="animate-stamp px-8 py-3 rounded-md font-display text-3xl font-bold border-4"></div>
+            <p id="final-note" class="text-body-md text-light-on-surface-variant"></p>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    var missingPartner = false, examMode = 'juz', selectedSug = 0, qStep = 1, waitingSync = false;
+    var queue = [
+      { name: 'عبد الله بن سعد القحطاني', branch: 'القادسية', state: 'وصل الطالب', track: 'الأجزاء 8 إلى 12' },
+      { name: 'عمر بن سلطان الشمري', branch: 'إشبيلية', state: 'جاري نقله', track: 'الأجزاء 1 إلى 3' },
+      { name: 'فيصل بن خالد المالكي', branch: 'القادسية', state: 'وصل الطالب', track: '7 أوجه — البقرة' }
+    ];
+    var suggestions = [
+      { label: 'الأنعام 111: ﴿وَلَوْ أَنَّنَا نَزَّلْنَا إِلَيْهِمُ الْمَلَائِكَةَ...﴾', words: ['وَلَوْ','أَنَّنَا','نَزَّلْنَا','إِلَيْهِمُ','الْمَلَائِكَةَ','وَكَلَّمَهُمُ','الْمَوْتَىٰ','وَحَشَرْنَا','عَلَيْهِمْ','كُلَّ','شَيْءٍ','قُبُلًا','مَّا','كَانُوا','لِيُؤْمِنُوا','إِلَّا','أَن','يَشَاءَ','اللَّهُ','وَلَٰكِنَّ','أَكْثَرَهُمْ','يَجْهَلُونَ'] },
+      { label: 'الأنعام 122: ﴿أَوَمَن كَانَ مَيْتًا فَأَحْيَيْنَاهُ...﴾', words: ['أَوَمَن','كَانَ','مَيْتًا','فَأَحْيَيْنَاهُ','وَجَعَلْنَا','لَهُ','نُورًا','يَمْشِي','بِهِ','فِي','النَّاسِ','كَمَن','مَّثَلُهُ','فِي','الظُّلُمَاتِ','لَيْسَ','بِخَارِجٍ','مِّنْهَا'] },
+      { label: 'الأنعام 141: ﴿وَهُوَ الَّذِي أَنشَأَ جَنَّاتٍ مَّعْرُوشَاتٍ...﴾', words: ['وَهُوَ','الَّذِي','أَنشَأَ','جَنَّاتٍ','مَّعْرُوشَاتٍ','وَغَيْرَ','مَعْرُوشَاتٍ','وَالنَّخْلَ','وَالزَّرْعَ','مُخْتَلِفًا','أُكُلُهُ','وَالزَّيْتُونَ','وَالرُّمَّانَ','مُتَشَابِهًا','وَغَيْرَ','مُتَشَابِهٍ'] },
+      { label: 'الأعراف 1: ﴿المص ۝ كِتَابٌ أُنزِلَ إِلَيْكَ...﴾', words: ['المص','كِتَابٌ','أُنزِلَ','إِلَيْكَ','فَلَا','يَكُن','فِي','صَدْرِكَ','حَرَجٌ','مِّنْهُ','لِتُنذِرَ','بِهِ','وَذِكْرَىٰ','لِلْمُؤْمِنِينَ'] },
+      { label: 'الأعراف 26: ﴿يَا بَنِي آدَمَ قَدْ أَنزَلْنَا عَلَيْكُمْ لِبَاسًا...﴾', words: ['يَا','بَنِي','آدَمَ','قَدْ','أَنزَلْنَا','عَلَيْكُمْ','لِبَاسًا','يُوَارِي','سَوْآتِكُمْ','وَرِيشًا','وَلِبَاسُ','التَّقْوَىٰ','ذَٰلِكَ','خَيْرٌ'] },
+      { label: 'الأعراف 40: ﴿إِنَّ الَّذِينَ كَذَّبُوا بِآيَاتِنَا...﴾', words: ['إِنَّ','الَّذِينَ','كَذَّبُوا','بِآيَاتِنَا','وَاسْتَكْبَرُوا','عَنْهَا','لَا','تُفَتَّحُ','لَهُمْ','أَبْوَابُ','السَّمَاءِ','وَلَا','يَدْخُلُونَ','الْجَنَّةَ'] }
+    ];
+    var errorWords = {};
+
+    function toggleMobileNav(open) {
+      document.getElementById('app-sidebar').classList.toggle('translate-x-full', !open);
+      document.getElementById('mobile-backdrop').classList.toggle('hidden', !open);
+    }
+    function toggleMissingPartner() {
+      missingPartner = !missingPartner;
+      document.getElementById('suspended-banner').classList.toggle('hidden', !missingPartner);
+      document.getElementById('exam-workspace').classList.toggle('hidden', missingPartner);
+      document.getElementById('partner-btn').textContent = missingPartner ? 'حالة اللجنة: معطلة (نقص منسق)' : 'حالة اللجنة: مكتملة (منسقان)';
+    }
+    function switchMode(m) {
+      examMode = m;
+      document.getElementById('btn-juz').className = m === 'juz' ? 'px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md' : 'px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md';
+      document.getElementById('btn-pages').className = m === 'pages' ? 'px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md' : 'px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-md';
+      document.getElementById('ex-progress').textContent = m === 'juz'
+        ? 'الاختبار من الجزء 8 إلى 12 — حالياً: الجزء 8 • السؤال 1 (منسق القادسية)'
+        : 'نظام الأوجه السريع (7 أوجه) — حالياً: الوجه 1 • سؤال واحد بالتناوب';
+    }
+    function pickSuggestion(idx) {
+      selectedSug = idx; errorWords = {}; renderSuggestions(); renderPassage();
+    }
+    function toggleWordErr(wIdx) {
+      if (errorWords[wIdx]) delete errorWords[wIdx];
+      else errorWords[wIdx] = true;
+      renderPassage();
+    }
+    function renderSuggestions() {
+      document.getElementById('suggestions-grid').innerHTML = suggestions.map(function(s, i) {
+        var cls = i === selectedSug ? 'border-light-primary bg-info-container/40 text-light-on-surface' : 'border-light-outline-variant bg-light-surface-container-low text-light-on-surface-variant';
+        return '<button type="button" onclick="pickSuggestion(' + i + ')" class="text-right p-2.5 rounded-sm border text-body-sm ' + cls + '">' + s.label + '</button>';
+      }).join('');
+    }
+    function renderPassage() {
+      var words = suggestions[selectedSug].words;
+      var count = Object.keys(errorWords).length;
+      document.getElementById('err-count').textContent = 'الأخطاء: ' + count;
+      document.getElementById('uthmani-passage').innerHTML = words.map(function(w, i) {
+        if (errorWords[i]) {
+          return '<span ondblclick="toggleWordErr(' + i + ')" class="inline-flex items-center gap-1 px-1.5 mx-0.5 rounded bg-light-error/15 text-light-error cursor-pointer">' + w + '<button type="button" onclick="event.stopPropagation();toggleWordErr(' + i + ')" class="text-xs font-sans font-bold" aria-label="إزالة الخطأ">×</button></span>';
+        }
+        return '<span ondblclick="toggleWordErr(' + i + ')" class="inline-block px-1 mx-0.5 rounded hover:bg-info-container/40 cursor-pointer">' + w + '</span>';
+      }).join(' ');
+    }
+    function calcTotal() {
+      var t = Number(document.getElementById('c-tajweed').value)||0;
+      var h = Number(document.getElementById('c-hifz').value)||0;
+      var v = Number(document.getElementById('c-voice').value)||0;
+      var w = Number(document.getElementById('c-waqf').value)||0;
+      var sum = t + h + v + w;
+      document.getElementById('sync-status').textContent = 'المجموع الحالي: ' + sum + ' / 35 (الحد الأدنى للنجاح 50% = 18)';
+    }
+    function confirmQuestion() {
+      if (!waitingSync) {
+        waitingSync = true;
+        document.getElementById('sync-status').textContent = 'جاري انتظار تأكيد المنسق أ. ماجد القحطاني... (اضغط تأكيد مجدداً لمحاكاة التزامن)';
+      } else {
+        waitingSync = false;
+        qStep = qStep === 1 ? 2 : 1;
+        selectedSug = (selectedSug + 1) % suggestions.length;
+        errorWords = {};
+        document.getElementById('ex-progress').textContent = 'الجزء 8 • السؤال ' + qStep + ' (' + (qStep === 1 ? 'منسق القادسية' : 'منسق إشبيلية — سؤال مختلف') + ')';
+        renderSuggestions(); renderPassage(); calcTotal();
+      }
+    }
+    function finishExam(passedAll) {
+      var panel = document.getElementById('result-panel');
+      panel.classList.remove('hidden');
+      var parts = passedAll
+        ? ['الجزء 8: اجتاز', 'الجزء 9: اجتاز', 'الجزء 10: اجتاز', 'الجزء 11: اجتاز', 'الجزء 12: اجتاز']
+        : ['الجزء 8: اجتاز', 'الجزء 9: لم يجتز', 'الجزء 10: اجتاز', 'الجزء 11: اجتاز', 'الجزء 12: اجتاز'];
+      document.getElementById('juz-badges').innerHTML = parts.map(function(p) {
+        var ok = p.indexOf('لم') === -1;
+        return '<span class="px-3 py-1 rounded-full text-label-md ' + (ok ? 'bg-success-container text-on-success-container' : 'bg-light-error/10 text-light-error') + '">' + p + '</span>';
+      }).join('');
+      var stamp = document.getElementById('final-stamp');
+      if (passedAll) {
+        stamp.textContent = 'اجتز';
+        stamp.className = 'animate-stamp px-8 py-3 rounded-md font-display text-3xl font-bold border-4 border-success text-success bg-success-container/40';
+        document.getElementById('final-note').textContent = 'أصبح الطالب حراً وأُزيل من طابور اللجنة وحسبة الوقت.';
+      } else {
+        stamp.textContent = 'لم يجتز';
+        stamp.className = 'animate-stamp px-8 py-3 rounded-md font-display text-3xl font-bold border-4 border-light-error text-light-error bg-light-error/10';
+        document.getElementById('final-note').textContent = 'جاري نقل الطالب لحلقته لمراجعة الجزء 9 فقط — أُرسلت مهمة نقل للإداري.';
+      }
+    }
+    function renderQueue() {
+      document.getElementById('queue-list').innerHTML = queue.map(function(q, idx) {
+        var badge = q.state === 'وصل الطالب'
+          ? '<span class="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">وصل الطالب</span>'
+          : '<span class="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container text-label-md">جاري نقله</span>';
+        var btn = q.state === 'وصل الطالب'
+          ? '<button type="button" onclick="document.getElementById(\'ex-student\').textContent=\'' + q.name + ' (فرع ' + q.branch + ')\'" class="px-3 py-1 rounded-sm bg-light-primary text-light-on-primary text-label-md">اختبر</button>'
+          : '<span class="text-body-sm text-light-on-surface-variant">بانتظار الإداري</span>';
+        return '<div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant">' +
+          '<div><strong class="text-body-md">' + q.name + '</strong> <span class="text-body-sm text-light-on-surface-variant">(' + q.branch + ' — ' + q.track + ')</span></div>' +
+          '<div class="flex items-center gap-2">' + badge + btn + '</div></div>';
+      }).join('');
+    }
+    renderQueue(); renderSuggestions(); renderPassage();
+  </script>
+
+
+</body></html>

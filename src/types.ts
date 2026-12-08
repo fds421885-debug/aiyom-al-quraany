@@ -106,6 +106,7 @@ export interface UserProfile {
   id: string;
   nationalId: string;
   name: string;
+  age?: number | null;
   phone?: string;
   parentPhone?: string;
   roleTitle: string;
@@ -118,6 +119,11 @@ export interface UserProfile {
   quranCommitteeId?: string;
   halqaName?: string;
   track?: string;
+  planMode?: 'juz' | 'pages';
+  planApprovalStatus?: 'pending' | 'approved' | 'rejected';
+  planRejectionNote?: string;
+  failedParts?: string[];
+  committeeTransferStatus?: 'idle' | 'transferring' | 'arrived' | 'returning';
   parentNationalId?: string;
   childrenNames?: string;
   tripApproved?: boolean;
@@ -190,6 +196,63 @@ export interface HalqaRecord {
   createdAt: string;
 }
 
+export type CommitteeSupervisorDecision =
+  | 'pending'
+  | 'continue_solo'
+  | 'assigned_partner'
+  | 'closed';
+
+export interface LiveExamUnitResult {
+  unitKey: string;
+  unitLabel: string;
+  earned: number;
+  max: number;
+  percent: number;
+  passed: boolean;
+  mistakesCount: number;
+}
+
+export interface LiveExamPassage {
+  key: string;
+  label: string;
+  surahName: string;
+  ayahRange: string;
+  words: string[];
+  charCount: number;
+  estimatedLines: number;
+}
+
+export interface CommitteeLiveSession {
+  studentId: string;
+  studentName: string;
+  studentMosqueId?: string;
+  studentMosqueName?: string;
+  joinedIds: string[];
+  mode: 'juz' | 'pages';
+  units: { key: string; label: string; juzNumber: number; pageNumber?: number }[];
+  unitIndex: number;
+  questionInUnit: 1 | 2;
+  activeAskerId: string;
+  activeAskerName: string;
+  usedSuggestionKeys: string[];
+  selectedPassage: LiveExamPassage | null;
+  errorWordIndices: number[];
+  confirmedIds: string[];
+  scoresByEvaluator: Record<string, Record<string, number>>;
+  currentUnitEarned: number;
+  currentUnitMax: number;
+  currentUnitMistakes: number;
+  unitResults: LiveExamUnitResult[];
+  recordedQuestions: string[];
+  recordedMistakes: string[];
+  recordedEvaluations: QuestionEvaluation[];
+  startedAt: string;
+  finished: boolean;
+  passedAll?: boolean;
+  failedUnits?: string[];
+  finalPercent?: number;
+}
+
 export interface QuranCommitteeRecord {
   id: string;
   complexId: string;
@@ -197,12 +260,17 @@ export interface QuranCommitteeRecord {
   name: string;
   sheikhNames: string;
   memberIds: string[];
+  branchMosqueIds?: string[];
   leadTeacherId?: string | null;
   currentlyRecitingStudentId?: string | null;
   currentAskerName?: string;
   currentQuestion?: string;
   currentLiveNotes?: string;
   lastActivityAt?: string;
+  supervisorDecision?: CommitteeSupervisorDecision | null;
+  avgExamSeconds?: number;
+  testedCount?: number;
+  liveSession?: CommitteeLiveSession | null;
   status: CommitteeStatus;
   createdAt: string;
 }
@@ -211,6 +279,7 @@ export interface QuranDayScheduleRecord {
   id: string;
   complexId: string;
   hostMosqueId?: string | null;
+  passingPercentage?: number;
   startsAt: string;
   endsAt: string;
   updatedAt: string;
@@ -339,6 +408,8 @@ export type AdminStaffTab =
   | 'live_tasks'
   | 'history'
   | 'incidents';
+
+export type EduCoordTab = 'home' | 'halaqat' | 'approvals' | 'committee';
 
 export type MosqueDetailTab =
   | 'halaqat'

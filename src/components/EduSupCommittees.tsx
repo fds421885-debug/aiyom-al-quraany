@@ -1,5 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { transferOrUpdateStudent } from '../services/platformService';
+import {
+  applyCommitteeSupervisorDecision,
+  autoDistributeCoordinatorCommittees,
+  transferOrUpdateStudent,
+} from '../services/platformService';
 import {
   MosqueRecord,
   QuranCommitteeRecord,
@@ -11,6 +15,8 @@ import { AppSelect } from './AppSelect';
 import { ModalShell } from './ModalShell';
 
 interface EduSupCommitteesProps {
+  complexId?: string;
+  currentUserId?: string;
   mosques: MosqueRecord[];
   committees: QuranCommitteeRecord[];
   users: UserProfile[];
@@ -19,6 +25,8 @@ interface EduSupCommitteesProps {
 }
 
 export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
+  complexId,
+  currentUserId,
   mosques,
   committees,
   users,
@@ -28,6 +36,7 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
   const [detailCommitteeId, setDetailCommitteeId] = useState<string | null>(null);
   const [transferStudentId, setTransferStudentId] = useState<string | null>(null);
   const [targetCommitteeId, setTargetCommitteeId] = useState('');
+  const [partnerUserId, setPartnerUserId] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
@@ -85,8 +94,135 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
     onShowToast({ type: 'success', text: `تم نقل «${st.name}» إلى «${dest.name}».` });
   };
 
+  const suspendedCommittees = useMemo(
+    () =>
+      committees.filter((c) => {
+        if (c.supervisorDecision === 'closed' || c.supervisorDecision === 'continue_solo') {
+          return false;
+        }
+        const mCount = resolveCommitteeMembers(c).length;
+        return mCount < 2 || c.supervisorDecision === 'pending';
+      }),
+    [committees, users]
+  );
+
+  const allStaffCandidates = useMemo(() => {
+    const priority: Record<string, number> = {
+      edu_coordinator: 1,
+      teacher: 2,
+      edu_supervisor: 3,
+      admin_supervisor: 4,
+      admin_staff: 5,
+      student: 6,
+    };
+    return users
+      .filter((u) => u.isActive && u.role !== 'system_admin' && u.role !== 'parent')
+      .slice()
+      .sort((a, b) => (priority[a.role] || 99) - (priority[b.role] || 99));
+  }, [users]);
+
+  const handleAutoDistribute = async () => {
+    const cid = complexId || mosques[0]?.complexId || committees[0]?.complexId;
+    if (!cid) return;
+    setSubmitting(true);
+    const res = await autoDistributeCoordinatorCommittees({
+      complexId: cid,
+      coordinators: users.filter(
+        (u) => u.role === 'edu_coordinator' || u.role === 'coordinator'
+      ),
+      existingCommittees: committees,
+      mosques,
+      createdById: currentUserId,
+    });
+    setSubmitting(false);
+    if (res.error || !res.data) {
+      onShowToast({ type: 'error', text: res.error || 'تعذر توزيع اللجان تلقائياً.' });
+      return;
+    }
+    await onRefresh();
+    onShowToast({
+      type: res.data.suspended > 0 ? 'warning' : 'success',
+      text:
+        res.data.suspended > 0
+          ? `تم تشكيل ${res.data.created} لجنة بأسماء الغزوات — منها ${res.data.suspended} لجنة معلّقة بانتظار قرارك لنقص منسق ثانٍ.`
+          : `تم تشكيل ${res.data.created} لجنة بأسماء الغزوات (منسقان من مسجدين مختلفين في كل لجنة).`,
+    });
+  };
+
+  const handleSupervisorDecision = async (
+    c: QuranCommitteeRecord,
+    decision: 'continue_solo' | 'assigned_partner' | 'closed'
+  ) => {
+    const partner = partnerUserId ? userById.get(partnerUserId) : undefined;
+    if (decision === 'assigned_partner' && !partner) {
+      onShowToast({ type: 'error', text: 'اختر الكادر البديل أولاً من القائمة.' });
+      return;
+    }
+    setSubmitting(true);
+    const res = await applyCommitteeSupervisorDecision({
+      committee: c,
+      decision,
+      partnerUser: partner,
+      otherActiveCommittees: committees.filter((x) => x.id !== c.id && x.status !== 'متوقفة'),
+      committeeStudents: students.filter((s) => s.quranCommitteeId === c.id),
+    });
+    setSubmitting(false);
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+    setPartnerUserId('');
+    await onRefresh();
+    if (decision === 'continue_solo') {
+      onShowToast({ type: 'success', text: `تم تفعيل «${c.name}» للإكمال بمنسق واحد.` });
+    } else if (decision === 'assigned_partner' && partner) {
+      onShowToast({ type: 'success', text: `تم تعيين ${partner.name} في «${c.name}» وتفعيلها.` });
+    } else {
+      onShowToast({
+        type: 'success',
+        text: `تم إغلاق «${c.name}» وإعادة توزيع ${res.data?.reassignedStudents || 0} طالب/طلاب على اللجان النشطة وتحديث حسبة الوقت.`,
+      });
+    }
+  };
+
   return (
     <div className="flex flex-col gap-5">
+      {/* Top Action Bar — Ghazawat Auto-Distribution */}
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-headline text-title-md text-light-on-surface">
+            توزيع لجان الاختبار (أسماء الغزوات — منع التكرار)
+          </h2>
+          <p className="text-body-sm text-light-on-surface-variant">
+            يُوزَّع المنسقون التعليميون ثنائياً (كل منسقين من مسجدين مختلفين)؛ وأي لجنة فردية تتعطل تلقائياً حتى يصدر قرارك.
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={handleAutoDistribute}
+          className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-60 shrink-0"
+        >
+          <span className="material-symbols-outlined text-[18px]">auto_awesome</span>
+          <span>{submitting ? 'جارٍ التوزيع...' : 'توزيع المنسقين على اللجان'}</span>
+        </button>
+      </section>
+
+      {/* Direct Alert for Suspended Committees Pending Supervisor Decision */}
+      {suspendedCommittees.length > 0 && (
+        <section className="bg-warning-container/85 border border-warning/40 rounded-md p-4 flex flex-col gap-2 text-on-warning-container">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-[22px]">notification_important</span>
+            <h3 className="font-headline text-title-md">
+              تنبيه مباشر: {suspendedCommittees.length} لجنة معطلة لنقص منسق ثانٍ — بانتظار قرارك
+            </h3>
+          </div>
+          <p className="text-body-sm">
+            اضغط على اللجنة المحددة بالأحمر أدناه لاختيار أحد القرارات: إكمال اللجنة بمنسق واحد، تعيين كادر بديل (معلم/إداري/منسق/مشرف/طالب أو نفسك)، أو إغلاق اللجنة وإعادة حساب أوقات الاختبارات.
+          </p>
+        </section>
+      )}
+
       {committees.length === 0 ? (
         <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-10 text-center flex flex-col items-center gap-3">
           <span className="material-symbols-outlined text-[36px] text-light-primary">groups</span>
@@ -234,8 +370,81 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
               detailCommittee.sheikhNames ||
               'غير محدد';
 
+            const needsDecision =
+              detailCommittee.supervisorDecision !== 'closed' &&
+              detailCommittee.supervisorDecision !== 'continue_solo' &&
+              (members.length < 2 || detailCommittee.supervisorDecision === 'pending');
+
+            const availablePartners = allStaffCandidates.filter(
+              (u) => !members.some((m) => m.id === u.id)
+            );
+
             return (
               <div className="flex flex-col gap-4">
+                {/* Missing Partner Supervisor Decision Panel */}
+                {needsDecision && (
+                  <div className="p-4 rounded-md bg-warning-container/80 border border-warning/40 text-on-warning-container flex flex-col gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="material-symbols-outlined text-[22px]">gavel</span>
+                      <h3 className="font-headline text-title-md">
+                        قرار المشرف التعليمي — اللجنة معطلة لنقص منسق ثانٍ
+                      </h3>
+                    </div>
+                    <p className="text-body-sm">
+                      اختر تعيين كادر بديل مع المنسق (منسق آخر، معلم، إداري، مشرف إداري، نفسك، أو طالب متميز)، أو اسمح بإكمال اللجنة بمنسق واحد، أو أغلقها لإعادة الجدولة.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex-1 min-w-[200px] bg-light-surface-container-lowest rounded-sm text-light-on-surface">
+                        <AppSelect
+                          value={partnerUserId}
+                          onChange={setPartnerUserId}
+                          searchable
+                          placeholder="اختر كادراً بديلاً لتعيينه معه..."
+                          options={availablePartners.map((u) => ({
+                            value: u.id,
+                            label: `${u.name}${u.id === currentUserId ? ' (أنت)' : ''}`,
+                            subLabel: `${ROLE_TO_LABEL[u.role] || u.roleTitle}${
+                              u.mosqueId ? ` • ${mosqueById.get(u.mosqueId) || ''}` : ''
+                            }`,
+                          }))}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={submitting || !partnerUserId}
+                        onClick={() => handleSupervisorDecision(detailCommittee, 'assigned_partner')}
+                        className="px-3.5 py-2.5 min-h-[42px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-50"
+                      >
+                        تعيين الشريك وتفعيل
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleSupervisorDecision(detailCommittee, 'continue_solo')}
+                        className="px-3.5 py-2 rounded-sm bg-success text-white font-label text-label-md disabled:opacity-50"
+                      >
+                        إكمال اللجنة بمنسق واحد
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleSupervisorDecision(detailCommittee, 'closed')}
+                        className="px-3.5 py-2 rounded-sm bg-light-error text-white font-label text-label-md disabled:opacity-50"
+                      >
+                        إغلاق اللجنة وإعادة الجدولة
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {detailCommittee.supervisorDecision === 'closed' && (
+                  <div className="p-3.5 rounded-md bg-light-error-container text-light-on-error-container text-body-sm font-label">
+                    تم إغلاق هذه اللجنة بقرار المشرف التعليمي وإعادة توزيع طلابها على اللجان النشطة.
+                  </div>
+                )}
+
                 {/* Live Reciting & Questioning Status */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="p-3.5 rounded bg-info-container/40 border border-light-outline-variant">

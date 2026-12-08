@@ -49,6 +49,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   // Add account form
   const [name, setName] = useState('');
   const [nationalId, setNationalId] = useState('');
+  const [age, setAge] = useState('');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<UserRole>('complex_manager');
   const [scope, setScope] = useState('');
@@ -148,6 +149,14 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
       return;
     }
 
+    if (role === 'student') {
+      const parsedAge = Number(age);
+      if (!Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 80) {
+        onShowToast({ type: 'error', text: 'عمر الطالب إلزامي (بين 4 و 80 سنة).' });
+        return;
+      }
+    }
+
     const matchedComplex = matchedComplexForScope(scope);
     const cleanScope = scope.trim();
 
@@ -155,6 +164,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     const res = await createAccount({
       name: cleanName,
       nationalId: cleanNid,
+      age: role === 'student' ? Number(age) : null,
       phone,
       role,
       roleTitle: ROLE_TO_LABEL[role],
@@ -172,6 +182,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
 
     setName('');
     setNationalId('');
+    setAge('');
     setPhone('');
     setScope('');
     await loadData();
@@ -390,6 +401,21 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
               options={ACCOUNT_ROLE_OPTIONS}
             />
           </div>
+          {role === 'student' && (
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-label-md">العمر (إلزامي) *</span>
+              <input
+                type="number"
+                min={4}
+                max={80}
+                required
+                value={age}
+                onChange={(e) => setAge(e.target.value)}
+                placeholder="مثال: 13"
+                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+              />
+            </label>
+          )}
           <label className="flex flex-col gap-1">
             <span className="font-label text-label-md">المجمع / المسجد / الحلقة</span>
             <input
