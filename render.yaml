@@ -2,7 +2,7 @@ services:
   - type: web
     name: aiyom-al-quraany
     runtime: static
-    buildCommand: npm install && npm run build
+    buildCommand: npm install --legacy-peer-deps && npm run build
     staticPublishPath: dist
     pullRequestPreviewsEnabled: false
     headers:
