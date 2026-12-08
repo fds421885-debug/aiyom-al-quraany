@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { supabase } from '../lib/supabase';
 import {
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
+  updateEscortLiveLocation,
   updateStudentTripProgress,
 } from '../services/platformService';
 import {
@@ -30,6 +31,7 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [liveCoords, setLiveCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const lastGpsUploadRef = useRef<number>(0);
 
   const loadEscortData = useCallback(async () => {
     if (currentUser.role === 'system_admin') return;
@@ -148,17 +150,26 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
     accompaniedStudents.length > 0 &&
     accompaniedStudents.every((s) => s.tripStatus === 'وصل للمقر' || s.tripStatus === 'عاد');
 
-  // Watch browser GPS while modal is open and trip is in transit
+  // Watch & broadcast browser GPS while escort trip is in transit (even if modal is collapsed)
   useEffect(() => {
-    if (!modalOpen || !anyInTransit || isParent) return;
+    if (!anyInTransit || isParent || currentUser.role === 'system_admin') return;
     if (typeof navigator === 'undefined' || !navigator.geolocation) return;
     const watchId = navigator.geolocation.watchPosition(
-      (pos) => setLiveCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setLiveCoords({ lat, lng });
+        const now = Date.now();
+        if (now - lastGpsUploadRef.current >= 8000) {
+          lastGpsUploadRef.current = now;
+          void updateEscortLiveLocation({ userId: currentUser.id, lat, lng });
+        }
+      },
       () => undefined,
-      { enableHighAccuracy: true, maximumAge: 10000 }
+      { enableHighAccuracy: true, maximumAge: 8000, timeout: 12000 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [modalOpen, anyInTransit, isParent]);
+  }, [anyInTransit, isParent, currentUser.id, currentUser.role]);
 
   useEffect(() => {
     if (modalOpen) {
@@ -201,9 +212,19 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
       setStatusMessage(res.error);
       return;
     }
+    if (nextStatus === 'في الطريق' && liveCoords) {
+      lastGpsUploadRef.current = Date.now();
+      void updateEscortLiveLocation({
+        userId: currentUser.id,
+        lat: liveCoords.lat,
+        lng: liveCoords.lng,
+      });
+    } else if (nextStatus === 'وصل للمقر') {
+      void updateEscortLiveLocation({ userId: currentUser.id, lat: null, lng: null });
+    }
     setStatusMessage(
       nextStatus === 'في الطريق'
-        ? 'تم الانطلاق — جارٍ التتبع حتى الوصول للمقر وإشعار الإداري وولي الأمر.'
+        ? 'تم الانطلاق — جارٍ بث موقعك الحي وتتبع الرحلة لولي الأمر والإداري حتى الوصول للمقر.'
         : 'تم تأكيد الوصول للمقر بنجاح وإبلاغ إداري المسجد للتحضير.'
     );
     await loadEscortData();

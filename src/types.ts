@@ -145,6 +145,9 @@ export interface UserProfile {
   companionName?: string;
   companionPhone?: string;
   tripStatus?: StudentTripStatus;
+  liveLat?: number | null;
+  liveLng?: number | null;
+  liveLocationUpdatedAt?: string | null;
   deliveryVerifiedAt?: string | null;
   returnedAt?: string | null;
   returnedWith?: string;

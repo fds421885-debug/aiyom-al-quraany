@@ -43,7 +43,8 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
-  const [selectedChild, setSelectedChild] = useState<UserProfile | null>(null);
+  const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
+  const [trackedTripChildId, setTrackedTripChildId] = useState<string | null>(null);
   const [liveCoords, setLiveCoords] = useState<{ lat: number; lng: number } | null>(null);
 
   const loadData = useCallback(async () => {
@@ -153,6 +154,112 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
   const selfDeliveryChildren = useMemo(
     () => children.filter((c) => isChildNominated(c) && c.transportAssignment === 'parent'),
     [children]
+  );
+
+  const selectedChild = useMemo(
+    () => (selectedChildId ? children.find((c) => c.id === selectedChildId) || null : null),
+    [children, selectedChildId]
+  );
+
+  const trackedTripChild = useMemo(
+    () =>
+      trackedTripChildId ? children.find((c) => c.id === trackedTripChildId) || null : null,
+    [children, trackedTripChildId]
+  );
+
+  const resolveChildTripDetails = useCallback(
+    (c: UserProfile) => {
+      const bus =
+        buses.find((b) => b.passengerIds.includes(c.id)) ||
+        (c.transportAssignment === 'bus' && c.mosqueId
+          ? buses.find((b) => b.mosqueId === c.mosqueId) || null
+          : null);
+      const companionUser = c.companionUserId ? userById.get(c.companionUserId) || null : null;
+      const isBus = c.transportAssignment === 'bus' || Boolean(bus && c.transportAssignment !== 'parent');
+      const isStaff =
+        !isBus &&
+        c.transportAssignment !== 'parent' &&
+        (Boolean(companionUser) || Boolean(c.companionName) || c.transportAssignment === 'teacher');
+
+      const childOriginMosque =
+        (bus?.mosqueId ? mosqueById.get(bus.mosqueId) : null) ||
+        (c.mosqueId ? mosqueById.get(c.mosqueId) : null) ||
+        null;
+
+      const effectiveStatus =
+        c.tripStatus === 'وصل للمقر' || c.tripStatus === 'عاد' || c.attendanceStatus === 'حاضر'
+          ? c.tripStatus === 'عاد'
+            ? 'عاد'
+            : 'وصل للمقر'
+          : c.tripStatus === 'في الطريق' || (isBus && bus?.status === 'في الطريق')
+          ? 'في الطريق'
+          : 'بانتظار الانطلاق';
+
+      if (isBus && bus) {
+        const hasGps = bus.currentLat != null && bus.currentLng != null;
+        return {
+          mode: 'bus' as const,
+          title: bus.name,
+          subtitle: bus.driverName ? `السائق: ${bus.driverName}` : 'باص نقل الجامع',
+          phone: bus.driverPhone || c.companionPhone || '',
+          status: effectiveStatus,
+          hasLiveGps: hasGps,
+          liveCoords: hasGps ? { lat: bus.currentLat!, lng: bus.currentLng! } : null,
+          lastUpdatedAt: null as string | null,
+          originMosque: childOriginMosque,
+          sameTripSiblings: children.filter(
+            (s) => isChildNominated(s) && bus.passengerIds.includes(s.id)
+          ),
+        };
+      }
+
+      if (isStaff) {
+        const escortName = c.companionName || companionUser?.name || 'أحد الكادر التعليمي';
+        const escortRole = companionUser?.roleTitle || 'الكادر التعليمي / مرافق';
+        const hasGps = companionUser?.liveLat != null && companionUser?.liveLng != null;
+        return {
+          mode: 'staff' as const,
+          title: escortName,
+          subtitle: escortRole,
+          phone: c.companionPhone || companionUser?.phone || '',
+          status: effectiveStatus,
+          hasLiveGps: hasGps,
+          liveCoords: hasGps
+            ? { lat: companionUser!.liveLat!, lng: companionUser!.liveLng! }
+            : null,
+          lastUpdatedAt: companionUser?.liveLocationUpdatedAt || null,
+          originMosque: childOriginMosque,
+          sameTripSiblings: c.companionUserId
+            ? children.filter(
+                (s) => isChildNominated(s) && s.companionUserId === c.companionUserId
+              )
+            : [c],
+        };
+      }
+
+      return {
+        mode: 'unassigned' as const,
+        title: c.arrivalMethod || 'نقل الجامع',
+        subtitle: 'بانتظار تعيين الباص أو المرافق من المشرف الإداري',
+        phone: c.companionPhone || '',
+        status: effectiveStatus,
+        hasLiveGps: false,
+        liveCoords: null,
+        lastUpdatedAt: null as string | null,
+        originMosque: childOriginMosque,
+        sameTripSiblings: [c],
+      };
+    },
+    [buses, userById, mosqueById, children]
+  );
+
+  const inTransitMosqueChildren = useMemo(
+    () =>
+      children.filter((c) => {
+        if (!isChildNominated(c) || c.transportAssignment === 'parent') return false;
+        return resolveChildTripDetails(c).status === 'في الطريق';
+      }),
+    [children, resolveChildTripDetails]
   );
 
   const anySelfInTransit = selfDeliveryChildren.some((c) => c.tripStatus === 'في الطريق');
@@ -469,6 +576,54 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
           </section>
         ) : (
           <>
+            {/* Live Active Trip Banner when any child is currently on the way with bus or staff escort */}
+            <AnimatePresence>
+              {inTransitMosqueChildren.length > 0 && (
+                <motion.section
+                  initial={{ opacity: 0, y: -10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  className="rounded-md border-2 border-success/40 bg-success-container/60 p-4 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <span className="w-10 h-10 rounded-full bg-success text-white flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[22px] animate-pulse">
+                        {resolveChildTripDetails(inTransitMosqueChildren[0]).mode === 'bus'
+                          ? 'directions_bus'
+                          : 'directions_car'}
+                      </span>
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="font-headline text-title-md text-on-success-container flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-success animate-ping shrink-0" />
+                        <span>
+                          {inTransitMosqueChildren.length === 1
+                            ? `ابنك «${inTransitMosqueChildren[0].name}» في الطريق الآن`
+                            : `${inTransitMosqueChildren.length} من أبنائك في الطريق إلى الجامع الآن`}
+                        </span>
+                      </h2>
+                      <p className="text-body-sm text-on-success-container/90 mt-0.5">
+                        {(() => {
+                          const info = resolveChildTripDetails(inTransitMosqueChildren[0]);
+                          return info.mode === 'bus'
+                            ? `عبر ${info.title} (${info.subtitle}) — يمكنك متابعة المسار والوقت المتوقع للوصول مباشرة.`
+                            : `برفقة ${info.title} (${info.subtitle}) — يمكنك متابعة الرحلة على الخريطة مباشرة.`;
+                        })()}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTrackedTripChildId(inTransitMosqueChildren[0].id)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-sm bg-success text-white font-label text-label-md hover:opacity-95 shrink-0 w-full sm:w-auto justify-center"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">my_location</span>
+                    <span>تتبع الرحلة على الخريطة</span>
+                  </button>
+                </motion.section>
+              )}
+            </AnimatePresence>
+
             {/* Children Cards */}
             <section className="flex flex-col gap-4">
               {children.map((child, idx) => {
@@ -499,7 +654,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.22, delay: idx * 0.04 }}
-                    onClick={() => setSelectedChild(child)}
+                    onClick={() => setSelectedChildId(child.id)}
                     className={`rounded-md border p-4 sm:p-5 flex flex-col gap-3 cursor-pointer transition-colors ${
                       nominated
                         ? 'bg-light-surface-container-lowest/95 border-light-outline-variant hover:border-light-primary'
@@ -572,6 +727,30 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                         </div>
 
                         <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+                          {!isSelf && (() => {
+                            const tripInfo = resolveChildTripDetails(child);
+                            const isMoving = tripInfo.status === 'في الطريق';
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => setTrackedTripChildId(child.id)}
+                                className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-sm font-label text-label-md transition-colors ${
+                                  isMoving
+                                    ? 'bg-success text-white hover:opacity-95'
+                                    : 'bg-info-container text-on-info-container border border-light-primary/25 hover:opacity-90'
+                                }`}
+                              >
+                                {isMoving ? (
+                                  <span className="w-2 h-2 rounded-full bg-white animate-pulse shrink-0" />
+                                ) : (
+                                  <span className="material-symbols-outlined text-[16px]">
+                                    {tripInfo.mode === 'bus' ? 'directions_bus' : 'route'}
+                                  </span>
+                                )}
+                                <span>{isMoving ? 'تتبع الرحلة مباشرة' : 'تتبع الرحلة'}</span>
+                              </button>
+                            );
+                          })()}
                           <button
                             type="button"
                             disabled={isBusy}
@@ -706,10 +885,226 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
         )}
       </main>
 
+      {/* Live Bus / Educational Staff Escort Trip Tracking Modal */}
+      <ModalShell
+        open={trackedTripChild !== null}
+        onClose={() => setTrackedTripChildId(null)}
+        title={
+          trackedTripChild ? `تتبع رحلة: ${trackedTripChild.name}` : 'تتبع الرحلة المباشر'
+        }
+        subtitle={
+          trackedTripChild
+            ? (() => {
+                const info = resolveChildTripDetails(trackedTripChild);
+                return info.mode === 'bus'
+                  ? `متابعة رحلة الباص (${info.title}) لحظياً حتى الوصول للمقر`
+                  : info.mode === 'staff'
+                  ? `متابعة الرحلة برفقة ${info.title} (${info.subtitle})`
+                  : 'متابعة حالة تجهيز ونقل الابن إلى الجامع المستضيف';
+              })()
+            : undefined
+        }
+        maxWidthClass="max-w-2xl"
+      >
+        {trackedTripChild &&
+          (() => {
+            const info = resolveChildTripDetails(trackedTripChild);
+            const arrived = info.status === 'وصل للمقر' || info.status === 'عاد';
+            const inTransit = info.status === 'في الطريق';
+            const assigned = info.mode === 'bus' || info.mode === 'staff';
+            const stepIndex = arrived ? 3 : inTransit ? 2 : assigned ? 1 : 0;
+            const steps = [
+              { label: 'تم الترشيح', icon: 'verified' },
+              {
+                label: info.mode === 'bus' ? 'تعيين الباص' : 'تعيين المرافق',
+                icon: info.mode === 'bus' ? 'directions_bus' : 'person_pin_circle',
+              },
+              { label: 'في الطريق', icon: 'near_me' },
+              { label: 'وصل للمقر', icon: 'check_circle' },
+            ];
+
+            return (
+              <div className="flex flex-col gap-4">
+                {/* 4-Step Trip Progress Bar */}
+                <div className="grid grid-cols-4 gap-1.5 sm:gap-2 p-3 rounded-md bg-light-surface-container-low border border-light-outline-variant">
+                  {steps.map((st, idx) => {
+                    const done = idx <= stepIndex;
+                    const current = idx === stepIndex;
+                    return (
+                      <div
+                        key={st.label}
+                        className="flex flex-col items-center text-center gap-1"
+                      >
+                        <div
+                          className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                            arrived && idx === 3
+                              ? 'bg-success text-white'
+                              : current && inTransit
+                              ? 'bg-success text-white ring-4 ring-success/20 animate-pulse'
+                              : done
+                              ? 'bg-light-primary text-light-on-primary'
+                              : 'bg-light-surface-container-highest text-light-on-surface-variant'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[17px]">{st.icon}</span>
+                        </div>
+                        <span
+                          className={`text-[11px] sm:text-label-sm font-label leading-tight ${
+                            done ? 'text-light-on-surface font-semibold' : 'text-light-on-surface-variant'
+                          }`}
+                        >
+                          {st.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Bus / Staff Escort Info Card */}
+                <div className="p-3.5 rounded-md border border-light-outline-variant bg-light-surface-container-lowest flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`w-11 h-11 rounded-md flex items-center justify-center shrink-0 ${
+                        inTransit
+                          ? 'bg-success-container text-on-success-container'
+                          : 'bg-info-container text-on-info-container'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[24px]">
+                        {info.mode === 'bus' ? 'directions_bus' : 'directions_car'}
+                      </span>
+                    </div>
+                    <div className="min-w-0">
+                      <strong className="font-headline text-title-sm text-light-on-surface block truncate">
+                        {info.title}
+                      </strong>
+                      <span className="text-body-sm text-light-on-surface-variant block">
+                        {info.subtitle}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <span
+                      className={`px-3 py-1 rounded-full font-label text-label-sm ${
+                        arrived
+                          ? 'bg-success-container text-on-success-container'
+                          : inTransit
+                          ? 'bg-info-container text-on-info-container'
+                          : 'bg-warning-container text-on-warning-container'
+                      }`}
+                    >
+                      {info.status}
+                    </span>
+                    {info.phone && (
+                      <a
+                        href={`tel:${info.phone}`}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container"
+                      >
+                        <span className="material-symbols-outlined text-[15px]">call</span>
+                        <span>اتصال</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                {/* Siblings sharing the same trip */}
+                {info.sameTripSiblings.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-2 text-body-sm px-3 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant">
+                    <span className="text-light-on-surface-variant">أبناؤك في نفس الرحلة:</span>
+                    {info.sameTripSiblings.map((sib) => (
+                      <span
+                        key={sib.id}
+                        className="px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface"
+                      >
+                        {sib.name}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* Live GPS Status Note */}
+                {arrived ? (
+                  <div className="p-3 rounded-sm bg-success-container/70 border border-success/30 text-on-success-container text-body-sm flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[19px]">check_circle</span>
+                    <span>
+                      وصل «{trackedTripChild.name}» إلى الجامع المستضيف بحمد الله
+                      {trackedTripChild.deliveryVerifiedAt
+                        ? ` الساعة ${new Date(
+                            trackedTripChild.deliveryVerifiedAt
+                          ).toLocaleTimeString('ar-SA', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}`
+                        : ''}
+                      .
+                    </span>
+                  </div>
+                ) : info.hasLiveGps ? (
+                  <div className="p-3 rounded-sm bg-success-container/50 border border-success/25 text-on-success-container text-body-sm flex items-center justify-between gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-success animate-pulse" />
+                      <strong>
+                        {info.mode === 'bus'
+                          ? 'بث موقع الباص المباشر (GPS) فعّال — يتحدث تلقائياً'
+                          : 'بث موقع المرافق المباشر (GPS) فعّال — يتحدث تلقائياً'}
+                      </strong>
+                    </span>
+                    {info.lastUpdatedAt && (
+                      <span className="font-mono text-[12px] opacity-85">
+                        آخر تحديث:{' '}
+                        {new Date(info.lastUpdatedAt).toLocaleTimeString('ar-SA', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-sm bg-info-container/45 border border-light-primary/20 text-light-on-surface text-body-sm flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[19px] text-light-primary">
+                      info
+                    </span>
+                    <span>
+                      {inTransit
+                        ? 'الرحلة في الطريق — يُعرض المسار من مسجد الانطلاق، وسيظهر الدبوس الحي تلقائياً بمجرد مشاركة GPS من جهاز السائق أو المرافق.'
+                        : 'لم تنطلق الرحلة بعد — يمكنك معاينة المسار المتوقع وزمن الوصول التقديري للجامع المستضيف أدناه.'}
+                    </span>
+                  </div>
+                )}
+
+                {/* Read-only Live Map */}
+                <LiveTripNavigationCard
+                  mapElementId={`parent-track-child-${trackedTripChild.id}`}
+                  originLat={info.originMosque?.latitude ?? null}
+                  originLng={info.originMosque?.longitude ?? null}
+                  originTitle={
+                    info.hasLiveGps
+                      ? info.mode === 'bus'
+                        ? `الموقع الحي للباص (${info.title})`
+                        : `الموقع الحي للمرافق (${info.title})`
+                      : info.originMosque?.name || 'مسجد الانطلاق'
+                  }
+                  destLat={hostMosque?.latitude ?? null}
+                  destLng={hostMosque?.longitude ?? null}
+                  destTitle={hostMosque?.name || 'الجامع المستضيف'}
+                  liveGpsCoords={arrived ? null : info.liveCoords}
+                  height="280px"
+                  labels={{
+                    openExternal: 'فتح المسار في خرائط Google',
+                    missingCoords:
+                      'لم يتم تثبيت إحداثيات الجامع المستضيف على الخريطة من إعدادات المسجد بعد.',
+                  }}
+                />
+              </div>
+            );
+          })()}
+      </ModalShell>
+
       {/* Child Full Statistics & Exam Details Modal */}
       <ModalShell
         open={selectedChild !== null}
-        onClose={() => setSelectedChild(null)}
+        onClose={() => setSelectedChildId(null)}
         title={selectedChild?.name || 'إحصائيات الابن'}
         subtitle={
           selectedChild

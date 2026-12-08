@@ -109,6 +109,9 @@ interface DbUserRow {
   companion_name?: string | null;
   companion_phone?: string | null;
   trip_status?: StudentTripStatus | null;
+  live_lat?: number | null;
+  live_lng?: number | null;
+  live_location_updated_at?: string | null;
   delivery_verified_at?: string | null;
   returned_at?: string | null;
   returned_with?: string | null;
@@ -493,6 +496,9 @@ function mapDbUser(row: DbUserRow): UserProfile {
     childrenNames: row.children_names ?? undefined,
     tripApproved: row.trip_approved ?? true,
     transportAssignment: row.transport_assignment || 'unassigned',
+    liveLat: typeof row.live_lat === 'number' ? row.live_lat : null,
+    liveLng: typeof row.live_lng === 'number' ? row.live_lng : null,
+    liveLocationUpdatedAt: row.live_location_updated_at ?? null,
     companionUserId: row.companion_user_id ?? null,
     companionName: row.companion_name ?? '',
     companionPhone: row.companion_phone ?? '',
@@ -3346,6 +3352,31 @@ export async function updateStudentTripProgress(input: {
       error: formatDbError(error, 'تعذر تحديث حالة الرحلة.'),
       schemaMissing: isSchemaError(error),
     };
+  }
+  return {};
+}
+
+export async function updateEscortLiveLocation(input: {
+  userId: string;
+  lat: number | null;
+  lng: number | null;
+}): Promise<ServiceResult> {
+  if (!supabase || !input.userId) return {};
+  const nowIso = input.lat != null && input.lng != null ? new Date().toISOString() : null;
+  const { error } = await supabase
+    .from('platform_users')
+    .update({
+      live_lat: input.lat,
+      live_lng: input.lng,
+      live_location_updated_at: nowIso,
+    })
+    .eq('id', input.userId);
+
+  if (error) {
+    if (isSchemaError(error)) {
+      return {};
+    }
+    return { error: formatDbError(error, 'تعذر تحديث الموقع المباشر للمرافق.') };
   }
   return {};
 }

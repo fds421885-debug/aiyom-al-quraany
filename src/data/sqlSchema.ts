@@ -160,6 +160,9 @@ CREATE TABLE IF NOT EXISTS public.platform_users (
   companion_name TEXT NOT NULL DEFAULT '',
   companion_phone TEXT NOT NULL DEFAULT '',
   trip_status TEXT NOT NULL DEFAULT 'بانتظار الانطلاق',
+  live_lat DOUBLE PRECISION,
+  live_lng DOUBLE PRECISION,
+  live_location_updated_at TIMESTAMPTZ,
   delivery_verified_at TIMESTAMPTZ,
   returned_at TIMESTAMPTZ,
   returned_with TEXT NOT NULL DEFAULT '',
@@ -362,6 +365,9 @@ ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS active_reciting_surah
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS active_reciting_page INTEGER;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS failed_parts JSONB DEFAULT '[]'::jsonb;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS committee_transfer_status TEXT DEFAULT 'idle';
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS live_lat DOUBLE PRECISION;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS live_lng DOUBLE PRECISION;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS live_location_updated_at TIMESTAMPTZ;
 
 ALTER TABLE public.platform_users DROP CONSTRAINT IF EXISTS platform_users_plan_approval_status_check;
 ALTER TABLE public.platform_users ADD CONSTRAINT platform_users_plan_approval_status_check CHECK (
