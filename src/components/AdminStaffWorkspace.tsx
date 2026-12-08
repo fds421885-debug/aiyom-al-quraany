@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react';
 import { supabase } from '../lib/supabase';
 import {
+  claimSupervisorTaskAtomically,
   createLiveOperationalTask,
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
@@ -31,6 +32,7 @@ import { AdminStaffTransport } from './AdminStaffTransport';
 import { ComplexDashboard } from './ComplexDashboard';
 import { computeQuranDayPhase } from './ComplexQuranDay';
 import { SectionSkeleton } from './LoadingViews';
+import { ScopedAccountsManager } from './ScopedAccountsManager';
 
 interface AdminStaffWorkspaceProps {
   currentUser: UserProfile;
@@ -64,6 +66,8 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   const [addStudentModalOpen, setAddStudentModalOpen] = useState(false);
   const [transportPreselectedIds, setTransportPreselectedIds] = useState<string[]>([]);
   const [completingLockedTask, setCompletingLockedTask] = useState(false);
+  const [dismissedTaskIds, setDismissedTaskIds] = useState<Set<string>>(() => new Set());
+  const [bannerClaimingId, setBannerClaimingId] = useState<string | null>(null);
 
   const idleAutoDispatchedRef = useRef<Set<string>>(new Set());
 
@@ -256,10 +260,52 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     [tasks, currentUser.id]
   );
 
-  const pendingTasksCount = useMemo(
-    () => tasks.filter((t) => t.status === 'pending').length,
-    [tasks]
+  const claimablePendingTasks = useMemo(
+    () =>
+      tasks
+        .filter(
+          (t) =>
+            t.status === 'pending' &&
+            (!t.assignedToId || t.assignedToId === currentUser.id)
+        )
+        .sort(
+          (a, b) =>
+            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        ),
+    [tasks, currentUser.id]
   );
+
+  const pendingTasksCount = claimablePendingTasks.length;
+
+  const activeAlertTask = useMemo(() => {
+    if (myDoingTask) return null;
+    return claimablePendingTasks.find((t) => !dismissedTaskIds.has(t.id)) || null;
+  }, [claimablePendingTasks, dismissedTaskIds, myDoingTask]);
+
+  const handleBannerClaimTask = async (task: SupervisorTaskRecord) => {
+    setActiveTab('live_tasks');
+    setBannerClaimingId(task.id);
+    const res = await claimSupervisorTaskAtomically(task.id, currentUser.id);
+    setBannerClaimingId(null);
+
+    if (res.conflict) {
+      setToast({
+        type: 'error',
+        text: res.error || 'معذرة، لقد أخذها إداري آخر قبلك.',
+      });
+      await loadWorkspace();
+      return;
+    }
+    if (res.error) {
+      setToast({ type: 'error', text: res.error });
+      return;
+    }
+    setToast({
+      type: 'success',
+      text: `تم استلام المهمة بنجاح: ${task.title}`,
+    });
+    await loadWorkspace();
+  };
 
   const handleNavigateTab = (tab: AdminStaffTab) => {
     if (tab === activeTab) return;
@@ -325,6 +371,10 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     pageTitle = 'سجل مهامي المنجزة';
     pageSubtitle = 'توثيق زمني لكل المهام التي استلمتها وأتممتها في اليوم القرآني';
     headerAction = undefined;
+  } else if (activeTab === 'accounts') {
+    pageTitle = `الحسابات — ${mosqueName}`;
+    pageSubtitle = 'إضافة وتعديل وحذف حسابات الطلاب والمعلمين في مسجدك فقط';
+    headerAction = undefined;
   } else if (activeTab === 'incidents') {
     pageTitle = `البلاغات الميدانية — ${mosqueName}`;
     pageSubtitle = 'رفع البلاغات الطارئة للمشرف الإداري ومتابعة حالة معالجتها';
@@ -333,6 +383,91 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
 
   return (
     <>
+      {/* Live Real-Time Incoming Task Notification Banner */}
+      <AnimatePresence>
+        {activeAlertTask && (
+          <motion.div
+            key={activeAlertTask.id}
+            dir="rtl"
+            role="alert"
+            initial={{ opacity: 0, y: -16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -16 }}
+            transition={{ duration: 0.22, ease: 'easeOut' }}
+            className="sticky top-0 z-40 w-full bg-light-primary text-light-on-primary border-b border-white/20 shadow-md px-4 py-3"
+          >
+            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+                <span className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[21px] animate-pulse">
+                    notifications_active
+                  </span>
+                </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-full bg-warning text-light-on-surface font-label text-[11px] font-bold">
+                      {activeAlertTask.assignedToId === currentUser.id
+                        ? 'مهمة موجّهة لك الآن'
+                        : 'مهمة لحظية جديدة'}
+                    </span>
+                    {claimablePendingTasks.length > 1 && (
+                      <span className="text-[12px] opacity-90 font-label">
+                        (+{claimablePendingTasks.length - 1} مهام أخرى متاحة)
+                      </span>
+                    )}
+                  </div>
+                  <strong className="font-headline text-title-sm block truncate mt-0.5">
+                    {activeAlertTask.title}
+                  </strong>
+                  {activeAlertTask.description && (
+                    <span className="text-body-sm opacity-90 block truncate">
+                      {activeAlertTask.description}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleNavigateTab('live_tasks')}
+                  className="px-3 py-2 rounded-sm bg-white/15 hover:bg-white/25 text-white font-label text-label-sm transition-colors"
+                >
+                  عرض المهام
+                </button>
+                <button
+                  type="button"
+                  disabled={bannerClaimingId === activeAlertTask.id}
+                  onClick={() => handleBannerClaimTask(activeAlertTask)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-white text-light-primary font-label text-label-md font-semibold hover:bg-light-surface-container-low disabled:opacity-60 transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[18px]">bolt</span>
+                  <span>
+                    {bannerClaimingId === activeAlertTask.id
+                      ? 'جارٍ الاستلام...'
+                      : 'استلام المهمة'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDismissedTaskIds((prev) => {
+                      const next = new Set(prev);
+                      next.add(activeAlertTask.id);
+                      return next;
+                    })
+                  }
+                  aria-label="إخفاء الإشعار"
+                  className="p-1.5 rounded-sm hover:bg-white/15 text-white/90"
+                >
+                  <span className="material-symbols-outlined text-[18px]">close</span>
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <AdminStaffLayout
         currentUser={currentUser}
         mosqueName={adminMosque?.name}
@@ -462,6 +597,21 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                 <AdminStaffHistory
                   currentUserId={currentUser.id}
                   tasks={tasks}
+                />
+              )}
+
+              {activeTab === 'accounts' && (
+                <ScopedAccountsManager
+                  complexId={complex.id}
+                  complexName={complex.name}
+                  mosques={mosques}
+                  halaqat={halaqat}
+                  users={users}
+                  currentUserId={currentUser.id}
+                  allowedRoles={['student', 'teacher']}
+                  lockedMosqueId={adminMosque.id}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
                 />
               )}
 

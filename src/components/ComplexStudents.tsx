@@ -1,5 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { deleteAccount, transferOrUpdateStudent } from '../services/platformService';
+import {
+  createAccount,
+  deleteAccount,
+  transferOrUpdateStudent,
+  updateAccount,
+} from '../services/platformService';
 import {
   HalqaRecord,
   MosqueRecord,
@@ -10,8 +15,11 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
+import { ModalShell } from './ModalShell';
 
 interface ComplexStudentsProps {
+  complexId?: string;
+  complexName?: string;
   mosques: MosqueRecord[];
   halaqat: HalqaRecord[];
   committees: QuranCommitteeRecord[];
@@ -29,6 +37,8 @@ const HALQA_BORDER_COLORS = [
 ];
 
 export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
+  complexId,
+  complexName,
   mosques,
   halaqat,
   committees,
@@ -48,8 +58,27 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
 
   const [detailStudent, setDetailStudent] = useState<UserProfile | null>(null);
 
+  // Add student modal state
+  const [addOpen, setAddOpen] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newNid, setNewNid] = useState('');
+  const [newAge, setNewAge] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newParentPhone, setNewParentPhone] = useState('');
+  const [newParentNid, setNewParentNid] = useState('');
+  const [newMosqueId, setNewMosqueId] = useState('');
+  const [newHalqaId, setNewHalqaId] = useState('');
+  const [newTrack, setNewTrack] = useState('');
+
+  // Edit / transfer student modal state
   const [editingStudent, setEditingStudent] = useState<UserProfile | null>(null);
   const [editName, setEditName] = useState('');
+  const [editNid, setEditNid] = useState('');
+  const [editAge, setEditAge] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editParentPhone, setEditParentPhone] = useState('');
+  const [editTrack, setEditTrack] = useState('');
+  const [editMosqueId, setEditMosqueId] = useState('');
   const [editHalqaId, setEditHalqaId] = useState('');
   const [editCommitteeId, setEditCommitteeId] = useState('');
 
@@ -79,31 +108,59 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
       .sort((a, b) => (a.halqaId || '').localeCompare(b.halqaId || ''));
   }, [users, mosqueFilter, halqaFilter, halqaById]);
 
-  const openEdit = (s: UserProfile) => {
-    setEditingStudent(s);
-    setEditName(s.name);
-    setEditHalqaId(s.halqaId || '');
-    setEditCommitteeId(s.quranCommitteeId || '');
+  const resolvedComplexId = complexId || mosques[0]?.complexId || '';
+
+  const openAddModal = () => {
+    setNewName('');
+    setNewNid('');
+    setNewAge('');
+    setNewPhone('');
+    setNewParentPhone('');
+    setNewParentNid('');
+    setNewMosqueId(mosqueFilter || mosques[0]?.id || '');
+    setNewHalqaId('');
+    setNewTrack('');
+    setAddOpen(true);
   };
 
-  const handleSaveEdit = async () => {
-    if (!editingStudent) return;
-    if (!editName.trim()) {
+  const handleCreateStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = newName.trim();
+    const cleanNid = newNid.replace(/\D/g, '').trim();
+    const parsedAge = Number(newAge);
+
+    if (!cleanName) {
       onShowToast({ type: 'error', text: 'يرجى كتابة اسم الطالب.' });
       return;
     }
+    if (!/^\d{10}$/.test(cleanNid)) {
+      onShowToast({ type: 'error', text: 'رقم الهوية يجب أن يتكون من 10 أرقام صحيحة.' });
+      return;
+    }
+    if (!Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 80) {
+      onShowToast({ type: 'error', text: 'عمر الطالب إلزامي (بين 4 و 80 سنة).' });
+      return;
+    }
 
-    const chosenHalqa = editHalqaId ? halqaById.get(editHalqaId) : undefined;
-    const chosenCommittee = editCommitteeId ? committeeById.get(editCommitteeId) : undefined;
+    const chosenHalqa = newHalqaId ? halqaById.get(newHalqaId) : undefined;
+    const effectiveMosqueId = chosenHalqa?.mosqueId || newMosqueId || mosques[0]?.id || null;
 
     setSubmitting(true);
-    const res = await transferOrUpdateStudent(editingStudent.id, {
-      name: editName,
-      halqaId: editHalqaId || null,
-      mosqueId: chosenHalqa?.mosqueId || editingStudent.mosqueId || null,
-      halqaName: chosenHalqa?.name || editingStudent.halqaName || null,
-      quranCommitteeId: editCommitteeId || null,
-      assignedCommittee: chosenCommittee?.name || null,
+    const res = await createAccount({
+      name: cleanName,
+      nationalId: cleanNid,
+      age: Math.round(parsedAge),
+      phone: newPhone.trim(),
+      parentPhone: newParentPhone.trim(),
+      parentNationalId: newParentNid.replace(/\D/g, '').trim() || null,
+      role: 'student',
+      roleTitle: 'طالب',
+      complexId: resolvedComplexId || null,
+      assignedComplex: complexName || null,
+      mosqueId: effectiveMosqueId,
+      halqaId: newHalqaId || null,
+      halqaName: chosenHalqa?.name || null,
+      track: newTrack.trim() || null,
     });
     setSubmitting(false);
 
@@ -112,9 +169,79 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
       return;
     }
 
+    setAddOpen(false);
+    await onRefresh();
+    onShowToast({ type: 'success', text: `تم إضافة الطالب «${cleanName}» بنجاح.` });
+  };
+
+  const openEdit = (s: UserProfile) => {
+    setEditingStudent(s);
+    setEditName(s.name);
+    setEditNid(s.nationalId);
+    setEditAge(typeof s.age === 'number' ? String(s.age) : '');
+    setEditPhone(s.phone || '');
+    setEditParentPhone(s.parentPhone || '');
+    setEditTrack(s.track || '');
+    setEditMosqueId(
+      s.mosqueId || (s.halqaId ? halqaById.get(s.halqaId)?.mosqueId : '') || ''
+    );
+    setEditHalqaId(s.halqaId || '');
+    setEditCommitteeId(s.quranCommitteeId || '');
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingStudent) return;
+    const cleanName = editName.trim();
+    const cleanNid = editNid.replace(/\D/g, '').trim();
+    if (!cleanName) {
+      onShowToast({ type: 'error', text: 'يرجى كتابة اسم الطالب.' });
+      return;
+    }
+    if (!/^\d{10}$/.test(cleanNid)) {
+      onShowToast({ type: 'error', text: 'رقم الهوية يجب أن يتكون من 10 أرقام صحيحة.' });
+      return;
+    }
+    const parsedAge = editAge.trim() ? Number(editAge) : editingStudent.age ?? null;
+    if (parsedAge !== null && (!Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 80)) {
+      onShowToast({ type: 'error', text: 'عمر الطالب يجب أن يكون بين 4 و 80 سنة.' });
+      return;
+    }
+
+    const chosenHalqa = editHalqaId ? halqaById.get(editHalqaId) : undefined;
+    const chosenCommittee = editCommitteeId ? committeeById.get(editCommitteeId) : undefined;
+    const resolvedMosque = chosenHalqa?.mosqueId || editMosqueId || editingStudent.mosqueId || null;
+
+    setSubmitting(true);
+    const [uRes, tRes] = await Promise.all([
+      updateAccount(editingStudent.id, {
+        name: cleanName,
+        nationalId: cleanNid,
+        age: parsedAge !== null ? Math.round(parsedAge) : null,
+        phone: editPhone.trim(),
+        parentPhone: editParentPhone.trim(),
+        track: editTrack.trim() || null,
+        mosqueId: resolvedMosque,
+      }),
+      transferOrUpdateStudent(editingStudent.id, {
+        name: cleanName,
+        halqaId: editHalqaId || null,
+        mosqueId: resolvedMosque,
+        halqaName: chosenHalqa?.name || null,
+        quranCommitteeId: editCommitteeId || null,
+        assignedCommittee: chosenCommittee?.name || null,
+      }),
+    ]);
+    setSubmitting(false);
+
+    const errMsg = uRes.error || tRes.error;
+    if (errMsg) {
+      onShowToast({ type: 'error', text: errMsg });
+      return;
+    }
+
     setEditingStudent(null);
     await onRefresh();
-    onShowToast({ type: 'success', text: `تم حفظ تعديل ونقل الطالب «${editName.trim()}».` });
+    onShowToast({ type: 'success', text: `تم حفظ تعديل ونقل الطالب «${cleanName}».` });
   };
 
   const handleConfirmDelete = async () => {
@@ -183,6 +310,14 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                 ]}
               />
             </div>
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container shrink-0"
+            >
+              <span className="material-symbols-outlined text-[18px]">person_add</span>
+              <span>إضافة طالب</span>
+            </button>
           </div>
         </div>
       </section>
@@ -372,6 +507,152 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
         </div>
       )}
 
+      {/* Add Student Modal */}
+      <ModalShell
+        open={addOpen}
+        onClose={() => !submitting && setAddOpen(false)}
+        title="إضافة طالب جديد"
+        subtitle="أدخل بيانات الطالب لإضافته مباشرة إلى المجمع"
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={handleCreateStudent} className="flex flex-col gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-label-md">اسم الطالب *</span>
+              <input
+                type="text"
+                required
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="الاسم الكامل"
+                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-label-md">رقم الهوية (10 أرقام) *</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={10}
+                required
+                dir="ltr"
+                value={newNid}
+                onChange={(e) => setNewNid(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                placeholder="10XXXXXXXX"
+                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-label-md">العمر (سنة) *</span>
+              <input
+                type="number"
+                min={4}
+                max={80}
+                required
+                value={newAge}
+                onChange={(e) => setNewAge(e.target.value)}
+                placeholder="مثال: 12"
+                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-label-md">جوال ولي الأمر</span>
+              <input
+                type="tel"
+                dir="ltr"
+                value={newParentPhone}
+                onChange={(e) => setNewParentPhone(e.target.value)}
+                placeholder="05XXXXXXXX"
+                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-label-md">جوال الطالب (اختياري)</span>
+              <input
+                type="tel"
+                dir="ltr"
+                value={newPhone}
+                onChange={(e) => setNewPhone(e.target.value)}
+                placeholder="05XXXXXXXX"
+                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-label-md">هوية ولي الأمر (اختياري)</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={10}
+                dir="ltr"
+                value={newParentNid}
+                onChange={(e) => setNewParentNid(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                placeholder="10XXXXXXXX"
+                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1">
+              <span className="font-label text-label-md">المسجد</span>
+              <AppSelect
+                value={newMosqueId}
+                onChange={(v) => {
+                  setNewMosqueId(v);
+                  setNewHalqaId('');
+                }}
+                placeholder="اختر المسجد"
+                options={mosques.map((m) => ({ value: m.id, label: m.name }))}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="font-label text-label-md">الحلقة (اختياري)</span>
+              <AppSelect
+                value={newHalqaId}
+                onChange={setNewHalqaId}
+                placeholder="— بدون حلقة —"
+                options={[
+                  { value: '', label: '— بدون حلقة —' },
+                  ...halaqat
+                    .filter((h) => !newMosqueId || h.mosqueId === newMosqueId)
+                    .map((h) => ({ value: h.id, label: h.name })),
+                ]}
+              />
+            </div>
+          </div>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md">المسار / المقرر (اختياري)</span>
+            <input
+              type="text"
+              value={newTrack}
+              onChange={(e) => setNewTrack(e.target.value)}
+              placeholder="مثال: 3 أجزاء / جزء عم"
+              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm"
+            />
+          </label>
+          <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setAddOpen(false)}
+              className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
+            >
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
+            >
+              {submitting ? 'جارٍ الإضافة...' : 'إضافة الطالب'}
+            </button>
+          </div>
+        </form>
+      </ModalShell>
+
       {/* Edit / Transfer Student Modal */}
       {editingStudent && (
         <div
@@ -379,7 +660,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
           aria-modal="true"
           className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
         >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-6 flex flex-col gap-4 shadow-md">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-lg w-full p-6 flex flex-col gap-4 shadow-md max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
               <h2 className="font-headline text-headline-sm text-light-on-surface">
                 تعديل أو نقل الطالب
@@ -394,15 +675,89 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
               </button>
             </div>
             <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-md">اسم الطالب *</span>
+                  <input
+                    type="text"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-md">رقم الهوية (10 أرقام) *</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    dir="ltr"
+                    value={editNid}
+                    onChange={(e) => setEditNid(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-md">العمر (سنة)</span>
+                  <input
+                    type="number"
+                    min={4}
+                    max={80}
+                    value={editAge}
+                    onChange={(e) => setEditAge(e.target.value)}
+                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-md">جوال الطالب</span>
+                  <input
+                    type="tel"
+                    dir="ltr"
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-md">جوال ولي الأمر</span>
+                  <input
+                    type="tel"
+                    dir="ltr"
+                    value={editParentPhone}
+                    onChange={(e) => setEditParentPhone(e.target.value)}
+                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
+                  />
+                </label>
+              </div>
+
               <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md">اسم الطالب</span>
+                <span className="font-label text-label-md">المسار / المقرر</span>
                 <input
                   type="text"
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+                  value={editTrack}
+                  onChange={(e) => setEditTrack(e.target.value)}
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm"
                 />
               </label>
+
+              <div className="flex flex-col gap-1">
+                <span className="font-label text-label-md">المسجد</span>
+                <AppSelect
+                  value={editMosqueId}
+                  onChange={(v) => {
+                    setEditMosqueId(v);
+                    setEditHalqaId('');
+                  }}
+                  placeholder="— غير محدد —"
+                  options={[
+                    { value: '', label: '— غير محدد —' },
+                    ...mosques.map((m) => ({ value: m.id, label: m.name })),
+                  ]}
+                />
+              </div>
 
               <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">الحلقة الأساسية في المجمع</span>
@@ -412,11 +767,13 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                   placeholder="— غير مرتبط بحلقة —"
                   options={[
                     { value: '', label: '— غير مرتبط بحلقة —' },
-                    ...halaqat.map((h) => ({
-                      value: h.id,
-                      label: h.name,
-                      subLabel: mosqueById.get(h.mosqueId)?.name || undefined,
-                    })),
+                    ...halaqat
+                      .filter((h) => !editMosqueId || h.mosqueId === editMosqueId)
+                      .map((h) => ({
+                        value: h.id,
+                        label: h.name,
+                        subLabel: mosqueById.get(h.mosqueId)?.name || undefined,
+                      })),
                   ]}
                 />
               </div>
@@ -454,7 +811,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                 onClick={handleSaveEdit}
                 className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
               >
-                حفظ التعديلات
+                {submitting ? 'جارٍ الحفظ...' : 'حفظ التعديلات'}
               </button>
             </div>
           </div>

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { supabase } from '../lib/supabase';
 import { fetchLivePlatformStats } from '../services/platformService';
 import { AdminNavTab, LivePlatformStats } from '../types';
 import { ToastMessage } from './AdminLayout';
@@ -57,8 +58,35 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
 
   useEffect(() => {
     loadStats(false);
-    const interval = window.setInterval(() => loadStats(false), 30000);
-    return () => window.clearInterval(interval);
+    const interval = window.setInterval(() => loadStats(false), 20000);
+
+    const sb = supabase;
+    if (!sb) {
+      return () => window.clearInterval(interval);
+    }
+
+    const channel = sb
+      .channel('admin-home-live-stats')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'platform_users' },
+        () => {
+          loadStats(false);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'complexes' },
+        () => {
+          loadStats(false);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      window.clearInterval(interval);
+      sb.removeChannel(channel);
+    };
   }, [loadStats]);
 
   const stPct = calcPct(stats.studentsOnline, stats.studentsTotal);

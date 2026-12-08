@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { supabase } from '../lib/supabase';
 import {
   buildDirectLoginUrl,
   createAccount,
@@ -71,18 +72,50 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   // Delete modal
   const [deleting, setDeleting] = useState<UserProfile | null>(null);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    const [aRes, cRes] = await Promise.all([fetchAllAccounts(), fetchComplexes()]);
-    setLoading(false);
-    if (aRes.schemaMissing || cRes.schemaMissing) onSchemaMissing(true);
-    if (aRes.error) onShowToast({ type: 'error', text: aRes.error });
-    if (aRes.data) setAccounts(aRes.data);
-    if (cRes.data) setComplexes(cRes.data);
-  }, [onSchemaMissing, onShowToast]);
+  const loadData = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      const [aRes, cRes] = await Promise.all([fetchAllAccounts(), fetchComplexes()]);
+      if (!silent) setLoading(false);
+      if (aRes.schemaMissing || cRes.schemaMissing) onSchemaMissing(true);
+      if (aRes.error && !silent) onShowToast({ type: 'error', text: aRes.error });
+      if (aRes.data) setAccounts(aRes.data);
+      if (cRes.data) setComplexes(cRes.data);
+    },
+    [onSchemaMissing, onShowToast]
+  );
 
   useEffect(() => {
-    loadData();
+    loadData(false);
+    const interval = window.setInterval(() => loadData(true), 20000);
+
+    const sb = supabase;
+    if (!sb) {
+      return () => window.clearInterval(interval);
+    }
+
+    const channel = sb
+      .channel('admin-accounts-live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'platform_users' },
+        () => {
+          loadData(true);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'complexes' },
+        () => {
+          loadData(true);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      window.clearInterval(interval);
+      sb.removeChannel(channel);
+    };
   }, [loadData]);
 
   const formatUserScope = (u: UserProfile): string => {

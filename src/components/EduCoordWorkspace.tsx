@@ -23,6 +23,7 @@ import { EduCoordDashboard } from './EduCoordDashboard';
 import { EduCoordHalaqat } from './EduCoordHalaqat';
 import { EduCoordLayout } from './EduCoordLayout';
 import { SectionSkeleton } from './LoadingViews';
+import { ScopedAccountsManager } from './ScopedAccountsManager';
 
 interface EduCoordWorkspaceProps {
   currentUser: UserProfile;
@@ -217,6 +218,10 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
     pageSubtitle =
       'اعتماد مشاركة الطلاب ينقلهم للإداري لتحديد النقل، والرفض يعيدهم للمعلم مع ملاحظة اختيارية';
     headerAction = null;
+  } else if (activeTab === 'accounts') {
+    pageTitle = `الحسابات — ${branchLabel}`;
+    pageSubtitle = 'إضافة وتعديل وحذف حسابات الطلاب والمعلمين في مسجدك فقط';
+    headerAction = null;
   } else if (activeTab === 'committee') {
     pageTitle = myCommittee
       ? `${myCommittee.name} — الاختبار المتزامن`
@@ -307,6 +312,21 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
                 mosque={coordMosque}
                 mosqueHalaqat={mosqueHalaqat}
                 mosqueUsers={mosqueUsers}
+                onRefresh={loadWorkspace}
+                onShowToast={setToast}
+              />
+            )}
+
+            {activeTab === 'accounts' && (
+              <ScopedAccountsManager
+                complexId={complex.id}
+                complexName={complex.name}
+                mosques={mosques}
+                halaqat={halaqat}
+                users={users}
+                currentUserId={currentUser.id}
+                allowedRoles={['student', 'teacher']}
+                lockedMosqueId={coordMosque.id}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}
               />

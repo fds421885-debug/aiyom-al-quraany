@@ -375,6 +375,8 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
 
             {activeTab === 'students' && (
               <ComplexStudents
+                complexId={complex.id}
+                complexName={complex.name}
                 mosques={mosques}
                 halaqat={halaqat}
                 committees={committees}

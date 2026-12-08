@@ -23,6 +23,7 @@ const NAV_ITEMS: { id: EduCoordTab; label: string; icon: string }[] = [
   { id: 'home', label: 'الرئيسية', icon: 'dashboard' },
   { id: 'halaqat', label: 'الحلقات', icon: 'menu_book' },
   { id: 'approvals', label: 'موافقات', icon: 'fact_check' },
+  { id: 'accounts', label: 'الحسابات', icon: 'manage_accounts' },
   { id: 'committee', label: 'اللجنة والاختبار', icon: 'groups' },
 ];
 

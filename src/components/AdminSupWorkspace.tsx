@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { supabase } from '../lib/supabase';
 import {
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
@@ -27,6 +28,7 @@ import { computeQuranDayPhase } from './ComplexQuranDay';
 import { ComplexReports, ReportKind } from './ComplexReports';
 import { ComplexTransport } from './ComplexTransport';
 import { SectionSkeleton } from './LoadingViews';
+import { ScopedAccountsManager } from './ScopedAccountsManager';
 
 interface AdminSupWorkspaceProps {
   currentUser: UserProfile;
@@ -112,6 +114,42 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
     loadWorkspace();
   }, [loadWorkspace]);
 
+  // Real-time updates for admins' live task execution, completed tasks, online status & accounts
+  useEffect(() => {
+    if (!supabase || !complex?.id) return;
+    const ch = supabase
+      .channel(`admin-sup-live-${complex.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'supervisor_tasks', filter: `complex_id=eq.${complex.id}` },
+        () => loadWorkspace()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'platform_users', filter: `complex_id=eq.${complex.id}` },
+        () => loadWorkspace()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'transport_buses', filter: `complex_id=eq.${complex.id}` },
+        () => loadWorkspace()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'admin_incidents', filter: `complex_id=eq.${complex.id}` },
+        () => loadWorkspace()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'halaqat', filter: `complex_id=eq.${complex.id}` },
+        () => loadWorkspace()
+      )
+      .subscribe();
+    return () => {
+      supabase?.removeChannel(ch);
+    };
+  }, [complex?.id, loadWorkspace]);
+
   const handleNavigateTab = (tab: AdminSupTab) => {
     if (tab === activeTab) return;
     setTabSwitching(true);
@@ -144,8 +182,12 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   );
 
   if (activeTab === 'admins') {
-    pageTitle = 'الإداريون — المتابعة والمهام الحالية';
-    pageSubtitle = 'كل إداري ومسجده والمهمة التي ينفذها خلال اليوم القرآني';
+    pageTitle = 'الإداريون — المتابعة اللحظية والمهام';
+    pageSubtitle = 'المهمة الحالية والمهام المنجزة ونسبة المشاركة لكل إداري بتحديث لحظي مباشر';
+  } else if (activeTab === 'accounts') {
+    pageTitle = 'الحسابات — إدارة كادر وطلاب المجمع';
+    pageSubtitle = 'إضافة وتعديل وحذف الطلاب والمعلمين والإداريين والمنسقين التعليميين';
+    headerAction = undefined;
   } else if (activeTab === 'fleets') {
     pageTitle = 'الباصات والنقل — المتابعة والمسار الحي';
     pageSubtitle = 'إدارة الباصات والركاب وتتبع مسار الرحلات وزمن الوصول المتوقع';
@@ -322,6 +364,20 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
                 mosques={mosques}
                 users={users}
                 tasks={tasks}
+                onRefresh={loadWorkspace}
+                onShowToast={setToast}
+              />
+            )}
+
+            {activeTab === 'accounts' && (
+              <ScopedAccountsManager
+                complexId={complex.id}
+                complexName={complex.name}
+                mosques={mosques}
+                halaqat={halaqat}
+                users={users}
+                currentUserId={currentUser.id}
+                allowedRoles={['student', 'teacher', 'admin_staff', 'edu_coordinator']}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}
               />

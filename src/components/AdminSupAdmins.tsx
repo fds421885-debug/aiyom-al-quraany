@@ -22,9 +22,28 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [mosqueFilter, setMosqueFilter] = useState('');
+  const [expandedAdminIds, setExpandedAdminIds] = useState<Set<string>>(new Set());
 
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m.name])), [mosques]);
   const admins = useMemo(() => users.filter((u) => u.role === 'admin_staff'), [users]);
+
+  const totalComplexDone = useMemo(
+    () => tasks.filter((t) => t.status === 'done').length,
+    [tasks]
+  );
+
+  const summary = useMemo(() => {
+    const onlineCount = admins.filter((a) => a.isOnline).length;
+    const busyCount = admins.filter((a) =>
+      tasks.some((t) => t.assignedToId === a.id && t.status === 'doing')
+    ).length;
+    return {
+      total: admins.length,
+      online: onlineCount,
+      busy: busyCount,
+      idle: Math.max(0, admins.length - busyCount),
+    };
+  }, [admins, tasks]);
 
   const filteredAdmins = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -41,6 +60,15 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
     });
   }, [admins, search, mosqueFilter, mosqueById]);
 
+  const toggleExpandDone = (adminId: string) => {
+    setExpandedAdminIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(adminId)) next.delete(adminId);
+      else next.add(adminId);
+      return next;
+    });
+  };
+
   const copyPhone = async (phone: string) => {
     try {
       await navigator.clipboard?.writeText(phone);
@@ -52,6 +80,42 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
 
   return (
     <div className="flex flex-col gap-5">
+      {/* Live Summary Strip */}
+      <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-3.5 flex flex-col gap-0.5">
+          <span className="text-label-sm font-label text-light-on-surface-variant">
+            متصلون الآن
+          </span>
+          <strong className="font-headline text-headline-sm text-success tabular-nums">
+            {summary.online} / {summary.total}
+          </strong>
+        </div>
+        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-3.5 flex flex-col gap-0.5">
+          <span className="text-label-sm font-label text-light-on-surface-variant">
+            ينفذون مهمة حالياً
+          </span>
+          <strong className="font-headline text-headline-sm text-light-primary tabular-nums">
+            {summary.busy}
+          </strong>
+        </div>
+        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-3.5 flex flex-col gap-0.5">
+          <span className="text-label-sm font-label text-light-on-surface-variant">
+            متفرغون (جاهزون)
+          </span>
+          <strong className="font-headline text-headline-sm text-light-on-surface tabular-nums">
+            {summary.idle}
+          </strong>
+        </div>
+        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-3.5 flex flex-col gap-0.5">
+          <span className="text-label-sm font-label text-light-on-surface-variant">
+            المهام المنجزة بالمجمع
+          </span>
+          <strong className="font-headline text-headline-sm text-light-on-surface tabular-nums">
+            {totalComplexDone}
+          </strong>
+        </div>
+      </section>
+
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[240px]">
           <div className="relative flex-1 min-w-[200px] max-w-xs">
@@ -94,7 +158,7 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
             لا يوجد إداريون مطابقون للبحث
           </h3>
           <p className="text-body-md text-light-on-surface-variant">
-            يمكن إضافة حسابات الإداريين من تبويب المساجد أو إدارة الحسابات وربطهم بمساجد المجمع.
+            يمكن إضافة حسابات الإداريين من تبويب الحسابات وربطهم بمساجد المجمع.
           </p>
         </div>
       ) : (
@@ -107,6 +171,15 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
             const pendingTasks = tasks.filter(
               (t) => t.assignedToId === admin.id && t.status === 'pending'
             );
+            const doneTasks = tasks.filter(
+              (t) => t.assignedToId === admin.id && t.status === 'done'
+            );
+            const sharePct =
+              totalComplexDone > 0
+                ? Math.round((doneTasks.length / totalComplexDone) * 100)
+                : 0;
+            const isExpanded = expandedAdminIds.has(admin.id);
+            const visibleDone = isExpanded ? doneTasks : doneTasks.slice(0, 2);
             const waUrl = buildWhatsAppLink(admin.phone);
 
             return (
@@ -120,7 +193,9 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
                       <div className="flex items-center gap-2">
                         <span
                           className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                            admin.isOnline ? 'bg-light-primary' : 'bg-light-outline-variant'
+                            admin.isOnline
+                              ? 'bg-success animate-pulse'
+                              : 'bg-light-outline-variant'
                           }`}
                           title={admin.isOnline ? 'متصل الآن' : 'غير متصل'}
                         />
@@ -128,10 +203,19 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
                           {admin.name}
                         </h3>
                       </div>
-                      <span className="text-body-sm text-light-primary font-label flex items-center gap-1 mt-1">
-                        <span className="material-symbols-outlined text-[15px]">mosque</span>
-                        <span className="truncate">{mosqueName}</span>
-                      </span>
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-1">
+                        <span className="text-body-sm text-light-primary font-label flex items-center gap-1">
+                          <span className="material-symbols-outlined text-[15px]">mosque</span>
+                          <span className="truncate">{mosqueName}</span>
+                        </span>
+                        <span
+                          className={`text-[11px] font-label ${
+                            admin.isOnline ? 'text-success' : 'text-light-on-surface-variant'
+                          }`}
+                        >
+                          {admin.isOnline ? 'متصل الآن' : 'غير متصل'}
+                        </span>
+                      </div>
                     </div>
 
                     <span
@@ -157,7 +241,7 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
                         <button
                           type="button"
                           onClick={() => copyPhone(admin.phone!)}
-                          className="px-2 py-1 rounded-sm border border-light-outline-variant text-label-sm font-label hover:bg-light-surface-container-lowest"
+                          className="px-2 py-1 rounded-sm border border-light-outline-variant text-label-sm font-label hover:bg-light-surface-container-lowest cursor-pointer"
                           title="نسخ الرقم"
                         >
                           نسخ
@@ -176,18 +260,33 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
                     )}
                   </div>
 
-                  {/* Current Quran Day Task Status */}
-                  <div className="p-3 rounded-sm border border-light-outline-variant bg-light-surface-container-low/60 flex flex-col gap-1">
-                    <span className="text-label-sm font-label text-light-on-surface-variant">
-                      المهمة الحالية في اليوم القرآني
-                    </span>
-
-                    {phaseInfo.phase !== 'live' ? (
-                      <span className="text-body-sm font-label text-light-on-surface-variant flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[16px]">event_busy</span>
-                        <span>لا يوجد يوم قرآني</span>
+                  {/* Current Live Task Status */}
+                  <div
+                    className={`p-3 rounded-sm border flex flex-col gap-1 ${
+                      doingTask
+                        ? 'border-light-primary/40 bg-light-primary/5'
+                        : pendingTasks.length > 0
+                          ? 'border-warning/40 bg-warning-container/40'
+                          : 'border-light-outline-variant bg-light-surface-container-low/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-label-sm font-label text-light-on-surface-variant">
+                        المهمة الحالية
                       </span>
-                    ) : doingTask ? (
+                      {doingTask ? (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-label bg-light-primary text-light-on-primary flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                          <span>جاري التنفيذ</span>
+                        </span>
+                      ) : pendingTasks.length === 0 ? (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-label bg-success-container text-on-success-container">
+                          متفرغ / فاضي
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {doingTask ? (
                       <div className="flex flex-col gap-0.5">
                         <span className="font-label text-label-md text-light-primary flex items-center gap-1.5">
                           <span className="material-symbols-outlined text-[16px]">task_alt</span>
@@ -205,7 +304,69 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
                       </span>
                     ) : (
                       <span className="text-body-sm text-light-on-surface-variant">
-                        لا ينفذ مهمة حالياً (متفرغ)
+                        {phaseInfo.phase === 'live'
+                          ? 'لا ينفذ مهمة حالياً (متفرغ وجاهز)'
+                          : 'متفرغ حالياً — خارج وقت اليوم القرآني'}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Completed Tasks & Participation Percentage */}
+                  <div className="p-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-label-sm font-label text-light-on-surface-variant flex items-center gap-1">
+                        <span className="material-symbols-outlined text-[15px] text-success">
+                          verified
+                        </span>
+                        <span>المهام المنجزة ({doneTasks.length})</span>
+                      </span>
+                      <span className="font-label text-label-md text-light-on-surface tabular-nums">
+                        {sharePct}%
+                      </span>
+                    </div>
+
+                    <div className="w-full h-2 rounded-full bg-light-surface-container-high overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-success transition-all duration-300"
+                        style={{ width: `${Math.min(100, sharePct)}%` }}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] text-light-on-surface-variant">
+                      <span>نسبة المشاركة في إنجاز مهام المجمع</span>
+                      <span className="tabular-nums">
+                        {doneTasks.length} من {totalComplexDone}
+                      </span>
+                    </div>
+
+                    {doneTasks.length > 0 ? (
+                      <div className="flex flex-col gap-1 pt-1 border-t border-light-outline-variant/60">
+                        {visibleDone.map((t) => (
+                          <div
+                            key={t.id}
+                            className="flex items-center gap-1.5 text-body-sm text-light-on-surface"
+                          >
+                            <span className="material-symbols-outlined text-[14px] text-success shrink-0">
+                              check
+                            </span>
+                            <span className="truncate">{t.title}</span>
+                          </div>
+                        ))}
+                        {doneTasks.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleExpandDone(admin.id)}
+                            className="self-start text-[12px] font-label text-light-primary hover:underline pt-0.5 cursor-pointer"
+                          >
+                            {isExpanded
+                              ? 'إخفاء القائمة'
+                              : `عرض الكل (+${doneTasks.length - 2})`}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-[12px] text-light-on-surface-variant">
+                        لم يُنجز مهاماً بعد.
                       </span>
                     )}
                   </div>

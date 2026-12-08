@@ -1194,6 +1194,9 @@ export async function createAccount(input: UpsertAccountInput): Promise<ServiceR
   if (input.age !== undefined && input.age !== null && Number.isFinite(Number(input.age))) {
     insertPayload.age = Math.round(Number(input.age));
   }
+  if (input.parentPhone !== undefined && input.parentPhone !== null) {
+    insertPayload.parent_phone = normalizePhoneInput(input.parentPhone);
+  }
 
   const { data, error } = await supabase
     .from('platform_users')
@@ -3689,7 +3692,9 @@ export async function recordEarlyStudentReturn(input: {
 export async function claimSupervisorTaskAtomically(
   taskId: string,
   adminId: string
-): Promise<ServiceResult<SupervisorTaskRecord> & { conflict?: boolean }> {
+): Promise<
+  ServiceResult<SupervisorTaskRecord> & { conflict?: boolean; takenByName?: string }
+> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
   // Ensure the claiming admin does not already hold an active 'doing' task
@@ -3705,7 +3710,9 @@ export async function claimSupervisorTaskAtomically(
   }
 
   const nowIso = new Date().toISOString();
-  const { data, error } = await supabase
+
+  // 1. Atomic claim for open/unassigned pending task
+  const { data: openData, error: openError } = await supabase
     .from('supervisor_tasks')
     .update({
       assigned_to_id: adminId,
@@ -3718,21 +3725,68 @@ export async function claimSupervisorTaskAtomically(
     .select('*')
     .maybeSingle<DbTaskRow>();
 
-  if (error) {
+  if (openError) {
     return {
-      error: formatDbError(error, 'تعذر استلام المهمة.'),
-      schemaMissing: isSchemaError(error),
+      error: formatDbError(openError, 'تعذر استلام المهمة.'),
+      schemaMissing: isSchemaError(openError),
     };
   }
 
-  if (!data) {
+  if (openData) {
+    return { data: mapDbTask(openData) };
+  }
+
+  // 2. Atomic claim for a pending task directly pre-assigned to this admin
+  const { data: assignedData, error: assignedError } = await supabase
+    .from('supervisor_tasks')
+    .update({
+      status: 'doing',
+      claimed_at: nowIso,
+    })
+    .eq('id', taskId)
+    .eq('assigned_to_id', adminId)
+    .eq('status', 'pending')
+    .select('*')
+    .maybeSingle<DbTaskRow>();
+
+  if (assignedError) {
     return {
-      conflict: true,
-      error: 'معذرة، لقد أخذها إداري آخر.',
+      error: formatDbError(assignedError, 'تعذر استلام المهمة.'),
+      schemaMissing: isSchemaError(assignedError),
     };
   }
 
-  return { data: mapDbTask(data) };
+  if (assignedData) {
+    return { data: mapDbTask(assignedData) };
+  }
+
+  // 3. Conflict: already claimed by another admin or closed — fetch assignee name
+  let takenByName = '';
+  const { data: latestTask } = await supabase
+    .from('supervisor_tasks')
+    .select('assigned_to_id, status')
+    .eq('id', taskId)
+    .maybeSingle<{ assigned_to_id: string | null; status: string }>();
+
+  if (latestTask?.assigned_to_id) {
+    const { data: owner } = await supabase
+      .from('platform_users')
+      .select('name')
+      .eq('id', latestTask.assigned_to_id)
+      .maybeSingle<{ name: string }>();
+    if (owner?.name) takenByName = owner.name;
+  }
+
+  return {
+    conflict: true,
+    takenByName: takenByName || undefined,
+    error:
+      latestTask?.status === 'done'
+        ? 'تم إنجاز وإغلاق هذه المهمة بالفعل.'
+        : takenByName
+        ? `معذرة، لقد أخذها الإداري «${takenByName}» قبلك.`
+        : 'معذرة، لقد أخذها إداري آخر قبلك.',
+  };
 }
 
 export async function createLiveOperationalTask(input: {

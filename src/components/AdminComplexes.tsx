@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { supabase } from '../lib/supabase';
 import {
   createAccount,
   createComplex,
@@ -51,26 +52,58 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
   // Delete modal state
   const [deletingComplex, setDeletingComplex] = useState<ComplexRecord | null>(null);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    const [cRes, aRes] = await Promise.all([fetchComplexes(), fetchAllAccounts()]);
-    setLoading(false);
+  const loadData = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      const [cRes, aRes] = await Promise.all([fetchComplexes(), fetchAllAccounts()]);
+      if (!silent) setLoading(false);
 
-    if (cRes.schemaMissing || aRes.schemaMissing) onSchemaMissing(true);
-    if (cRes.error) onShowToast({ type: 'error', text: cRes.error });
-    if (cRes.data) setComplexes(cRes.data);
+      if (cRes.schemaMissing || aRes.schemaMissing) onSchemaMissing(true);
+      if (cRes.error && !silent) onShowToast({ type: 'error', text: cRes.error });
+      if (cRes.data) setComplexes(cRes.data);
 
-    if (aRes.data) {
-      const mgrs = aRes.data.filter((u) => u.role === 'complex_manager');
-      setManagers(mgrs);
-      if (!selectedMgrId && mgrs.length > 0) {
-        setSelectedMgrId(mgrs[0].id);
+      if (aRes.data) {
+        const mgrs = aRes.data.filter((u) => u.role === 'complex_manager');
+        setManagers(mgrs);
+        if (mgrs.length > 0) {
+          setSelectedMgrId((prev) => prev || mgrs[0].id);
+        }
       }
-    }
-  }, [onSchemaMissing, onShowToast, selectedMgrId]);
+    },
+    [onSchemaMissing, onShowToast]
+  );
 
   useEffect(() => {
-    loadData();
+    loadData(false);
+    const interval = window.setInterval(() => loadData(true), 20000);
+
+    const sb = supabase;
+    if (!sb) {
+      return () => window.clearInterval(interval);
+    }
+
+    const channel = sb
+      .channel('admin-complexes-live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'platform_users' },
+        () => {
+          loadData(true);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'complexes' },
+        () => {
+          loadData(true);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      window.clearInterval(interval);
+      sb.removeChannel(channel);
+    };
   }, [loadData]);
 
   const handleCreateInlineManager = async () => {

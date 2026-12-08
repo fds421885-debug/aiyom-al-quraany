@@ -59,15 +59,23 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
     [tasks, currentUser.id]
   );
 
-  const pendingTasks = useMemo(
-    () => tasks.filter((t) => t.status === 'pending'),
-    [tasks]
-  );
-
-  const othersDoingTasks = useMemo(
+  const claimablePendingTasks = useMemo(
     () =>
       tasks.filter(
-        (t) => t.status === 'doing' && t.assignedToId && t.assignedToId !== currentUser.id
+        (t) =>
+          t.status === 'pending' &&
+          (!t.assignedToId || t.assignedToId === currentUser.id)
+      ),
+    [tasks, currentUser.id]
+  );
+
+  const othersTasks = useMemo(
+    () =>
+      tasks.filter(
+        (t) =>
+          t.assignedToId &&
+          t.assignedToId !== currentUser.id &&
+          (t.status === 'doing' || t.status === 'pending')
       ),
     [tasks, currentUser.id]
   );
@@ -80,7 +88,7 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
     if (res.conflict) {
       onShowToast({
         type: 'error',
-        text: 'معذرة، لقد أخذها إداري آخر.',
+        text: res.error || 'معذرة، لقد أخذها إداري آخر.',
       });
       await onRefresh();
       return;
@@ -120,15 +128,20 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
       {myDoingTask && (
         <section className="bg-warning-container text-on-warning-container border border-warning/40 rounded-md p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-col gap-1">
-            <span className="font-label text-label-md">مهمتك الجارية حالياً</span>
+            <span className="font-label text-label-md flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-warning animate-pulse" />
+              <span>مهمتك الجارية حالياً</span>
+            </span>
             <h2 className="font-headline text-headline-sm">{myDoingTask.title}</h2>
-            <p className="text-body-md">{myDoingTask.description}</p>
+            {myDoingTask.description && (
+              <p className="text-body-md">{myDoingTask.description}</p>
+            )}
           </div>
           <button
             type="button"
             disabled={busyTaskId === myDoingTask.id}
             onClick={() => handleCompleteDoing(myDoingTask)}
-            className="px-5 py-2.5 min-h-[44px] rounded-sm bg-success text-white font-label text-label-md shrink-0"
+            className="px-5 py-2.5 min-h-[44px] rounded-sm bg-success text-white font-label text-label-md shrink-0 cursor-pointer disabled:opacity-60"
           >
             {busyTaskId === myDoingTask.id ? 'جارٍ الإغلاق...' : 'تم — إنهاء المهمة'}
           </button>
@@ -137,48 +150,60 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
 
       {/* Pending Claimable Tasks */}
       <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-headline text-headline-sm text-light-on-surface">
-            المهام اللحظية المتاحة للاستلام ({pendingTasks.length})
+            المهام اللحظية المتاحة للاستلام ({claimablePendingTasks.length})
           </h2>
           <span className="text-body-sm text-light-on-surface-variant">
-            أول إداري يستلم المهمة تُقفل باسمه وتختفي عن البقية تلقائياً
+            أول إداري يستلم المهمة تُقفل باسمه فوراً وتظهر للبقية بأنها قيد التنفيذ
           </span>
         </div>
 
-        {pendingTasks.length === 0 ? (
+        {claimablePendingTasks.length === 0 ? (
           <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-10 text-center flex flex-col items-center gap-3">
             <span className="material-symbols-outlined text-[36px] text-success">
               check_circle
             </span>
             <h3 className="font-headline text-title-md text-light-on-surface">
-              لا توجد مهام معلقة حالياً
+              لا توجد مهام متاحة للاستلام حالياً
             </h3>
             <p className="text-body-md text-light-on-surface-variant">
-              ستظهر هنا تلقائياً تنبيهات المشايخ المتوقفين (دقيقتان) ونداءات المعلمين ونقل الطلاب.
+              ستظهر هنا تلقائياً ولحظياً تنبيهات المشايخ المتوقفين ونداءات المعلمين ونقل الطلاب.
             </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {pendingTasks.map((task) => {
+            {claimablePendingTasks.map((task) => {
               const badge =
                 TASK_TYPE_LABEL[task.taskType || 'general'] || TASK_TYPE_LABEL.general;
               const targetStu = task.targetStudentId
                 ? userById.get(task.targetStudentId)
                 : undefined;
+              const isDirectToMe = task.assignedToId === currentUser.id;
 
               return (
                 <div
                   key={task.id}
-                  className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col justify-between gap-4"
+                  className={`bg-light-surface-container-lowest/95 border rounded-md p-4 sm:p-5 flex flex-col justify-between gap-4 ${
+                    isDirectToMe
+                      ? 'border-light-primary/60 ring-1 ring-light-primary/20'
+                      : 'border-light-outline-variant'
+                  }`}
                 >
                   <div className="flex flex-col gap-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full font-label text-[12px] ${badge.badgeClass}`}
-                      >
-                        {badge.label}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full font-label text-[12px] ${badge.badgeClass}`}
+                        >
+                          {badge.label}
+                        </span>
+                        {isDirectToMe && (
+                          <span className="px-2.5 py-0.5 rounded-full font-label text-[12px] bg-light-primary/15 text-light-primary">
+                            مُسنَدة لك
+                          </span>
+                        )}
+                      </div>
                       <span className="text-body-sm font-mono tabular-nums text-light-on-surface-variant">
                         {new Date(task.createdAt).toLocaleTimeString('ar-SA', {
                           hour: '2-digit',
@@ -216,9 +241,13 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
                     type="button"
                     disabled={Boolean(myDoingTask) || busyTaskId === task.id}
                     onClick={() => handleClaim(task)}
-                    className="w-full py-2.5 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-50"
+                    className="w-full py-2.5 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
                   >
-                    {busyTaskId === task.id ? 'جارٍ الاستلام...' : 'استلام المهمة'}
+                    {busyTaskId === task.id
+                      ? 'جارٍ الاستلام...'
+                      : myDoingTask
+                        ? 'أنهِ مهمتك الحالية أولاً'
+                        : 'استلام المهمة'}
                   </button>
                 </div>
               );
@@ -227,24 +256,85 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
         )}
       </section>
 
-      {/* Other Admins Live Execution Visibility */}
-      {othersDoingTasks.length > 0 && (
-        <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-3">
-          <h3 className="font-headline text-title-md text-light-on-surface">
-            مهام قيد التنفيذ لدى زملائك الإداريين ({othersDoingTasks.length})
-          </h3>
-          <div className="flex flex-col gap-2">
-            {othersDoingTasks.map((t) => {
+      {/* Tasks Taken / In Progress by Other Admins */}
+      {othersTasks.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-headline text-title-md text-light-on-surface flex items-center gap-2">
+              <span className="material-symbols-outlined text-[20px] text-light-on-surface-variant">
+                lock
+              </span>
+              <span>مهام تم أخذها وقيد التنفيذ لدى زملائك ({othersTasks.length})</span>
+            </h3>
+            <span className="text-body-sm text-light-on-surface-variant">
+              تتحدث لحظياً تلقائياً ولا يمكن استلامها مرة أخرى
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {othersTasks.map((t) => {
               const assignee = t.assignedToId ? userById.get(t.assignedToId) : undefined;
+              const badge =
+                TASK_TYPE_LABEL[t.taskType || 'general'] || TASK_TYPE_LABEL.general;
+              const isDoing = t.status === 'doing';
+
               return (
                 <div
                   key={t.id}
-                  className="p-3 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-wrap items-center justify-between gap-2 text-body-sm"
+                  className="bg-light-surface-container-low/90 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col justify-between gap-4 opacity-90"
                 >
-                  <span className="font-medium">{t.title}</span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container font-label">
-                    مع الإداري: {assignee?.name || 'إداري بالمجمع'}
-                  </span>
+                  <div className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full font-label text-[12px] ${badge.badgeClass}`}
+                      >
+                        {badge.label}
+                      </span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full font-label text-[12px] flex items-center gap-1.5 ${
+                          isDoing
+                            ? 'bg-info-container text-on-info-container'
+                            : 'bg-light-surface-container-high text-light-on-surface-variant'
+                        }`}
+                      >
+                        {isDoing && (
+                          <span className="w-2 h-2 rounded-full bg-current animate-pulse" />
+                        )}
+                        <span>{isDoing ? 'جاري التنفيذ' : 'مُسنَدة لزميل'}</span>
+                      </span>
+                    </div>
+
+                    <h4 className="font-headline text-title-md text-light-on-surface">
+                      {t.title}
+                    </h4>
+                    {t.description && (
+                      <p className="text-body-sm text-light-on-surface-variant">
+                        {t.description}
+                      </p>
+                    )}
+
+                    <div className="flex items-center gap-2 pt-1 text-body-sm text-light-on-surface">
+                      <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant">
+                        person_check
+                      </span>
+                      <span>
+                        {isDoing ? 'ينفذها:' : 'مُسنَدة إلى:'}{' '}
+                        <strong className="font-label">
+                          {assignee?.name || 'إداري بالمجمع'}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled
+                    aria-disabled="true"
+                    className="w-full py-2.5 min-h-[44px] rounded-sm bg-gray-300 text-gray-600 border border-gray-300 font-label text-label-md cursor-not-allowed flex items-center justify-center gap-1.5"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">lock</span>
+                    <span>تم أخذ المهمة</span>
+                  </button>
                 </div>
               );
             })}

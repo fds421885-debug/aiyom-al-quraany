@@ -56,6 +56,7 @@ export const AdminSupLayout: React.FC<AdminSupLayoutProps> = ({
       badgeCount: openIncidentsCount,
     },
     { id: 'tasks', label: 'تعيين المهام', icon: 'assignment' },
+    { id: 'accounts', label: 'الحسابات', icon: 'manage_accounts' },
     { id: 'reports', label: 'التقارير', icon: 'description' },
   ];
 

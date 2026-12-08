@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { supabase } from '../lib/supabase';
 import {
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
@@ -30,6 +31,7 @@ import { EduSupMosques } from './EduSupMosques';
 import { EduSupStumbles } from './EduSupStumbles';
 import { EduSupTeachers } from './EduSupTeachers';
 import { SectionSkeleton } from './LoadingViews';
+import { ScopedAccountsManager } from './ScopedAccountsManager';
 
 interface EduSupWorkspaceProps {
   currentUser: UserProfile;
@@ -113,6 +115,37 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
     loadWorkspace();
   }, [loadWorkspace]);
 
+  // Real-time updates for accounts, online presence, committees & live transfers
+  useEffect(() => {
+    if (!supabase || !complex?.id) return;
+    const ch = supabase
+      .channel(`edu-sup-live-${complex.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'platform_users', filter: `complex_id=eq.${complex.id}` },
+        () => loadWorkspace()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'quran_committees', filter: `complex_id=eq.${complex.id}` },
+        () => loadWorkspace()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'halaqat', filter: `complex_id=eq.${complex.id}` },
+        () => loadWorkspace()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'supervisor_tasks', filter: `complex_id=eq.${complex.id}` },
+        () => loadWorkspace()
+      )
+      .subscribe();
+    return () => {
+      supabase?.removeChannel(ch);
+    };
+  }, [complex?.id, loadWorkspace]);
+
   const handleNavigateTab = (tab: EduSupTab) => {
     if (tab === activeTab) return;
     setTabSwitching(true);
@@ -143,6 +176,10 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
   if (activeTab === 'committees') {
     pageTitle = 'اللجان — المتابعة الحية ونقل الطلاب';
     pageSubtitle = 'عدد الطلاب في الانتظار، الأسئلة المطروحة الآن، ونقل الطلاب بين اللجان';
+    headerAction = undefined;
+  } else if (activeTab === 'accounts') {
+    pageTitle = 'الحسابات — إدارة كادر وطلاب المجمع';
+    pageSubtitle = 'إضافة وتعديل وحذف الطلاب والمعلمين والإداريين والمنسقين التعليميين';
     headerAction = undefined;
   } else if (activeTab === 'approved_results') {
     pageTitle = 'النتائج المعتمدة — التدقيق والاعتماد';
@@ -338,6 +375,20 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
                 transfers={transfers}
                 phaseInfo={phaseInfo}
                 nowMs={nowMs}
+                onRefresh={loadWorkspace}
+                onShowToast={setToast}
+              />
+            )}
+
+            {activeTab === 'accounts' && (
+              <ScopedAccountsManager
+                complexId={complex.id}
+                complexName={complex.name}
+                mosques={mosques}
+                halaqat={halaqat}
+                users={users}
+                currentUserId={currentUser.id}
+                allowedRoles={['student', 'teacher', 'admin_staff', 'edu_coordinator']}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}
               />

@@ -402,6 +402,7 @@ export type AdminSupTab =
   | 'attendance'
   | 'incidents'
   | 'tasks'
+  | 'accounts'
   | 'reports';
 
 export type EduSupTab =
@@ -414,6 +415,7 @@ export type EduSupTab =
   | 'teachers'
   | 'mosques'
   | 'live_ops'
+  | 'accounts'
   | 'reports';
 
 export type AdminStaffTab =
@@ -424,9 +426,10 @@ export type AdminStaffTab =
   | 'allocation'
   | 'live_tasks'
   | 'history'
+  | 'accounts'
   | 'incidents';
 
-export type EduCoordTab = 'home' | 'halaqat' | 'approvals' | 'committee';
+export type EduCoordTab = 'home' | 'halaqat' | 'approvals' | 'accounts' | 'committee';
 export type TeacherTab = 'home' | 'students' | 'nominations' | 'recitation';
 
 export type MosqueDetailTab =

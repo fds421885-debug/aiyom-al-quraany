@@ -59,6 +59,7 @@ export const EduSupLayout: React.FC<EduSupLayoutProps> = ({
       icon: 'bolt',
       badgeCount: delayedTransfersCount,
     },
+    { id: 'accounts', label: 'الحسابات', icon: 'manage_accounts' },
     { id: 'reports', label: 'التقارير', icon: 'description' },
   ];
 

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { supabase } from '../lib/supabase';
 import {
   bulkImportComplexUsers,
   bulkImportMosques,
@@ -61,7 +62,46 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
 
   useEffect(() => {
     loadDetail();
-  }, [loadDetail]);
+    const interval = window.setInterval(() => loadDetail(), 20000);
+
+    const sb = supabase;
+    if (!sb) {
+      return () => window.clearInterval(interval);
+    }
+
+    const channel = sb
+      .channel(`admin-complex-detail-live-${complex.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'platform_users',
+          filter: `complex_id=eq.${complex.id}`,
+        },
+        () => {
+          loadDetail();
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'mosques',
+          filter: `complex_id=eq.${complex.id}`,
+        },
+        () => {
+          loadDetail();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      window.clearInterval(interval);
+      sb.removeChannel(channel);
+    };
+  }, [complex.id, loadDetail]);
 
   const supervisorRoles = new Set<UserRole>(Object.values(SUPERVISOR_CATEGORY_TO_ROLE));
   const counts = {
