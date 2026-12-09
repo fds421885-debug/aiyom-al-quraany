@@ -73,7 +73,9 @@ export const EduCoordApprovals: React.FC<EduCoordApprovalsProps> = ({
 
   const formatTrackBadge = (s: UserProfile) => {
     const raw = (s.track || 'لم يحدد المسار').trim();
-    const isPages = s.planMode === 'pages' || /وجه|أوجه|صفح|تحت جزء/.test(raw);
+    const isPages = s.planMode
+      ? s.planMode === 'pages'
+      : /وجه|أوجه|وجها|صفح|تحت جزء/.test(raw) && !/جزء/.test(raw);
     return {
       isPages,
       text: isPages ? `تحت جزء / أوجه: ${raw}` : `أجزاء كاملة: ${raw}`,

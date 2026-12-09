@@ -76,6 +76,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   const [focusedAllocationCoordId, setFocusedAllocationCoordId] = useState<string | null>(null);
 
   const idleAutoDispatchedRef = useRef<Set<string>>(new Set());
+  const bannerClaimLockRef = useRef<Set<string>>(new Set());
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
     schedule,
@@ -283,32 +284,70 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     return claimablePendingTasks.find((t) => !dismissedTaskIds.has(t.id)) || null;
   }, [claimablePendingTasks, dismissedTaskIds, myDoingTask]);
 
-  const handleBannerClaimTask = async (task: SupervisorTaskRecord) => {
-    setActiveTab('live_tasks');
-    setBannerClaimingId(task.id);
-    const res = await claimSupervisorTaskAtomically(task.id, liveCurrentUser.id);
-    setBannerClaimingId(null);
+  const upsertTaskInState = useCallback((task: SupervisorTaskRecord) => {
+    setTasks((prev) => {
+      const idx = prev.findIndex((t) => t.id === task.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = task;
+        return next;
+      }
+      return [task, ...prev];
+    });
+  }, []);
 
-    if (res.conflict) {
+  const handleBannerClaimTask = async (task: SupervisorTaskRecord) => {
+    if (bannerClaimLockRef.current.has(task.id) || bannerClaimingId) return;
+    const currentTask = tasks.find((t) => t.id === task.id);
+    if (
+      currentTask &&
+      (currentTask.status !== 'pending' ||
+        (currentTask.assignedToId && currentTask.assignedToId !== liveCurrentUser.id))
+    ) {
       setToast({
         type: 'error',
-        text: res.error || 'معذرة، لقد أخذها إداري آخر قبلك.',
+        text: 'سبقك إداري آخر وأخذ هذه المهمة قبلك.',
       });
-      await loadWorkspace();
       return;
     }
-    if (res.error) {
-      setToast({ type: 'error', text: res.error });
-      return;
+
+    bannerClaimLockRef.current.add(task.id);
+    setBannerClaimingId(task.id);
+    try {
+      const res = await claimSupervisorTaskAtomically(task.id, liveCurrentUser.id);
+
+      if (res.conflict) {
+        if (res.latestTask) {
+          upsertTaskInState(res.latestTask);
+        } else {
+          await loadWorkspace();
+        }
+        setToast({
+          type: 'error',
+          text:
+            res.error ||
+            (res.takenByName
+              ? `سبقك الإداري «${res.takenByName}» وأخذ هذه المهمة قبلك.`
+              : 'سبقك إداري آخر وأخذ هذه المهمة قبلك.'),
+        });
+        return;
+      }
+      if (res.error) {
+        setToast({ type: 'error', text: res.error });
+        return;
+      }
+      if (res.data) {
+        upsertTaskInState(res.data);
+      }
+      setActiveTab('live_tasks');
+      setToast({
+        type: 'success',
+        text: `تم استلام المهمة بنجاح: ${task.title}`,
+      });
+    } finally {
+      bannerClaimLockRef.current.delete(task.id);
+      setBannerClaimingId(null);
     }
-    if (res.data) {
-      const claimed = res.data;
-      setTasks((prev) => prev.map((t) => (t.id === claimed.id ? claimed : t)));
-    }
-    setToast({
-      type: 'success',
-      text: `تم استلام المهمة بنجاح: ${task.title}`,
-    });
   };
 
   const handleNavigateTab = (tab: AdminStaffTab) => {
@@ -733,6 +772,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                   currentUser={liveCurrentUser}
                   tasks={tasks}
                   users={users}
+                  onTaskUpsert={upsertTaskInState}
                   onRefresh={loadWorkspace}
                   onShowToast={setToast}
                 />

@@ -175,6 +175,85 @@ export function getSurahMeta(surahNumber: number): SurahMeta {
   return SURAH_BY_NUMBER.get(surahNumber) || MADINAH_SURAHS[1]; // default Al-Baqarah
 }
 
+export function getSurahsOnPage(page: number): SurahMeta[] {
+  const safe = Math.max(1, Math.min(604, Math.round(page)));
+  const list = MADINAH_SURAHS.filter((s) => safe >= s.startPage && safe <= s.endPage);
+  return list.length > 0 ? list : [MADINAH_SURAHS[1]];
+}
+
+export function getSurahsInJuz(juz: number): SurahMeta[] {
+  const safeJuz = Math.max(1, Math.min(30, Math.round(juz)));
+  const meta = MADINAH_JUZ[safeJuz - 1];
+  if (!meta) return [MADINAH_SURAHS[1]];
+  const list = MADINAH_SURAHS.filter(
+    (s) => s.endPage >= meta.startPage && s.startPage <= meta.endPage
+  );
+  return list.length > 0 ? list : [getSurahMeta(meta.startSurah)];
+}
+
+export function formatPageSurahHint(page: number): string {
+  const surahs = getSurahsOnPage(page);
+  if (surahs.length === 1) return `سورة ${surahs[0].name}`;
+  if (surahs.length === 2) return `سورتا ${surahs[0].name} و${surahs[1].name}`;
+  return `سور ${surahs[0].name}–${surahs[surahs.length - 1].name}`;
+}
+
+function stripArabicDiacriticsForMatch(text: string): string {
+  return text
+    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
+    .replace(/[ٱأإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .trim();
+}
+
+export function findSurahByName(nameQuery: string): SurahMeta | null {
+  const cleaned = stripArabicDiacriticsForMatch(
+    nameQuery.replace(/^سُورَةُ\s+|^سورة\s+/u, '')
+  );
+  if (!cleaned) return null;
+  if (cleaned === 'عم') return getSurahMeta(78);
+  if (cleaned === 'تبارك') return getSurahMeta(67);
+
+  for (const s of MADINAH_SURAHS) {
+    if (stripArabicDiacriticsForMatch(s.name) === cleaned) return s;
+  }
+  for (const s of MADINAH_SURAHS) {
+    const sn = stripArabicDiacriticsForMatch(s.name);
+    if (cleaned.includes(sn) || sn.includes(cleaned)) return s;
+  }
+  return null;
+}
+
+/**
+ * Cleans legacy Uthmani Surah names (e.g. "سورة سُورَةُ ٱلْبَقَرَةِ" -> "سورة البقرة")
+ * and ensures consistent readable Surah headings in supervisor & coordinator views.
+ */
+export function normalizeQuranHeading(text?: string | null): string {
+  if (!text) return '';
+  let out = text
+    .replace(/سورة\s+سُورَةُ\s+/g, 'سورة ')
+    .replace(/سُورَةُ\s+/g, 'سورة ')
+    .replace(/سورة\s+سورة\s+/g, 'سورة ');
+
+  // Match known Uthmani Surah names cleanly and replace with canonical Arabic names
+  for (const s of MADINAH_SURAHS) {
+    const cleanTarget = s.name;
+    // Strip tashkeel inside any "سورة <uthmani>" segment and compare
+    out = out.replace(/سورة\s+([^\(\)•—–:\d]+)/g, (full, candidate) => {
+      const candTrim = candidate.trim();
+      const candNorm = stripArabicDiacriticsForMatch(candTrim).replace(/ه$/, 'ة');
+      const targetNorm = stripArabicDiacriticsForMatch(cleanTarget).replace(/ه$/, 'ة');
+      if (candNorm === targetNorm) {
+        return `سورة ${cleanTarget} `;
+      }
+      return full;
+    });
+  }
+
+  return out.replace(/\s{2,}/g, ' ').replace(/\s+\(/g, ' (').trim();
+}
+
 export function getJuzForPage(page: number): number {
   const safe = Math.max(1, Math.min(604, Math.round(page)));
   for (let i = MADINAH_JUZ.length - 1; i >= 0; i--) {

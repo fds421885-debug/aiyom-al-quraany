@@ -113,7 +113,14 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
       }
 
       existing.assignedCount += 1;
-      existing.totalJuz += parseJuzCount(stu.track);
+      existing.totalJuz = Number(
+        (
+          existing.totalJuz +
+          (typeof stu.planPagesCount === 'number' && stu.planPagesCount > 0
+            ? stu.planPagesCount / 20
+            : parseJuzCount(stu.track))
+        ).toFixed(1)
+      );
       if (stu.hasTested || stu.recitationStatus === 'سمّع كاملاً') {
         existing.testedCount += 1;
       } else {
@@ -165,7 +172,18 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
           assignedCount: commStudents.length,
           testedCount: tested,
           waitingCount: waiting.length,
-          totalJuz: commStudents.reduce((acc, s) => acc + parseJuzCount(s.track), 0),
+          totalJuz: Number(
+            commStudents
+              .reduce(
+                (acc, s) =>
+                  acc +
+                  (typeof s.planPagesCount === 'number' && s.planPagesCount > 0
+                    ? s.planPagesCount / 20
+                    : parseJuzCount(s.track)),
+                0
+              )
+              .toFixed(1)
+          ),
           progressPct,
           idleMinutes: idleMins,
           // Never mark an empty committee (with 0 waiting students) as stalled!

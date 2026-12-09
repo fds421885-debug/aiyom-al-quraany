@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { normalizeQuranHeading } from '../data/madinahMushafData';
 import {
   applyCommitteeSupervisorDecision,
   transferOrUpdateStudent,
@@ -293,7 +294,10 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
                   </div>
                   {c.currentQuestion && (
                     <div className="text-light-on-surface-variant truncate">
-                      السؤال الحالي: <span className="text-light-on-surface">{c.currentQuestion}</span>
+                      السؤال الحالي:{' '}
+                      <span className="text-light-on-surface">
+                        {normalizeQuranHeading(c.currentQuestion)}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -447,7 +451,11 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
                   </h3>
                   <div className="text-body-md">
                     <span className="font-label text-label-md text-light-primary">السؤال الحالي: </span>
-                    <span>{detailCommittee.currentQuestion || 'لم يُسجّل سؤال مطروح حالياً'}</span>
+                    <span>
+                      {detailCommittee.currentQuestion
+                        ? normalizeQuranHeading(detailCommittee.currentQuestion)
+                        : 'لم يُسجّل سؤال مطروح حالياً'}
+                    </span>
                   </div>
                   <div className="text-body-md">
                     <span className="font-label text-label-md text-light-primary">ملاحظات وتقييم اللجنة الآن: </span>
@@ -467,7 +475,7 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
                           className="text-body-sm px-2.5 py-1.5 rounded bg-light-surface-container-lowest border border-light-outline-variant flex flex-wrap justify-between gap-2"
                         >
                           <span>
-                            س{idx + 1}: {q}
+                            س{idx + 1}: {normalizeQuranHeading(q)}
                           </span>
                           <span className="text-light-primary">
                             {recitingStudent.examMistakes[idx] || 'مستمر'}

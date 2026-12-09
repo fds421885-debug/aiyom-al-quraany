@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
+import { getJuzForPage, normalizeQuranHeading } from '../data/madinahMushafData';
 import { parseTrackUnits } from '../data/sahabaNames';
 import {
   finalizeCommitteeExamResult,
@@ -363,14 +364,34 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
         ? {
             mode: student.planMode || ('juz' as const),
             units: student.failedParts.map((label, idx) => {
+              const pageMatch = label.match(/(?:ص|صفحة)\s*(\d+)/);
               const numMatch = label.match(/(\d+)/);
-              const n = numMatch ? Number(numMatch[1]) : idx + 1;
-              return /وجه|ص\s*\d+/.test(label)
-                ? { key: `retry-p-${n}-${idx}`, label, juzNumber: Math.max(1, Math.min(30, Math.ceil(n / 20))), pageNumber: Math.max(1, Math.min(604, n)) }
-                : { key: `retry-j-${n}-${idx}`, label, juzNumber: Math.max(1, Math.min(30, n)) };
+              const n = pageMatch
+                ? Number(pageMatch[1])
+                : numMatch
+                ? Number(numMatch[1])
+                : idx + 1;
+              return /وجه|ص\s*\d+|صفحة/.test(label)
+                ? {
+                    key: `retry-p-${n}-${idx}`,
+                    label: normalizeQuranHeading(label),
+                    juzNumber: getJuzForPage(n),
+                    pageNumber: Math.max(1, Math.min(604, n)),
+                  }
+                : {
+                    key: `retry-j-${n}-${idx}`,
+                    label: normalizeQuranHeading(label),
+                    juzNumber: Math.max(1, Math.min(30, n)),
+                  };
             }),
           }
-        : parseTrackUnits(student.track, student.planMode);
+        : parseTrackUnits(student.track, student.planMode, {
+            planStartSurah: student.planStartSurah,
+            planEndSurah: student.planEndSurah,
+            planStartPage: student.planStartPage,
+            planEndPage: student.planEndPage,
+            planPagesCount: student.planPagesCount,
+          });
 
     const soloAtStart = isSoloMode;
     const planUnits =
@@ -425,7 +446,13 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
   const handleSwitchMode = async (newMode: 'juz' | 'pages') => {
     if (!committee || !session || session.finished || isObservingPartnerMidSolo) return;
     const student = userById.get(session.studentId);
-    const rawPlan = parseTrackUnits(student?.track, newMode);
+    const rawPlan = parseTrackUnits(student?.track, newMode, {
+      planStartSurah: student?.planStartSurah,
+      planEndSurah: student?.planEndSurah,
+      planStartPage: student?.planStartPage,
+      planEndPage: student?.planEndPage,
+      planPagesCount: student?.planPagesCount,
+    });
     const planUnits =
       session.startedSolo && rawPlan.mode === 'pages' && rawPlan.units.length > 1
         ? rawPlan.units.filter((_, idx) => idx % 2 === 0)
@@ -1136,7 +1163,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-label text-label-md text-light-primary">
                     {session.selectedPassage
-                      ? `${session.selectedPassage.label} (~${session.selectedPassage.estimatedLines} أسطر • ${session.selectedPassage.charCount} حرفاً) — ${
+                      ? `${normalizeQuranHeading(session.selectedPassage.label)} (~${session.selectedPassage.estimatedLines} أسطر • ${session.selectedPassage.charCount} حرفاً) — ${
                           isActiveAsker
                             ? 'انقر مرتين على أي كلمة لتعليم الخطأ'
                             : 'عرض متزامن للمتابعة'

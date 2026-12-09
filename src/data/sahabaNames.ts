@@ -1,3 +1,11 @@
+import {
+  findSurahByName,
+  formatPageSurahHint,
+  getJuzForPage,
+  getSurahMeta,
+  MADINAH_JUZ,
+} from './madinahMushafData';
+
 export const SAHABA_HALQA_NAMES: string[] = [
   'أبو بكر الصديق',
   'عمر بن الخطاب',
@@ -105,15 +113,58 @@ export function parseJuzCount(track?: string | null): number {
   if (!track) return 5;
   const trimmed = track.trim();
   if (!trimmed) return 5;
-  if (/كامل|30|القرآن/i.test(trimmed)) return 30;
-  const match = trimmed.match(/(\d+)/);
-  if (match) {
-    const val = Number(match[1]);
-    if (Number.isFinite(val) && val >= 1 && val <= 30) return val;
+
+  // TeacherNominations stores "<surah range> — <amount>": prioritize the amount clause!
+  const dashIdx = trimmed.indexOf('—');
+  const focus = dashIdx >= 0 ? trimmed.slice(dashIdx + 1).trim() : trimmed;
+
+  if (/كامل|القرآن كاملاً|30\s*جزء/i.test(focus)) return 30;
+
+  // Explicit Juz range: "من الجزء 8 إلى 12" or "الأجزاء 1-5" -> count of juz in range
+  const juzRange = focus.match(
+    /(?:الجزء|الأجزاء|جزء)\s*(\d+)\s*(?:إلى|الى|حتى|-|–)\s*(\d+)/
+  );
+  if (juzRange) {
+    const a = Math.max(1, Math.min(30, Number(juzRange[1])));
+    const b = Math.max(1, Math.min(30, Number(juzRange[2])));
+    return Math.max(1, Math.abs(b - a) + 1);
   }
-  if (/عم|تبارك|جزء\s*1/.test(trimmed)) return 1;
-  if (/نصف/.test(trimmed)) return 15;
-  if (/ربع/.test(trimmed)) return 8;
+
+  // "الجزء 30" or "الجزء 8" -> 1 Juz
+  if (/^(?:من\s*)?(?:الجزء|جزء)\s*\d+$/.test(focus)) {
+    return 1;
+  }
+
+  // Explicit Juz count: "جزآن", "جزء واحد", "5 أجزاء"
+  const explicitJuzNum = focus.match(/(\d+)\s*(?:أجزاء|جزءاً|جزءًا|جزء)/);
+  if (explicitJuzNum) {
+    const val = Number(explicitJuzNum[1]);
+    if (Number.isFinite(val) && val >= 1) return Math.min(30, val);
+  }
+  if (/جزآن|جزئين/.test(focus)) return 2;
+  if (/جزء\s*واحد|^جزء\s+و/.test(focus)) return 1;
+
+  // Explicit Pages count: "12 وجهاً" / "7 أوجه"
+  const pagesMatch = focus.match(/(\d+)\s*(?:أوجه|وجهاً|وجها|وجه|صفح)/);
+  if (pagesMatch) {
+    const p = Number(pagesMatch[1]);
+    if (Number.isFinite(p) && p >= 1) return Math.max(1, Math.min(30, Math.round(p / 20)));
+  }
+  if (/وجهان/.test(focus)) return 1;
+  if (/وجه\s*واحد/.test(focus)) return 1;
+
+  if (/عم|تبارك|جزء\s*1/.test(focus)) return 1;
+  if (/نصف/.test(focus)) return 15;
+  if (/ربع/.test(focus)) return 8;
+
+  // Only fall back to standalone numeric match if not inside Surah ayah parentheses
+  if (!/\([^)]*\d+[^)]*\)/.test(focus)) {
+    const match = focus.match(/(\d+)/);
+    if (match) {
+      const val = Number(match[1]);
+      if (Number.isFinite(val) && val >= 1 && val <= 30) return val;
+    }
+  }
   return 5;
 }
 
@@ -153,41 +204,141 @@ export interface ParsedTrackPlan {
   units: { key: string; label: string; juzNumber: number; pageNumber?: number }[];
 }
 
+export interface TrackPlanHints {
+  planStartSurah?: number | null;
+  planEndSurah?: number | null;
+  planStartPage?: number | null;
+  planEndPage?: number | null;
+  planPagesCount?: number | null;
+}
+
+function inferPageSpanFromTrack(
+  raw: string,
+  hints?: TrackPlanHints
+): { startPage: number; endPage: number; pagesCount: number } | null {
+  if (
+    typeof hints?.planStartPage === 'number' &&
+    hints.planStartPage >= 1 &&
+    hints.planStartPage <= 604
+  ) {
+    const sPage = hints.planStartPage;
+    const ePage =
+      typeof hints.planEndPage === 'number' && hints.planEndPage >= sPage
+        ? Math.min(604, hints.planEndPage)
+        : typeof hints.planPagesCount === 'number' && hints.planPagesCount >= 1
+        ? Math.min(604, sPage + hints.planPagesCount - 1)
+        : sPage;
+    const count =
+      typeof hints.planPagesCount === 'number' && hints.planPagesCount >= 1
+        ? hints.planPagesCount
+        : Math.max(1, ePage - sPage + 1);
+    return { startPage: sPage, endPage: ePage, pagesCount: count };
+  }
+
+  if (typeof hints?.planStartSurah === 'number' && hints.planStartSurah >= 1) {
+    const sMeta = getSurahMeta(hints.planStartSurah);
+    const eMeta =
+      typeof hints.planEndSurah === 'number' && hints.planEndSurah >= 1
+        ? getSurahMeta(hints.planEndSurah)
+        : sMeta;
+    const sPage = sMeta.startPage;
+    const count =
+      typeof hints.planPagesCount === 'number' && hints.planPagesCount >= 1
+        ? hints.planPagesCount
+        : Math.max(1, eMeta.endPage - sPage + 1);
+    return {
+      startPage: sPage,
+      endPage: Math.min(604, sPage + count - 1),
+      pagesCount: count,
+    };
+  }
+
+  // Try resolving Surah name directly from track text, e.g. "سورة الأعراف (1 إلى 50)" or "من الأعراف (1) إلى الأنفال"
+  const beforeDash = raw.split('—')[0] || raw;
+  const surahTextMatch = beforeDash.match(/(?:من\s+سورة|سورة|من)\s+([^\d(—–]+)/);
+  const foundSurah = surahTextMatch ? findSurahByName(surahTextMatch[1]) : findSurahByName(beforeDash);
+
+  const amountPart = raw.includes('—') ? raw.split('—').slice(1).join(' ') : raw;
+  const pageCountMatch = amountPart.match(/(\d+)\s*(?:أوجه|وجهاً|وجها|وجه|صفح)/);
+  const parsedPageCount = pageCountMatch ? Number(pageCountMatch[1]) : null;
+
+  if (foundSurah) {
+    const sPage = foundSurah.startPage;
+    const endSurahMatch = beforeDash.match(/إلى\s+(?:سورة\s+)?([^\d(—–]+)/);
+    const foundEnd = endSurahMatch ? findSurahByName(endSurahMatch[1]) : null;
+    const spanPages = foundEnd && foundEnd.endPage >= sPage ? foundEnd.endPage - sPage + 1 : 5;
+    const count = parsedPageCount || Math.min(20, Math.max(1, spanPages));
+    return {
+      startPage: sPage,
+      endPage: Math.min(604, sPage + count - 1),
+      pagesCount: count,
+    };
+  }
+
+  return null;
+}
+
 /**
- * Parses a student's track string into structured exam units.
- * Supports:
- *  - Juz ranges: "من الجزء 8 إلى 12", "الأجزاء 1-5", "الجزء 30"
- *  - Pages under 1 juz: "7 أوجه من البقرة", "5 أوجه (آل عمران)"
- *  - Juz count fallback: "5 أجزاء" -> Juz 1..5
+ * Parses a student's track & optional Mushaf plan metadata into structured exam units.
+ * Uses canonical Surah/Page/Juz metadata and prevents ayah numbers like "(1 إلى 141)"
+ * from being misinterpreted as Juz ranges.
  */
-export function parseTrackUnits(track?: string | null, forcedMode?: 'juz' | 'pages'): ParsedTrackPlan {
+export function parseTrackUnits(
+  track?: string | null,
+  forcedMode?: 'juz' | 'pages',
+  hints?: TrackPlanHints
+): ParsedTrackPlan {
   const raw = (track || '').trim();
+  const inferredPages =
+    typeof hints?.planPagesCount === 'number' && hints.planPagesCount > 0
+      ? hints.planPagesCount < 20
+      : /وجه|أوجه|وجها|صفح|تحت جزء/.test(raw) && !/جزء/.test(raw);
   const isPages =
-    forcedMode === 'pages' ||
-    (/وجه|أوجه|صفح|تحت جزء/.test(raw) && forcedMode !== 'juz');
+    forcedMode === 'pages' || (forcedMode !== 'juz' && inferredPages);
+
+  const span = inferPageSpanFromTrack(raw, hints);
 
   if (isPages) {
-    const countMatch = raw.match(/(\d+)/);
-    const pageCount = Math.max(1, Math.min(20, countMatch ? Number(countMatch[1]) : 5));
-    const startPage = raw.includes('آل عمران')
-      ? 50
-      : raw.includes('النساء')
-      ? 77
-      : raw.includes('الكهف')
-      ? 293
-      : raw.includes('يس')
-      ? 440
-      : raw.includes('تبارك') || raw.includes('الملك')
-      ? 562
-      : raw.includes('عم') || raw.includes('النبأ')
-      ? 582
-      : 2; // البقرة
-    const units = Array.from({ length: pageCount }, (_, i) => {
+    const amountPart = raw.includes('—') ? raw.split('—').slice(1).join(' ') : raw;
+    const explicitPagesMatch = amountPart.match(/(\d+)\s*(?:أوجه|وجهاً|وجها|وجه|صفح)/);
+    let startPage = span?.startPage ?? 2;
+    let pageCount =
+      hints?.planPagesCount && hints.planPagesCount >= 1
+        ? hints.planPagesCount
+        : explicitPagesMatch
+        ? Number(explicitPagesMatch[1])
+        : span?.pagesCount ?? 5;
+
+    // If track starts with an explicit Juz range and no Surah was found, start from that Juz's page
+    const juzRange = raw.match(
+      /(?:الجزء|الأجزاء|جزء)\s*(\d+)\s*(?:إلى|الى|حتى|-|–)\s*(\d+)/
+    );
+    const singleJuz = raw.match(/(?:الجزء|الأجزاء)\s*(\d+)/);
+    if (!span && juzRange) {
+      const jStart = Math.max(1, Math.min(30, Number(juzRange[1])));
+      const jEnd = Math.max(jStart, Math.min(30, Number(juzRange[2])));
+      const jMetaStart = MADINAH_JUZ[jStart - 1];
+      const jMetaEnd = MADINAH_JUZ[jEnd - 1];
+      if (jMetaStart && jMetaEnd) {
+        startPage = jMetaStart.startPage;
+        pageCount = jMetaEnd.endPage - jMetaStart.startPage + 1;
+      }
+    } else if (!span && singleJuz) {
+      const jNum = Math.max(1, Math.min(30, Number(singleJuz[1])));
+      const jMeta = MADINAH_JUZ[jNum - 1];
+      if (jMeta) {
+        startPage = jMeta.startPage;
+        pageCount = jMeta.endPage - jMeta.startPage + 1;
+      }
+    }
+
+    const safeCount = Math.max(1, Math.min(40, pageCount));
+    const units = Array.from({ length: safeCount }, (_, i) => {
       const p = Math.min(604, startPage + i);
-      const j = Math.max(1, Math.min(30, Math.ceil(p / 20)));
+      const j = getJuzForPage(p);
       return {
         key: `page-${p}`,
-        label: `الوجه ${i + 1} (ص ${p})`,
+        label: `الوجه ${i + 1} — ${formatPageSurahHint(p)} (ص ${p})`,
         juzNumber: j,
         pageNumber: p,
       };
@@ -195,11 +346,13 @@ export function parseTrackUnits(track?: string | null, forcedMode?: 'juz' | 'pag
     return { mode: 'pages', units };
   }
 
-  // Range pattern: "8 إلى 12" or "8 - 12" or "8 الى 12"
-  const rangeMatch = raw.match(/(\d+)\s*(?:إلى|الى|حتى|-|–)\s*(\d+)/);
-  if (rangeMatch) {
-    let start = Math.max(1, Math.min(30, Number(rangeMatch[1])));
-    let end = Math.max(1, Math.min(30, Number(rangeMatch[2])));
+  // Explicit Juz range: "من الجزء 8 إلى 12", "الأجزاء 1-5"
+  const explicitJuzRange = raw.match(
+    /(?:الجزء|الأجزاء|جزء)\s*(\d+)\s*(?:إلى|الى|حتى|-|–)\s*(\d+)/
+  );
+  if (explicitJuzRange) {
+    let start = Math.max(1, Math.min(30, Number(explicitJuzRange[1])));
+    let end = Math.max(1, Math.min(30, Number(explicitJuzRange[2])));
     if (start > end) [start, end] = [end, start];
     const units = [];
     for (let j = start; j <= end; j++) {
@@ -208,7 +361,41 @@ export function parseTrackUnits(track?: string | null, forcedMode?: 'juz' | 'pag
     return { mode: 'juz', units };
   }
 
-  if (/عم/.test(raw)) {
+  // Plain numeric range ONLY if no Surah/ayah parentheses appear
+  if (!/(?:\(|سورة)/.test(raw)) {
+    const plainRange = raw.match(/(\d+)\s*(?:إلى|الى|حتى|-|–)\s*(\d+)/);
+    if (plainRange) {
+      let start = Math.max(1, Math.min(30, Number(plainRange[1])));
+      let end = Math.max(1, Math.min(30, Number(plainRange[2])));
+      if (start > end) [start, end] = [end, start];
+      const units = [];
+      for (let j = start; j <= end; j++) {
+        units.push({ key: `juz-${j}`, label: `الجزء ${j}`, juzNumber: j });
+      }
+      return { mode: 'juz', units };
+    }
+  }
+
+  // Single named Juz: "الجزء 30", "الجزء 8"
+  const singleNamedJuz = raw.match(/(?:الجزء|الأجزاء)\s*(\d+)/);
+  if (singleNamedJuz) {
+    const j = Math.max(1, Math.min(30, Number(singleNamedJuz[1])));
+    return { mode: 'juz', units: [{ key: `juz-${j}`, label: `الجزء ${j}`, juzNumber: j }] };
+  }
+
+  // If we have exact start/end Mushaf pages (e.g. from TeacherNominations), derive true Juz span!
+  if (span) {
+    let jStart = getJuzForPage(span.startPage);
+    let jEnd = getJuzForPage(span.endPage);
+    if (jEnd < jStart) jEnd = jStart;
+    const units = [];
+    for (let j = jStart; j <= jEnd; j++) {
+      units.push({ key: `juz-${j}`, label: `الجزء ${j}`, juzNumber: j });
+    }
+    return { mode: 'juz', units };
+  }
+
+  if (/عمّ|جزء\s*عم|\bعم\b/.test(raw)) {
     return { mode: 'juz', units: [{ key: 'juz-30', label: 'الجزء 30 (عمّ)', juzNumber: 30 }] };
   }
   if (/تبارك/.test(raw)) {
@@ -224,4 +411,5 @@ export function parseTrackUnits(track?: string | null, forcedMode?: 'juz' | 'pag
   }));
   return { mode: 'juz', units };
 }
+
 

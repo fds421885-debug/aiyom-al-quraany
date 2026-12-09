@@ -1,4 +1,5 @@
 import React from 'react';
+import { normalizeQuranHeading } from '../data/madinahMushafData';
 import { QuestionEvaluation, UserProfile } from '../types';
 
 interface StudentEvaluationDetailsProps {
@@ -61,7 +62,9 @@ export const StudentEvaluationDetails: React.FC<StudentEvaluationDetailsProps> =
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
                 <strong className="font-headline text-body-md text-light-on-surface">
-                  س{idx + 1}: {ev.questionLabel || student.examQuestions[idx] || 'سؤال تقييم'}
+                  س{idx + 1}:{' '}
+                  {normalizeQuranHeading(ev.questionLabel || student.examQuestions[idx]) ||
+                    'سؤال تقييم'}
                 </strong>
                 {student.examMistakes[idx] && (
                   <span className="text-label-md font-label text-light-error bg-light-error/10 px-2 py-0.5 rounded-sm">
@@ -157,7 +160,7 @@ export const StudentEvaluationDetails: React.FC<StudentEvaluationDetailsProps> =
                     className="p-2.5 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-wrap items-center justify-between gap-2"
                   >
                     <span>
-                      س{idx + 1}: {q}
+                      س{idx + 1}: {normalizeQuranHeading(q)}
                     </span>
                     <span className="text-light-primary font-label text-label-md">
                       {errNote}

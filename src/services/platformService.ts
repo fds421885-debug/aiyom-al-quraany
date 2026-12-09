@@ -5126,9 +5126,53 @@ export async function claimSupervisorTaskAtomically(
   taskId: string,
   adminId: string
 ): Promise<
-  ServiceResult<SupervisorTaskRecord> & { conflict?: boolean; takenByName?: string }
+  ServiceResult<SupervisorTaskRecord> & {
+    conflict?: boolean;
+    takenByName?: string;
+    latestTask?: SupervisorTaskRecord;
+  }
 > {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  // Helper to resolve latest row & owner name on conflict
+  const buildConflictResponse = async (fallbackMsg?: string) => {
+    let takenByName = '';
+    let latestTaskMapped: SupervisorTaskRecord | undefined;
+
+    const { data: latestRow } = await supabase!
+      .from('supervisor_tasks')
+      .select('*')
+      .eq('id', taskId)
+      .maybeSingle<DbTaskRow>();
+
+    if (latestRow) {
+      latestTaskMapped = mapDbTask(latestRow);
+      if (latestTaskMapped.assignedToId) {
+        const { data: owner } = await supabase!
+          .from('platform_users')
+          .select('name')
+          .eq('id', latestTaskMapped.assignedToId)
+          .maybeSingle<{ name: string }>();
+        if (owner?.name) takenByName = owner.name;
+      }
+      broadcastComplexTaskEvent(latestTaskMapped.complexId, 'upsert', {
+        task: latestTaskMapped,
+      });
+    }
+
+    return {
+      conflict: true,
+      takenByName: takenByName || undefined,
+      latestTask: latestTaskMapped,
+      error:
+        fallbackMsg ||
+        (latestTaskMapped?.status === 'done'
+          ? 'تم إنجاز وإغلاق هذه المهمة بالفعل.'
+          : takenByName
+            ? `سبقك الإداري «${takenByName}» وأخذ هذه المهمة قبلك.`
+            : 'سبقك إداري آخر وأخذ هذه المهمة قبلك.'),
+    };
+  };
 
   // Ensure the claiming admin does not already hold an active 'doing' task
   const { data: activeOwn } = await supabase
@@ -5142,9 +5186,62 @@ export async function claimSupervisorTaskAtomically(
     return { error: 'لديك مهمة قيد التنفيذ حالياً. يرجى إنهاؤها أولاً.' };
   }
 
+  // Check if another admin is already actively executing a transfer for the exact same student
+  const { data: previewRow } = await supabase
+    .from('supervisor_tasks')
+    .select('id, complex_id, task_type, target_student_id, assigned_to_id, status')
+    .eq('id', taskId)
+    .maybeSingle<DbTaskRow>();
+
+  if (!previewRow) {
+    return { conflict: true, error: 'هذه المهمة لم تعد متاحة.' };
+  }
+
+  if (previewRow.status !== 'pending' || (previewRow.assigned_to_id && previewRow.assigned_to_id !== adminId)) {
+    return buildConflictResponse();
+  }
+
+  if (
+    previewRow.target_student_id &&
+    (previewRow.task_type === 'committee_transfer' || previewRow.task_type === 'late_student')
+  ) {
+    const { data: sameStudentDoing } = await supabase
+      .from('supervisor_tasks')
+      .select('id, assigned_to_id')
+      .eq('complex_id', previewRow.complex_id)
+      .eq('target_student_id', previewRow.target_student_id)
+      .eq('status', 'doing')
+      .neq('id', taskId)
+      .limit(1)
+      .maybeSingle<{ id: string; assigned_to_id: string | null }>();
+
+    if (sameStudentDoing && sameStudentDoing.assigned_to_id !== adminId) {
+      let otherName = '';
+      if (sameStudentDoing.assigned_to_id) {
+        const { data: owner } = await supabase
+          .from('platform_users')
+          .select('name')
+          .eq('id', sameStudentDoing.assigned_to_id)
+          .maybeSingle<{ name: string }>();
+        if (owner?.name) otherName = owner.name;
+      }
+      // Close redundant duplicate pending task cleanly
+      await supabase
+        .from('supervisor_tasks')
+        .update({ status: 'done', completed_at: new Date().toISOString() })
+        .eq('id', taskId)
+        .eq('status', 'pending');
+      return buildConflictResponse(
+        otherName
+          ? `جاري نقل هذا الطالب حالياً مع الإداري «${otherName}» — ممنوع استلام نفس المهمة لاثنين.`
+          : 'جاري نقل هذا الطالب حالياً مع إداري آخر — ممنوع استلام نفس المهمة لاثنين.'
+      );
+    }
+  }
+
   const nowIso = new Date().toISOString();
 
-  // 1. Atomic claim for open/unassigned pending task
+  // 1. Atomic conditional claim for open/unassigned pending task (PostgreSQL serializes concurrent writers)
   const { data: openData, error: openError } = await supabase
     .from('supervisor_tasks')
     .update({
@@ -5168,10 +5265,35 @@ export async function claimSupervisorTaskAtomically(
   if (openData) {
     const mapped = mapDbTask(openData);
     broadcastComplexTaskEvent(mapped.complexId, 'upsert', { task: mapped });
+
+    // Lock matching active student_transfers ownership to this exact winning admin
+    if (mapped.targetStudentId || mapped.taskType === 'committee_transfer') {
+      const { data: claimedTr } = await supabase
+        .from('student_transfers')
+        .update({ admin_staff_id: adminId })
+        .eq('complex_id', mapped.complexId)
+        .eq('status', 'transferring')
+        .is('admin_staff_id', null)
+        .or(
+          mapped.targetStudentId
+            ? `task_id.eq.${mapped.id},student_id.eq.${mapped.targetStudentId}`
+            : `task_id.eq.${mapped.id}`
+        )
+        .select('*')
+        .maybeSingle<DbTransferRow>();
+      if (claimedTr) {
+        const mappedTr = mapDbTransfer(claimedTr);
+        broadcastComplexTableEvent(mappedTr.complexId, 'student_transfers', 'upsert', {
+          id: mappedTr.id,
+          record: mappedTr,
+        });
+      }
+    }
+
     return { data: mapped };
   }
 
-  // 2. Atomic claim for a pending task directly pre-assigned to this admin
+  // 2. Atomic conditional claim for a pending task directly pre-assigned to this admin
   const { data: assignedData, error: assignedError } = await supabase
     .from('supervisor_tasks')
     .update({
@@ -5197,33 +5319,8 @@ export async function claimSupervisorTaskAtomically(
     return { data: mapped };
   }
 
-  // 3. Conflict: already claimed by another admin or closed — fetch assignee name
-  let takenByName = '';
-  const { data: latestTask } = await supabase
-    .from('supervisor_tasks')
-    .select('assigned_to_id, status')
-    .eq('id', taskId)
-    .maybeSingle<{ assigned_to_id: string | null; status: string }>();
-
-  if (latestTask?.assigned_to_id) {
-    const { data: owner } = await supabase
-      .from('platform_users')
-      .select('name')
-      .eq('id', latestTask.assigned_to_id)
-      .maybeSingle<{ name: string }>();
-    if (owner?.name) takenByName = owner.name;
-  }
-
-  return {
-    conflict: true,
-    takenByName: takenByName || undefined,
-    error:
-      latestTask?.status === 'done'
-        ? 'تم إنجاز وإغلاق هذه المهمة بالفعل.'
-        : takenByName
-        ? `معذرة، لقد أخذها الإداري «${takenByName}» قبلك.`
-        : 'معذرة، لقد أخذها إداري آخر قبلك.',
-  };
+  // 3. Lost race: task was already claimed or closed by another admin milliseconds earlier
+  return buildConflictResponse();
 }
 
 export async function createLiveOperationalTask(input: {
@@ -5236,6 +5333,36 @@ export async function createLiveOperationalTask(input: {
   createdById?: string | null;
 }): Promise<ServiceResult<SupervisorTaskRecord>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  // Deduplicate automatic idle_sheikh / transfer tasks triggered concurrently from multiple clients
+  if (input.taskType === 'idle_sheikh' && input.targetHalqaName) {
+    const { data: existingIdle } = await supabase
+      .from('supervisor_tasks')
+      .select('*')
+      .eq('complex_id', input.complexId)
+      .eq('task_type', 'idle_sheikh')
+      .eq('target_halqa_name', input.targetHalqaName)
+      .neq('status', 'done')
+      .limit(1)
+      .maybeSingle<DbTaskRow>();
+    if (existingIdle) {
+      return { data: mapDbTask(existingIdle) };
+    }
+  } else if (input.targetStudentId && input.taskType === 'committee_transfer') {
+    const { data: existingTransferTask } = await supabase
+      .from('supervisor_tasks')
+      .select('*')
+      .eq('complex_id', input.complexId)
+      .eq('task_type', 'committee_transfer')
+      .eq('target_student_id', input.targetStudentId)
+      .neq('status', 'done')
+      .limit(1)
+      .maybeSingle<DbTaskRow>();
+    if (existingTransferTask) {
+      return { data: mapDbTask(existingTransferTask) };
+    }
+  }
+
   const { data, error } = await supabase
     .from('supervisor_tasks')
     .insert({
