@@ -188,6 +188,7 @@ interface AdminSupIncidentsProps {
   tasks: SupervisorTaskRecord[];
   schedule: QuranDayScheduleRecord | null;
   incidents: AdminIncidentRecord[];
+  nowMs?: number;
   createModalOpen?: boolean;
   onCloseCreateModal?: () => void;
   onOpenCreateModal?: () => void;
@@ -203,6 +204,7 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
   tasks,
   schedule,
   incidents,
+  nowMs,
   createModalOpen = false,
   onCloseCreateModal,
   onOpenCreateModal,
@@ -235,7 +237,7 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
   const [submittingResolve, setSubmittingResolve] = useState(false);
 
   // Live Route Modal from alert card
-  const [routeBus, setRouteBus] = useState<TransportBusRecord | null>(null);
+  const [routeBusId, setRouteBusId] = useState<string | null>(null);
 
   const adminStaffList = useMemo(
     () => users.filter((u) => u.role === 'admin_staff'),
@@ -243,6 +245,11 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
   );
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
   const busById = useMemo(() => new Map(buses.map((b) => [b.id, b])), [buses]);
+
+  const routeBus = useMemo(
+    () => (routeBusId ? busById.get(routeBusId) || null : null),
+    [busById, routeBusId]
+  );
 
   const unifiedList = useMemo(
     () =>
@@ -253,8 +260,9 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
         tasks,
         schedule,
         incidents,
+        nowMs,
       }),
-    [buses, mosques, users, tasks, schedule, incidents]
+    [buses, mosques, users, tasks, schedule, incidents, nowMs]
   );
 
   const filtered = useMemo(() => {
@@ -541,7 +549,7 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
                   {linkedBus ? (
                     <button
                       type="button"
-                      onClick={() => setRouteBus(linkedBus)}
+                      onClick={() => setRouteBusId(linkedBus.id)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-light-primary text-light-primary font-label text-label-md hover:bg-light-primary/5"
                     >
                       <span className="material-symbols-outlined text-[17px]">route</span>
@@ -807,7 +815,7 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
           bus={routeBus}
           mosques={mosques}
           schedule={schedule}
-          onClose={() => setRouteBus(null)}
+          onClose={() => setRouteBusId(null)}
         />
       )}
     </div>

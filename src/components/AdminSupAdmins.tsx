@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { buildWhatsAppLink } from '../services/platformService';
+import { buildWhatsAppLink, isUserOnlineAt } from '../services/platformService';
 import { MosqueRecord, SupervisorTaskRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
@@ -10,6 +10,7 @@ interface AdminSupAdminsProps {
   users: UserProfile[];
   tasks: SupervisorTaskRecord[];
   phaseInfo: QuranDayPhaseInfo;
+  nowMs?: number;
   onShowToast: (toast: ToastMessage) => void;
 }
 
@@ -18,6 +19,7 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
   users,
   tasks,
   phaseInfo,
+  nowMs,
   onShowToast,
 }) => {
   const [search, setSearch] = useState('');
@@ -33,7 +35,7 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
   );
 
   const summary = useMemo(() => {
-    const onlineCount = admins.filter((a) => a.isOnline).length;
+    const onlineCount = admins.filter((a) => isUserOnlineAt(a, nowMs)).length;
     const busyCount = admins.filter((a) =>
       tasks.some((t) => t.assignedToId === a.id && t.status === 'doing')
     ).length;
@@ -43,7 +45,7 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
       busy: busyCount,
       idle: Math.max(0, admins.length - busyCount),
     };
-  }, [admins, tasks]);
+  }, [admins, tasks, nowMs]);
 
   const filteredAdmins = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -181,6 +183,7 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
             const isExpanded = expandedAdminIds.has(admin.id);
             const visibleDone = isExpanded ? doneTasks : doneTasks.slice(0, 2);
             const waUrl = buildWhatsAppLink(admin.phone);
+            const adminOnline = isUserOnlineAt(admin, nowMs);
 
             return (
               <article
@@ -193,11 +196,11 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
                       <div className="flex items-center gap-2">
                         <span
                           className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                            admin.isOnline
+                            adminOnline
                               ? 'bg-success animate-pulse'
                               : 'bg-light-outline-variant'
                           }`}
-                          title={admin.isOnline ? 'متصل الآن' : 'غير متصل'}
+                          title={adminOnline ? 'متصل الآن' : 'غير متصل'}
                         />
                         <h3 className="font-title text-title-md text-light-on-surface truncate">
                           {admin.name}
@@ -210,10 +213,10 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
                         </span>
                         <span
                           className={`text-[11px] font-label ${
-                            admin.isOnline ? 'text-success' : 'text-light-on-surface-variant'
+                            adminOnline ? 'text-success' : 'text-light-on-surface-variant'
                           }`}
                         >
-                          {admin.isOnline ? 'متصل الآن' : 'غير متصل'}
+                          {adminOnline ? 'متصل الآن' : 'غير متصل'}
                         </span>
                       </div>
                     </div>

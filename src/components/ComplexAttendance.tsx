@@ -60,6 +60,23 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
   }, [users, draftStatuses]);
 
   useEffect(() => {
+    const byId = new Map(users.map((u) => [u.id, u.attendanceStatus]));
+    setDraftStatuses((prev) => {
+      let changed = false;
+      const next: Record<string, AttendanceStatus> = {};
+      for (const [id, st] of Object.entries(prev)) {
+        const srv = byId.get(id);
+        if (srv && srv !== st) {
+          next[id] = st;
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [users]);
+
+  useEffect(() => {
     onPendingCountChange?.(pendingChanges.length);
   }, [pendingChanges.length, onPendingCountChange]);
 
@@ -91,7 +108,16 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
     draftStatuses[u.id] || u.attendanceStatus;
 
   const setStatus = (userId: string, status: AttendanceStatus) => {
-    setDraftStatuses((prev) => ({ ...prev, [userId]: status }));
+    const currentSrv = users.find((u) => u.id === userId)?.attendanceStatus;
+    setDraftStatuses((prev) => {
+      if (currentSrv === status) {
+        if (!prev[userId]) return prev;
+        const next = { ...prev };
+        delete next[userId];
+        return next;
+      }
+      return { ...prev, [userId]: status };
+    });
   };
 
   const resolveUserMosqueAndHalqa = (u: UserProfile) => {

@@ -86,21 +86,31 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
   useEffect(() => {
     if (phaseInfo.phase === 'ended') {
       setTripDir('return');
+    } else if (mosqueBus?.tripDirection) {
+      setTripDir(mosqueBus.tripDirection);
     }
-  }, [phaseInfo.phase]);
+  }, [phaseInfo.phase, mosqueBus?.tripDirection]);
 
   useEffect(() => {
-    if (mosqueBus) {
+    if (mosqueBus && !busModalOpen) {
       setDriverName(mosqueBus.driverName || '');
       setDriverNid(mosqueBus.driverNationalId || '');
       setDriverPhone(mosqueBus.driverPhone || '');
     }
-  }, [mosqueBus]);
+  }, [mosqueBus, busModalOpen]);
 
   const approvedStudents = useMemo(
     () => mosqueStudents.filter((s) => s.tripApproved !== false),
     [mosqueStudents]
   );
+
+  useEffect(() => {
+    const validIds = new Set(approvedStudents.map((s) => s.id));
+    setSelectedIds((prev) => {
+      const filtered = prev.filter((id) => validIds.has(id));
+      return filtered.length === prev.length ? prev : filtered;
+    });
+  }, [approvedStudents]);
 
   const hostMosque = useMemo(() => {
     if (schedule?.hostMosqueId) {

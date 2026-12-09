@@ -52,11 +52,23 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
   );
 
   useEffect(() => {
-    const map: Record<string, AttendanceStatus> = {};
+    const allMap = new Map<string, AttendanceStatus>();
     for (const u of [...students, ...teachers, ...coordinators]) {
-      map[u.id] = u.attendanceStatus;
+      allMap.set(u.id, u.attendanceStatus);
     }
-    setDrafts(map);
+    setDrafts((prev) => {
+      let changed = false;
+      const next: Record<string, AttendanceStatus> = {};
+      for (const [id, st] of Object.entries(prev)) {
+        const srv = allMap.get(id);
+        if (srv && srv !== st) {
+          next[id] = st;
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
   }, [students, teachers, coordinators]);
 
   const activeRows =
@@ -75,6 +87,12 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
     return !busHasArrived && u.tripStatus !== 'وصل للمقر';
   };
 
+  const activePendingCount = useMemo(
+    () =>
+      activeRows.filter((u) => drafts[u.id] && drafts[u.id] !== u.attendanceStatus).length,
+    [activeRows, drafts]
+  );
+
   const handleSetStatus = (u: UserProfile, status: AttendanceStatus) => {
     if (status === 'حاضر' && isStudentPresentLocked(u)) {
       onShowToast({
@@ -83,7 +101,15 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
       });
       return;
     }
-    setDrafts((prev) => ({ ...prev, [u.id]: status }));
+    setDrafts((prev) => {
+      if (status === u.attendanceStatus) {
+        if (!prev[u.id]) return prev;
+        const next = { ...prev };
+        delete next[u.id];
+        return next;
+      }
+      return { ...prev, [u.id]: status };
+    });
   };
 
   const handleSaveAttendance = async () => {
@@ -103,6 +129,12 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
       onShowToast({ type: 'error', text: res.error });
       return;
     }
+    const savedIds = new Set(updates.map((x) => x.userId));
+    setDrafts((prev) => {
+      const next = { ...prev };
+      for (const id of savedIds) delete next[id];
+      return next;
+    });
     onShowToast({ type: 'success', text: 'تم حفظ حالة الحضور والغياب.' });
     await onRefresh();
   };
@@ -220,7 +252,11 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
           onClick={handleSaveAttendance}
           className="px-4 py-2 min-h-[44px] rounded-sm bg-success text-white font-label text-label-md hover:opacity-95 disabled:opacity-50"
         >
-          {saving ? 'جارٍ الحفظ...' : 'حفظ التغييرات'}
+          {saving
+            ? 'جارٍ الحفظ...'
+            : activePendingCount > 0
+            ? `حفظ التغييرات (${activePendingCount})`
+            : 'حفظ التغييرات'}
         </button>
       </section>
 

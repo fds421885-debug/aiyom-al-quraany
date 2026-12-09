@@ -3,6 +3,7 @@ import {
   buildWhatsAppLink,
   createSupervisorTask,
   deleteSupervisorTask,
+  isUserOnlineAt,
   updateSupervisorTask,
 } from '../services/platformService';
 import { MosqueRecord, SupervisorTaskRecord, UserProfile } from '../types';
@@ -16,6 +17,7 @@ interface AdminSupTasksProps {
   mosques: MosqueRecord[];
   users: UserProfile[];
   tasks: SupervisorTaskRecord[];
+  nowMs?: number;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
 }
@@ -26,6 +28,7 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
   mosques,
   users,
   tasks,
+  nowMs,
   onRefresh,
   onShowToast,
 }) => {
@@ -376,6 +379,7 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
               );
               const mosqueName = admin.mosqueId ? mosqueById.get(admin.mosqueId) : '';
               const waUrl = buildWhatsAppLink(admin.phone);
+              const adminOnline = isUserOnlineAt(admin, nowMs);
 
               return (
                 <div
@@ -383,9 +387,17 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
                   className="p-3 rounded-sm border border-light-outline-variant bg-light-surface-container-low/50 flex flex-col gap-1.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-label text-label-md text-light-on-surface truncate">
-                      {admin.name}
-                    </span>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          adminOnline ? 'bg-success animate-pulse' : 'bg-light-outline-variant'
+                        }`}
+                        title={adminOnline ? 'متصل الآن' : 'غير متصل'}
+                      />
+                      <span className="font-label text-label-md text-light-on-surface truncate">
+                        {admin.name}
+                      </span>
+                    </div>
                     <span
                       className={`px-2 py-0.5 rounded-full text-label-sm font-label shrink-0 ${
                         activeTask

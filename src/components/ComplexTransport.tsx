@@ -71,7 +71,7 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
   const [targetBusId, setTargetBusId] = useState('');
 
   // Live Google Maps Route Modal
-  const [trackingBus, setTrackingBus] = useState<TransportBusRecord | null>(null);
+  const [trackingBusId, setTrackingBusId] = useState<string | null>(null);
 
   // Delete Confirm
   const [deletingBus, setDeletingBus] = useState<TransportBusRecord | null>(null);
@@ -83,6 +83,11 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
   const activeBus = useMemo(
     () => (activeBusId ? buses.find((b) => b.id === activeBusId) || null : null),
     [buses, activeBusId]
+  );
+
+  const trackingBus = useMemo(
+    () => (trackingBusId ? buses.find((b) => b.id === trackingBusId) || null : null),
+    [buses, trackingBusId]
   );
 
   const openBusDetail = (b: TransportBusRecord) => {
@@ -216,6 +221,7 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
       return;
     }
     if (activeBusId === deletingBus.id) setActiveBusId(null);
+    if (trackingBusId === deletingBus.id) setTrackingBusId(null);
     setDeletingBus(null);
     await onRefresh();
     onShowToast({ type: 'success', text: 'تم حذف الباص بنجاح.' });
@@ -288,7 +294,7 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setTrackingBus(b);
+                        setTrackingBusId(b.id);
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-info-container text-on-info-container font-label text-label-md hover:opacity-90"
                     >
@@ -561,7 +567,7 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
         bus={trackingBus}
         mosques={mosques}
         schedule={schedule}
-        onClose={() => setTrackingBus(null)}
+        onClose={() => setTrackingBusId(null)}
       />
 
       <ConfirmModal

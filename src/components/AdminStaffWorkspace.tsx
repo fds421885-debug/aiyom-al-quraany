@@ -1,19 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { supabase } from '../lib/supabase';
+import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import {
   claimSupervisorTaskAtomically,
   createLiveOperationalTask,
-  fetchComplexBusesOnly,
-  fetchComplexCommitteesOnly,
-  fetchComplexHalaqatOnly,
-  fetchComplexIncidentsOnly,
-  fetchComplexMosques,
-  fetchComplexScheduleOnly,
-  fetchComplexTasksOnly,
-  fetchComplexUsers,
   fetchComplexWorkspaceSnapshot,
-  mapRealtimeTaskRow,
   resolveManagerComplex,
   updateSupervisorTask,
 } from '../services/platformService';
@@ -25,6 +16,7 @@ import {
   MosqueRecord,
   QuranCommitteeRecord,
   QuranDayScheduleRecord,
+  StudentTransferRecord,
   SupervisorTaskRecord,
   TransportBusRecord,
   UserProfile,
@@ -67,6 +59,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   const [buses, setBuses] = useState<TransportBusRecord[]>([]);
   const [tasks, setTasks] = useState<SupervisorTaskRecord[]>([]);
   const [incidents, setIncidents] = useState<AdminIncidentRecord[]>([]);
+  const [transfers, setTransfers] = useState<StudentTransferRecord[]>([]);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
@@ -80,7 +73,6 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   const [bannerClaimingId, setBannerClaimingId] = useState<string | null>(null);
 
   const idleAutoDispatchedRef = useRef<Set<string>>(new Set());
-  const recentTaskSigRef = useRef<Map<string, number>>(new Map());
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
   const loadWorkspace = useCallback(async () => {
@@ -118,6 +110,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
       setBuses(snap.data.buses);
       setTasks(snap.data.tasks);
       setIncidents(snap.data.incidents);
+      setTransfers(snap.data.transfers || []);
       setNowMs(Date.now());
     }
   }, [currentUser]);
@@ -132,207 +125,39 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     return () => window.clearInterval(id);
   }, []);
 
-  // Instant event-driven Supabase Realtime + fast Broadcast (0ms task patching, zero polling)
-  useEffect(() => {
-    const sb = supabase;
-    const cid = complex?.id;
-    if (!sb || !cid) return;
+  const handleTaskClaimable = useCallback((task: SupervisorTaskRecord) => {
+    setDismissedTaskIds((prev) => {
+      if (!prev.has(task.id)) return prev;
+      const next = new Set(prev);
+      next.delete(task.id);
+      return next;
+    });
+  }, []);
 
-    const timers: Partial<Record<string, number>> = {};
+  // Full A-to-Z Realtime subscription across all 10 tables + fast Broadcast (~30ms)
+  useComplexRealtimeSync({
+    complexId: complex?.id,
+    currentUserId: currentUser.id,
+    mode: 'admin_staff',
+    setComplex,
+    setMosques,
+    setHalaqat,
+    setCommittees,
+    setUsers,
+    setSchedule,
+    setBuses,
+    setTasks,
+    setIncidents,
+    setTransfers,
+    onTaskClaimable: handleTaskClaimable,
+    triggerSync,
+    completeSync,
+  });
 
-    const applyTaskUpsert = (task: SupervisorTaskRecord, sourceLabel?: string) => {
-      const sig = `${task.id}:${task.status}:${task.assignedToId || ''}:${task.title}`;
-      const now = Date.now();
-      const prevAt = recentTaskSigRef.current.get(sig);
-      if (prevAt && now - prevAt < 1500) return;
-      recentTaskSigRef.current.set(sig, now);
-
-      const isForMeOrOpen =
-        task.status === 'pending' &&
-        (!task.assignedToId || task.assignedToId === currentUser.id);
-      const syncTitle = isForMeOrOpen
-        ? task.assignedToId === currentUser.id
-          ? 'مهمة موجّهة لك الآن...'
-          : 'مهمة عامة جديدة...'
-        : sourceLabel || 'تحديث المهام في قاعدة البيانات...';
-
-      triggerSync(syncTitle, task.title);
-
-      setTasks((prev) => {
-        const idx = prev.findIndex((t) => t.id === task.id);
-        if (idx >= 0) {
-          const next = [...prev];
-          next[idx] = task;
-          return next;
-        }
-        return [task, ...prev];
-      });
-
-      if (isForMeOrOpen) {
-        setDismissedTaskIds((prev) => {
-          if (!prev.has(task.id)) return prev;
-          const next = new Set(prev);
-          next.delete(task.id);
-          return next;
-        });
-      }
-
-      completeSync(
-        isForMeOrOpen ? 'وصلت مهمة جديدة وتحدّثت القائمة' : 'تم تحديث المهام لحظياً',
-        task.title
-      );
-    };
-
-    const applyTaskDelete = (taskId: string) => {
-      const sig = `del:${taskId}`;
-      const now = Date.now();
-      const prevAt = recentTaskSigRef.current.get(sig);
-      if (prevAt && now - prevAt < 1500) return;
-      recentTaskSigRef.current.set(sig, now);
-
-      triggerSync('تحديث قائمة المهام...', 'إزالة مهمة من قاعدة البيانات');
-      setTasks((prev) => prev.filter((t) => t.id !== taskId));
-      completeSync('تم تحديث المهام لحظياً', 'تمت المزامنة بدون تحديث الصفحة');
-    };
-
-    const scheduleTableFetch = (
-      key: string,
-      syncTitle: string,
-      doneTitle: string,
-      fn: () => Promise<void>
-    ) => {
-      triggerSync(syncTitle, 'جاري جلب أحدث البيانات لحظياً');
-      if (timers[key] !== undefined) {
-        window.clearTimeout(timers[key]);
-      }
-      timers[key] = window.setTimeout(() => {
-        delete timers[key];
-        void fn().finally(() => {
-          completeSync(doneTitle, 'تمت المزامنة بدون إعادة تحميل الصفحة');
-        });
-      }, 40);
-    };
-
-    const filter = `complex_id=eq.${cid}`;
-    const dbChannel = sb
-      .channel(`admin-staff-live-${cid}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'supervisor_tasks', filter },
-        (payload) => {
-          if (payload.eventType === 'DELETE') {
-            const oldId = (payload.old as { id?: string } | null)?.id;
-            if (oldId) {
-              applyTaskDelete(oldId);
-              return;
-            }
-          } else {
-            const mapped = mapRealtimeTaskRow(payload.new);
-            if (mapped) {
-              applyTaskUpsert(
-                mapped,
-                payload.eventType === 'INSERT' ? 'مهمة جديدة من القاعدة...' : 'تحديث حالة مهمة...'
-              );
-              return;
-            }
-          }
-          scheduleTableFetch('tasks', 'تحديث جدول المهام...', 'تم تحديث المهام لحظياً', async () => {
-            const res = await fetchComplexTasksOnly(cid);
-            if (res.data) setTasks(res.data);
-          });
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'platform_users', filter },
-        () =>
-          scheduleTableFetch('users', 'تحديث بيانات الحسابات والطلاب...', 'تم تحديث البيانات لحظياً', async () => {
-            const res = await fetchComplexUsers(cid);
-            if (res.data) setUsers(res.data);
-          })
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'transport_buses', filter },
-        () =>
-          scheduleTableFetch('buses', 'تحديث حالة الباصات والنقل...', 'تم تحديث النقل لحظياً', async () => {
-            const res = await fetchComplexBusesOnly(cid);
-            if (res.data) setBuses(res.data);
-          })
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'admin_incidents', filter },
-        () =>
-          scheduleTableFetch('incidents', 'تحديث البلاغات الميدانية...', 'تم تحديث البلاغات لحظياً', async () => {
-            const res = await fetchComplexIncidentsOnly(cid);
-            if (res.data) setIncidents(res.data);
-          })
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'mosques', filter },
-        () =>
-          scheduleTableFetch('mosques', 'تحديث بيانات المساجد...', 'تم تحديث المساجد لحظياً', async () => {
-            const res = await fetchComplexMosques(cid);
-            if (res.data) setMosques(res.data);
-          })
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'halaqat', filter },
-        () =>
-          scheduleTableFetch('halaqat', 'تحديث الحلقات...', 'تم تحديث الحلقات لحظياً', async () => {
-            const res = await fetchComplexHalaqatOnly(cid);
-            if (res.data) setHalaqat(res.data);
-          })
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'quran_committees', filter },
-        () =>
-          scheduleTableFetch('committees', 'تحديث اللجان القرآنية...', 'تم تحديث اللجان لحظياً', async () => {
-            const res = await fetchComplexCommitteesOnly(cid);
-            if (res.data) setCommittees(res.data);
-          })
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'quran_day_schedules', filter },
-        () =>
-          scheduleTableFetch('schedule', 'تحديث جدول اليوم القرآني...', 'تم تحديث الجدولة لحظياً', async () => {
-            const res = await fetchComplexScheduleOnly(cid);
-            if (res.data !== undefined) setSchedule(res.data);
-          })
-      )
-      .subscribe();
-
-    // Fast broadcast channel (~30ms delivery for task creation/claim/completion)
-    const fastChannel = sb
-      .channel(`complex-fast-sync-${cid}`)
-      .on('broadcast', { event: 'task_sync' }, ({ payload }) => {
-        const msg = payload as {
-          action?: 'upsert' | 'delete';
-          task?: SupervisorTaskRecord;
-          taskId?: string;
-        } | null;
-        if (!msg) return;
-        if (msg.action === 'delete' && msg.taskId) {
-          applyTaskDelete(msg.taskId);
-        } else if (msg.action === 'upsert' && msg.task) {
-          applyTaskUpsert(msg.task, 'تحديث مهمتك لحظياً...');
-        }
-      })
-      .subscribe();
-
-    return () => {
-      Object.values(timers).forEach((t) => {
-        if (t !== undefined) window.clearTimeout(t);
-      });
-      sb.removeChannel(dbChannel);
-      sb.removeChannel(fastChannel);
-    };
-  }, [complex?.id, currentUser.id, triggerSync, completeSync]);
+  const liveCurrentUser = useMemo(
+    () => users.find((u) => u.id === currentUser.id) || currentUser,
+    [users, currentUser]
+  );
 
   const phaseInfo = computeQuranDayPhase(schedule, nowMs);
 
@@ -361,16 +186,16 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
         description: `لم يُسجل نشاط تسميع في «${comm.name}» (${comm.sheikhNames || 'المشايخ'}) لأكثر من دقيقتين؛ يرجى تفقد سير اللجنة أو إحضار الطالب التالي.`,
         taskType: 'idle_sheikh',
         targetHalqaName: comm.name,
-        createdById: currentUser.id,
+        createdById: liveCurrentUser.id,
       });
     }
-  }, [complex?.id, phaseInfo.phase, committees, tasks, nowMs, currentUser.id]);
+  }, [complex?.id, phaseInfo.phase, committees, tasks, nowMs, liveCurrentUser.id]);
 
-  // Strict Mosque Scoping for currentUser.mosqueId
+  // Strict Mosque Scoping for liveCurrentUser.mosqueId
   const adminMosque = useMemo(
     () =>
-      mosques.find((m) => m.id === currentUser.mosqueId) || null,
-    [mosques, currentUser.mosqueId]
+      mosques.find((m) => m.id === liveCurrentUser.mosqueId) || null,
+    [mosques, liveCurrentUser.mosqueId]
   );
 
   const mosqueUsers = useMemo(
@@ -407,11 +232,16 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     [users]
   );
 
+  const activeTransfersCount = useMemo(
+    () => transfers.filter((tr) => tr.status === 'transferring').length,
+    [transfers]
+  );
+
   const myDoingTask = useMemo(
     () =>
-      tasks.find((t) => t.assignedToId === currentUser.id && t.status === 'doing') ||
+      tasks.find((t) => t.assignedToId === liveCurrentUser.id && t.status === 'doing') ||
       null,
-    [tasks, currentUser.id]
+    [tasks, liveCurrentUser.id]
   );
 
   const claimablePendingTasks = useMemo(
@@ -420,13 +250,13 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
         .filter(
           (t) =>
             t.status === 'pending' &&
-            (!t.assignedToId || t.assignedToId === currentUser.id)
+            (!t.assignedToId || t.assignedToId === liveCurrentUser.id)
         )
         .sort(
           (a, b) =>
             new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
         ),
-    [tasks, currentUser.id]
+    [tasks, liveCurrentUser.id]
   );
 
   const pendingTasksCount = claimablePendingTasks.length;
@@ -439,7 +269,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   const handleBannerClaimTask = async (task: SupervisorTaskRecord) => {
     setActiveTab('live_tasks');
     setBannerClaimingId(task.id);
-    const res = await claimSupervisorTaskAtomically(task.id, currentUser.id);
+    const res = await claimSupervisorTaskAtomically(task.id, liveCurrentUser.id);
     setBannerClaimingId(null);
 
     if (res.conflict) {
@@ -454,11 +284,14 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
       setToast({ type: 'error', text: res.error });
       return;
     }
+    if (res.data) {
+      const claimed = res.data;
+      setTasks((prev) => prev.map((t) => (t.id === claimed.id ? claimed : t)));
+    }
     setToast({
       type: 'success',
       text: `تم استلام المهمة بنجاح: ${task.title}`,
     });
-    await loadWorkspace();
   };
 
   const handleNavigateTab = (tab: AdminStaffTab) => {
@@ -477,15 +310,20 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
       setToast({ type: 'error', text: res.error });
       return;
     }
+    if (res.data) {
+      const doneTask = res.data;
+      setTasks((prev) => prev.map((t) => (t.id === doneTask.id ? doneTask : t)));
+    }
     setToast({ type: 'success', text: 'تم إنهاء المهمة بنجاح وفتح مساحة العمل.' });
-    await loadWorkspace();
   };
 
-  const complexName = complex?.name || currentUser.assignedComplex || 'مجمعك القرآني';
+  const complexName = complex?.name || liveCurrentUser.assignedComplex || 'مجمعك القرآني';
   const mosqueName = adminMosque?.name || 'مسجدك المعيّن';
 
   let pageTitle = `${mosqueName} — لوحة الإداري الميداني`;
-  let pageSubtitle: string | undefined = `إحصائيات وبيانات ${mosqueName} فقط داخل ${complexName}`;
+  let pageSubtitle: string | undefined = `إحصائيات وبيانات ${mosqueName} فقط داخل ${complexName}${
+    activeTransfersCount > 0 ? ` (${activeTransfersCount} نقل طالب جارٍ)` : ''
+  }`;
   let headerAction: React.ReactNode = (
     <span className={`px-3 py-1 rounded-full font-label text-label-md shrink-0 ${phaseInfo.badgeClass}`}>
       {phaseInfo.badgeText}
@@ -623,7 +461,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
       </AnimatePresence>
 
       <AdminStaffLayout
-        currentUser={currentUser}
+        currentUser={liveCurrentUser}
         mosqueName={adminMosque?.name}
         complexName={complex?.name}
         activeTab={activeTab}
@@ -650,7 +488,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
               حسابك غير مرتبط بمسجد داخل المجمع بعد
             </h2>
             <p className="text-body-md text-light-on-surface-variant max-w-md">
-              صلاحية الإداري الميداني مقيّدة ببيانات مسجده فقط. يرجى من مدير المجمع ربط حسابك ({currentUser.nationalId}) بالمسجد التابع له.
+              صلاحية الإداري الميداني مقيّدة ببيانات مسجده فقط. يرجى من مدير المجمع ربط حسابك ({liveCurrentUser.nationalId}) بالمسجد التابع له.
             </p>
           </section>
         ) : (
@@ -695,7 +533,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
               {activeTab === 'transport' && (
                 <AdminStaffTransport
                   complexId={complex.id}
-                  currentUser={currentUser}
+                  currentUser={liveCurrentUser}
                   mosque={adminMosque}
                   allMosques={mosques}
                   mosqueStudents={mosqueStudents}
@@ -724,7 +562,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
               {activeTab === 'allocation' && (
                 <AdminStaffAllocation
                   complexId={complex.id}
-                  currentUser={currentUser}
+                  currentUser={liveCurrentUser}
                   mosque={adminMosque}
                   allMosques={mosques}
                   allUsers={users}
@@ -739,7 +577,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
 
               {activeTab === 'live_tasks' && (
                 <AdminStaffTasks
-                  currentUser={currentUser}
+                  currentUser={liveCurrentUser}
                   tasks={tasks}
                   users={users}
                   onRefresh={loadWorkspace}
@@ -749,7 +587,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
 
               {activeTab === 'history' && (
                 <AdminStaffHistory
-                  currentUserId={currentUser.id}
+                  currentUserId={liveCurrentUser.id}
                   tasks={tasks}
                 />
               )}
@@ -761,9 +599,10 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                   mosques={mosques}
                   halaqat={halaqat}
                   users={users}
-                  currentUserId={currentUser.id}
+                  currentUserId={liveCurrentUser.id}
                   allowedRoles={['student', 'teacher']}
                   lockedMosqueId={adminMosque.id}
+                  nowMs={nowMs}
                   onRefresh={loadWorkspace}
                   onShowToast={setToast}
                 />
@@ -772,7 +611,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
               {activeTab === 'incidents' && (
                 <AdminStaffIncidents
                   complexId={complex.id}
-                  currentUser={currentUser}
+                  currentUser={liveCurrentUser}
                   mosque={adminMosque}
                   incidents={incidents}
                   onRefresh={loadWorkspace}

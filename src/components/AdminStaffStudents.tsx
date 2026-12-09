@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createMosqueStudent } from '../services/platformService';
 import { HalqaRecord, MosqueRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
@@ -66,6 +66,14 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
     () => mosqueStudents.filter((s) => s.tripApproved !== false),
     [mosqueStudents]
   );
+
+  useEffect(() => {
+    const validIds = new Set(mosqueStudents.map((s) => s.id));
+    setSelectedIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [mosqueStudents]);
 
   const displayedStudents = useMemo(() => {
     const base = subTab === 'inside' ? approvedStudents : mosqueStudents;

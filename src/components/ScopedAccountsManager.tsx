@@ -1,5 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { createAccount, deleteAccount, updateAccount } from '../services/platformService';
+import {
+  createAccount,
+  deleteAccount,
+  isUserOnlineAt,
+  updateAccount,
+} from '../services/platformService';
 import { HalqaRecord, MosqueRecord, ROLE_TO_LABEL, UserProfile, UserRole } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
@@ -16,6 +21,7 @@ interface ScopedAccountsManagerProps {
   allowedRoles: UserRole[];
   /** When set (e.g. admin_staff or edu_coordinator), restricts all CRUD to this mosque only. */
   lockedMosqueId?: string | null;
+  nowMs?: number;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
 }
@@ -59,6 +65,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
   currentUserId,
   allowedRoles,
   lockedMosqueId,
+  nowMs,
   onRefresh,
   onShowToast,
 }) => {
@@ -139,11 +146,11 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
       const entry = map.get(nr);
       if (entry) {
         entry.total += 1;
-        if (u.isOnline) entry.online += 1;
+        if (isUserOnlineAt(u, nowMs)) entry.online += 1;
       }
     }
     return map;
-  }, [scopedUsers, allowedRoles]);
+  }, [scopedUsers, allowedRoles, nowMs]);
 
   const availableHalaqatForForm = useMemo(() => {
     const targetM = lockedMosqueId || formMosqueId;
@@ -473,6 +480,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
                   const hName =
                     (u.halqaId ? halqaById.get(u.halqaId)?.name : null) || u.halqaName || '';
                   const canDelete = u.id !== currentUserId;
+                  const isOnline = isUserOnlineAt(u, nowMs);
 
                   return (
                     <tr
@@ -483,9 +491,9 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
                         <div className="flex items-center gap-2">
                           <span
                             className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                              u.isOnline ? 'bg-success animate-pulse' : 'bg-light-outline-variant'
+                              isOnline ? 'bg-success animate-pulse' : 'bg-light-outline-variant'
                             }`}
-                            title={u.isOnline ? 'متصل الآن' : 'غير متصل'}
+                            title={isOnline ? 'متصل الآن' : 'غير متصل'}
                           />
                           <div className="min-w-0">
                             <strong className="text-light-on-surface font-medium block truncate">
@@ -497,7 +505,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
                               ) : null}
                             </strong>
                             <span className="text-[11px] text-light-on-surface-variant">
-                              {u.isOnline ? 'متصل الآن' : 'غير متصل'}
+                              {isOnline ? 'متصل الآن' : 'غير متصل'}
                               {nr === 'student' && u.track ? ` • ${u.track}` : ''}
                             </span>
                           </div>
