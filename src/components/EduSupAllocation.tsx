@@ -584,7 +584,9 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
                     .sort((a, b) => getStudentCalculatedJuz(a) - getStudentCalculatedJuz(b))
                     .map((stu) => {
                       const tr = latestTransferByStudent.get(stu.id);
+                      const isReturning = stu.committeeTransferStatus === 'returning';
                       const isTransferring =
+                        isReturning ||
                         tr?.status === 'transferring' ||
                         stu.committeeTransferStatus === 'transferring';
                       const isCompletedTransfer =
@@ -608,7 +610,12 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-[11px] font-semibold animate-pulse">
                                   <span className="w-1.5 h-1.5 rounded-full bg-warning" />
                                   <span>
-                                    {stu.assignedCommittee
+                                    {isReturning
+                                      ? `جاري النقل إلى ${
+                                          stu.assignedCommittee ||
+                                          (stu.temporaryHalqaName ? `حلقة ${stu.temporaryHalqaName}` : 'حلقته')
+                                        }`
+                                      : stu.assignedCommittee
                                       ? `جاري النقل إلى ${
                                           stu.assignedCommittee.startsWith('حلقة') ||
                                           stu.assignedCommittee.startsWith('لجنة')
@@ -628,7 +635,9 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
                             </div>
                             <span className="text-[12px] text-light-on-surface-variant block mt-0.5">
                               {stu.mosqueId ? mosqueById.get(stu.mosqueId)?.name || 'مسجد' : 'مسجد'} •{' '}
-                              {stu.committeeTransferStatus === 'arrived' && stu.assignedCommittee
+                              {isReturning
+                                ? `عائد لمراجعة المتعثر فيه (${stu.failedParts?.join('، ') || 'مراجعة'})`
+                                : stu.committeeTransferStatus === 'arrived' && stu.assignedCommittee
                                 ? `واصل إلى ${
                                     stu.assignedCommittee.startsWith('لجنة')
                                       ? stu.assignedCommittee

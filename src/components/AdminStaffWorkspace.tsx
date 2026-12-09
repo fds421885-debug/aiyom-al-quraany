@@ -76,6 +76,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   const [focusedAllocationCoordId, setFocusedAllocationCoordId] = useState<string | null>(null);
 
   const idleAutoDispatchedRef = useRef<Set<string>>(new Set());
+  const idleAutoResolvingRef = useRef<Set<string>>(new Set());
   const bannerClaimLockRef = useRef<Set<string>>(new Set());
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
@@ -162,33 +163,58 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     [users, currentUser]
   );
 
-  // Detect > 2 min idle committees ONLY when they have an active waiting/testing queue
+  // Detect > 2 min idle committees with waiting queue AND auto-resolve alerts when committees/halaqat resume work
   useEffect(() => {
     if (!complex?.id || phaseInfo.phase !== 'live') return;
+
+    const normTarget = (val?: string | null) =>
+      (val || '').trim().replace(/^حلقة\s+/, '').replace(/^لجنة\s+/, '').trim();
+
     for (const comm of committees) {
-      if (comm.status === 'متوقفة' || comm.supervisorDecision === 'closed') continue;
       const hasWaitingQueue = users.some(
         (u) =>
           u.role === 'student' &&
           u.isActive &&
           !u.returnedAt &&
           !u.hasTested &&
+          u.committeeTransferStatus !== 'returning' &&
           u.quranCommitteeId === comm.id &&
           u.committeeTransferStatus !== 'transferring' &&
           (u.committeeTransferStatus === 'arrived' || u.recitationStatus === 'سمّع كاملاً')
       );
-      if (!hasWaitingQueue && !comm.currentlyRecitingStudentId) continue;
-
       const lastAct = comm.lastActivityAt
         ? new Date(comm.lastActivityAt).getTime()
         : new Date(comm.createdAt).getTime();
-      if (nowMs - lastAct < TWO_MIN_MS) continue;
+      const isWorkingNow =
+        Boolean(comm.currentlyRecitingStudentId) ||
+        comm.status === 'تسميع جارٍ' ||
+        nowMs - lastAct < TWO_MIN_MS;
+      const isClosed = comm.status === 'متوقفة' || comm.supervisorDecision === 'closed';
+
+      if (isWorkingNow || isClosed || !hasWaitingQueue) {
+        idleAutoDispatchedRef.current.delete(comm.id);
+        const openIdle = tasks.filter(
+          (t) =>
+            t.status !== 'done' &&
+            t.taskType === 'idle_sheikh' &&
+            normTarget(t.targetHalqaName) === normTarget(comm.name)
+        );
+        for (const t of openIdle) {
+          if (!idleAutoResolvingRef.current.has(t.id)) {
+            idleAutoResolvingRef.current.add(t.id);
+            void updateSupervisorTask(t.id, { status: 'done' }).finally(() => {
+              idleAutoResolvingRef.current.delete(t.id);
+            });
+          }
+        }
+        continue;
+      }
 
       const alreadyOpen = tasks.some(
         (t) =>
           t.status !== 'done' &&
           t.taskType === 'idle_sheikh' &&
-          t.targetHalqaName === comm.name
+          normTarget(t.targetHalqaName) === normTarget(comm.name)
       );
       if (alreadyOpen || idleAutoDispatchedRef.current.has(comm.id)) continue;
 
@@ -201,6 +227,42 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
         targetHalqaName: comm.name,
         createdById: liveCurrentUser.id,
       });
+    }
+
+    // Also auto-resolve any open halqa idle_sheikh tasks if its teacher is actively reciting or queue is empty
+    const openHalqaIdleTasks = tasks.filter(
+      (t) => t.status !== 'done' && t.taskType === 'idle_sheikh' && t.targetHalqaName
+    );
+    for (const t of openHalqaIdleTasks) {
+      const targetNorm = normTarget(t.targetHalqaName);
+      if (!targetNorm) continue;
+      const halqaStudents = users.filter(
+        (u) =>
+          u.role === 'student' &&
+          u.isActive &&
+          !u.returnedAt &&
+          normTarget(u.temporaryHalqaName || u.halqaName) === targetNorm
+      );
+      if (halqaStudents.length === 0) continue; // Might be a committee task already checked above
+      const teacherIds = new Set(
+        halqaStudents.map((s) => s.temporaryTeacherId).filter((id): id is string => Boolean(id))
+      );
+      const anyTeacherActive = users.some(
+        (u) => u.role === 'teacher' && teacherIds.has(u.id) && Boolean(u.activeRecitingStudentId)
+      );
+      const anyWaiting = halqaStudents.some(
+        (s) =>
+          !s.hasTested &&
+          s.recitationStatus !== 'سمّع كاملاً' &&
+          s.committeeTransferStatus !== 'returning' &&
+          s.committeeTransferStatus !== 'transferring'
+      );
+      if ((anyTeacherActive || !anyWaiting) && !idleAutoResolvingRef.current.has(t.id)) {
+        idleAutoResolvingRef.current.add(t.id);
+        void updateSupervisorTask(t.id, { status: 'done' }).finally(() => {
+          idleAutoResolvingRef.current.delete(t.id);
+        });
+      }
     }
   }, [complex?.id, phaseInfo.phase, committees, users, tasks, nowMs, liveCurrentUser.id]);
 
@@ -371,6 +433,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
       setTasks((prev) => prev.map((t) => (t.id === doneTask.id ? doneTask : t)));
     }
     setToast({ type: 'success', text: 'تم إنهاء المهمة بنجاح وفتح مساحة العمل.' });
+    await loadWorkspace();
   };
 
   const complexName = complex?.name || liveCurrentUser.assignedComplex || 'مجمعك القرآني';

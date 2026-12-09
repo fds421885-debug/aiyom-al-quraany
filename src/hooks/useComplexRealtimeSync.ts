@@ -105,7 +105,12 @@ const SIGNIFICANT_USER_COLUMNS = [
   'active_reciting_student_id',
   'committee_transfer_status',
   'has_tested',
+  'failed_parts',
   'exam_score',
+  'exam_questions',
+  'exam_mistakes',
+  'exam_evaluations',
+  'exam_overall_note',
   'outside_exam_score',
   'is_online',
   'is_active',
@@ -281,12 +286,12 @@ export function useComplexRealtimeSync({
 
     const applyUserUpsert = (user: UserProfile, silent = false) => {
       if (!setUsers || !user.isActive || user.complexId !== cid) return;
-      const sig = `user:${user.id}:${user.attendanceStatus}:${user.tripStatus}:${user.transportAssignment}:${user.temporaryHalqaName || ''}:${user.temporaryTeacherId || ''}:${user.lateDelivered ? '1' : '0'}:${user.returnedAt || ''}:${user.recitationStatus}:${user.hasTested ? '1' : '0'}:${user.isOnline ? '1' : '0'}:${user.mosqueId || ''}:${user.halqaId || ''}:${user.quranCommitteeId || ''}:${user.committeeTransferStatus || ''}:${user.liveLat ?? ''},${user.liveLng ?? ''}`;
+      const sig = `user:${user.id}:${user.attendanceStatus}:${user.tripStatus}:${user.transportAssignment}:${user.temporaryHalqaName || ''}:${user.temporaryTeacherId || ''}:${user.lateDelivered ? '1' : '0'}:${user.returnedAt || ''}:${user.recitationStatus}:${user.hasTested ? '1' : '0'}:${user.failedParts?.join('|') || ''}:${user.examScore ?? ''}:${user.examQuestions.length}:${user.activeRecitingStudentId || ''}:${user.isOnline ? '1' : '0'}:${user.mosqueId || ''}:${user.halqaId || ''}:${user.quranCommitteeId || ''}:${user.assignedCommittee || ''}:${user.committeeTransferStatus || ''}:${user.liveLat ?? ''},${user.liveLng ?? ''}`;
       if (silent) {
         setUsers((prev) => upsertById(prev, user));
         return;
       }
-      if (isDupSig(sig, 900)) return;
+      if (isDupSig(sig, 600)) return;
       setUsers((prev) => upsertById(prev, user));
       flashSync(
         'تحديث بيانات الحسابات والطلاب...',
@@ -406,8 +411,8 @@ export function useComplexRealtimeSync({
 
     const applyCommitteeUpsert = (comm: QuranCommitteeRecord) => {
       if (!setCommittees) return;
-      const sig = `comm:${comm.id}:${comm.status}:${comm.currentlyRecitingStudentId || ''}:${comm.testedCount || 0}:${comm.supervisorDecision || ''}:${comm.lastActivityAt || ''}`;
-      if (isDupSig(sig, 800)) return;
+      const sig = `comm:${comm.id}:${comm.status}:${comm.currentlyRecitingStudentId || ''}:${comm.currentAskerName || ''}:${comm.currentQuestion || ''}:${comm.testedCount || 0}:${comm.supervisorDecision || ''}:${comm.memberIds?.join(',') || ''}:${comm.liveSession?.studentId || ''}:${comm.liveSession?.unitIndex ?? ''}:${comm.liveSession?.questionInUnit ?? ''}:${comm.liveSession?.finished ? '1' : '0'}:${comm.lastActivityAt || ''}`;
+      if (isDupSig(sig, 450)) return;
       setCommittees((prev) => upsertById(prev, comm));
       flashSync(
         'تحديث اللجان القرآنية...',

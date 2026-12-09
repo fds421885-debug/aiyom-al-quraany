@@ -267,11 +267,15 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
               const amountText = pages
                 ? formatMushafAmount(pages).label
                 : stu.track || 'غير محدد';
+              const isReturning = stu.committeeTransferStatus === 'returning';
               const isTransferring = stu.committeeTransferStatus === 'transferring';
+              const hasFailedRetry =
+                !isReturning && !stu.hasTested && Boolean(stu.failedParts && stu.failedParts.length > 0);
               const isDone =
-                stu.hasTested ||
-                stu.recitationStatus === 'سمّع كاملاً' ||
-                stu.committeeTransferStatus === 'arrived';
+                !isReturning &&
+                (stu.hasTested ||
+                  stu.recitationStatus === 'سمّع كاملاً' ||
+                  stu.committeeTransferStatus === 'arrived');
 
               return (
                 <div
@@ -292,7 +296,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                         ) : null}
                       </p>
                       <span className="text-body-sm text-light-on-surface-variant">
-                        {stu.recitationStopPage && stu.recitationStopAyah
+                        {hasFailedRetry && stu.failedParts
+                          ? `عائد لمراجعة المتعثر فقط: ${stu.failedParts.join('، ')}`
+                          : stu.recitationStopPage && stu.recitationStopAyah
                           ? `آخر وقوف محفوظ: ص ${stu.recitationStopPage} — آية ${stu.recitationStopAyah}`
                           : stu.track || amountText}
                       </span>
@@ -305,8 +311,12 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                     </span>
                     <span
                       className={`px-2.5 py-1 rounded-full font-label text-label-sm ${
-                        isTransferring
+                        isReturning
+                          ? 'bg-warning-container text-on-warning-container animate-pulse'
+                          : isTransferring
                           ? 'bg-info-container text-on-info-container'
+                          : hasFailedRetry
+                          ? 'bg-light-error-container text-light-on-error-container'
                           : isDone
                           ? 'bg-success-container text-on-success-container'
                           : stu.lateDelivered
@@ -314,10 +324,14 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                           : 'bg-warning-container text-on-warning-container'
                       }`}
                     >
-                      {isTransferring
+                      {isReturning
+                        ? `جاري النقل إلى ${stu.assignedCommittee || 'حلقته'}`
+                        : isTransferring
                         ? stu.recitationStatus === 'سمّع كاملاً'
                           ? `جاري النقل إلى لجنة ${stu.assignedCommittee || 'الاختبار'}`
                           : `قادم لتعويض ${stu.assignedCommittee || 'الحلقة'}`
+                        : hasFailedRetry
+                        ? 'عائد للمراجعة — قيد الدور'
                         : isDone
                         ? stu.hasTested
                           ? 'أتم الاختبار'

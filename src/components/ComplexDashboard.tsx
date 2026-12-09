@@ -300,30 +300,55 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  committees.map((c) => (
-                    <tr key={c.id}>
-                      <td className="px-4 py-3 font-medium">{c.name}</td>
-                      <td className="px-4 py-3 text-light-on-surface-variant">
-                        {c.sheikhNames || '—'}
-                      </td>
-                      <td className="px-4 py-3">
-                        {(c.mosqueId && mosqueMap.get(c.mosqueId)) || 'مقر المجمع الرئيسي'}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-label-md ${
-                            c.status === 'تسميع جارٍ'
-                              ? 'bg-info-container text-on-info-container'
-                              : c.status === 'متوقفة'
-                              ? 'bg-light-error/10 text-light-error'
-                              : 'bg-success-container text-on-success-container'
-                          }`}
-                        >
-                          {c.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
+                  committees.map((c) => {
+                    const cStudents = students.filter(
+                      (s) => s.quranCommitteeId === c.id && !s.returnedAt
+                    );
+                    const hasPending =
+                      Boolean(c.currentlyRecitingStudentId) ||
+                      cStudents.some(
+                        (s) => !s.hasTested && s.committeeTransferStatus !== 'returning'
+                      );
+                    const isClosed = c.supervisorDecision === 'closed';
+                    const isFinished =
+                      !isClosed &&
+                      !hasPending &&
+                      ((c.testedCount || 0) > 0 || cStudents.some((s) => s.hasTested));
+                    const statusLabel = isClosed
+                      ? 'مغلقة'
+                      : isFinished
+                      ? 'منتهية'
+                      : c.status;
+
+                    return (
+                      <tr key={c.id}>
+                        <td className="px-4 py-3 font-medium">{c.name}</td>
+                        <td className="px-4 py-3 text-light-on-surface-variant">
+                          {c.sheikhNames || '—'}
+                        </td>
+                        <td className="px-4 py-3">
+                          {(c.mosqueId && mosqueMap.get(c.mosqueId)) || 'مقر المجمع الرئيسي'}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-label-md ${
+                              isClosed
+                                ? 'bg-light-surface-container-high text-light-on-surface-variant'
+                                : isFinished
+                                ? 'bg-success text-white'
+                                : c.status === 'تسميع جارٍ'
+                                ? 'bg-info-container text-on-info-container'
+                                : c.status === 'متوقفة'
+                                ? 'bg-light-error/10 text-light-error'
+                                : 'bg-success-container text-on-success-container'
+                            }`}
+                          >
+                            {statusLabel}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>

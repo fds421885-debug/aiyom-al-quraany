@@ -150,6 +150,18 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
     [committeeAssignedStudents]
   );
 
+  // Stumbled students currently being returned by Admins back to their halqa ("جاري النقل")
+  const outgoingReturningStudents = useMemo(() => {
+    if (!committee) return [];
+    return allUsers.filter(
+      (u) =>
+        u.role === 'student' &&
+        !u.returnedAt &&
+        u.quranCommitteeId === committee.id &&
+        u.committeeTransferStatus === 'returning'
+    );
+  }, [allUsers, committee]);
+
   // Ready waiting queue (arrived / finished halqa recitation / active session)
   const waitingStudents = useMemo(() => {
     const activeId = committee?.liveSession && !committee.liveSession.finished
@@ -835,6 +847,32 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
                 : `المنتظرون: ${waitingStudents.length}`}
             </span>
           </div>
+
+          {outgoingReturningStudents.length > 0 && (
+            <div className="p-3 rounded-sm bg-light-error-container/50 border border-light-error/30 flex flex-col gap-1.5">
+              <span className="inline-flex items-center gap-1.5 font-label text-label-md text-light-on-error-container">
+                <span className="material-symbols-outlined text-[18px] animate-pulse">
+                  assignment_return
+                </span>
+                <span>
+                  طلاب متعثرون جاري إرجاعهم لحلقاتهم ({outgoingReturningStudents.length}) — بانتظار تسليم الإداري
+                </span>
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {outgoingReturningStudents.map((st) => (
+                  <span
+                    key={st.id}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-light-surface-container-lowest border border-light-error/30 text-[12px] text-light-on-surface"
+                  >
+                    <span>
+                      {st.name} ← {st.assignedCommittee || (st.temporaryHalqaName ? `حلقة ${st.temporaryHalqaName}` : 'حلقته')}
+                    </span>
+                    <span className="text-warning font-label">جاري النقل</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
           {incomingTransferringStudents.length > 0 && (
             <motion.div

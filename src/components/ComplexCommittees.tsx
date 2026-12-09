@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { normalizeQuranHeading } from '../data/madinahMushafData';
 import {
   transferOrUpdateStudent,
   updateQuranCommittee,
@@ -233,9 +234,43 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
                     .filter(Boolean)
                 : [];
             const memberCount = members.length > 0 ? members.length : fallbackSheikhs.length;
-            const isComplete = memberCount >= 2;
+            const isClosed = c.supervisorDecision === 'closed';
+            const isComplete = memberCount >= 2 || c.supervisorDecision === 'continue_solo';
             const missingCount = Math.max(0, 2 - memberCount);
-            const cStudents = students.filter((s) => s.quranCommitteeId === c.id);
+            const cStudents = students.filter(
+              (s) => s.quranCommitteeId === c.id && !s.returnedAt
+            );
+            const recitingStudent = c.currentlyRecitingStudentId
+              ? userById.get(c.currentlyRecitingStudentId)
+              : cStudents.find(
+                  (s) =>
+                    !s.hasTested &&
+                    s.committeeTransferStatus !== 'returning' &&
+                    s.recitationStatus === 'قيد التسميع'
+                );
+            const waitingStudents = cStudents.filter(
+              (s) =>
+                !s.hasTested &&
+                s.committeeTransferStatus !== 'returning' &&
+                s.id !== recitingStudent?.id &&
+                s.committeeTransferStatus !== 'transferring' &&
+                (s.committeeTransferStatus === 'arrived' || s.recitationStatus === 'سمّع كاملاً')
+            );
+            const incomingStudents = cStudents.filter(
+              (s) => !s.hasTested && s.committeeTransferStatus === 'transferring'
+            );
+            const testedCount = Math.max(
+              c.testedCount || 0,
+              cStudents.filter((s) => s.hasTested).length
+            );
+            const hasRemainingWork =
+              Boolean(recitingStudent) ||
+              waitingStudents.length > 0 ||
+              incomingStudents.length > 0 ||
+              cStudents.some(
+                (s) => !s.hasTested && s.committeeTransferStatus !== 'returning'
+              );
+            const isFinishedAll = !isClosed && !hasRemainingWork && testedCount > 0;
 
             return (
               <article
@@ -247,12 +282,16 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
                   setTargetCommitteeId(other?.id || '');
                 }}
                 className={`rounded-md border-2 p-5 flex flex-col gap-3 cursor-pointer transition-colors ${
-                  isComplete
-                    ? 'border-success bg-success-container/20 hover:bg-success-container/30'
+                  isClosed
+                    ? 'border-light-outline-variant bg-light-surface-container-low/80 opacity-80'
+                    : isFinishedAll
+                    ? 'border-success bg-success-container/25 hover:bg-success-container/35'
+                    : isComplete
+                    ? 'border-success/75 bg-light-surface-container-lowest/95 hover:bg-success-container/15'
                     : 'border-light-error bg-light-error/5 hover:bg-light-error/10'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="font-headline text-title-md text-light-on-surface">{c.name}</h2>
                     {c.mosqueId && (
@@ -261,15 +300,30 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
                       </span>
                     )}
                   </div>
-                  {isComplete ? (
-                    <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-md shrink-0">
-                      مكتملة
-                    </span>
-                  ) : (
-                    <span className="px-2.5 py-0.5 rounded-full bg-light-error text-light-on-error font-label text-label-md shrink-0">
-                      ينقصها {missingCount}
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {isClosed ? (
+                      <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-label text-label-md">
+                        مغلقة
+                      </span>
+                    ) : isFinishedAll ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-success text-white font-label text-label-md">
+                        <span className="material-symbols-outlined text-[14px]">check_circle</span>
+                        <span>منتهية ({testedCount} مختبر)</span>
+                      </span>
+                    ) : isComplete ? (
+                      <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-md">
+                        {recitingStudent
+                          ? 'تسميع جارٍ'
+                          : c.supervisorDecision === 'continue_solo'
+                          ? 'فردية نشطة'
+                          : 'مكتملة'}
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-0.5 rounded-full bg-light-error text-light-on-error font-label text-label-md">
+                        ينقصها {missingCount}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex flex-col gap-1 text-body-md text-light-on-surface-variant">
@@ -286,10 +340,60 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
                   )}
                 </div>
 
+                {/* Live / Finished Exam Snippet */}
+                <div className="rounded bg-light-surface-container-low border border-light-outline-variant p-3 text-body-sm flex flex-col gap-1">
+                  {recitingStudent ? (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-light-on-surface-variant">يختبر الآن:</span>
+                        <strong className="text-light-primary">{recitingStudent.name}</strong>
+                      </div>
+                      {c.currentQuestion && (
+                        <div className="text-light-on-surface-variant truncate">
+                          السؤال الحالي:{' '}
+                          <span className="text-light-on-surface">
+                            {normalizeQuranHeading(c.currentQuestion)}
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  ) : isFinishedAll ? (
+                    <div className="flex items-center justify-between gap-2 text-success font-label">
+                      <span>أتمّت اللجنة اختبار جميع طلابها</span>
+                      <span className="font-mono tabular-nums">{testedCount} منتهٍ</span>
+                    </div>
+                  ) : c.liveSession?.finished ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-light-on-surface-variant truncate">
+                        آخر اختبار منتهٍ: <strong className="text-light-on-surface">{c.liveSession.studentName}</strong>
+                      </span>
+                      <span
+                        className={`font-mono tabular-nums font-semibold shrink-0 ${
+                          c.liveSession.passedAll ? 'text-success' : 'text-light-error'
+                        }`}
+                      >
+                        {c.liveSession.finalPercent ?? 0}%
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 text-light-on-surface-variant">
+                      <span>في انتظار استلام طالب للاختبار</span>
+                      <span className="font-mono tabular-nums">تم اختبار: {testedCount}</span>
+                    </div>
+                  )}
+                </div>
+
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant">
-                  <span className="font-label text-label-md text-light-primary tabular-nums">
-                    الطلاب في اللجنة: {cStudents.length}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-label text-label-md text-light-primary tabular-nums">
+                      الانتظار: {waitingStudents.length} • المختبرون: {testedCount}
+                    </span>
+                    {incomingStudents.length > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-[11px] tabular-nums">
+                        جاري نقل: {incomingStudents.length}
+                      </span>
+                    )}
+                  </div>
                   <div className="flex items-center gap-2.5">
                     <button
                       type="button"
@@ -301,7 +405,7 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
                     >
                       تعديل
                     </button>
-                    {!isComplete && (
+                    {!isComplete && !isClosed && (
                       <button
                         type="button"
                         onClick={(e) => {
@@ -480,10 +584,17 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
         {detailCommittee &&
           (() => {
             const members = resolveCommitteeMembers(detailCommittee);
-            const cStudents = students.filter((s) => s.quranCommitteeId === detailCommittee.id);
+            const cStudents = students.filter(
+              (s) => s.quranCommitteeId === detailCommittee.id && !s.returnedAt
+            );
             const recitingStudent = detailCommittee.currentlyRecitingStudentId
               ? userById.get(detailCommittee.currentlyRecitingStudentId)
-              : cStudents.find((s) => s.recitationStatus === 'قيد التسميع') || cStudents[0];
+              : cStudents.find(
+                  (s) =>
+                    !s.hasTested &&
+                    s.committeeTransferStatus !== 'returning' &&
+                    s.recitationStatus === 'قيد التسميع'
+                );
             const askerName =
               detailCommittee.currentAskerName ||
               members[0]?.name ||
@@ -492,6 +603,26 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
 
             return (
               <div className="flex flex-col gap-4">
+                {detailCommittee.liveSession?.finished && !recitingStudent && (
+                  <div
+                    className={`p-3 rounded-sm border text-body-sm flex flex-wrap items-center justify-between gap-2 ${
+                      detailCommittee.liveSession.passedAll
+                        ? 'bg-success-container/60 border-success/30 text-on-success-container'
+                        : 'bg-warning-container/60 border-warning/30 text-on-warning-container'
+                    }`}
+                  >
+                    <span>
+                      تم إنهاء اختبار <strong>{detailCommittee.liveSession.studentName}</strong> —{' '}
+                      {detailCommittee.liveSession.passedAll
+                        ? 'اجتاز جميع المقرر بنجاح'
+                        : `متعثر في (${(detailCommittee.liveSession.failedUnits || []).join('، ')}) وجاري إرجاعه لحلقته`}
+                    </span>
+                    <strong className="font-mono tabular-nums">
+                      {detailCommittee.liveSession.finalPercent ?? 0}%
+                    </strong>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="p-3 rounded bg-info-container/40 border border-light-outline-variant">
                     <span className="block text-body-sm text-light-on-surface-variant">
@@ -517,7 +648,7 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
                       <div>
                         <span className="font-label text-light-primary">السؤال المطروح الآن: </span>
                         <span className="font-medium text-light-on-surface">
-                          {detailCommittee.currentQuestion}
+                          {normalizeQuranHeading(detailCommittee.currentQuestion)}
                         </span>
                       </div>
                     )}
@@ -569,23 +700,40 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
                   </h3>
                   {cStudents.length === 0 ? (
                     <div className="p-3 rounded bg-light-surface-container-low text-light-on-surface-variant text-body-md">
-                      لا يوجد طلاب موزعون على هذه اللجنة حتى الآن.
+                      لا يوجد طلاب موزعون على هذه اللجنة حالياً.
                     </div>
                   ) : (
                     cStudents.map((s) => {
                       const isTransferring = transferStudentId === s.id;
+                      const isCurrent = recitingStudent?.id === s.id;
+                      const statusLabel = isCurrent
+                        ? 'يختبر الآن'
+                        : s.committeeTransferStatus === 'returning'
+                          ? `لم يجتز — جاري النقل إلى ${s.assignedCommittee || 'حلقته'}`
+                          : s.hasTested
+                            ? `أتم الاختبار (${s.examScore ?? 0}%)`
+                            : s.committeeTransferStatus === 'transferring'
+                              ? 'جاري النقل إلى اللجنة...'
+                              : s.committeeTransferStatus === 'arrived'
+                                ? 'وصل للجنة وينتظر الاختبار'
+                                : s.recitationStatus;
                       return (
                         <div
                           key={s.id}
                           className="p-2.5 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-medium">{s.name}</span>
+                            <div className="min-w-0">
+                              <span className="font-medium block truncate">{s.name}</span>
+                              <span className="text-[12px] text-light-on-surface-variant">
+                                {s.track || 'بدون مسار'} • {statusLabel}
+                              </span>
+                            </div>
                             {committees.length > 1 && (
                               <button
                                 type="button"
                                 onClick={() => setTransferStudentId(isTransferring ? null : s.id)}
-                                className="text-light-primary font-label text-label-md hover:underline min-h-[36px] px-2"
+                                className="text-light-primary font-label text-label-md hover:underline min-h-[36px] px-2 shrink-0"
                               >
                                 نقل للجنة أخرى
                               </button>

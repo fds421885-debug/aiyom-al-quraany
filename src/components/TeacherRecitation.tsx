@@ -130,7 +130,8 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
         !s.hasTested &&
         s.recitationStatus !== 'سمّع كاملاً' &&
         s.committeeTransferStatus !== 'transferring' &&
-        s.committeeTransferStatus !== 'arrived'
+        s.committeeTransferStatus !== 'arrived' &&
+        s.committeeTransferStatus !== 'returning'
     );
     return waiting.sort(
       (a, b) => resolveStudentBounds(a).pagesCount - resolveStudentBounds(b).pagesCount
@@ -151,6 +152,11 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
     [dayStudents]
   );
 
+  const returningToHalqaStudents = useMemo(
+    () => dayStudents.filter((s) => s.committeeTransferStatus === 'returning'),
+    [dayStudents]
+  );
+
   const outgoingCommitteeTransfers = useMemo(
     () =>
       transferringStudents.filter((s) => s.recitationStatus === 'سمّع كاملاً'),
@@ -167,9 +173,10 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
     () =>
       dayStudents.filter(
         (s) =>
-          s.hasTested ||
-          s.committeeTransferStatus === 'arrived' ||
-          (s.recitationStatus === 'سمّع كاملاً' && s.committeeTransferStatus !== 'transferring')
+          s.committeeTransferStatus !== 'returning' &&
+          (s.hasTested ||
+            s.committeeTransferStatus === 'arrived' ||
+            (s.recitationStatus === 'سمّع كاملاً' && s.committeeTransferStatus !== 'transferring'))
       ),
     [dayStudents]
   );
@@ -456,6 +463,11 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
                         المقرر: <strong className="text-light-primary">{amt}</strong> (ص{' '}
                         {b.startPage} إلى ص {b.endPage})
                       </span>
+                      {promptStudent.failedParts && promptStudent.failedParts.length > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-light-error-container text-light-on-error-container font-label text-[12px] self-start mt-0.5">
+                          عائد من اللجنة — مراجعة المتعثر فيه فقط: {promptStudent.failedParts.join('، ')}
+                        </span>
+                      )}
                       {b.hasResumeBookmark && (
                         <span className="text-warning font-label">
                           يكمل من: سورة {getSurahMeta(b.stopSurah).name} — آية {b.stopAyah} (ص{' '}
@@ -489,14 +501,22 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
             </>
           ) : (
             <div className="flex flex-col items-center text-center py-4 gap-2">
-              <span className="material-symbols-outlined text-[36px] text-success">
-                check_circle
+              <span
+                className={`material-symbols-outlined text-[36px] ${
+                  returningToHalqaStudents.length > 0 ? 'text-warning animate-pulse' : 'text-success'
+                }`}
+              >
+                {returningToHalqaStudents.length > 0 ? 'directions_walk' : 'check_circle'}
               </span>
               <h2 className="font-headline text-title-md text-light-on-surface">
-                تم إرسال جميع الطلاب للاختبار
+                {returningToHalqaStudents.length > 0
+                  ? 'جاري إرجاع طالب متعثر إلى حلقتك'
+                  : 'تم إرسال جميع الطلاب للاختبار'}
               </h2>
               <p className="text-body-sm text-light-on-surface-variant">
-                {transferringStudents.length > 0
+                {returningToHalqaStudents.length > 0
+                  ? `جاري نقل ${returningToHalqaStudents.length} طالب عائد من اللجنة — سيظهر في الطابور فور تسليم الإداري.`
+                  : transferringStudents.length > 0
                   ? `يتبقى استلام ${transferringStudents.length} طالب من الإداري للجنة الاختبار.`
                   : 'بارك الله في جهودك — لا يوجد طلاب في الانتظار حالياً.'}
               </p>
@@ -561,6 +581,10 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
                         <span className="px-2.5 py-0.5 rounded-full bg-success text-on-success font-label text-label-sm">
                           يسمّع الآن
                         </span>
+                      ) : stu.failedParts && stu.failedParts.length > 0 ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm">
+                          مراجعة متعثر ({stu.failedParts.join('، ')})
+                        </span>
                       ) : b.hasResumeBookmark ? (
                         <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
                           مراجعة (ص {b.stopPage} آية {b.stopAyah})
@@ -579,8 +603,21 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
 
           {(outgoingCommitteeTransfers.length > 0 ||
             incomingCompensationTransfers.length > 0 ||
+            returningToHalqaStudents.length > 0 ||
             arrivedOrTestedStudents.length > 0) && (
             <div className="pt-2 border-t border-light-outline-variant flex flex-wrap gap-1.5">
+              {returningToHalqaStudents.map((st) => (
+                <span
+                  key={st.id}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container text-[11px] font-label animate-pulse"
+                >
+                  <span className="material-symbols-outlined text-[14px]">directions_walk</span>
+                  <span>
+                    {st.name}: جاري النقل إلى {st.assignedCommittee || `حلقة ${tempHalqaName || 'الحلقة'}`} (عائد لمراجعة:{' '}
+                    {st.failedParts?.join('، ') || 'المتعثر'})
+                  </span>
+                </span>
+              ))}
               {outgoingCommitteeTransfers.map((st) => (
                 <span
                   key={st.id}

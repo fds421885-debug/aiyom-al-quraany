@@ -288,7 +288,16 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
       };
     }
 
-    // 1. Tested / Scored
+    // 1. Returning from committee after failing parts
+    if (c.committeeTransferStatus === 'returning') {
+      return {
+        text: `جارٍ نقله إلى ${c.assignedCommittee || (c.temporaryHalqaName ? `حلقة ${c.temporaryHalqaName}` : 'حلقته')} لمراجعة الأجزاء المتعثر فيها (${c.failedParts?.join('، ') || 'مراجعة'})`,
+        tone: 'warning',
+        pulse: true,
+      };
+    }
+
+    // 2. Tested / Scored
     if (c.hasTested && typeof c.examScore === 'number') {
       const passed = c.examScore >= passingPct;
       return {

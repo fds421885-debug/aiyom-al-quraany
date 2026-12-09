@@ -754,7 +754,9 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
                       .sort((a, b) => (a.age || 99) - (b.age || 99))
                       .map((stu) => {
                         const tr = latestTransferByStudent.get(stu.id);
+                        const isReturning = stu.committeeTransferStatus === 'returning';
                         const isTransferring =
+                          isReturning ||
                           tr?.status === 'transferring' ||
                           stu.committeeTransferStatus === 'transferring';
                         const isCompletedTransfer =
@@ -787,7 +789,12 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
                             </div>
                             {isTransferring ? (
                               <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container text-[11px] font-label shrink-0 animate-pulse">
-                                {stu.assignedCommittee
+                                {isReturning
+                                  ? `جاري النقل ← ${
+                                      stu.assignedCommittee ||
+                                      (stu.temporaryHalqaName ? `حلقة ${stu.temporaryHalqaName}` : 'حلقته')
+                                    }`
+                                  : stu.assignedCommittee
                                   ? `جاري النقل ← ${
                                       stu.assignedCommittee.startsWith('حلقة') ||
                                       stu.assignedCommittee.startsWith('لجنة')

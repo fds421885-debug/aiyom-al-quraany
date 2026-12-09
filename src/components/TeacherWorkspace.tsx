@@ -159,9 +159,11 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
       dayStudents.length > 0 &&
       dayStudents.every(
         (s) =>
-          s.hasTested ||
-          (s.recitationStatus === 'سمّع كاملاً' &&
-            s.committeeTransferStatus !== 'transferring')
+          s.committeeTransferStatus !== 'returning' &&
+          s.committeeTransferStatus !== 'transferring' &&
+          (s.hasTested
+            ? !s.failedParts || s.failedParts.length === 0
+            : s.recitationStatus === 'سمّع كاملاً')
       ),
     [dayStudents]
   );

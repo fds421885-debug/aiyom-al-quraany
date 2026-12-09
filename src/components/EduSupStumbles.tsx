@@ -36,6 +36,8 @@ interface HalqaStumbleRow {
   progressPct: number;
   idleMinutes: number;
   isStalled: boolean;
+  isActivelyWorking?: boolean;
+  isClosed?: boolean;
   waitingStudents: UserProfile[];
   activeTask?: SupervisorTaskRecord;
 }
@@ -94,6 +96,7 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
         const mosqueName =
           (tempTeacher?.mosqueId && mosqueById.get(tempTeacher.mosqueId)?.name) ||
           'حلقة مجمعة';
+        const isTeacherActive = Boolean(tempTeacher?.activeRecitingStudentId);
         existing = {
           key: `sahaba:${hName}`,
           name: `حلقة ${hName}`,
@@ -106,6 +109,7 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
           progressPct: 0,
           idleMinutes: 0,
           isStalled: false,
+          isActivelyWorking: isTeacherActive,
           waitingStudents: [],
           activeTask: activeTasksByHalqa.get(hName) || activeTasksByHalqa.get(`حلقة ${hName}`),
         };
@@ -121,98 +125,100 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
             : parseJuzCount(stu.track))
         ).toFixed(1)
       );
-      if (stu.hasTested || stu.recitationStatus === 'سمّع كاملاً') {
+      if (
+        (stu.hasTested && stu.committeeTransferStatus !== 'returning') ||
+        stu.recitationStatus === 'سمّع كاملاً'
+      ) {
         existing.testedCount += 1;
-      } else {
+      } else if (stu.committeeTransferStatus !== 'returning') {
         existing.waitingCount += 1;
         existing.waitingStudents.push(stu);
       }
     }
 
-    // Merge live committee telemetry (idle time > 2 mins)
+    // Add live committee telemetry (clear stall immediately once committee resumes work!)
     for (const comm of committees) {
       const lastActMs = comm.lastActivityAt
         ? new Date(comm.lastActivityAt).getTime()
         : new Date(comm.createdAt).getTime();
       const idleMins = Math.max(0, Math.floor((nowMs - lastActMs) / 60000));
-      const matched = Array.from(groups.values()).find(
-        (g) =>
-          g.name.includes(comm.name) ||
-          (comm.leadTeacherId &&
-            students.some(
-              (s) =>
-                s.temporaryTeacherId === comm.leadTeacherId &&
-                `حلقة ${s.temporaryHalqaName}` === g.name
-            ))
+      const isClosedComm = comm.supervisorDecision === 'closed';
+      const isCommWorking =
+        Boolean(comm.currentlyRecitingStudentId) ||
+        comm.status === 'تسميع جارٍ' ||
+        idleMins < 2;
+
+      const commStudents = students.filter((s) => s.quranCommitteeId === comm.id);
+      const tested = commStudents.filter(
+        (s) => s.hasTested && s.committeeTransferStatus !== 'returning'
+      ).length;
+      const waiting = commStudents.filter(
+        (s) =>
+          !s.hasTested &&
+          s.committeeTransferStatus !== 'returning' &&
+          s.id !== comm.currentlyRecitingStudentId &&
+          s.committeeTransferStatus !== 'transferring' &&
+          (s.committeeTransferStatus === 'arrived' || s.recitationStatus === 'سمّع كاملاً')
       );
+      const progressPct =
+        commStudents.length > 0 ? Math.round((tested / commStudents.length) * 100) : 0;
 
-      if (matched) {
-        matched.idleMinutes = Math.max(matched.idleMinutes, idleMins);
-        if (idleMins >= 2 && matched.waitingCount > 0) {
-          matched.isStalled = true;
-        }
-      } else {
-        const commStudents = students.filter((s) => s.quranCommitteeId === comm.id);
-        const tested = commStudents.filter((s) => s.hasTested).length;
-        const waiting = commStudents.filter(
-          (s) =>
-            !s.hasTested &&
-            s.id !== comm.currentlyRecitingStudentId &&
-            s.committeeTransferStatus !== 'transferring' &&
-            (s.committeeTransferStatus === 'arrived' || s.recitationStatus === 'سمّع كاملاً')
-        );
-        const progressPct =
-          commStudents.length > 0 ? Math.round((tested / commStudents.length) * 100) : 0;
-
-        groups.set(`comm:${comm.id}`, {
-          key: `comm:${comm.id}`,
-          name: comm.name,
-          teacherName: comm.sheikhNames || 'أعضاء اللجنة',
-          mosqueName: (comm.mosqueId && mosqueById.get(comm.mosqueId)?.name) || 'المقر الرئيسي',
-          assignedCount: commStudents.length,
-          testedCount: tested,
-          waitingCount: waiting.length,
-          totalJuz: Number(
-            commStudents
-              .reduce(
-                (acc, s) =>
-                  acc +
-                  (typeof s.planPagesCount === 'number' && s.planPagesCount > 0
-                    ? s.planPagesCount / 20
-                    : parseJuzCount(s.track)),
-                0
-              )
-              .toFixed(1)
-          ),
-          progressPct,
-          idleMinutes: idleMins,
-          // Never mark an empty committee (with 0 waiting students) as stalled!
-          isStalled:
-            phaseInfo.phase === 'live' &&
-            idleMins >= 2 &&
-            waiting.length > 0 &&
-            !comm.currentlyRecitingStudentId,
-          waitingStudents: waiting,
-          activeTask: activeTasksByHalqa.get(comm.name),
-        });
-      }
+      groups.set(`comm:${comm.id}`, {
+        key: `comm:${comm.id}`,
+        name: comm.name,
+        teacherName: comm.sheikhNames || 'أعضاء اللجنة',
+        mosqueName: (comm.mosqueId && mosqueById.get(comm.mosqueId)?.name) || 'المقر الرئيسي',
+        assignedCount: commStudents.length,
+        testedCount: tested,
+        waitingCount: waiting.length,
+        totalJuz: Number(
+          commStudents
+            .reduce(
+              (acc, s) =>
+                acc +
+                (typeof s.planPagesCount === 'number' && s.planPagesCount > 0
+                  ? s.planPagesCount / 20
+                  : parseJuzCount(s.track)),
+              0
+            )
+            .toFixed(1)
+        ),
+        progressPct,
+        idleMinutes: isCommWorking || isClosedComm ? 0 : idleMins,
+        isStalled:
+          phaseInfo.phase === 'live' &&
+          !isClosedComm &&
+          !isCommWorking &&
+          idleMins >= 2 &&
+          waiting.length > 0,
+        isActivelyWorking: !isClosedComm && isCommWorking,
+        isClosed: isClosedComm,
+        waitingStudents: waiting,
+        activeTask: activeTasksByHalqa.get(comm.name),
+      });
     }
 
     const rows = Array.from(groups.values()).map((r) => {
       const pct =
         r.assignedCount > 0 ? Math.round((r.testedCount / r.assignedCount) * 100) : 0;
       const hasWaitingQueue = r.waitingCount > 0;
+      const isHalqaRow = r.key.startsWith('sahaba:');
+      const stalled =
+        !r.isClosed &&
+        !r.isActivelyWorking &&
+        hasWaitingQueue &&
+        (r.isStalled || (isHalqaRow && phaseInfo.phase === 'live' && pct < 35));
       return {
         ...r,
         progressPct: pct,
-        isStalled:
-          hasWaitingQueue &&
-          (r.isStalled || (phaseInfo.phase === 'live' && pct < 35)),
+        isStalled: stalled,
+        activeTask: stalled || !r.isActivelyWorking ? r.activeTask : undefined,
       };
     });
 
-    // Rank lowest progress / longest stall first
+    // Rank stalled/lowest progress first
     return rows.sort((a, b) => {
+      if (a.isStalled !== b.isStalled) return a.isStalled ? -1 : 1;
       if (a.progressPct !== b.progressPct) return a.progressPct - b.progressPct;
       if (b.idleMinutes !== a.idleMinutes) return b.idleMinutes - a.idleMinutes;
       return b.waitingCount - a.waitingCount;
@@ -335,12 +341,17 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
                     <h3 className="font-headline text-title-md text-light-on-surface">
                       {row.name}
                     </h3>
+                    {row.isActivelyWorking && !row.isStalled && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-md">
+                        تعمل الآن
+                      </span>
+                    )}
                     {row.isStalled && (
                       <span className="px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-md">
                         تعثّر / أولوية دعم
                       </span>
                     )}
-                    {row.idleMinutes >= 2 && row.waitingCount > 0 && (
+                    {!row.isActivelyWorking && row.idleMinutes >= 2 && row.waitingCount > 0 && (
                       <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-mono text-label-md tabular-nums">
                         توقف {row.idleMinutes} د
                       </span>
