@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { parseJuzCount } from '../data/sahabaNames';
 import {
+  assignNewlyArrivedCoordinatorToCommittee,
   assignSingleLateStudent,
   assignStudentsToNewlyArrivedTeacher,
   createAdminIncident,
@@ -11,6 +12,7 @@ import {
 import {
   AdminIncidentRecord,
   MosqueRecord,
+  QuranCommitteeRecord,
   StudentTransferRecord,
   UserProfile,
 } from '../types';
@@ -24,6 +26,7 @@ interface AdminStaffAllocationProps {
   mosque: MosqueRecord;
   allMosques: MosqueRecord[];
   allUsers: UserProfile[];
+  committees: QuranCommitteeRecord[];
   incidents: AdminIncidentRecord[];
   transfers: StudentTransferRecord[];
   phaseInfo: QuranDayPhaseInfo;
@@ -31,6 +34,8 @@ interface AdminStaffAllocationProps {
   distributionConfirmed?: boolean;
   focusedTeacherId?: string | null;
   onClearFocusedTeacher?: () => void;
+  focusedCoordId?: string | null;
+  onClearFocusedCoord?: () => void;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
 }
@@ -43,6 +48,7 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
   mosque,
   allMosques,
   allUsers,
+  committees,
   incidents,
   transfers,
   phaseInfo,
@@ -50,6 +56,8 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
   distributionConfirmed = false,
   focusedTeacherId = null,
   onClearFocusedTeacher,
+  focusedCoordId = null,
+  onClearFocusedCoord,
   onRefresh,
   onShowToast,
 }) => {
@@ -57,9 +65,11 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
   const [lateStudentId, setLateStudentId] = useState('');
   const [absentTeacherId, setAbsentTeacherId] = useState('');
   const [lateTeacherAssigning, setLateTeacherAssigning] = useState(false);
+  const [lateCoordAssigning, setLateCoordAssigning] = useState(false);
   const [highlightedTeacherId, setHighlightedTeacherId] = useState<string | null>(null);
   const escalatedIdsRef = useRef<Set<string>>(new Set());
   const processedFocusRef = useRef<string | null>(null);
+  const processedCoordFocusRef = useRef<string | null>(null);
 
   const allApprovedStudents = useMemo(
     () =>
@@ -213,6 +223,23 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
     return allTeachers.filter((t) => !assignedIds.has(t.id));
   }, [allTeachers, sahabaGroups]);
 
+  const allCoordinators = useMemo(
+    () =>
+      allUsers.filter(
+        (u) => (u.role === 'edu_coordinator' || u.role === 'coordinator') && u.isActive
+      ),
+    [allUsers]
+  );
+
+  const unassignedCoordinators = useMemo(() => {
+    const activeAssignedIds = new Set<string>();
+    for (const c of committees) {
+      if (c.supervisorDecision === 'closed') continue;
+      for (const id of c.memberIds || []) activeAssignedIds.add(id);
+    }
+    return allCoordinators.filter((coord) => !activeAssignedIds.has(coord.id));
+  }, [allCoordinators, committees]);
+
   const lateStudentOptions = useMemo(
     () =>
       mosqueStudents
@@ -289,6 +316,54 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusedTeacherId, phaseInfo.phase, allTeachers, sahabaGroups.length]);
+
+  const handleAssignArrivingCoordinator = async (coord: UserProfile) => {
+    setLateCoordAssigning(true);
+    const res = await assignNewlyArrivedCoordinatorToCommittee({
+      complexId,
+      arrivingCoordinator: coord,
+      allUsers,
+      existingCommittees: committees,
+      mosques: allMosques,
+      createdById: currentUser.id,
+    });
+    setLateCoordAssigning(false);
+    if (res.error || !res.data) {
+      onShowToast({ type: 'error', text: res.error || 'تعذر توزيع المنسق المتأخر.' });
+      return;
+    }
+    if (res.data.mode === 'paired') {
+      onShowToast({
+        type: 'success',
+        text: `تم ضم المنسق «${coord.name}» إلى لجنة «${res.data.committeeName}» المكتملة بنجاح.`,
+      });
+    } else {
+      onShowToast({
+        type: 'success',
+        text:
+          res.data.movedStudents > 0
+            ? `تم فتح لجنة «${res.data.committeeName}» للمنسق «${coord.name}» وتوجيه ${res.data.movedStudents} طلاب من مساجد أخرى (جاري نقلهم عبر الإداريين).`
+            : `تم فتح لجنة «${res.data.committeeName}» للمنسق «${coord.name}» وجاهزة لاستقبال طلاب من المساجد الأخرى.`,
+      });
+    }
+    await onRefresh();
+  };
+
+  // Auto-execute when navigating from Late Coordinator Banner
+  useEffect(() => {
+    if (phaseInfo.phase !== 'live' || !focusedCoordId) return;
+    if (processedCoordFocusRef.current === focusedCoordId) return;
+
+    const targetCoord = allCoordinators.find((c) => c.id === focusedCoordId);
+    if (!targetCoord) return;
+
+    processedCoordFocusRef.current = focusedCoordId;
+    void (async () => {
+      await handleAssignArrivingCoordinator(targetCoord);
+      onClearFocusedCoord?.();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusedCoordId, phaseInfo.phase, allCoordinators.length]);
 
   useEffect(() => {
     if (!highlightedTeacherId) return;
@@ -427,13 +502,15 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
         </div>
       </section>
 
-      {lateTeacherAssigning && (
+      {(lateTeacherAssigning || lateCoordAssigning) && (
         <section className="px-4 py-3.5 rounded-md bg-info-container text-on-info-container border border-light-primary/25 flex items-center gap-3">
           <span className="material-symbols-outlined text-[22px] animate-spin shrink-0">
             progress_activity
           </span>
           <span className="font-label text-label-md">
-            جارٍ حساب أنصبة الأجزاء وإسناد الطلاب للمعلم المتأخر وتحديث المهام لحظياً...
+            {lateCoordAssigning
+              ? 'جارٍ توزيع المنسق التعليمي في اللجان ونقل الطلاب من مساجد أخرى وبث المهام لحظياً...'
+              : 'جارٍ حساب أنصبة الأجزاء وإسناد الطلاب للمعلم المتأخر وتحديث المهام لحظياً...'}
           </span>
         </section>
       )}
@@ -710,7 +787,14 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
                             </div>
                             {isTransferring ? (
                               <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container text-[11px] font-label shrink-0 animate-pulse">
-                                جاري النقل
+                                {stu.assignedCommittee
+                                  ? `جاري النقل ← ${
+                                      stu.assignedCommittee.startsWith('حلقة') ||
+                                      stu.assignedCommittee.startsWith('لجنة')
+                                        ? stu.assignedCommittee
+                                        : `لجنة ${stu.assignedCommittee}`
+                                    }`
+                                  : 'جاري النقل'}
                               </span>
                             ) : isCompletedTransfer ? (
                               <span className="px-2 py-0.5 rounded-full bg-success-container text-on-success-container text-[11px] font-label shrink-0">
@@ -771,6 +855,49 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
                           className="px-2.5 py-1 rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container disabled:opacity-50"
                         >
                           إسناد طلاب له الآن
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {unassignedCoordinators.length > 0 && (
+            <div className="bg-light-surface-container-lowest/95 border border-light-primary/35 rounded-md p-4 flex flex-col gap-3">
+              <span className="font-label text-label-md text-light-primary">
+                منسقون تعليميون غير موزعين على اللجان ({unassignedCoordinators.length}) — عند حضور أي منسق متأخر اضغط لتوزيعه في اللجان فوراً:
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {unassignedCoordinators.map((coord) => {
+                  const isPresent = coord.attendanceStatus === 'حاضر';
+                  const mName = coord.mosqueId ? mosqueById.get(coord.mosqueId)?.name || '' : '';
+                  return (
+                    <div
+                      key={coord.id}
+                      className="px-3 py-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low flex flex-wrap items-center gap-2 text-body-sm"
+                    >
+                      <span className="font-medium text-light-on-surface">
+                        {coord.name} {mName ? `(${mName})` : ''}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-label ${
+                          isPresent
+                            ? 'bg-success-container text-on-success-container'
+                            : 'bg-warning-container text-on-warning-container'
+                        }`}
+                      >
+                        {coord.attendanceStatus}
+                      </span>
+                      {isPresent && (
+                        <button
+                          type="button"
+                          disabled={lateCoordAssigning}
+                          onClick={() => handleAssignArrivingCoordinator(coord)}
+                          className="px-2.5 py-1 rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container disabled:opacity-50"
+                        >
+                          توزيع المنسق في لجنة الآن
                         </button>
                       )}
                     </div>

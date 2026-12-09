@@ -19,6 +19,7 @@ import {
   UserProfile,
 } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { ComplexAttendance } from './ComplexAttendance';
 import { ComplexDashboard } from './ComplexDashboard';
 import { ComplexReports, ReportKind } from './ComplexReports';
 import { EduSupAllocation } from './EduSupAllocation';
@@ -68,6 +69,8 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
   });
 
   const [createCriterionModalOpen, setCreateCriterionModalOpen] = useState(false);
+  const [attendanceSaveTrigger, setAttendanceSaveTrigger] = useState(0);
+  const [attendancePendingCount, setAttendancePendingCount] = useState(0);
   const [reportKind, setReportKind] = useState<ReportKind>('student');
   const [reportPdfTrigger, setReportPdfTrigger] = useState(0);
   const [reportExcelTrigger, setReportExcelTrigger] = useState(0);
@@ -169,6 +172,21 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
     pageTitle = 'اللجان — المتابعة الحية ونقل الطلاب';
     pageSubtitle = 'عدد الطلاب في الانتظار، الأسئلة المطروحة الآن، ونقل الطلاب بين اللجان';
     headerAction = undefined;
+  } else if (activeTab === 'attendance') {
+    pageTitle = 'التحضير — الطلاب والمعلمون والمنسقون التعليميون';
+    pageSubtitle = 'تحضير الطلاب والمعلمين والمنسقين التعليميين في المجمع واستبعاد غير المشاركين';
+    headerAction = (
+      <button
+        type="button"
+        onClick={() => setAttendanceSaveTrigger((n) => n + 1)}
+        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container shrink-0"
+      >
+        <span className="material-symbols-outlined text-[18px]">save</span>
+        <span>
+          حفظ التحضير{attendancePendingCount > 0 ? ` (${attendancePendingCount})` : ''}
+        </span>
+      </button>
+    );
   } else if (activeTab === 'accounts') {
     pageTitle = 'الحسابات — إدارة كادر وطلاب المجمع';
     pageSubtitle = 'إضافة وتعديل وحذف الطلاب والمعلمين والإداريين والمنسقين التعليميين';
@@ -301,6 +319,22 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
               />
             )}
 
+            {activeTab === 'attendance' && (
+              <ComplexAttendance
+                mosques={mosques}
+                halaqat={halaqat}
+                users={users}
+                saveTrigger={attendanceSaveTrigger}
+                restrictSupervisorsToCoordinatorsOnly={true}
+                allowUnnominateStudents={true}
+                complexId={complex.id}
+                recordedByName={liveCurrentUser.name}
+                onPendingCountChange={setAttendancePendingCount}
+                onRefresh={loadWorkspace}
+                onShowToast={setToast}
+              />
+            )}
+
             {activeTab === 'approved_results' && (
               <EduSupApprovedResults
                 mosques={mosques}
@@ -366,6 +400,7 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
                 complexId={complex.id}
                 currentUserId={liveCurrentUser.id}
                 mosques={mosques}
+                committees={committees}
                 users={users}
                 schedule={schedule}
                 transfers={transfers}

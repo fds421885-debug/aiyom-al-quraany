@@ -126,6 +126,409 @@ function toLocalTimeStr(iso?: string, fallback = '07:30'): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+const ARABIC_MONTHS = [
+  'يناير',
+  'فبراير',
+  'مارس',
+  'أبريل',
+  'مايو',
+  'يونيو',
+  'يوليو',
+  'أغسطس',
+  'سبتمبر',
+  'أكتوبر',
+  'نوفمبر',
+  'ديسمبر',
+];
+
+const WEEKDAY_SHORT = ['أحد', 'إثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
+
+function formatDisplayDate(yyyyMmDd: string): string {
+  if (!yyyyMmDd) return 'اختر التاريخ';
+  const [y, m, d] = yyyyMmDd.split('-').map(Number);
+  if (!y || !m || !d) return yyyyMmDd;
+  const dt = new Date(y, m - 1, d);
+  return new Intl.DateTimeFormat('ar-SA', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(dt);
+}
+
+function formatDisplayTime12(hhMm: string): string {
+  if (!hhMm || !hhMm.includes(':')) return 'اختر الوقت';
+  const [hStr, mStr] = hhMm.split(':');
+  const h24 = Number(hStr);
+  const mins = Number(mStr);
+  if (!Number.isFinite(h24) || !Number.isFinite(mins)) return hhMm;
+  const period = h24 >= 12 ? 'م' : 'ص';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${String(h12).padStart(2, '0')}:${String(mins).padStart(2, '0')} ${period}`;
+}
+
+interface ThemedDatePickerProps {
+  label: string;
+  value: string;
+  onChange: (val: string) => void;
+}
+
+const ThemedDatePicker: React.FC<ThemedDatePickerProps> = ({ label, value, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+
+  const parsed = React.useMemo(() => {
+    const [y, m, d] = value.split('-').map(Number);
+    if (y && m && d) return { year: y, month: m - 1, day: d };
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth(), day: now.getDate() };
+  }, [value]);
+
+  const [viewYear, setViewYear] = useState(parsed.year);
+  const [viewMonth, setViewMonth] = useState(parsed.month);
+
+  useEffect(() => {
+    if (open) {
+      setViewYear(parsed.year);
+      setViewMonth(parsed.month);
+    }
+  }, [open, parsed.year, parsed.month]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const todayStr = toLocalDateStr();
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const firstDayOffset = new Date(viewYear, viewMonth, 1).getDay();
+
+  const shiftMonth = (delta: number) => {
+    const dt = new Date(viewYear, viewMonth + delta, 1);
+    setViewYear(dt.getFullYear());
+    setViewMonth(dt.getMonth());
+  };
+
+  return (
+    <div ref={containerRef} className="relative flex flex-col gap-1.5">
+      <span className="font-label text-label-md text-light-on-surface">{label}</span>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className={`w-full flex items-center justify-between gap-2 rounded-sm border px-3 py-2.5 text-right transition-colors ${
+          open
+            ? 'border-light-primary bg-light-surface-container-low ring-1 ring-light-primary/25'
+            : 'border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary/60'
+        }`}
+      >
+        <span className="font-body text-body-md text-light-on-surface truncate">
+          {formatDisplayDate(value)}
+        </span>
+        <span className="material-symbols-outlined text-[19px] text-light-primary shrink-0">
+          calendar_month
+        </span>
+      </button>
+
+      {open && (
+        <div className="absolute top-full right-0 mt-1.5 z-40 w-[300px] rounded-md border border-light-outline-variant bg-light-surface-container-lowest shadow-lg p-3.5 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-light-outline-variant">
+            <button
+              type="button"
+              onClick={() => shiftMonth(-1)}
+              className="p-1.5 rounded-sm hover:bg-light-surface-container text-light-on-surface"
+              aria-label="الشهر السابق"
+            >
+              <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+            </button>
+            <div className="flex items-center gap-2">
+              <span className="font-title text-label-lg text-light-on-surface">
+                {ARABIC_MONTHS[viewMonth]} {viewYear}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(todayStr);
+                  setOpen(false);
+                }}
+                className="px-2 py-0.5 rounded-sm bg-light-surface-container text-[11px] font-label text-light-primary hover:bg-light-primary-container/30"
+              >
+                اليوم
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => shiftMonth(1)}
+              className="p-1.5 rounded-sm hover:bg-light-surface-container text-light-on-surface"
+              aria-label="الشهر التالي"
+            >
+              <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 text-center">
+            {WEEKDAY_SHORT.map((wd) => (
+              <span
+                key={wd}
+                className="text-[11px] font-label text-light-on-surface-variant py-1"
+              >
+                {wd}
+              </span>
+            ))}
+            {Array.from({ length: firstDayOffset }).map((_, i) => (
+              <span key={`empty-${i}`} />
+            ))}
+            {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((dayNum) => {
+              const iso = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(
+                dayNum
+              ).padStart(2, '0')}`;
+              const isSelected = iso === value;
+              const isToday = iso === todayStr;
+              return (
+                <button
+                  key={iso}
+                  type="button"
+                  onClick={() => {
+                    onChange(iso);
+                    setOpen(false);
+                  }}
+                  className={`h-8 rounded-sm font-mono text-body-sm tabular-nums transition-colors ${
+                    isSelected
+                      ? 'bg-light-primary text-light-on-primary font-semibold'
+                      : isToday
+                        ? 'border border-light-primary text-light-primary hover:bg-light-surface-container'
+                        : 'text-light-on-surface hover:bg-light-surface-container'
+                  }`}
+                >
+                  {dayNum}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface ThemedTimePickerProps {
+  label: string;
+  value: string;
+  onChange: (val: string) => void;
+}
+
+const ThemedTimePicker: React.FC<ThemedTimePickerProps> = ({ label, value, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+
+  const [h24, mins] = React.useMemo(() => {
+    const parts = value.split(':').map(Number);
+    const h = Number.isFinite(parts[0]) ? Math.max(0, Math.min(23, parts[0])) : 7;
+    const m = Number.isFinite(parts[1]) ? Math.max(0, Math.min(59, parts[1])) : 30;
+    return [h, m];
+  }, [value]);
+
+  const isPm = h24 >= 12;
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const updateTime = (nextH12: number, nextMin: number, nextIsPm: boolean) => {
+    const safeMin = ((nextMin % 60) + 60) % 60;
+    let nextH24 = nextH12 % 12;
+    if (nextIsPm) nextH24 += 12;
+    onChange(`${String(nextH24).padStart(2, '0')}:${String(safeMin).padStart(2, '0')}`);
+  };
+
+  const presets = [
+    { label: '07:00 ص', val: '07:00' },
+    { label: '07:30 ص', val: '07:30' },
+    { label: '08:00 ص', val: '08:00' },
+    { label: '12:30 م', val: '12:30' },
+    { label: '02:00 م', val: '14:00' },
+    { label: '04:00 م', val: '16:00' },
+  ];
+
+  return (
+    <div ref={containerRef} className="relative flex flex-col gap-1.5">
+      <span className="font-label text-label-md text-light-on-surface">{label}</span>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className={`w-full flex items-center justify-between gap-2 rounded-sm border px-3 py-2.5 text-right transition-colors ${
+          open
+            ? 'border-light-primary bg-light-surface-container-low ring-1 ring-light-primary/25'
+            : 'border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary/60'
+        }`}
+      >
+        <span className="font-mono text-body-md text-light-on-surface tabular-nums">
+          {formatDisplayTime12(value)}
+        </span>
+        <span className="material-symbols-outlined text-[19px] text-light-primary shrink-0">
+          schedule
+        </span>
+      </button>
+
+      {open && (
+        <div className="absolute top-full right-0 mt-1.5 z-40 w-[308px] rounded-md border border-light-outline-variant bg-light-surface-container-lowest shadow-lg p-3.5 flex flex-col gap-3">
+          {/* Header & Period Switch */}
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-light-outline-variant">
+            <span className="font-mono text-title-md text-light-primary tabular-nums">
+              {formatDisplayTime12(value)}
+            </span>
+            <div className="inline-flex rounded-sm border border-light-outline-variant overflow-hidden">
+              <button
+                type="button"
+                onClick={() => updateTime(h12, mins, false)}
+                className={`px-2.5 py-1 text-[11px] font-label transition-colors ${
+                  !isPm
+                    ? 'bg-light-primary text-light-on-primary'
+                    : 'bg-light-surface-container-lowest text-light-on-surface-variant hover:bg-light-surface-container'
+                }`}
+              >
+                صباحاً (ص)
+              </button>
+              <button
+                type="button"
+                onClick={() => updateTime(h12, mins, true)}
+                className={`px-2.5 py-1 text-[11px] font-label transition-colors ${
+                  isPm
+                    ? 'bg-light-primary text-light-on-primary'
+                    : 'bg-light-surface-container-lowest text-light-on-surface-variant hover:bg-light-surface-container'
+                }`}
+              >
+                مساءً (م)
+              </button>
+            </div>
+          </div>
+
+          {/* Quick Presets */}
+          <div className="flex flex-wrap gap-1.5">
+            {presets.map((p) => (
+              <button
+                key={p.val}
+                type="button"
+                onClick={() => {
+                  onChange(p.val);
+                  setOpen(false);
+                }}
+                className={`px-2 py-1 rounded-sm text-[11px] font-mono tabular-nums border transition-colors ${
+                  value === p.val
+                    ? 'border-light-primary bg-light-primary text-light-on-primary'
+                    : 'border-light-outline-variant bg-light-surface-container-low text-light-on-surface hover:border-light-primary/60'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Hour grid */}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-label text-light-on-surface-variant">الساعة</span>
+            <div className="grid grid-cols-6 gap-1">
+              {[12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((hr) => (
+                <button
+                  key={hr}
+                  type="button"
+                  onClick={() => updateTime(hr, mins, isPm)}
+                  className={`py-1.5 rounded-sm font-mono text-body-sm tabular-nums transition-colors ${
+                    h12 === hr
+                      ? 'bg-light-primary text-light-on-primary font-semibold'
+                      : 'bg-light-surface-container-low text-light-on-surface hover:bg-light-surface-container'
+                  }`}
+                >
+                  {String(hr).padStart(2, '0')}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Minutes grid + fine adjust */}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-label text-light-on-surface-variant">الدقيقة</span>
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => updateTime(h12, mins - 1, isPm)}
+                  className="w-6 h-6 rounded-sm border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container font-mono text-body-sm"
+                  aria-label="إنقاص دقيقة"
+                >
+                  -
+                </button>
+                <span className="font-mono text-body-sm tabular-nums px-1 text-light-on-surface">
+                  {String(mins).padStart(2, '0')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updateTime(h12, mins + 1, isPm)}
+                  className="w-6 h-6 rounded-sm border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container font-mono text-body-sm"
+                  aria-label="زيادة دقيقة"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-6 gap-1">
+              {[0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55].map((mVal) => (
+                <button
+                  key={mVal}
+                  type="button"
+                  onClick={() => updateTime(h12, mVal, isPm)}
+                  className={`py-1.5 rounded-sm font-mono text-body-sm tabular-nums transition-colors ${
+                    mins === mVal
+                      ? 'bg-light-primary text-light-on-primary font-semibold'
+                      : 'bg-light-surface-container-low text-light-on-surface hover:bg-light-surface-container'
+                  }`}
+                >
+                  {String(mVal).padStart(2, '0')}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="w-full py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
+          >
+            تأكيد الوقت
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
 interface ComplexQuranDayProps {
   complexId: string;
   mosques: MosqueRecord[];
@@ -272,42 +675,10 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
         </h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <label className="flex flex-col gap-1.5">
-            <span className="font-label text-label-md">تاريخ البداية</span>
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
-            />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="font-label text-label-md">ساعة البداية</span>
-            <input
-              type="time"
-              value={startTime}
-              onChange={(e) => setStartTime(e.target.value)}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
-            />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="font-label text-label-md">تاريخ الانتهاء</span>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
-            />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="font-label text-label-md">ساعة الانتهاء</span>
-            <input
-              type="time"
-              value={endTime}
-              onChange={(e) => setEndTime(e.target.value)}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
-            />
-          </label>
+          <ThemedDatePicker label="تاريخ البداية" value={startDate} onChange={setStartDate} />
+          <ThemedTimePicker label="ساعة البداية" value={startTime} onChange={setStartTime} />
+          <ThemedDatePicker label="تاريخ الانتهاء" value={endDate} onChange={setEndDate} />
+          <ThemedTimePicker label="ساعة الانتهاء" value={endTime} onChange={setEndTime} />
           <div className="flex flex-col gap-1.5 sm:col-span-2">
             <span className="font-label text-label-md">
               المسجد المستضيف لليوم القرآني (وجهة الباصات والمشاركين على الخريطة)

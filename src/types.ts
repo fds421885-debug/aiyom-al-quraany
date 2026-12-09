@@ -267,6 +267,7 @@ export interface CommitteeLiveSession {
   passedAll?: boolean;
   failedUnits?: string[];
   finalPercent?: number;
+  startedSolo?: boolean;
 }
 
 export interface QuranCommitteeRecord {
@@ -408,6 +409,7 @@ export type AdminSupTab =
 export type EduSupTab =
   | 'home'
   | 'committees'
+  | 'attendance'
   | 'approved_results'
   | 'criteria'
   | 'stumbles'

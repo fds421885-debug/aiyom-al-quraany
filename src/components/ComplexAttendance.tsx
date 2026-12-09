@@ -14,6 +14,7 @@ interface ComplexAttendanceProps {
   users: UserProfile[];
   saveTrigger: number;
   restrictSupervisorsToAdminsOnly?: boolean;
+  restrictSupervisorsToCoordinatorsOnly?: boolean;
   allowUnnominateStudents?: boolean;
   complexId?: string;
   recordedByName?: string;
@@ -30,6 +31,7 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
   users,
   saveTrigger,
   restrictSupervisorsToAdminsOnly = false,
+  restrictSupervisorsToCoordinatorsOnly = false,
   allowUnnominateStudents = false,
   complexId,
   recordedByName,
@@ -166,6 +168,19 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
       ];
     }
 
+    if (restrictSupervisorsToCoordinatorsOnly) {
+      return [
+        {
+          title: 'المنسقون التعليميون',
+          items: users.filter(
+            (u) =>
+              (u.role === 'edu_coordinator' || u.role === 'coordinator') &&
+              (!mosqueFilter || u.mosqueId === mosqueFilter)
+          ),
+        },
+      ];
+    }
+
     // Supervisors & Staff divided into the 4 groups
     return [
       {
@@ -196,7 +211,16 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
       },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [subTab, users, mosqueFilter, halqaFilter, halaqat, mosqueById, restrictSupervisorsToAdminsOnly]);
+  }, [
+    subTab,
+    users,
+    mosqueFilter,
+    halqaFilter,
+    halaqat,
+    mosqueById,
+    restrictSupervisorsToAdminsOnly,
+    restrictSupervisorsToCoordinatorsOnly,
+  ]);
 
   const availableHalaqat = useMemo(
     () => (mosqueFilter ? halaqat.filter((h) => h.mosqueId === mosqueFilter) : halaqat),
@@ -239,7 +263,11 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
                 : 'bg-light-surface-container-low border border-light-outline-variant text-light-on-surface'
             }`}
           >
-            {restrictSupervisorsToAdminsOnly ? 'الإداريين' : 'المشرفين'}
+            {restrictSupervisorsToAdminsOnly
+              ? 'الإداريين'
+              : restrictSupervisorsToCoordinatorsOnly
+                ? 'المنسقين التعليميين'
+                : 'المشرفين'}
           </button>
         </div>
 
@@ -378,12 +406,12 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
                             type="button"
                             onClick={() => setReturnTarget(u)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-sm border border-light-error/40 text-light-error hover:bg-light-error-container/40 font-label text-label-sm mr-1"
-                            title="إرجاع الطالب وإلغاء ترشيحه من اليوم القرآني"
+                            title="استبعاد الطالب من اليوم القرآني وإلغاء ترشيحه"
                           >
                             <span className="material-symbols-outlined text-[15px]">
                               person_remove
                             </span>
-                            <span>إرجاع / إلغاء ترشيح</span>
+                            <span>استبعاد من اليوم القرآني</span>
                           </button>
                         )}
                     </div>
@@ -397,9 +425,9 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
 
       <ConfirmModal
         open={returnTarget !== null}
-        title="إرجاع الطالب وإلغاء ترشيحه؟"
-        description={`سيتم إرجاع الطالب «${returnTarget?.name || ''}» وإزالة اسمه من قائمة الباص والتوزيع وتبديل حالته إلى «غير مرشح» في هذا اليوم القرآني.`}
-        confirmLabel="نعم، إرجاع وإلغاء الترشيح"
+        title="استبعاد الطالب من اليوم القرآني؟"
+        description={`سيتم استبعاد الطالب «${returnTarget?.name || ''}» وإزالة اسمه من قائمة الباص والتوزيع وتبديل حالته إلى «غير مرشح» في هذا اليوم القرآني.`}
+        confirmLabel="نعم، استبعاد من اليوم القرآني"
         isBusy={returningBusy}
         onCancel={() => setReturnTarget(null)}
         onConfirm={async () => {
@@ -408,7 +436,7 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
           const res = await adminSupervisorUnnominateStudent({
             complexId,
             studentId: returnTarget.id,
-            recordedByName: recordedByName || 'المشرف الإداري',
+            recordedByName: recordedByName || 'المسؤول',
           });
           setReturningBusy(false);
           if (res.error) {
@@ -417,7 +445,7 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
           }
           onShowToast({
             type: 'warning',
-            text: `تم إرجاع الطالب «${returnTarget.name}» وتبديل حالته إلى غير مرشح وإزالته من الباص.`,
+            text: `تم استبعاد الطالب «${returnTarget.name}» من اليوم القرآني وإزالته من الباص.`,
           });
           setReturnTarget(null);
           await onRefresh();

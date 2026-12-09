@@ -315,9 +315,13 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                       }`}
                     >
                       {isTransferring
-                        ? 'في انتظار النقل للاختبار'
+                        ? stu.recitationStatus === 'سمّع كاملاً'
+                          ? `جاري النقل إلى لجنة ${stu.assignedCommittee || 'الاختبار'}`
+                          : `قادم لتعويض ${stu.assignedCommittee || 'الحلقة'}`
                         : isDone
-                        ? 'أُرسل للاختبار'
+                        ? stu.hasTested
+                          ? 'أتم الاختبار'
+                          : `وصل إلى لجنة ${stu.assignedCommittee || 'الاختبار'}`
                         : stu.lateDelivered
                         ? 'واصل للحلقة'
                         : 'في الطريق للحلقة'}

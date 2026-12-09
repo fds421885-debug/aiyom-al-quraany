@@ -4,7 +4,6 @@ import { parseTrackUnits } from '../data/sahabaNames';
 import {
   finalizeCommitteeExamResult,
   getSavedPassingPercentage,
-  markStudentCommitteeTransfer,
   updateCommitteeLiveSession,
 } from '../services/platformService';
 import {
@@ -99,7 +98,12 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
     !isSoloApproved &&
     (members.length < 2 || committee?.supervisorDecision === 'pending');
 
-  // Allowed mosque branches = strictly the mosques of the committee's coordinators!
+  const isSoloMode = isSoloApproved || !partner || members.length < 2;
+  const soloOwnMosqueId = isSoloMode
+    ? members[0]?.mosqueId || committee?.mosqueId || ''
+    : '';
+
+  // Allowed mosque branches for label display
   const allowedBranchIds = useMemo(() => {
     if (!committee) return [];
     const set = new Set<string>(committee.branchMosqueIds || []);
@@ -118,8 +122,8 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
     [allowedBranchIds, mosqueById]
   );
 
-  // Waiting queue strictly restricted to students from the committee's 2 mosque branches
-  const waitingStudents = useMemo(() => {
+  // Students assigned to this committee (respecting solo rule: NEVER own-mosque students!)
+  const committeeAssignedStudents = useMemo(() => {
     if (!committee) return [];
     return allUsers.filter((u) => {
       if (u.role !== 'student') return false;
@@ -128,13 +132,36 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
       if (u.hasTested && (!u.failedParts || u.failedParts.length === 0)) return false;
       if (u.quranCommitteeId !== committee.id) return false;
       if (u.committeeTransferStatus === 'returning') return false;
-      // Strict 2-branch enforcement: forbid testing outside the committee's branches
-      if (allowedBranchIds.length > 0 && u.mosqueId && !allowedBranchIds.includes(u.mosqueId)) {
+      // Strict solo safety: solo coordinator must NEVER examine students from his own mosque
+      if (isSoloMode && soloOwnMosqueId && u.mosqueId === soloOwnMosqueId) {
         return false;
       }
       return true;
     });
-  }, [allUsers, committee, allowedBranchIds]);
+  }, [allUsers, committee, isSoloMode, soloOwnMosqueId]);
+
+  // Students still being transferred by Admins ("جاري نقل الطلاب")
+  const incomingTransferringStudents = useMemo(
+    () =>
+      committeeAssignedStudents.filter(
+        (u) => u.committeeTransferStatus === 'transferring'
+      ),
+    [committeeAssignedStudents]
+  );
+
+  // Ready waiting queue (arrived / finished halqa recitation / active session)
+  const waitingStudents = useMemo(() => {
+    const activeId = committee?.liveSession && !committee.liveSession.finished
+      ? committee.liveSession.studentId
+      : null;
+    return committeeAssignedStudents.filter(
+      (u) =>
+        u.committeeTransferStatus !== 'transferring' &&
+        (u.committeeTransferStatus === 'arrived' ||
+          u.recitationStatus === 'سمّع كاملاً' ||
+          (activeId !== null && u.id === activeId))
+    );
+  }, [committeeAssignedStudents, committee?.liveSession]);
 
   const session: CommitteeLiveSession | null = committee?.liveSession || null;
   const [busy, setBusy] = useState(false);
@@ -160,7 +187,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
   const studentRemainingQuestions = useMemo(() => {
     if (!session) return 4;
     const remUnits = Math.max(1, session.units.length - session.unitIndex);
-    if (session.mode === 'pages') return remUnits;
+    if (session.mode === 'pages' || session.startedSolo) return remUnits;
     return remUnits * 2 - (session.questionInUnit === 2 ? 1 : 0);
   }, [session]);
 
@@ -249,16 +276,30 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
   }, [session?.finished, session?.studentId, session?.unitResults.length]);
 
   const requiredEvaluatorIds = useMemo(() => {
+    if (session?.startedSolo) {
+      return [session.activeAskerId || session.joinedIds[0] || currentUser.id];
+    }
     if (isSoloApproved || !partner) return [currentUser.id];
     return [currentUser.id, partner.id];
-  }, [isSoloApproved, partner, currentUser.id]);
+  }, [session?.startedSolo, session?.activeAskerId, session?.joinedIds, isSoloApproved, partner, currentUser.id]);
+
+  const partnerJoinedMidExam = Boolean(session && !session.finished && session.startedSolo && partner);
+  const isObservingPartnerMidSolo = Boolean(
+    partnerJoinedMidExam &&
+      session &&
+      !session.joinedIds.includes(currentUser.id) &&
+      session.activeAskerId !== currentUser.id
+  );
 
   const hasJoined = session ? session.joinedIds.includes(currentUser.id) : false;
   const bothJoined = session
     ? requiredEvaluatorIds.every((id) => session.joinedIds.includes(id))
     : false;
   const isActiveAsker = session
-    ? isSoloApproved || session.activeAskerId === currentUser.id
+    ? session.startedSolo
+      ? session.activeAskerId === currentUser.id ||
+        session.joinedIds.includes(currentUser.id) && !isObservingPartnerMidSolo
+      : isSoloApproved || session.activeAskerId === currentUser.id
     : false;
   const iConfirmed = session ? session.confirmedIds.includes(currentUser.id) : false;
 
@@ -280,17 +321,17 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
 
   const handleStartOrJoinExam = async (student: UserProfile) => {
     if (!committee) return;
-    if (allowedBranchIds.length > 0 && student.mosqueId && !allowedBranchIds.includes(student.mosqueId)) {
+    if (isSoloMode && soloOwnMosqueId && student.mosqueId === soloOwnMosqueId) {
       onShowToast({
         type: 'error',
-        text: 'ممنوع اختبار طالب من خارج فرعي اللجنة.',
+        text: 'في النظام الفردي ممنوع اختبار طالب من مسجدك.',
       });
       return;
     }
 
-    // Joining an existing session opened by the partner
+    // Joining an existing paired session opened by the partner
     if (session && !session.finished && session.studentId === student.id) {
-      if (session.joinedIds.includes(currentUser.id)) return;
+      if (session.startedSolo || session.joinedIds.includes(currentUser.id)) return;
       const updated: CommitteeLiveSession = {
         ...session,
         joinedIds: Array.from(new Set([...session.joinedIds, currentUser.id])),
@@ -311,13 +352,13 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
     if (session && !session.finished && session.studentId !== student.id) {
       onShowToast({
         type: 'warning',
-        text: `لا يمكن دخول طالب آخر قبل الانضمام وإنهاء اختبار «${session.studentName}».`,
+        text: `لا يمكن دخول طالب آخر قبل إنهاء اختبار «${session.studentName}».`,
       });
       return;
     }
 
     // If student has failedParts from a prior attempt, only re-test those failed parts!
-    const plan =
+    const rawPlan =
       student.failedParts && student.failedParts.length > 0
         ? {
             mode: student.planMode || ('juz' as const),
@@ -331,7 +372,13 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
           }
         : parseTrackUnits(student.track, student.planMode);
 
-    const firstAsker = pickFirstAskerForStudent(student);
+    const soloAtStart = isSoloMode;
+    const planUnits =
+      soloAtStart && rawPlan.mode === 'pages' && rawPlan.units.length > 1
+        ? rawPlan.units.filter((_, idx) => idx % 2 === 0)
+        : rawPlan.units;
+
+    const firstAsker = soloAtStart ? currentUser : pickFirstAskerForStudent(student);
     const stuMosque = student.mosqueId ? mosqueById.get(student.mosqueId) : undefined;
 
     const newSession: CommitteeLiveSession = {
@@ -340,8 +387,8 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
       studentMosqueId: student.mosqueId,
       studentMosqueName: stuMosque?.branchName || stuMosque?.name || '',
       joinedIds: [currentUser.id],
-      mode: plan.mode,
-      units: plan.units,
+      mode: rawPlan.mode,
+      units: planUnits,
       unitIndex: 0,
       questionInUnit: 1,
       activeAskerId: firstAsker.id,
@@ -360,14 +407,15 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
       recordedEvaluations: [],
       startedAt: new Date().toISOString(),
       finished: false,
+      startedSolo: soloAtStart,
     };
 
     setBusy(true);
     const res = await updateCommitteeLiveSession(committee.id, newSession, {
       currentlyRecitingStudentId: student.id,
       currentAskerName: firstAsker.name,
-      currentQuestion: `${plan.units[0]?.label || ''} — بانتظار اختيار السؤال`,
-      status: isSoloApproved ? 'تسميع جارٍ' : 'نشطة',
+      currentQuestion: `${planUnits[0]?.label || ''} — بانتظار اختيار السؤال`,
+      status: soloAtStart ? 'تسميع جارٍ' : 'نشطة',
     });
     setBusy(false);
     if (res.error) onShowToast({ type: 'error', text: res.error });
@@ -375,13 +423,17 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
   };
 
   const handleSwitchMode = async (newMode: 'juz' | 'pages') => {
-    if (!committee || !session || session.finished) return;
+    if (!committee || !session || session.finished || isObservingPartnerMidSolo) return;
     const student = userById.get(session.studentId);
-    const plan = parseTrackUnits(student?.track, newMode);
+    const rawPlan = parseTrackUnits(student?.track, newMode);
+    const planUnits =
+      session.startedSolo && rawPlan.mode === 'pages' && rawPlan.units.length > 1
+        ? rawPlan.units.filter((_, idx) => idx % 2 === 0)
+        : rawPlan.units;
     const updated: CommitteeLiveSession = {
       ...session,
       mode: newMode,
-      units: plan.units,
+      units: planUnits,
       unitIndex: 0,
       questionInUnit: 1,
       selectedPassage: null,
@@ -393,6 +445,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
       currentUnitEarned: 0,
       currentUnitMax: 0,
       currentUnitMistakes: 0,
+      startedSolo: Boolean(session.startedSolo),
     };
     setBusy(true);
     await updateCommitteeLiveSession(committee.id, updated);
@@ -469,9 +522,14 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
       return;
     }
 
-    // Both coordinators confirmed (or solo approved) -> record question & advance!
-    const eval1 = members[0] || currentUser;
-    const eval2 = members[1] || null;
+    // Required evaluators confirmed (solo or both partners) -> record question & advance!
+    const eval1 =
+      (session.startedSolo
+        ? userById.get(session.activeAskerId || session.joinedIds[0] || '') || currentUser
+        : members[0]) || currentUser;
+    const eval2 = session.startedSolo
+      ? null
+      : members.find((m) => m.id !== eval1.id) || null;
     const mapScores = (uid: string): EvaluatorScoreEntry[] =>
       activeCriteria.map((c) => ({
         criterionId: c.id,
@@ -521,7 +579,8 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
     const accMax = session.currentUnitMax + qMax;
     const accMistakes = session.currentUnitMistakes + session.errorWordIndices.length;
 
-    const isUnitDone = session.mode === 'pages' || session.questionInUnit === 2;
+    const isUnitDone =
+      session.mode === 'pages' || Boolean(session.startedSolo) || session.questionInUnit === 2;
     const nextUnitResults: LiveExamUnitResult[] = [...(session.unitResults || [])];
 
     if (isUnitDone) {
@@ -600,17 +659,20 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
       return;
     }
 
-    // Advance to next question or next Juz/Page and alternate asker
-    const otherMember = members.find((m) => m.id !== session.activeAskerId) || currentUser;
+    // Advance to next question or next Juz/Page and alternate asker (stays solo if startedSolo)
+    const otherMember = session.startedSolo
+      ? currentUser
+      : members.find((m) => m.id !== session.activeAskerId) || currentUser;
     const stuObj = userById.get(session.studentId);
     const nextUnitIdx = isUnitDone ? session.unitIndex + 1 : session.unitIndex;
     const nextQInUnit: 1 | 2 = isUnitDone ? 1 : 2;
-    const nextAsker =
-      session.mode === 'pages'
-        ? otherMember
-        : nextQInUnit === 1 && stuObj
-        ? pickFirstAskerForStudent(stuObj)
-        : otherMember;
+    const nextAsker = session.startedSolo
+      ? otherMember
+      : session.mode === 'pages'
+      ? otherMember
+      : nextQInUnit === 1 && stuObj
+      ? pickFirstAskerForStudent(stuObj)
+      : otherMember;
 
     const advanced: CommitteeLiveSession = {
       ...session,
@@ -729,23 +791,66 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
           </span>
         </div>
 
-        <div className="lg:col-span-2 bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-col gap-2.5">
+        <div className="lg:col-span-2 bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-headline text-title-md text-light-on-surface">
-              قائمة الانتظار (
-              {allowedBranchNames.length > 0
-                ? `طلاب ${allowedBranchNames.join(' و ')} فقط`
-                : 'طلاب اللجنة'}
-              )
+              {isSoloMode
+                ? 'قائمة الانتظار (طلاب من مساجد أخرى فقط)'
+                : `قائمة الانتظار (${
+                    allowedBranchNames.length > 0
+                      ? `لجنة: ${allowedBranchNames.join(' و ')}`
+                      : 'طلاب اللجنة'
+                  })`}
             </h2>
             <span className="text-body-sm text-light-on-surface-variant">
-              ممنوع اختبار طالب من خارج فرعي اللجنة
+              {isSoloMode
+                ? 'النظام الفردي: يمنع استقبال طلاب مسجدك — نصف عدد الأسئلة'
+                : `المنتظرون: ${waitingStudents.length}`}
             </span>
           </div>
 
+          {incomingTransferringStudents.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="p-3 rounded-sm bg-warning-container/60 border border-warning/30 flex flex-col gap-2"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-on-warning-container">
+                <span className="inline-flex items-center gap-1.5 font-label text-label-md">
+                  <span className="material-symbols-outlined text-[18px] animate-pulse">
+                    directions_walk
+                  </span>
+                  <span>
+                    جاري نقل الطلاب إلى لجنتك ({incomingTransferringStudents.length}) — سيظهرون في القائمة فور تسليم الإداري
+                  </span>
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {incomingTransferringStudents.map((st) => {
+                  const br = st.mosqueId
+                    ? mosqueById.get(st.mosqueId)?.branchName ||
+                      mosqueById.get(st.mosqueId)?.name ||
+                      'مسجد آخر'
+                    : 'مسجد آخر';
+                  return (
+                    <span
+                      key={st.id}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-light-surface-container-lowest border border-warning/30 text-[12px] text-light-on-surface"
+                    >
+                      <span>{st.name} ({br})</span>
+                      <span className="text-warning font-label">جاري النقل</span>
+                    </span>
+                  );
+                })}
+              </div>
+            </motion.div>
+          )}
+
           {waitingStudents.length === 0 ? (
             <div className="p-4 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-center text-body-sm text-light-on-surface-variant">
-              قائمة الانتظار فارغة حالياً — سيظهر أول طالب فور توجيهه ونقله من الإداري.
+              {incomingTransferringStudents.length > 0
+                ? 'جاري نقل الطلاب حالياً من الإداريين — سيصبحون متاحين للاختبار فور تأكيد التسليم.'
+                : 'قائمة الانتظار فارغة حالياً — سيظهر أول طالب فور إنهاء تسميعه ونقله من الإداري.'}
             </div>
           ) : (
             <div className="flex flex-col gap-2">
@@ -755,10 +860,11 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
                     mosqueById.get(q.mosqueId)?.name ||
                     'فرع'
                   : '—';
-                const isTransferring = q.committeeTransferStatus === 'transferring';
                 const isThisActive = session && !session.finished && session.studentId === q.id;
                 const partnerWaitingForMe =
-                  isThisActive && !session.joinedIds.includes(currentUser.id);
+                  isThisActive &&
+                  !session.startedSolo &&
+                  !session.joinedIds.includes(currentUser.id);
                 const lockedByOther =
                   Boolean(session && !session.finished && session.studentId !== q.id);
 
@@ -783,47 +889,26 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {isTransferring ? (
-                        <>
-                          <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container text-label-md">
-                            جاري نقله
-                          </span>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={async () => {
-                              await markStudentCommitteeTransfer(q.id, 'arrived');
-                              await onRefresh();
-                            }}
-                            className="text-label-sm text-light-primary underline"
-                          >
-                            تأكيد الوصول
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">
-                            وصل الطالب
-                          </span>
-                          {!isSuspended && !isClosed && (
-                            <button
-                              type="button"
-                              disabled={busy || lockedByOther}
-                              onClick={() => handleStartOrJoinExam(q)}
-                              className={`px-3 py-1 rounded-sm font-label text-label-md disabled:opacity-45 ${
-                                partnerWaitingForMe
-                                  ? 'bg-success text-white animate-pulse'
-                                  : 'bg-light-primary text-light-on-primary'
-                              }`}
-                            >
-                              {partnerWaitingForMe
-                                ? `انضم للمنسق ${partner?.name || ''}`
-                                : isThisActive
-                                ? 'جلسة نشطة'
-                                : 'اختبر الآن'}
-                            </button>
-                          )}
-                        </>
+                      <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">
+                        وصل الطالب
+                      </span>
+                      {!isSuspended && !isClosed && !isObservingPartnerMidSolo && (
+                        <button
+                          type="button"
+                          disabled={busy || lockedByOther}
+                          onClick={() => handleStartOrJoinExam(q)}
+                          className={`px-3 py-1 rounded-sm font-label text-label-md disabled:opacity-45 ${
+                            partnerWaitingForMe
+                              ? 'bg-success text-white animate-pulse'
+                              : 'bg-light-primary text-light-on-primary'
+                          }`}
+                        >
+                          {partnerWaitingForMe
+                            ? `انضم للمنسق ${partner?.name || ''}`
+                            : isThisActive
+                            ? 'جلسة نشطة'
+                            : 'اختبر الآن'}
+                        </button>
                       )}
                     </div>
                   </div>
@@ -837,6 +922,32 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
       {/* Live Exam Workspace */}
       {!isSuspended && !isClosed && session && (
         <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-5">
+          {/* Smooth Animated Banner when 2nd Coordinator Arrives Mid-Solo Exam */}
+          {partnerJoinedMidExam && (
+            <motion.div
+              initial={{ opacity: 0, y: -12, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ type: 'spring', stiffness: 280, damping: 20 }}
+              className="rounded-md bg-success-container/75 border border-success/40 px-4 py-3 flex items-center gap-3 text-on-success-container"
+            >
+              <motion.span
+                animate={{ rotate: [0, -10, 10, -6, 0], scale: [1, 1.15, 1] }}
+                transition={{ duration: 0.7 }}
+                className="material-symbols-outlined text-[24px] text-success shrink-0"
+              >
+                group_add
+              </motion.span>
+              <div className="min-w-0">
+                <strong className="font-headline text-title-sm block">
+                  انضم المنسق الثاني «{partner?.name}» إلى اللجنة الآن!
+                </strong>
+                <span className="text-body-sm">
+                  يكمل الطالب الحالي «{session.studentName}» اختباره بالنظام الفردي دون مقاطعة، وسيدخل المنسق الثاني معك بالتزامن تلقائياً بدءاً من الطالب التالي.
+                </span>
+              </div>
+            </motion.div>
+          )}
+
           {/* Header */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
             <div>
@@ -846,19 +957,21 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
                   {session.studentMosqueName ? ` (فرع ${session.studentMosqueName})` : ''}
                 </h2>
                 <span className="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container text-label-md">
-                  {isSoloApproved ? 'منسق واحد (معتمد)' : 'متزامن بين المنسقين'}
+                  {session.startedSolo ? 'اختبار فردي (نصف الأسئلة)' : 'متزامن بين المنسقين'}
                 </span>
               </div>
               {!session.finished && activeUnit && (
                 <p className="text-body-sm text-light-primary mt-1">
                   {session.mode === 'juz'
-                    ? `نظام الأجزاء — حالياً: ${activeUnit.label} (${session.unitIndex + 1}/${session.units.length}) • السؤال ${session.questionInUnit} من 2 (يختاره: ${session.activeAskerName})`
-                    : `نظام الأوجه السريع — حالياً: ${activeUnit.label} (${session.unitIndex + 1}/${session.units.length}) • سؤال واحد بالتناوب (يختاره: ${session.activeAskerName})`}
+                    ? session.startedSolo
+                      ? `نظام الأجزاء (فردي) — حالياً: ${activeUnit.label} (${session.unitIndex + 1}/${session.units.length}) • سؤال واحد للجزء (${session.activeAskerName})`
+                      : `نظام الأجزاء — حالياً: ${activeUnit.label} (${session.unitIndex + 1}/${session.units.length}) • السؤال ${session.questionInUnit} من 2 (يختاره: ${session.activeAskerName})`
+                    : `نظام الأوجه السريع${session.startedSolo ? ' (فردي نصف الأوجه)' : ''} — حالياً: ${activeUnit.label} (${session.unitIndex + 1}/${session.units.length}) • سؤال واحد (يختاره: ${session.activeAskerName})`}
                 </p>
               )}
             </div>
 
-            {!session.finished && (
+            {!session.finished && !isObservingPartnerMidSolo && (
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -870,7 +983,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
                       : 'bg-light-surface-container-low border border-light-outline-variant'
                   }`}
                 >
-                  نظام الأجزاء (سؤالان/جزء)
+                  {session.startedSolo ? 'نظام الأجزاء (سؤال/جزء)' : 'نظام الأجزاء (سؤالان/جزء)'}
                 </button>
                 <button
                   type="button"
@@ -882,7 +995,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
                       : 'bg-light-surface-container-low border border-light-outline-variant'
                   }`}
                 >
-                  نظام الأوجه (سؤال/وجه بالتناوب)
+                  نظام الأوجه (سؤال/وجه)
                 </button>
               </div>
             )}
@@ -1098,96 +1211,114 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
               </div>
 
               {/* Dynamic Supervisor Criteria Evaluation */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {activeCriteria.map((c) => {
-                  const val = localScores[c.id] ?? 0;
-                  return (
-                    <div
-                      key={c.id}
-                      className="p-3 rounded-sm bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1.5"
-                    >
-                      <span className="font-label text-label-md text-light-on-surface">
-                        {c.name} (من {c.maxValue})
-                      </span>
-                      {c.mode === 'stars' ? (
-                        <div className="flex flex-wrap items-center gap-0.5" dir="ltr">
-                          {Array.from({ length: Math.min(10, c.maxValue) }).map((_, i) => {
-                            const sVal = i + 1;
-                            const active = sVal <= val;
-                            return (
-                              <button
-                                key={sVal}
-                                type="button"
-                                disabled={iConfirmed}
-                                onClick={() =>
-                                  setLocalScores((prev) => ({ ...prev, [c.id]: sVal }))
-                                }
-                                className="p-0.5"
-                                aria-label={`${sVal} من ${c.maxValue}`}
-                              >
-                                <span
-                                  className={`material-symbols-outlined text-[20px] ${
-                                    active ? 'text-warning' : 'text-light-outline-variant'
-                                  }`}
-                                >
-                                  star
-                                </span>
-                              </button>
-                            );
-                          })}
-                          <span className="ml-1 font-mono text-body-sm tabular-nums">
-                            {val}/{c.maxValue}
-                          </span>
-                        </div>
-                      ) : (
-                        <input
-                          type="number"
-                          min={0}
-                          max={c.maxValue}
-                          disabled={iConfirmed}
-                          value={val}
-                          onChange={(e) => {
-                            const n = Math.max(
-                              0,
-                              Math.min(c.maxValue, Number(e.target.value) || 0)
-                            );
-                            setLocalScores((prev) => ({ ...prev, [c.id]: n }));
-                          }}
-                          className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-2.5 py-1.5 font-mono text-body-md"
-                        />
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Live Totals & Synchronized Confirmation */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-light-outline-variant pt-4">
-                <div className="flex items-center gap-2 font-label text-label-md text-light-on-surface-variant">
-                  {iConfirmed && (
-                    <span className="w-4 h-4 rounded-full border-2 border-light-primary border-t-transparent animate-spin-smooth shrink-0" />
-                  )}
-                  <span>
-                    {iConfirmed
-                      ? `جاري انتظار تأكيد المنسق ${partner?.name || 'الثاني'} للانتقال بالتزامن...`
-                      : `تقييمك الحالي: ${currentLocalSum} / ${currentMaxSum} (الحد الأدنى للنجاح ${passingPct}% = ${minPassScoreNow})`}
+              {isObservingPartnerMidSolo ? (
+                <div className="p-5 rounded-md bg-info-container/40 border border-light-primary/30 text-center flex flex-col items-center gap-2">
+                  <span className="material-symbols-outlined text-[30px] text-light-primary">
+                    visibility
                   </span>
+                  <h3 className="font-headline text-title-sm text-light-on-surface">
+                    متابعة مباشرة لاختبار الطالب الحالي
+                  </h3>
+                  <p className="text-body-sm text-light-on-surface-variant max-w-lg">
+                    ينهي زميلك «{session.activeAskerName}» اختبار هذا الطالب بالنظام الفردي دون تعطيله، وسيبدأ التقييم الثنائي المتزامن معك تلقائياً من الطالب التالي.
+                  </p>
                 </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {activeCriteria.map((c) => {
+                      const val = localScores[c.id] ?? 0;
+                      return (
+                        <div
+                          key={c.id}
+                          className="p-3 rounded-sm bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1.5"
+                        >
+                          <span className="font-label text-label-md text-light-on-surface">
+                            {c.name} (من {c.maxValue})
+                          </span>
+                          {c.mode === 'stars' ? (
+                            <div className="flex flex-wrap items-center gap-0.5" dir="ltr">
+                              {Array.from({ length: Math.min(10, c.maxValue) }).map((_, i) => {
+                                const sVal = i + 1;
+                                const active = sVal <= val;
+                                return (
+                                  <button
+                                    key={sVal}
+                                    type="button"
+                                    disabled={iConfirmed}
+                                    onClick={() =>
+                                      setLocalScores((prev) => ({ ...prev, [c.id]: sVal }))
+                                    }
+                                    className="p-0.5"
+                                    aria-label={`${sVal} من ${c.maxValue}`}
+                                  >
+                                    <span
+                                      className={`material-symbols-outlined text-[20px] ${
+                                        active ? 'text-warning' : 'text-light-outline-variant'
+                                      }`}
+                                    >
+                                      star
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                              <span className="ml-1 font-mono text-body-sm tabular-nums">
+                                {val}/{c.maxValue}
+                              </span>
+                            </div>
+                          ) : (
+                            <input
+                              type="number"
+                              min={0}
+                              max={c.maxValue}
+                              disabled={iConfirmed}
+                              value={val}
+                              onChange={(e) => {
+                                const n = Math.max(
+                                  0,
+                                  Math.min(c.maxValue, Number(e.target.value) || 0)
+                                );
+                                setLocalScores((prev) => ({ ...prev, [c.id]: n }));
+                              }}
+                              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-2.5 py-1.5 font-mono text-body-md"
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
 
-                <button
-                  type="button"
-                  disabled={busy || iConfirmed || !session.selectedPassage}
-                  onClick={handleConfirmQuestion}
-                  className="px-5 py-2.5 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-55"
-                >
-                  {iConfirmed
-                    ? 'تم التأكيد — بانتظار الشريك...'
-                    : session.unitIndex + 1 >= session.units.length &&
-                      (session.mode === 'pages' || session.questionInUnit === 2)
-                    ? 'تأكيد وإنهاء الاختبار'
-                    : 'تأكيد السؤال والانتقال'}
-                </button>
-              </div>
+                  {/* Live Totals & Synchronized Confirmation */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-light-outline-variant pt-4">
+                    <div className="flex items-center gap-2 font-label text-label-md text-light-on-surface-variant">
+                      {iConfirmed && (
+                        <span className="w-4 h-4 rounded-full border-2 border-light-primary border-t-transparent animate-spin-smooth shrink-0" />
+                      )}
+                      <span>
+                        {iConfirmed
+                          ? `جاري انتظار تأكيد المنسق ${partner?.name || 'الثاني'} للانتقال بالتزامن...`
+                          : `تقييمك الحالي: ${currentLocalSum} / ${currentMaxSum} (الحد الأدنى للنجاح ${passingPct}% = ${minPassScoreNow})`}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={busy || iConfirmed || !session.selectedPassage}
+                      onClick={handleConfirmQuestion}
+                      className="px-5 py-2.5 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-55"
+                    >
+                      {iConfirmed
+                        ? 'تم التأكيد — بانتظار الشريك...'
+                        : session.unitIndex + 1 >= session.units.length &&
+                          (session.mode === 'pages' ||
+                            Boolean(session.startedSolo) ||
+                            session.questionInUnit === 2)
+                        ? 'تأكيد وإنهاء الاختبار'
+                        : 'تأكيد السؤال والانتقال'}
+                    </button>
+                  </div>
+                </>
+              )}
             </>
           )}
         </section>

@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   applyCommitteeSupervisorDecision,
-  autoDistributeCoordinatorCommittees,
   transferOrUpdateStudent,
 } from '../services/platformService';
 import {
@@ -61,8 +60,17 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
     return assigned.filter(
       (s) =>
         !s.hasTested &&
-        s.recitationStatus !== 'سمّع كاملاً' &&
-        s.id !== c.currentlyRecitingStudentId
+        !s.returnedAt &&
+        s.id !== c.currentlyRecitingStudentId &&
+        s.committeeTransferStatus !== 'transferring' &&
+        (s.committeeTransferStatus === 'arrived' || s.recitationStatus === 'سمّع كاملاً')
+    );
+  };
+
+  const resolveIncomingTransferStudents = (c: QuranCommitteeRecord): UserProfile[] => {
+    const assigned = students.filter((s) => s.quranCommitteeId === c.id);
+    return assigned.filter(
+      (s) => !s.hasTested && !s.returnedAt && s.committeeTransferStatus === 'transferring'
     );
   };
 
@@ -121,34 +129,6 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
       .sort((a, b) => (priority[a.role] || 99) - (priority[b.role] || 99));
   }, [users]);
 
-  const handleAutoDistribute = async () => {
-    const cid = complexId || mosques[0]?.complexId || committees[0]?.complexId;
-    if (!cid) return;
-    setSubmitting(true);
-    const res = await autoDistributeCoordinatorCommittees({
-      complexId: cid,
-      coordinators: users.filter(
-        (u) => u.role === 'edu_coordinator' || u.role === 'coordinator'
-      ),
-      existingCommittees: committees,
-      mosques,
-      createdById: currentUserId,
-    });
-    setSubmitting(false);
-    if (res.error || !res.data) {
-      onShowToast({ type: 'error', text: res.error || 'تعذر توزيع اللجان تلقائياً.' });
-      return;
-    }
-    await onRefresh();
-    onShowToast({
-      type: res.data.suspended > 0 ? 'warning' : 'success',
-      text:
-        res.data.suspended > 0
-          ? `تم تشكيل ${res.data.created} لجنة بأسماء الغزوات — منها ${res.data.suspended} لجنة معلّقة بانتظار قرارك لنقص منسق ثانٍ.`
-          : `تم تشكيل ${res.data.created} لجنة بأسماء الغزوات (منسقان من مسجدين مختلفين في كل لجنة).`,
-    });
-  };
-
   const handleSupervisorDecision = async (
     c: QuranCommitteeRecord,
     decision: 'continue_solo' | 'assigned_partner' | 'closed'
@@ -187,27 +167,6 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
 
   return (
     <div className="flex flex-col gap-5">
-      {/* Top Action Bar — Ghazawat Auto-Distribution */}
-      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-headline text-title-md text-light-on-surface">
-            توزيع لجان الاختبار (أسماء الغزوات — منع التكرار)
-          </h2>
-          <p className="text-body-sm text-light-on-surface-variant">
-            يُوزَّع المنسقون التعليميون ثنائياً (كل منسقين من مسجدين مختلفين)؛ وأي لجنة فردية تتعطل تلقائياً حتى يصدر قرارك.
-          </p>
-        </div>
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={handleAutoDistribute}
-          className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-60 shrink-0"
-        >
-          <span className="material-symbols-outlined text-[18px]">auto_awesome</span>
-          <span>{submitting ? 'جارٍ التوزيع...' : 'توزيع المنسقين على اللجان'}</span>
-        </button>
-      </section>
-
       {/* Direct Alert for Suspended Committees Pending Supervisor Decision */}
       {suspendedCommittees.length > 0 && (
         <section className="bg-warning-container/85 border border-warning/40 rounded-md p-4 flex flex-col gap-2 text-on-warning-container">
@@ -230,7 +189,7 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
             لا توجد لجان مكونة لليوم القرآني بعد
           </h2>
           <p className="text-body-md text-light-on-surface-variant max-w-md">
-            عند تشكيل اللجان وتوزيع الطلاب عليها، ستظهر هنا مع عدد الطلاب في الانتظار والتقييم المباشر لكل لجنة.
+            عند بدء التوزيع من قسم «التوزيع»، يتم تشكيل اللجان تلقائياً وتظهر هنا مع عدد الطلاب في الانتظار والتقييم المباشر لكل لجنة.
           </p>
         </section>
       ) : (
@@ -245,9 +204,10 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
                     .filter(Boolean)
                 : [];
             const memberCount = members.length > 0 ? members.length : fallbackSheikhs.length;
-            const isComplete = memberCount >= 2;
+            const isComplete = memberCount >= 2 || c.supervisorDecision === 'continue_solo';
             const cStudents = students.filter((s) => s.quranCommitteeId === c.id);
             const waitingStudents = resolveWaitingStudents(c);
+            const incomingStudents = resolveIncomingTransferStudents(c);
             const recitingStudent = c.currentlyRecitingStudentId
               ? userById.get(c.currentlyRecitingStudentId)
               : cStudents.find((s) => s.recitationStatus === 'قيد التسميع');
@@ -269,12 +229,19 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
               >
                 {/* Top Waiting Count Banner + Status */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-light-outline-variant">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-warning-container text-on-warning-container font-label text-label-md tabular-nums">
-                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                      hourglass_top
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-warning-container text-on-warning-container font-label text-label-md tabular-nums">
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                        hourglass_top
+                      </span>
+                      <span>في الانتظار: {waitingStudents.length}</span>
                     </span>
-                    <span>في الانتظار: {waitingStudents.length}</span>
-                  </span>
+                    {incomingStudents.length > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-info-container text-on-info-container font-label text-[11px] tabular-nums">
+                        جاري نقل: {incomingStudents.length}
+                      </span>
+                    )}
+                  </div>
 
                   <span
                     className={`px-2.5 py-0.5 rounded-full font-label text-label-md shrink-0 ${
@@ -544,7 +511,16 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
                                 <div className="min-w-0">
                                   <strong className="font-medium block truncate">{s.name}</strong>
                                   <span className="text-body-sm text-light-on-surface-variant">
-                                    {s.track || 'بدون مسار'} • {isCurrent ? 'يسمّع الآن' : s.recitationStatus}
+                                    {s.track || 'بدون مسار'} •{' '}
+                                    {isCurrent
+                                      ? 'يختبر الآن'
+                                      : s.hasTested
+                                        ? `تم اختباره (${s.examScore ?? 0}%)`
+                                        : s.committeeTransferStatus === 'transferring'
+                                          ? `جاري النقل إلى لجنة ${detailCommittee.name}`
+                                          : s.committeeTransferStatus === 'arrived'
+                                            ? 'وصل للجنة وينتظر الاختبار'
+                                            : s.recitationStatus}
                                   </span>
                                 </div>
                               </div>

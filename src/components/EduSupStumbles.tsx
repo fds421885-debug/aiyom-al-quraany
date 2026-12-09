@@ -146,11 +146,13 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
         }
       } else {
         const commStudents = students.filter((s) => s.quranCommitteeId === comm.id);
-        const tested = commStudents.filter(
-          (s) => s.hasTested || s.recitationStatus === 'سمّع كاملاً'
-        ).length;
+        const tested = commStudents.filter((s) => s.hasTested).length;
         const waiting = commStudents.filter(
-          (s) => !s.hasTested && s.recitationStatus !== 'سمّع كاملاً'
+          (s) =>
+            !s.hasTested &&
+            s.id !== comm.currentlyRecitingStudentId &&
+            s.committeeTransferStatus !== 'transferring' &&
+            (s.committeeTransferStatus === 'arrived' || s.recitationStatus === 'سمّع كاملاً')
         );
         const progressPct =
           commStudents.length > 0 ? Math.round((tested / commStudents.length) * 100) : 0;
@@ -166,7 +168,12 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
           totalJuz: commStudents.reduce((acc, s) => acc + parseJuzCount(s.track), 0),
           progressPct,
           idleMinutes: idleMins,
-          isStalled: phaseInfo.phase === 'live' && idleMins >= 2,
+          // Never mark an empty committee (with 0 waiting students) as stalled!
+          isStalled:
+            phaseInfo.phase === 'live' &&
+            idleMins >= 2 &&
+            waiting.length > 0 &&
+            !comm.currentlyRecitingStudentId,
           waitingStudents: waiting,
           activeTask: activeTasksByHalqa.get(comm.name),
         });
@@ -176,10 +183,13 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
     const rows = Array.from(groups.values()).map((r) => {
       const pct =
         r.assignedCount > 0 ? Math.round((r.testedCount / r.assignedCount) * 100) : 0;
+      const hasWaitingQueue = r.waitingCount > 0;
       return {
         ...r,
         progressPct: pct,
-        isStalled: r.isStalled || (phaseInfo.phase === 'live' && r.waitingCount > 0 && pct < 35),
+        isStalled:
+          hasWaitingQueue &&
+          (r.isStalled || (phaseInfo.phase === 'live' && pct < 35)),
       };
     });
 
@@ -312,7 +322,7 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
                         تعثّر / أولوية دعم
                       </span>
                     )}
-                    {row.idleMinutes >= 2 && (
+                    {row.idleMinutes >= 2 && row.waitingCount > 0 && (
                       <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-mono text-label-md tabular-nums">
                         توقف {row.idleMinutes} د
                       </span>
@@ -330,6 +340,10 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
                       {row.activeTask.status === 'doing'
                         ? `جاري التنفيذ لدى الإداري: ${row.activeTask.title}`
                         : 'بانتظار استلام إداري متاح'}
+                    </span>
+                  ) : row.waitingCount === 0 ? (
+                    <span className="px-3 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant font-label text-label-sm">
+                      لا يوجد طلاب في الانتظار
                     </span>
                   ) : (
                     <button

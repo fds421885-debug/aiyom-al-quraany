@@ -72,6 +72,8 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   const [bannerClaimingId, setBannerClaimingId] = useState<string | null>(null);
   const [arrivedLateTeacherAlert, setArrivedLateTeacherAlert] = useState<UserProfile | null>(null);
   const [focusedAllocationTeacherId, setFocusedAllocationTeacherId] = useState<string | null>(null);
+  const [arrivedLateCoordAlert, setArrivedLateCoordAlert] = useState<UserProfile | null>(null);
+  const [focusedAllocationCoordId, setFocusedAllocationCoordId] = useState<string | null>(null);
 
   const idleAutoDispatchedRef = useRef<Set<string>>(new Set());
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
@@ -159,11 +161,23 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     [users, currentUser]
   );
 
-  // Detect > 2 min idle committees during live Quran Day and auto-create idle_sheikh tasks once
+  // Detect > 2 min idle committees ONLY when they have an active waiting/testing queue
   useEffect(() => {
     if (!complex?.id || phaseInfo.phase !== 'live') return;
     for (const comm of committees) {
-      if (comm.status === 'متوقفة') continue;
+      if (comm.status === 'متوقفة' || comm.supervisorDecision === 'closed') continue;
+      const hasWaitingQueue = users.some(
+        (u) =>
+          u.role === 'student' &&
+          u.isActive &&
+          !u.returnedAt &&
+          !u.hasTested &&
+          u.quranCommitteeId === comm.id &&
+          u.committeeTransferStatus !== 'transferring' &&
+          (u.committeeTransferStatus === 'arrived' || u.recitationStatus === 'سمّع كاملاً')
+      );
+      if (!hasWaitingQueue && !comm.currentlyRecitingStudentId) continue;
+
       const lastAct = comm.lastActivityAt
         ? new Date(comm.lastActivityAt).getTime()
         : new Date(comm.createdAt).getTime();
@@ -187,7 +201,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
         createdById: liveCurrentUser.id,
       });
     }
-  }, [complex?.id, phaseInfo.phase, committees, tasks, nowMs, liveCurrentUser.id]);
+  }, [complex?.id, phaseInfo.phase, committees, users, tasks, nowMs, liveCurrentUser.id]);
 
   // Strict Mosque Scoping for liveCurrentUser.mosqueId
   const adminMosque = useMemo(
@@ -430,7 +444,68 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => setArrivedLateTeacherAlert(null)}
-                  aria-label="إغلاق الإشعار"
+                  aria-label="إخفاء الإشعار"
+                  className="p-1.5 rounded-sm hover:bg-black/10"
+                >
+                  <span className="material-symbols-outlined text-[18px]">close</span>
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Late Educational Coordinator Arrival Banner */}
+      <AnimatePresence>
+        {arrivedLateCoordAlert && (
+          <motion.div
+            key={`late-coord-${arrivedLateCoordAlert.id}`}
+            dir="rtl"
+            role="alert"
+            initial={{ opacity: 0, y: -16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -16 }}
+            transition={{ duration: 0.22, ease: 'easeOut' }}
+            className="sticky top-0 z-50 w-full bg-info-container text-on-info-container border-b border-light-primary/25 shadow-md px-4 py-3"
+          >
+            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+                <span className="w-9 h-9 rounded-full bg-light-primary/15 text-light-primary flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[22px] animate-bounce">
+                    groups
+                  </span>
+                </span>
+                <div className="min-w-0">
+                  <span className="px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary font-label text-[11px] font-bold">
+                    إشعار قسم التوزيع — حضور منسق تعليمي متأخر
+                  </span>
+                  <strong className="font-headline text-title-sm block truncate mt-0.5">
+                    حضر المنسق التعليمي «{arrivedLateCoordAlert.name}» الآن — جاهز لتوزيعه على اللجان
+                  </strong>
+                  <span className="text-body-sm opacity-90 block truncate">
+                    اضغط لضمه للجنة مفتوحة أو إنشاء لجنة غزوة فردية وتوجيه طلاب من مساجد أخرى له تلقائياً.
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cid = arrivedLateCoordAlert.id;
+                    setArrivedLateCoordAlert(null);
+                    setFocusedAllocationCoordId(cid);
+                    setActiveTab('allocation');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md font-semibold hover:bg-light-primary-container transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[18px]">hub</span>
+                  <span>توزيع المنسق في اللجان</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setArrivedLateCoordAlert(null)}
+                  aria-label="إخفاء الإشعار"
                   className="p-1.5 rounded-sm hover:bg-black/10"
                 >
                   <span className="material-symbols-outlined text-[18px]">close</span>
@@ -625,6 +700,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                   allBuses={buses}
                   phaseInfo={phaseInfo}
                   onTeacherArrivedLate={(teacher) => setArrivedLateTeacherAlert(teacher)}
+                  onCoordinatorArrivedLate={(coord) => setArrivedLateCoordAlert(coord)}
                   onRefresh={loadWorkspace}
                   onShowToast={setToast}
                 />
@@ -637,6 +713,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                   mosque={adminMosque}
                   allMosques={mosques}
                   allUsers={users}
+                  committees={committees}
                   incidents={incidents}
                   transfers={transfers}
                   phaseInfo={phaseInfo}
@@ -644,6 +721,8 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                   distributionConfirmed={Boolean(schedule?.distributionConfirmed)}
                   focusedTeacherId={focusedAllocationTeacherId}
                   onClearFocusedTeacher={() => setFocusedAllocationTeacherId(null)}
+                  focusedCoordId={focusedAllocationCoordId}
+                  onClearFocusedCoord={() => setFocusedAllocationCoordId(null)}
                   onRefresh={loadWorkspace}
                   onShowToast={setToast}
                 />
@@ -729,7 +808,10 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                 <div>
                   <span className="text-light-on-surface-variant">الوجهة: </span>
                   <strong className="text-light-primary">
-                    حلقة {myDoingTask.targetHalqaName}
+                    {myDoingTask.targetHalqaName.startsWith('لجنة ') ||
+                    myDoingTask.targetHalqaName.startsWith('حلقة ')
+                      ? myDoingTask.targetHalqaName
+                      : `حلقة ${myDoingTask.targetHalqaName}`}
                   </strong>
                 </div>
               )}

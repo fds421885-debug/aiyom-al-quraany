@@ -21,6 +21,7 @@ interface AdminStaffAttendanceProps {
   allBuses: TransportBusRecord[];
   phaseInfo: QuranDayPhaseInfo;
   onTeacherArrivedLate?: (teacher: UserProfile) => void;
+  onCoordinatorArrivedLate?: (coordinator: UserProfile) => void;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
 }
@@ -34,6 +35,7 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
   allBuses,
   phaseInfo,
   onTeacherArrivedLate,
+  onCoordinatorArrivedLate,
   onRefresh,
   onShowToast,
 }) => {
@@ -140,22 +142,42 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
   };
 
   const notifyLateArrivedTeachers = (updates: Array<{ userId: string; attendanceStatus: AttendanceStatus }>) => {
-    if (!isLive || !onTeacherArrivedLate) return;
+    if (!isLive) return;
     const distributionStarted = allUsers.some(
-      (u) => u.role === 'student' && Boolean(u.temporaryTeacherId) && !u.returnedAt
+      (u) =>
+        (u.role === 'student' && Boolean(u.temporaryTeacherId) && !u.returnedAt) ||
+        ((u.role === 'edu_coordinator' || u.role === 'coordinator') && Boolean(u.quranCommitteeId))
     );
     if (!distributionStarted) return;
 
-    for (const upd of updates) {
-      if (upd.attendanceStatus !== 'حاضر') continue;
-      const teacher = allUsers.find((u) => u.id === upd.userId && u.role === 'teacher');
-      if (!teacher || teacher.attendanceStatus === 'حاضر') continue;
-      const alreadyHasStudents = allUsers.some(
-        (s) => s.role === 'student' && s.temporaryTeacherId === teacher.id && !s.returnedAt
-      );
-      if (!alreadyHasStudents) {
-        onTeacherArrivedLate({ ...teacher, attendanceStatus: 'حاضر' });
-        break;
+    if (onTeacherArrivedLate) {
+      for (const upd of updates) {
+        if (upd.attendanceStatus !== 'حاضر') continue;
+        const teacher = allUsers.find((u) => u.id === upd.userId && u.role === 'teacher');
+        if (!teacher || teacher.attendanceStatus === 'حاضر') continue;
+        const alreadyHasStudents = allUsers.some(
+          (s) => s.role === 'student' && s.temporaryTeacherId === teacher.id && !s.returnedAt
+        );
+        if (!alreadyHasStudents) {
+          onTeacherArrivedLate({ ...teacher, attendanceStatus: 'حاضر' });
+          break;
+        }
+      }
+    }
+
+    if (onCoordinatorArrivedLate) {
+      for (const upd of updates) {
+        if (upd.attendanceStatus !== 'حاضر') continue;
+        const coord = allUsers.find(
+          (u) =>
+            u.id === upd.userId &&
+            (u.role === 'edu_coordinator' || u.role === 'coordinator')
+        );
+        if (!coord || coord.attendanceStatus === 'حاضر') continue;
+        if (!coord.quranCommitteeId) {
+          onCoordinatorArrivedLate({ ...coord, attendanceStatus: 'حاضر' });
+          break;
+        }
       }
     }
   };

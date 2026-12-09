@@ -137,21 +137,46 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
     );
   }, [dayStudents]);
 
+  const remainingJuz = useMemo(
+    () =>
+      queue.reduce((sum, s) => {
+        const j = parseJuzCount(s.track);
+        return sum + (j > 0 ? j : Math.max(1, Math.round(resolveStudentBounds(s).pagesCount / 20)));
+      }, 0),
+    [queue]
+  );
+
   const transferringStudents = useMemo(
     () => dayStudents.filter((s) => s.committeeTransferStatus === 'transferring'),
     [dayStudents]
   );
 
-  const completedCount = useMemo(
+  const outgoingCommitteeTransfers = useMemo(
+    () =>
+      transferringStudents.filter((s) => s.recitationStatus === 'سمّع كاملاً'),
+    [transferringStudents]
+  );
+
+  const incomingCompensationTransfers = useMemo(
+    () =>
+      transferringStudents.filter((s) => s.recitationStatus !== 'سمّع كاملاً'),
+    [transferringStudents]
+  );
+
+  const arrivedOrTestedStudents = useMemo(
     () =>
       dayStudents.filter(
         (s) =>
           s.hasTested ||
-          s.recitationStatus === 'سمّع كاملاً' ||
           s.committeeTransferStatus === 'arrived' ||
-          s.committeeTransferStatus === 'transferring'
-      ).length,
+          (s.recitationStatus === 'سمّع كاملاً' && s.committeeTransferStatus !== 'transferring')
+      ),
     [dayStudents]
+  );
+
+  const completedCount = useMemo(
+    () => arrivedOrTestedStudents.length + outgoingCommitteeTransfers.length,
+    [arrivedOrTestedStudents.length, outgoingCommitteeTransfers.length]
   );
 
   const [promptIndex, setPromptIndex] = useState(0);
@@ -368,9 +393,16 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
       return;
     }
 
+    const destLabel = res.data?.committeeName
+      ? `إلى لجنة ${res.data.committeeName}`
+      : 'إلى لجنة الاختبار';
+    const compText = res.data?.compensatedStudentName
+      ? ` كما تم توجيه مهمة لنقل الطالب «${res.data.compensatedStudentName}» لتعويض حلقتك.`
+      : '';
+
     onShowToast({
       type: 'success',
-      text: `تم إرسال الطالب «${activeStudent.name}» للاختبار وإشعار الإداريين بنقله.`,
+      text: `تم إرسال الطالب «${activeStudent.name}» ${destLabel} وإشعار الإداريين بنقله.${compText}`,
     });
     setActiveStudentId(null);
     await onRefresh();
@@ -475,11 +507,11 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
         <div className="lg:col-span-2 bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-headline text-title-md text-light-on-surface">
-              طابور الحلقة (الأقل مقداراً أولاً — {queue.length} متبقٍ)
+              طابور الحلقة (الأقل مقداراً أولاً — {queue.length} متبقٍ • {remainingJuz} ج)
             </h3>
             <span className="text-label-sm font-label text-success">
-              أُرسل للاختبار: <strong className="font-mono">{completedCount}</strong> /{' '}
-              <strong className="font-mono">{dayStudents.length}</strong>
+              أُرسل للجان: <strong className="font-mono">{completedCount}</strong> (تسليم مؤكد:{' '}
+              <strong className="font-mono">{arrivedOrTestedStudents.length}</strong>)
             </span>
           </div>
 
@@ -542,6 +574,46 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {(outgoingCommitteeTransfers.length > 0 ||
+            incomingCompensationTransfers.length > 0 ||
+            arrivedOrTestedStudents.length > 0) && (
+            <div className="pt-2 border-t border-light-outline-variant flex flex-wrap gap-1.5">
+              {outgoingCommitteeTransfers.map((st) => (
+                <span
+                  key={st.id}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container text-[11px] font-label"
+                >
+                  <span className="material-symbols-outlined text-[14px]">directions_walk</span>
+                  <span>
+                    {st.name}: جاري النقل إلى لجنة {st.assignedCommittee || 'الاختبار'}
+                  </span>
+                </span>
+              ))}
+              {incomingCompensationTransfers.map((st) => (
+                <span
+                  key={st.id}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-info-container text-on-info-container text-[11px] font-label"
+                >
+                  <span className="material-symbols-outlined text-[14px]">swap_horiz</span>
+                  <span>
+                    {st.name}: قادم لتعويض {st.assignedCommittee || `حلقة ${tempHalqaName}`}
+                  </span>
+                </span>
+              ))}
+              {arrivedOrTestedStudents.map((st) => (
+                <span
+                  key={st.id}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-success-container text-on-success-container text-[11px] font-label"
+                >
+                  <span className="material-symbols-outlined text-[14px]">check_circle</span>
+                  <span>
+                    {st.name}: {st.hasTested ? 'أتم الاختبار' : `وصل إلى لجنة ${st.assignedCommittee || 'الاختبار'}`}
+                  </span>
+                </span>
+              ))}
             </div>
           )}
         </div>

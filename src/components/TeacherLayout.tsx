@@ -269,17 +269,23 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
                   directions_walk
                 </motion.span>
                 <span className="font-label text-label-md">
-                  جارٍ نقل {transferringStudents.length === 1 ? 'الطالب' : `${transferringStudents.length} طلاب`} إلى لجنة الاختبار:
+                  حركة النقل الجارية ({transferringStudents.length}):
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {transferringStudents.map((stu) => (
-                    <span
-                      key={stu.id}
-                      className="px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 border border-light-primary/25 text-light-primary font-label text-label-sm"
-                    >
-                      {stu.name} (بانتظار الإداري)
-                    </span>
-                  ))}
+                  {transferringStudents.map((stu) => {
+                    const dest =
+                      stu.recitationStatus === 'سمّع كاملاً'
+                        ? `لجنة ${stu.assignedCommittee || 'الاختبار'}`
+                        : stu.assignedCommittee || 'حلقتك';
+                    return (
+                      <span
+                        key={stu.id}
+                        className="px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 border border-light-primary/25 text-light-primary font-label text-label-sm"
+                      >
+                        {stu.name} ← {dest} (بانتظار الإداري)
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
             </motion.div>

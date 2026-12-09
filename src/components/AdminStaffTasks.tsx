@@ -136,6 +136,15 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
             {myDoingTask.description && (
               <p className="text-body-md">{myDoingTask.description}</p>
             )}
+            {myDoingTask.targetHalqaName && (
+              <span className="self-start mt-1 px-2.5 py-0.5 rounded bg-light-surface-container-lowest/90 text-light-primary font-label text-[12px]">
+                الوجهة:{' '}
+                {myDoingTask.targetHalqaName.startsWith('لجنة ') ||
+                myDoingTask.targetHalqaName.startsWith('حلقة ')
+                  ? myDoingTask.targetHalqaName
+                  : `حلقة ${myDoingTask.targetHalqaName}`}
+              </span>
+            )}
           </div>
           <button
             type="button"
@@ -224,8 +233,12 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
                     {(task.targetHalqaName || targetStu) && (
                       <div className="flex flex-wrap gap-2 text-body-sm pt-1">
                         {task.targetHalqaName && (
-                          <span className="px-2 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant">
-                            الوجهة: حلقة {task.targetHalqaName}
+                          <span className="px-2 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant font-label text-light-primary">
+                            الوجهة:{' '}
+                            {task.targetHalqaName.startsWith('لجنة ') ||
+                            task.targetHalqaName.startsWith('حلقة ')
+                              ? task.targetHalqaName
+                              : `حلقة ${task.targetHalqaName}`}
                           </span>
                         )}
                         {targetStu && (
@@ -311,6 +324,15 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
                       <p className="text-body-sm text-light-on-surface-variant">
                         {t.description}
                       </p>
+                    )}
+                    {t.targetHalqaName && (
+                      <span className="self-start px-2 py-0.5 rounded bg-light-surface-container-lowest border border-light-outline-variant text-[12px] font-label text-light-primary">
+                        الوجهة:{' '}
+                        {t.targetHalqaName.startsWith('لجنة ') ||
+                        t.targetHalqaName.startsWith('حلقة ')
+                          ? t.targetHalqaName
+                          : `حلقة ${t.targetHalqaName}`}
+                      </span>
                     )}
 
                     <div className="flex items-center gap-2 pt-1 text-body-sm text-light-on-surface">

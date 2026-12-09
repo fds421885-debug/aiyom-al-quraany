@@ -2,12 +2,14 @@ import React, { useMemo, useState } from 'react';
 import { formatMushafAmount } from '../data/madinahMushafData';
 import { parseJuzCount } from '../data/sahabaNames';
 import {
+  autoDistributeCoordinatorCommittees,
   runJuzBalancedAllocation,
   setQuranDayDistributionConfirmed,
   transferStudentBetweenSahabaHalaqat,
 } from '../services/platformService';
 import {
   MosqueRecord,
+  QuranCommitteeRecord,
   QuranDayScheduleRecord,
   StudentTransferRecord,
   UserProfile,
@@ -21,6 +23,7 @@ interface EduSupAllocationProps {
   complexId: string;
   currentUserId: string;
   mosques: MosqueRecord[];
+  committees: QuranCommitteeRecord[];
   users: UserProfile[];
   schedule: QuranDayScheduleRecord | null;
   transfers: StudentTransferRecord[];
@@ -47,6 +50,7 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
   complexId,
   currentUserId,
   mosques,
+  committees,
   users,
   schedule,
   transfers,
@@ -200,16 +204,38 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
       students: presentStudents,
       teachers: presentTeachers,
     });
-    setBusy(false);
 
     if (res.error) {
+      setBusy(false);
       onShowToast({ type: 'error', text: res.error });
       return;
     }
-    onShowToast({
-      type: 'success',
-      text: `تم التوزيع العادل بالأجزاء على ${res.data} طالباً وتحديث جميع واجهات المجمع لحظياً.`,
+
+    const commRes = await autoDistributeCoordinatorCommittees({
+      complexId,
+      coordinators: users.filter(
+        (u) => u.role === 'edu_coordinator' || u.role === 'coordinator'
+      ),
+      existingCommittees: committees,
+      mosques,
+      createdById: currentUserId,
     });
+    setBusy(false);
+
+    if (commRes.data && commRes.data.created > 0) {
+      onShowToast({
+        type: commRes.data.suspended > 0 ? 'warning' : 'success',
+        text:
+          commRes.data.suspended > 0
+            ? `تم توزيع ${res.data} طالباً على الحلقات وتشكيل ${commRes.data.created} لجنة غزوات (${commRes.data.suspended} لجنة معلّقة لنقص منسق ثانٍ).`
+            : `تم توزيع ${res.data} طالباً على الحلقات وتشكيل ${commRes.data.created} لجنة اختبارات تلقائياً وتحديث الواجهات لحظياً.`,
+      });
+    } else {
+      onShowToast({
+        type: 'success',
+        text: `تم التوزيع العادل بالأجزاء على ${res.data} طالباً وتحديث جميع واجهات المجمع لحظياً.`,
+      });
+    }
     await onRefresh();
   };
 
@@ -456,6 +482,7 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
                       <div className="flex flex-wrap gap-1.5">
                         {(expanded ? mStudents : mStudents.slice(0, 8)).map((s) => {
                           const arrived = s.attendanceStatus === 'حاضر';
+                          const isAllocated = Boolean(s.temporaryTeacherId || s.temporaryHalqaName);
                           return (
                             <div
                               key={s.id}
@@ -470,6 +497,15 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
                                 }`}
                               >
                                 {arrived ? 'حضر' : 'ما حضر'}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded-full font-label text-[10px] ${
+                                  isAllocated
+                                    ? 'bg-info-container text-on-info-container'
+                                    : 'bg-light-surface-container-high text-light-on-surface-variant'
+                                }`}
+                              >
+                                {isAllocated ? 'تم توزيعه' : 'لم يتم توزيعه'}
                               </span>
                             </div>
                           );
@@ -571,7 +607,16 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
                               {isTransferring && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-[11px] font-semibold animate-pulse">
                                   <span className="w-1.5 h-1.5 rounded-full bg-warning" />
-                                  <span>جاري النقل</span>
+                                  <span>
+                                    {stu.assignedCommittee
+                                      ? `جاري النقل إلى ${
+                                          stu.assignedCommittee.startsWith('حلقة') ||
+                                          stu.assignedCommittee.startsWith('لجنة')
+                                            ? stu.assignedCommittee
+                                            : `لجنة ${stu.assignedCommittee}`
+                                        }`
+                                      : 'جاري النقل'}
+                                  </span>
                                 </span>
                               )}
                               {isCompletedTransfer && (
@@ -583,7 +628,15 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
                             </div>
                             <span className="text-[12px] text-light-on-surface-variant block mt-0.5">
                               {stu.mosqueId ? mosqueById.get(stu.mosqueId)?.name || 'مسجد' : 'مسجد'} •{' '}
-                              {stu.lateDelivered ? 'واصل بالحلقة' : 'قيد التوجيه للحلقة'}
+                              {stu.committeeTransferStatus === 'arrived' && stu.assignedCommittee
+                                ? `واصل إلى ${
+                                    stu.assignedCommittee.startsWith('لجنة')
+                                      ? stu.assignedCommittee
+                                      : `لجنة ${stu.assignedCommittee}`
+                                  }`
+                                : stu.lateDelivered
+                                  ? 'واصل بالحلقة'
+                                  : 'قيد التوجيه للحلقة'}
                             </span>
                           </div>
 

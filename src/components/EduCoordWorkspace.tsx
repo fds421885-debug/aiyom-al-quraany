@@ -116,10 +116,10 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
 
   const coordMosque = useMemo(
     () =>
-      mosques.find((m) => m.id === currentUser.mosqueId) ||
+      mosques.find((m) => m.id === liveCurrentUser.mosqueId) ||
       mosques[0] ||
       null,
-    [mosques, currentUser.mosqueId]
+    [mosques, liveCurrentUser.mosqueId]
   );
 
   const mosqueUsers = useMemo(
@@ -136,12 +136,12 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
     return (
       committees.find(
         (c) =>
-          (c.memberIds || []).includes(currentUser.id) ||
-          c.leadTeacherId === currentUser.id ||
-          c.id === currentUser.quranCommitteeId
+          (c.memberIds || []).includes(liveCurrentUser.id) ||
+          c.leadTeacherId === liveCurrentUser.id ||
+          c.id === liveCurrentUser.quranCommitteeId
       ) || null
     );
-  }, [committees, currentUser.id, currentUser.quranCommitteeId]);
+  }, [committees, liveCurrentUser.id, liveCurrentUser.quranCommitteeId]);
 
   const committeeMembersLabel = useMemo(() => {
     if (!myCommittee) return '';
@@ -317,7 +317,7 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
             {activeTab === 'committee' && (
               <EduCoordCommittee
                 complexId={complex.id}
-                currentUser={currentUser}
+                currentUser={liveCurrentUser}
                 committee={myCommittee}
                 mosques={mosques}
                 allUsers={users}
