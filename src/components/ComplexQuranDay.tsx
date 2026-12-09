@@ -5,7 +5,7 @@ import {
   extendQuranDaySchedule,
   upsertQuranDaySchedule,
 } from '../services/platformService';
-import { MosqueRecord, QuranDayScheduleRecord } from '../types';
+import { MosqueRecord, QuranDayArchiveRecord, QuranDayScheduleRecord } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
@@ -534,6 +534,9 @@ interface ComplexQuranDayProps {
   mosques: MosqueRecord[];
   schedule: QuranDayScheduleRecord | null;
   phaseInfo: QuranDayPhaseInfo;
+  archives?: QuranDayArchiveRecord[];
+  selectedArchiveId?: string | null;
+  onSelectArchive?: (archiveId: string | null) => void;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
 }
@@ -543,6 +546,9 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
   mosques,
   schedule,
   phaseInfo,
+  archives = [],
+  selectedArchiveId = null,
+  onSelectArchive,
   onRefresh,
   onShowToast,
 }) => {
@@ -606,7 +612,34 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
     await onRefresh();
     onShowToast({
       type: 'success',
-      text: 'تم إدراج موعد اليوم القرآني والمسجد المستضيف بنجاح وتحديث حالة القوائم.',
+      text: res.startedFreshDay
+        ? 'تم أرشفة اليوم السابق وتصفير السجلات وبدء يوم قرآني جديد.'
+        : 'تم إدراج موعد اليوم القرآني والمسجد المستضيف بنجاح وتحديث حالة القوائم.',
+    });
+  };
+
+  const handleStartFreshDayNow = async () => {
+    const startNow = new Date();
+    const endLater = new Date(startNow.getTime() + 6 * 60 * 60 * 1000);
+    setSubmitting(true);
+    const res = await upsertQuranDaySchedule(
+      complexId,
+      startNow.toISOString(),
+      endLater.toISOString(),
+      hostMosqueId || schedule?.hostMosqueId || null
+    );
+    setSubmitting(false);
+
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+
+    onSelectArchive?.(null);
+    await onRefresh();
+    onShowToast({
+      type: 'success',
+      text: 'تم أرشفة اليوم السابق وتصفير الحضور والتسميع والنتائج وبدء يوم قرآني جديد الآن.',
     });
   };
 
@@ -655,7 +688,7 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
     await onRefresh();
     onShowToast({
       type: 'success',
-      text: 'تم إنهاء اليوم القرآني الآن وعادت واجهات المعلمين للوضع العادي.',
+      text: 'تم إنهاء اليوم القرآني الآن وأرشفته في سجل الأيام السابقة. عند إدراج موعد جديد سيبدأ الحساب ليوم جديد.',
     });
   };
 
@@ -670,9 +703,38 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
     <div className="max-w-4xl flex flex-col gap-6">
       {/* Schedule Form */}
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-6 flex flex-col gap-5">
-        <h2 className="font-headline text-headline-sm text-light-on-surface">
-          إدراج موعد اليوم القرآني والمسجد المستضيف
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-headline text-headline-sm text-light-on-surface">
+            إدراج موعد اليوم القرآني والمسجد المستضيف
+          </h2>
+          {archives.length > 0 && (
+            <span className="px-3 py-1 rounded-full bg-info-container text-on-info-container font-label text-label-sm tabular-nums">
+              أيام مؤرشفة: {archives.length}
+            </span>
+          )}
+        </div>
+
+        {phaseInfo.phase === 'ended' && (
+          <div className="p-3.5 rounded-sm bg-info-container/45 border border-light-primary/25 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <span className="material-symbols-outlined text-[20px] text-light-primary shrink-0 mt-0.5">
+                restart_alt
+              </span>
+              <div className="text-body-sm text-light-on-surface">
+                <strong>بدء يوم قرآني جديد:</strong> عند تحديد موعد جديد والضغط على «أدرج اليوم القرآني» أو «بدء يوم جديد الآن»، سيتم تصفير الحضور والتوزيع واللجان والدرجات تلقائياً لبدء الحساب من جديد ليوم ثانٍ مع بقاء اليوم السابق محفوظاً في الأرشيف أدناه.
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleStartFreshDayNow}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container disabled:opacity-60 shrink-0"
+            >
+              <span className="material-symbols-outlined text-[17px]">play_circle</span>
+              <span>بدء يوم جديد الآن (تصفير السجلات)</span>
+            </button>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <ThemedDatePicker label="تاريخ البداية" value={startDate} onChange={setStartDate} />
@@ -834,11 +896,114 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
         )}
       </section>
 
+      {/* Archived Previous Quran Days */}
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-6 flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant pb-3">
+          <div>
+            <h3 className="font-headline text-headline-sm text-light-on-surface">
+              الأيام القرآنية السابقة (الأرشيف)
+            </h3>
+            <p className="text-body-sm text-light-on-surface-variant">
+              يمكنك الرجوع لاستعراض نتائج وحضور ولجان وتقارير أي يوم قرآني سابق دون التأثير على اليوم الجديد
+            </p>
+          </div>
+          <span className="px-3 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-label text-label-sm tabular-nums">
+            {archives.length} {archives.length === 1 ? 'يوم' : 'أيام'}
+          </span>
+        </div>
+
+        {archives.length === 0 ? (
+          <div className="p-6 rounded-sm bg-light-surface-container-low border border-light-outline-variant/70 text-center text-body-sm text-light-on-surface-variant">
+            لا توجد أيام قرآنية مؤرشفة بعد. عند إنهاء اليوم القرآني أو بدء يوم جديد، يتم حفظ نسخة كاملة من اليوم السابق هنا تلقائياً.
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {archives.map((arch) => {
+              const isSelected = selectedArchiveId === arch.id;
+              const fmt = new Intl.DateTimeFormat('ar-SA', {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              });
+              return (
+                <article
+                  key={arch.id}
+                  className={`p-4 rounded-sm border flex flex-col gap-3 transition-colors ${
+                    isSelected
+                      ? 'border-light-primary bg-info-container/25 ring-1 ring-light-primary/30'
+                      : 'border-light-outline-variant bg-light-surface-container-low'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex flex-col gap-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded-full bg-light-primary text-light-on-primary font-label text-[11px] tabular-nums">
+                          اليوم {arch.dayNumber}
+                        </span>
+                        <h4 className="font-title text-title-md text-light-on-surface">
+                          {arch.title}
+                        </h4>
+                        {isSelected && (
+                          <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-[11px] font-semibold">
+                            قيد الاستعراض الآن
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-body-sm text-light-on-surface-variant">
+                        من {fmt.format(new Date(arch.startsAt))} إلى {fmt.format(new Date(arch.endsAt))}
+                        {arch.hostMosqueName ? ` • المسجد المستضيف: ${arch.hostMosqueName}` : ''}
+                      </span>
+                    </div>
+
+                    {onSelectArchive && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectArchive(isSelected ? null : arch.id)}
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm font-label text-label-sm shrink-0 ${
+                          isSelected
+                            ? 'border border-light-primary bg-light-surface-container-lowest text-light-primary hover:bg-light-surface-container'
+                            : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[17px]">
+                          {isSelected ? 'today' : 'history'}
+                        </span>
+                        <span>{isSelected ? 'العودة لليوم الحالي' : 'الرجوع لاستعراض هذا اليوم'}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-label-sm font-label">
+                    <span className="px-2.5 py-1 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant tabular-nums">
+                      الحضور: {arch.summary.presentStudents} / {arch.summary.totalStudents} طالب
+                    </span>
+                    <span className="px-2.5 py-1 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant tabular-nums">
+                      المختبرون: {arch.summary.testedStudents}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant tabular-nums">
+                      المتوسط: {arch.summary.avgScore !== null ? `${arch.summary.avgScore}%` : '—'}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant tabular-nums">
+                      المعلمون الحاضرون: {arch.summary.presentTeachers}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant tabular-nums">
+                      الحلقات: {arch.halaqat.length}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant tabular-nums">
+                      اللجان: {arch.summary.committeesCount}
+                    </span>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       <ConfirmModal
         open={confirmEndOpen}
         title="إنهاء اليوم القرآني الآن؟"
-        description="سيتم إنهاء اليوم القرآني الجاري فوراً وإعادة واجهات جميع المعلمين إلى الوضع العادي (خارج اليوم القرآني). يمكنك تمديد الوقت لاحقاً إذا رغبت."
-        confirmLabel="نعم، إنهاء اليوم الآن"
+        description="سيتم إنهاء اليوم القرآني الجاري وأرشفته في سجل الأيام السابقة مع إعادة واجهات المعلمين إلى الوضع العادي. وعند إدراج موعد ليوم جديد سيبدأ الحساب والتصفير تلقائياً."
+        confirmLabel="نعم، إنهاء وأرشفة اليوم"
         isBusy={submitting}
         onCancel={() => setConfirmEndOpen(false)}
         onConfirm={handleEndNow}

@@ -4,6 +4,7 @@ import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
 import {
   fetchComplexWorkspaceSnapshot,
+  fetchQuranDayArchives,
   resolveManagerComplex,
 } from '../services/platformService';
 import {
@@ -12,6 +13,7 @@ import {
   HalqaRecord,
   MosqueRecord,
   QuranCommitteeRecord,
+  QuranDayArchiveRecord,
   QuranDayMode,
   QuranDayScheduleRecord,
   TransportBusRecord,
@@ -56,6 +58,8 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [schedule, setSchedule] = useState<QuranDayScheduleRecord | null>(null);
   const [buses, setBuses] = useState<TransportBusRecord[]>([]);
+  const [archives, setArchives] = useState<QuranDayArchiveRecord[]>([]);
+  const [selectedArchiveId, setSelectedArchiveId] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [schemaMissing, setSchemaMissing] = useState(false);
@@ -92,7 +96,10 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
       return;
     }
 
-    const snap = await fetchComplexWorkspaceSnapshot(targetComplex.id);
+    const [snap, archRes] = await Promise.all([
+      fetchComplexWorkspaceSnapshot(targetComplex.id),
+      fetchQuranDayArchives(targetComplex.id),
+    ]);
     setLoading(false);
 
     if (snap.schemaMissing) setSchemaMissing(true);
@@ -111,7 +118,13 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
       setBuses(snap.data.buses);
       setNowMs(Date.now());
     }
-  }, [currentUser]);
+
+    const loadedArchives = archRes.data || [];
+    setArchives(loadedArchives);
+    setSelectedArchiveId((prev) =>
+      prev && loadedArchives.some((a) => a.id === prev) ? prev : null
+    );
+  }, [currentUser, setNowMs]);
 
   useEffect(() => {
     loadWorkspace();
@@ -137,9 +150,25 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
     [users, currentUser]
   );
 
+  const activeArchive = useMemo(
+    () =>
+      selectedArchiveId
+        ? archives.find((a) => a.id === selectedArchiveId) || null
+        : null,
+    [archives, selectedArchiveId]
+  );
+
+  const displayMosques = activeArchive ? activeArchive.mosques : mosques;
+  const displayHalaqat = activeArchive ? activeArchive.halaqat : halaqat;
+  const displayCommittees = activeArchive ? activeArchive.committees : committees;
+  const displayUsers = activeArchive ? activeArchive.users : users;
+
   const selectedMosque = useMemo(
-    () => (selectedMosqueId ? mosques.find((m) => m.id === selectedMosqueId) || null : null),
-    [mosques, selectedMosqueId]
+    () =>
+      selectedMosqueId
+        ? displayMosques.find((m) => m.id === selectedMosqueId) || null
+        : null,
+    [displayMosques, selectedMosqueId]
   );
 
   const handleNavigateTab = (tab: ComplexManagerTab) => {
@@ -156,10 +185,37 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
     window.setTimeout(() => setTabSwitching(false), 180);
   };
 
-  const autoMode: QuranDayMode = phaseInfo.phase === 'live' ? 'inside' : 'outside';
+  const handleSelectArchive = (archiveId: string | null) => {
+    setSelectedArchiveId(archiveId);
+    setSelectedMosqueId(null);
+    if (archiveId) {
+      const target = archives.find((a) => a.id === archiveId);
+      setToast({
+        type: 'success',
+        text: target
+          ? `تستعرض الآن بيانات ${target.title} (وضع أرشيفي للقراءة فقط).`
+          : 'تم التحويل إلى وضع الأرشيف.',
+      });
+    } else {
+      setToast({
+        type: 'success',
+        text: 'تمت العودة إلى اليوم القرآني الحالي.',
+      });
+    }
+  };
+
+  const autoMode: QuranDayMode = activeArchive
+    ? 'inside'
+    : phaseInfo.phase === 'live'
+      ? 'inside'
+      : 'outside';
   const complexName = complex?.name || liveCurrentUser.assignedComplex || 'مجمعك القرآني';
 
-  const statusBadge = (
+  const statusBadge = activeArchive ? (
+    <span className="px-3 py-1 rounded-full font-label text-label-md shrink-0 whitespace-nowrap bg-info-container text-on-info-container">
+      أرشيف: اليوم {activeArchive.dayNumber}
+    </span>
+  ) : (
     <span className={`px-3 py-1 rounded-full font-label text-label-md shrink-0 whitespace-nowrap ${phaseInfo.badgeClass}`}>
       {phaseInfo.badgeText}
     </span>
@@ -188,7 +244,7 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
     } else {
       pageTitle = 'المساجد التابعة للمجمع';
       pageSubtitle = 'إدارة المساجد وإضافة مسجد جديد أو الدخول لتفاصيله';
-      headerAction = (
+      headerAction = activeArchive ? undefined : (
         <button
           type="button"
           onClick={() => setAddMosqueModalOpen(true)}
@@ -202,7 +258,7 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
   } else if (activeTab === 'halaqat') {
     pageTitle = 'حلقات المجمع — مجمعة حسب المساجد';
     pageSubtitle = 'يُمنع إرفاق معلم أو طالب مسجّل في حلقة أخرى';
-    headerAction = (
+    headerAction = activeArchive ? undefined : (
       <button
         type="button"
         onClick={() => setAddHalqaModalOpen(true)}
@@ -227,7 +283,7 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
   } else if (activeTab === 'transport') {
     pageTitle = 'النقل والباصات — متابعة الرحلات والركاب';
     pageSubtitle = 'حالة الباصات والسائقين وإدارة ركاب كل باص ونقلهم بين الباصات';
-    headerAction = (
+    headerAction = activeArchive ? undefined : (
       <button
         type="button"
         onClick={() => setAddBusModalOpen(true)}
@@ -240,7 +296,7 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
   } else if (activeTab === 'attendance') {
     pageTitle = 'الحضور والغياب — التحضير اليومي الشامل';
     pageSubtitle = 'رصد حضور وتأخر وغياب الطلاب والمعلمين والمشرفين والطاقم';
-    headerAction = (
+    headerAction = activeArchive ? undefined : (
       <button
         type="button"
         onClick={() => setAttendanceSaveTrigger((n) => n + 1)}
@@ -291,8 +347,9 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
     );
   }
 
-  const transitionKey =
-    activeTab === 'mosques' && selectedMosque ? `mosque-${selectedMosque.id}` : activeTab;
+  const transitionKey = `${selectedArchiveId || 'live'}-${
+    activeTab === 'mosques' && selectedMosque ? `mosque-${selectedMosque.id}` : activeTab
+  }`;
 
   return (
     <>
@@ -324,187 +381,259 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
           </p>
         </section>
       ) : (
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={transitionKey}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18, ease: 'easeOut' }}
-          >
-            {activeTab === 'home' && (
-              <ComplexDashboard
-                complexId={complex.id}
-                mosques={mosques}
-                committees={committees}
-                users={users}
-                onRefresh={loadWorkspace}
-                onShowToast={setToast}
-              />
-            )}
+        <div className="flex flex-col gap-4">
+          {archives.length > 0 && (
+            <div
+              className={`rounded-md border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
+                activeArchive
+                  ? 'bg-info-container/40 border-light-primary/40'
+                  : 'bg-light-surface-container-lowest/95 border-light-outline-variant'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="material-symbols-outlined text-[20px] text-light-primary shrink-0">
+                  {activeArchive ? 'history' : 'calendar_clock'}
+                </span>
+                {activeArchive ? (
+                  <div className="text-body-sm text-light-on-surface">
+                    <strong>وضع الأرشيف (للقراءة فقط):</strong>{' '}
+                    <span>تستعرض الآن «{activeArchive.title}»</span>
+                    <span className="text-light-on-surface-variant">
+                      {' '}
+                      • حضور: {activeArchive.summary.presentStudents}/
+                      {activeArchive.summary.totalStudents} • المتوسط:{' '}
+                      {activeArchive.summary.avgScore !== null
+                        ? `${activeArchive.summary.avgScore}%`
+                        : '—'}
+                    </span>
+                  </div>
+                ) : (
+                  <span className="text-body-sm text-light-on-surface-variant">
+                    يتوفر سجل لـ{' '}
+                    <strong className="text-light-on-surface">{archives.length}</strong>{' '}
+                    {archives.length === 1 ? 'يوم قرآني سابق' : 'أيام قرآنية سابقة'} للرجوع إليها واستعراض نتائجها.
+                  </span>
+                )}
+              </div>
 
-            {activeTab === 'quran_day' && (
-              <ComplexQuranDay
-                complexId={complex.id}
-                mosques={mosques}
-                schedule={schedule}
-                phaseInfo={phaseInfo}
-                onRefresh={loadWorkspace}
-                onShowToast={setToast}
-              />
-            )}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <select
+                  aria-label="الرجوع ليوم قرآني سابق"
+                  value={selectedArchiveId || ''}
+                  onChange={(e) => handleSelectArchive(e.target.value || null)}
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-label text-label-sm text-light-on-surface focus:outline-none focus:border-light-primary"
+                >
+                  <option value="">اليوم القرآني الحالي (المباشر)</option>
+                  {archives.map((arch) => (
+                    <option key={arch.id} value={arch.id}>
+                      اليوم {arch.dayNumber}: {arch.title} ({arch.summary.presentStudents}/
+                      {arch.summary.totalStudents})
+                    </option>
+                  ))}
+                </select>
+                {activeArchive && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectArchive(null)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">today</span>
+                    <span>العودة لليوم الحالي</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
-            {activeTab === 'mosques' && !selectedMosque && (
-              <ComplexMosques
-                complexId={complex.id}
-                mosques={mosques}
-                halaqat={halaqat}
-                users={users}
-                addModalOpen={addMosqueModalOpen}
-                onOpenAddModal={() => setAddMosqueModalOpen(true)}
-                onCloseAddModal={() => setAddMosqueModalOpen(false)}
-                onEnterMosque={handleEnterMosque}
-                onRefresh={loadWorkspace}
-                onShowToast={setToast}
-              />
-            )}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={transitionKey}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18, ease: 'easeOut' }}
+            >
+              {activeTab === 'home' && (
+                <ComplexDashboard
+                  complexId={complex.id}
+                  mosques={displayMosques}
+                  committees={displayCommittees}
+                  users={displayUsers}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
 
-            {activeTab === 'mosques' && selectedMosque && (
-              <ComplexMosqueDetail
-                complexId={complex.id}
-                complexName={complex.name}
-                mosque={selectedMosque}
-                halaqat={halaqat}
-                allUsers={users}
-                onRefresh={loadWorkspace}
-                onShowToast={setToast}
-              />
-            )}
+              {activeTab === 'quran_day' && (
+                <ComplexQuranDay
+                  complexId={complex.id}
+                  mosques={mosques}
+                  schedule={schedule}
+                  phaseInfo={phaseInfo}
+                  archives={archives}
+                  selectedArchiveId={selectedArchiveId}
+                  onSelectArchive={handleSelectArchive}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
 
-            {activeTab === 'halaqat' && (
-              <ComplexHalaqat
-                complexId={complex.id}
-                mosques={mosques}
-                halaqat={halaqat}
-                committees={committees}
-                users={users}
-                defaultMode={autoMode}
-                addModalOpen={addHalqaModalOpen}
-                onOpenAddModal={() => setAddHalqaModalOpen(true)}
-                onCloseAddModal={() => setAddHalqaModalOpen(false)}
-                onRefresh={loadWorkspace}
-                onShowToast={setToast}
-              />
-            )}
+              {activeTab === 'mosques' && !selectedMosque && (
+                <ComplexMosques
+                  complexId={complex.id}
+                  mosques={displayMosques}
+                  halaqat={displayHalaqat}
+                  users={displayUsers}
+                  addModalOpen={addMosqueModalOpen}
+                  onOpenAddModal={() => setAddMosqueModalOpen(true)}
+                  onCloseAddModal={() => setAddMosqueModalOpen(false)}
+                  onEnterMosque={handleEnterMosque}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
 
-            {activeTab === 'students' && (
-              <ComplexStudents
-                complexId={complex.id}
-                complexName={complex.name}
-                mosques={mosques}
-                halaqat={halaqat}
-                committees={committees}
-                users={users}
-                defaultMode={autoMode}
-                onRefresh={loadWorkspace}
-                onShowToast={setToast}
-              />
-            )}
+              {activeTab === 'mosques' && selectedMosque && (
+                <ComplexMosqueDetail
+                  complexId={complex.id}
+                  complexName={complex.name}
+                  mosque={selectedMosque}
+                  halaqat={displayHalaqat}
+                  allUsers={displayUsers}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
 
-            {activeTab === 'teachers' && (
-              <ComplexTeachers
-                complexId={complex.id}
-                complexName={complex.name}
-                mosques={mosques}
-                halaqat={halaqat}
-                committees={committees}
-                users={users}
-                defaultMode={autoMode}
-                onRefresh={loadWorkspace}
-                onShowToast={setToast}
-              />
-            )}
+              {activeTab === 'halaqat' && (
+                <ComplexHalaqat
+                  complexId={complex.id}
+                  mosques={displayMosques}
+                  halaqat={displayHalaqat}
+                  committees={displayCommittees}
+                  users={displayUsers}
+                  defaultMode={autoMode}
+                  addModalOpen={addHalqaModalOpen}
+                  onOpenAddModal={() => setAddHalqaModalOpen(true)}
+                  onCloseAddModal={() => setAddHalqaModalOpen(false)}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
 
-            {activeTab === 'staff' && (
-              <ComplexStaff
-                complexId={complex.id}
-                complexName={complex.name}
-                mosques={mosques}
-                users={users}
-                onRefresh={loadWorkspace}
-                onShowToast={setToast}
-              />
-            )}
+              {activeTab === 'students' && (
+                <ComplexStudents
+                  complexId={complex.id}
+                  complexName={complex.name}
+                  mosques={displayMosques}
+                  halaqat={displayHalaqat}
+                  committees={displayCommittees}
+                  users={displayUsers}
+                  defaultMode={autoMode}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
 
-            {activeTab === 'transport' && (
-              <ComplexTransport
-                complexId={complex.id}
-                complexName={complex.name}
-                mosques={mosques}
-                buses={buses}
-                users={users}
-                schedule={schedule}
-                addModalOpen={addBusModalOpen}
-                onOpenAddModal={() => setAddBusModalOpen(true)}
-                onCloseAddModal={() => setAddBusModalOpen(false)}
-                onRefresh={loadWorkspace}
-                onShowToast={setToast}
-              />
-            )}
+              {activeTab === 'teachers' && (
+                <ComplexTeachers
+                  complexId={complex.id}
+                  complexName={complex.name}
+                  mosques={displayMosques}
+                  halaqat={displayHalaqat}
+                  committees={displayCommittees}
+                  users={displayUsers}
+                  defaultMode={autoMode}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
 
-            {activeTab === 'attendance' && (
-              <ComplexAttendance
-                mosques={mosques}
-                halaqat={halaqat}
-                users={users}
-                saveTrigger={attendanceSaveTrigger}
-                allowUnnominateStudents={true}
-                complexId={complex.id}
-                recordedByName={liveCurrentUser.name}
-                onPendingCountChange={setAttendancePendingCount}
-                onRefresh={loadWorkspace}
-                onShowToast={setToast}
-              />
-            )}
+              {activeTab === 'staff' && (
+                <ComplexStaff
+                  complexId={complex.id}
+                  complexName={complex.name}
+                  mosques={displayMosques}
+                  users={displayUsers}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
 
-            {activeTab === 'committees' && (
-              <ComplexCommittees
-                mosques={mosques}
-                committees={committees}
-                users={users}
-                onRefresh={loadWorkspace}
-                onShowToast={setToast}
-              />
-            )}
+              {activeTab === 'transport' && (
+                <ComplexTransport
+                  complexId={complex.id}
+                  complexName={complex.name}
+                  mosques={displayMosques}
+                  buses={activeArchive ? [] : buses}
+                  users={displayUsers}
+                  schedule={activeArchive ? null : schedule}
+                  addModalOpen={addBusModalOpen}
+                  onOpenAddModal={() => setAddBusModalOpen(true)}
+                  onCloseAddModal={() => setAddBusModalOpen(false)}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
 
-            {activeTab === 'results' && (
-              <ComplexResults
-                mosques={mosques}
-                halaqat={halaqat}
-                committees={committees}
-                users={users}
-              />
-            )}
+              {activeTab === 'attendance' && (
+                <ComplexAttendance
+                  mosques={displayMosques}
+                  halaqat={displayHalaqat}
+                  users={displayUsers}
+                  saveTrigger={attendanceSaveTrigger}
+                  allowUnnominateStudents={!activeArchive}
+                  complexId={complex.id}
+                  recordedByName={liveCurrentUser.name}
+                  onPendingCountChange={setAttendancePendingCount}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
 
-            {activeTab === 'comparisons' && (
-              <ComplexComparisons mosques={mosques} halaqat={halaqat} users={users} />
-            )}
+              {activeTab === 'committees' && (
+                <ComplexCommittees
+                  mosques={displayMosques}
+                  committees={displayCommittees}
+                  users={displayUsers}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
 
-            {activeTab === 'reports' && (
-              <ComplexReports
-                complexName={complex.name}
-                mosques={mosques}
-                halaqat={halaqat}
-                committees={committees}
-                users={users}
-                pdfTrigger={reportPdfTrigger}
-                excelTrigger={reportExcelTrigger}
-                onReportKindChange={setReportKind}
-                onShowToast={setToast}
-              />
-            )}
-          </motion.div>
-        </AnimatePresence>
+              {activeTab === 'results' && (
+                <ComplexResults
+                  mosques={displayMosques}
+                  halaqat={displayHalaqat}
+                  committees={displayCommittees}
+                  users={displayUsers}
+                />
+              )}
+
+              {activeTab === 'comparisons' && (
+                <ComplexComparisons
+                  mosques={displayMosques}
+                  halaqat={displayHalaqat}
+                  users={displayUsers}
+                />
+              )}
+
+              {activeTab === 'reports' && (
+                <ComplexReports
+                  complexName={activeArchive ? `${complex.name} — ${activeArchive.title}` : complex.name}
+                  mosques={displayMosques}
+                  halaqat={displayHalaqat}
+                  committees={displayCommittees}
+                  users={displayUsers}
+                  pdfTrigger={reportPdfTrigger}
+                  excelTrigger={reportExcelTrigger}
+                  onReportKindChange={setReportKind}
+                  onShowToast={setToast}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
       )}
     </ComplexLayout>
     <LiveSyncToast state={syncState} />

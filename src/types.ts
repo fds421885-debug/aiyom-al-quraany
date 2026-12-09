@@ -446,3 +446,29 @@ export type MosqueDetailTab =
 
 export type QuranDayMode = 'outside' | 'inside';
 export type HalqaDeleteDisposition = 'keep' | 'students' | 'teacher' | 'all';
+
+export interface QuranDayArchiveSummary {
+  totalStudents: number;
+  presentStudents: number;
+  testedStudents: number;
+  avgScore: number | null;
+  presentTeachers: number;
+  committeesCount: number;
+}
+
+export interface QuranDayArchiveRecord {
+  id: string;
+  complexId: string;
+  dayNumber: number;
+  title: string;
+  hostMosqueId?: string | null;
+  hostMosqueName?: string;
+  startsAt: string;
+  endsAt: string;
+  archivedAt: string;
+  summary: QuranDayArchiveSummary;
+  mosques: MosqueRecord[];
+  halaqat: HalqaRecord[];
+  committees: QuranCommitteeRecord[];
+  users: UserProfile[];
+}

@@ -463,6 +463,23 @@ ALTER TABLE public.admin_incidents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.evaluation_criteria ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.student_transfers ENABLE ROW LEVEL SECURITY;
 
+CREATE TABLE IF NOT EXISTS public.quran_day_archives (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  complex_id UUID NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
+  day_number INTEGER NOT NULL DEFAULT 1,
+  title TEXT NOT NULL,
+  host_mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL,
+  host_mosque_name TEXT NOT NULL DEFAULT '',
+  starts_at TIMESTAMPTZ NOT NULL,
+  ends_at TIMESTAMPTZ NOT NULL,
+  archived_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+  snapshot JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+
+CREATE INDEX IF NOT EXISTS idx_quran_day_archives_complex_id ON public.quran_day_archives(complex_id, archived_at DESC);
+ALTER TABLE public.quran_day_archives ENABLE ROW LEVEL SECURITY;
+
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'app_settings' AND policyname = 'allow_all_app_settings') THEN
@@ -501,6 +518,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'student_transfers' AND policyname = 'allow_all_student_transfers') THEN
     CREATE POLICY allow_all_student_transfers ON public.student_transfers FOR ALL USING (true) WITH CHECK (true);
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'quran_day_archives' AND policyname = 'allow_all_quran_day_archives') THEN
+    CREATE POLICY allow_all_quran_day_archives ON public.quran_day_archives FOR ALL USING (true) WITH CHECK (true);
+  END IF;
 END $$;
 
 INSERT INTO public.app_settings (key, value, description) VALUES
@@ -518,6 +538,7 @@ ALTER TABLE IF EXISTS public.quran_committees REPLICA IDENTITY FULL;
 ALTER TABLE IF EXISTS public.quran_day_schedules REPLICA IDENTITY FULL;
 ALTER TABLE IF EXISTS public.complexes REPLICA IDENTITY FULL;
 ALTER TABLE IF EXISTS public.student_transfers REPLICA IDENTITY FULL;
+ALTER TABLE IF EXISTS public.quran_day_archives REPLICA IDENTITY FULL;
 
 DO $$
 DECLARE
@@ -532,7 +553,8 @@ DECLARE
     'platform_users',
     'supervisor_tasks',
     'admin_incidents',
-    'student_transfers'
+    'student_transfers',
+    'quran_day_archives'
   ];
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN

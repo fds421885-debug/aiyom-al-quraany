@@ -184,6 +184,23 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
       }
     >();
 
+    // Seed from teachers who have temporaryHalqaName so empty/finished halaqat stay visible
+    for (const t of allTeachers) {
+      if (!t.temporaryHalqaName) continue;
+      map.set(t.temporaryHalqaName, {
+        sahabaName: t.temporaryHalqaName,
+        teacherId: t.id,
+        teacherName: t.name,
+        teacherStatus: t.attendanceStatus || 'حاضر',
+        teacherMosque: t.mosqueId ? mosqueById.get(t.mosqueId)?.name || '' : '',
+        studentsCount: 0,
+        totalJuz: 0,
+        students: [],
+        ages: [],
+        mosques: new Set<string>(),
+      });
+    }
+
     for (const stu of presentStudents) {
       if (!stu.temporaryHalqaName) continue;
       let grp = map.get(stu.temporaryHalqaName);
@@ -216,7 +233,7 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
       }
     }
     return Array.from(map.values()).sort((a, b) => b.totalJuz - a.totalJuz);
-  }, [presentStudents, teacherById, mosqueById]);
+  }, [allTeachers, presentStudents, teacherById, mosqueById]);
 
   const unassignedTeachers = useMemo(() => {
     const assignedIds = new Set(sahabaGroups.map((g) => g.teacherId).filter(Boolean));
@@ -748,76 +765,82 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
                     )}
                   </div>
 
-                  <div className="mr-2 border-r-2 border-light-primary/35 flex flex-col gap-1.5 py-0.5">
-                    {g.students
-                      .slice()
-                      .sort((a, b) => (a.age || 99) - (b.age || 99))
-                      .map((stu) => {
-                        const tr = latestTransferByStudent.get(stu.id);
-                        const isReturning = stu.committeeTransferStatus === 'returning';
-                        const isTransferring =
-                          isReturning ||
-                          tr?.status === 'transferring' ||
-                          stu.committeeTransferStatus === 'transferring';
-                        const isCompletedTransfer =
-                          !isTransferring &&
-                          (tr?.status === 'completed' || (Boolean(tr) && stu.lateDelivered));
-                        return (
-                          <div
-                            key={stu.id}
-                            className="relative flex items-center justify-between gap-2 pr-4 text-body-sm"
-                          >
-                            <span
-                              className={`absolute -right-[6px] w-2.5 h-2.5 rounded-full border-2 border-light-surface-container-lowest ${
-                                stu.lateDelivered ? 'bg-success' : 'bg-light-primary'
-                              }`}
-                            />
-                            <div className="min-w-0">
-                              <span className="font-medium text-light-on-surface block truncate">
-                                {stu.name}
-                                {stu.age ? (
-                                  <span className="text-light-on-surface-variant font-normal">
-                                    {' '}
-                                    ({stu.age} سنة)
-                                  </span>
-                                ) : null}
-                              </span>
-                              <span className="text-[11px] text-light-on-surface-variant block truncate">
-                                {stu.mosqueId ? mosqueById.get(stu.mosqueId)?.name : ''} •{' '}
-                                {stu.track || '5 أجزاء'}
-                              </span>
+                  {g.students.length === 0 ? (
+                    <div className="p-2.5 rounded-sm bg-success-container/40 border border-success/25 text-label-sm text-light-on-surface-variant">
+                      فرغت الحلقة من الطلاب أو بانتظار طلاب منقولين من باقي الحلقات.
+                    </div>
+                  ) : (
+                    <div className="mr-2 border-r-2 border-light-primary/35 flex flex-col gap-1.5 py-0.5">
+                      {g.students
+                        .slice()
+                        .sort((a, b) => (a.age || 99) - (b.age || 99))
+                        .map((stu) => {
+                          const tr = latestTransferByStudent.get(stu.id);
+                          const isReturning = stu.committeeTransferStatus === 'returning';
+                          const isTransferring =
+                            isReturning ||
+                            tr?.status === 'transferring' ||
+                            stu.committeeTransferStatus === 'transferring';
+                          const isCompletedTransfer =
+                            !isTransferring &&
+                            (tr?.status === 'completed' || (Boolean(tr) && stu.lateDelivered));
+                          return (
+                            <div
+                              key={stu.id}
+                              className="relative flex items-center justify-between gap-2 pr-4 text-body-sm"
+                            >
+                              <span
+                                className={`absolute -right-[6px] w-2.5 h-2.5 rounded-full border-2 border-light-surface-container-lowest ${
+                                  stu.lateDelivered ? 'bg-success' : 'bg-light-primary'
+                                }`}
+                              />
+                              <div className="min-w-0">
+                                <span className="font-medium text-light-on-surface block truncate">
+                                  {stu.name}
+                                  {stu.age ? (
+                                    <span className="text-light-on-surface-variant font-normal">
+                                      {' '}
+                                      ({stu.age} سنة)
+                                    </span>
+                                  ) : null}
+                                </span>
+                                <span className="text-[11px] text-light-on-surface-variant block truncate">
+                                  {stu.mosqueId ? mosqueById.get(stu.mosqueId)?.name : ''} •{' '}
+                                  {stu.track || '5 أجزاء'}
+                                </span>
+                              </div>
+                              {isTransferring ? (
+                                <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container text-[11px] font-label shrink-0 animate-pulse">
+                                  {isReturning
+                                    ? `جاري النقل ← ${
+                                        stu.assignedCommittee ||
+                                        (stu.temporaryHalqaName ? `حلقة ${stu.temporaryHalqaName}` : 'حلقته')
+                                      }`
+                                    : stu.assignedCommittee
+                                    ? `جاري النقل ← ${
+                                        stu.assignedCommittee.startsWith('حلقة') ||
+                                        stu.assignedCommittee.startsWith('لجنة')
+                                          ? stu.assignedCommittee
+                                          : `لجنة ${stu.assignedCommittee}`
+                                      }`
+                                    : 'جاري النقل'}
+                                </span>
+                              ) : isCompletedTransfer ? (
+                                <span className="px-2 py-0.5 rounded-full bg-success-container text-on-success-container text-[11px] font-label shrink-0">
+                                  تم النقل
+                                </span>
+                              ) : stu.lateDelivered ? (
+                                <span className="material-symbols-outlined text-[16px] text-success shrink-0" title="تم التسليم">
+                                  check_circle
+                                </span>
+                              ) : (
+                                <span className="text-[11px] text-warning shrink-0">بانتظار</span>
+                              )}
                             </div>
-                            {isTransferring ? (
-                              <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container text-[11px] font-label shrink-0 animate-pulse">
-                                {isReturning
-                                  ? `جاري النقل ← ${
-                                      stu.assignedCommittee ||
-                                      (stu.temporaryHalqaName ? `حلقة ${stu.temporaryHalqaName}` : 'حلقته')
-                                    }`
-                                  : stu.assignedCommittee
-                                  ? `جاري النقل ← ${
-                                      stu.assignedCommittee.startsWith('حلقة') ||
-                                      stu.assignedCommittee.startsWith('لجنة')
-                                        ? stu.assignedCommittee
-                                        : `لجنة ${stu.assignedCommittee}`
-                                    }`
-                                  : 'جاري النقل'}
-                              </span>
-                            ) : isCompletedTransfer ? (
-                              <span className="px-2 py-0.5 rounded-full bg-success-container text-on-success-container text-[11px] font-label shrink-0">
-                                تم النقل
-                              </span>
-                            ) : stu.lateDelivered ? (
-                              <span className="material-symbols-outlined text-[16px] text-success shrink-0" title="تم التسليم">
-                                check_circle
-                              </span>
-                            ) : (
-                              <span className="text-[11px] text-warning shrink-0">بانتظار</span>
-                            )}
-                          </div>
-                        );
-                      })}
-                  </div>
+                          );
+                        })}
+                    </div>
+                  )}
                 </article>
               );
             })}

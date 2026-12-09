@@ -19,6 +19,8 @@ import {
   MosqueType,
   QuestionEvaluation,
   QuranCommitteeRecord,
+  QuranDayArchiveRecord,
+  QuranDayArchiveSummary,
   QuranDayScheduleRecord,
   RecitationStatus,
   ROLE_TO_LABEL,
@@ -2784,12 +2786,493 @@ export async function transferOrUpdateStudent(
   return {};
 }
 
+interface DbArchiveRow {
+  id: string;
+  complex_id: string;
+  day_number: number;
+  title: string;
+  host_mosque_id?: string | null;
+  host_mosque_name?: string | null;
+  starts_at: string;
+  ends_at: string;
+  archived_at: string;
+  summary: unknown;
+  snapshot: unknown;
+}
+
+function getLocalArchivesKey(complexId: string): string {
+  return `qd_archives_${complexId}`;
+}
+
+function readLocalArchives(complexId: string): QuranDayArchiveRecord[] {
+  try {
+    const raw = localStorage.getItem(getLocalArchivesKey(complexId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as QuranDayArchiveRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalArchives(complexId: string, archives: QuranDayArchiveRecord[]): void {
+  try {
+    localStorage.setItem(getLocalArchivesKey(complexId), JSON.stringify(archives));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function mapDbArchive(row: DbArchiveRow): QuranDayArchiveRecord {
+  const snap =
+    row.snapshot && typeof row.snapshot === 'object'
+      ? (row.snapshot as Partial<{
+          mosques: MosqueRecord[];
+          halaqat: HalqaRecord[];
+          committees: QuranCommitteeRecord[];
+          users: UserProfile[];
+        }>)
+      : {};
+  const sum =
+    row.summary && typeof row.summary === 'object'
+      ? (row.summary as Partial<QuranDayArchiveSummary>)
+      : {};
+
+  return {
+    id: row.id,
+    complexId: row.complex_id,
+    dayNumber: Number(row.day_number) || 1,
+    title: row.title || 'يوم قرآني سابق',
+    hostMosqueId: row.host_mosque_id ?? null,
+    hostMosqueName: row.host_mosque_name || '',
+    startsAt: row.starts_at,
+    endsAt: row.ends_at,
+    archivedAt: row.archived_at,
+    summary: {
+      totalStudents: Number(sum.totalStudents) || 0,
+      presentStudents: Number(sum.presentStudents) || 0,
+      testedStudents: Number(sum.testedStudents) || 0,
+      avgScore: typeof sum.avgScore === 'number' ? sum.avgScore : null,
+      presentTeachers: Number(sum.presentTeachers) || 0,
+      committeesCount: Number(sum.committeesCount) || 0,
+    },
+    mosques: Array.isArray(snap.mosques) ? snap.mosques : [],
+    halaqat: Array.isArray(snap.halaqat) ? snap.halaqat : [],
+    committees: Array.isArray(snap.committees) ? snap.committees : [],
+    users: Array.isArray(snap.users) ? snap.users : [],
+  };
+}
+
+export async function fetchQuranDayArchives(
+  complexId: string
+): Promise<ServiceResult<QuranDayArchiveRecord[]>> {
+  if (!supabase) return { data: readLocalArchives(complexId) };
+
+  const { data, error } = await supabase
+    .from('quran_day_archives')
+    .select('*')
+    .eq('complex_id', complexId)
+    .order('archived_at', { ascending: false });
+
+  if (!error && Array.isArray(data)) {
+    const mapped = (data as DbArchiveRow[]).map(mapDbArchive);
+    writeLocalArchives(complexId, mapped);
+    return { data: mapped };
+  }
+
+  // Fallback to app_settings if quran_day_archives migration has not yet run
+  if (isSchemaError(error)) {
+    const settingKey = `quran_day_archives_${complexId}`;
+    const { data: settingRow } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', settingKey)
+      .maybeSingle<{ value: string }>();
+    if (settingRow?.value) {
+      try {
+        const parsed = JSON.parse(settingRow.value);
+        if (Array.isArray(parsed)) {
+          const list = parsed as QuranDayArchiveRecord[];
+          writeLocalArchives(complexId, list);
+          return { data: list };
+        }
+      } catch {
+        // ignore parse error
+      }
+    }
+    return { data: readLocalArchives(complexId) };
+  }
+
+  return {
+    data: readLocalArchives(complexId),
+    error: formatDbError(error, 'تعذر تحميل سجل الأيام القرآنية السابقة.'),
+  };
+}
+
+export async function archiveCurrentQuranDay(
+  complexId: string,
+  overrides?: {
+    startsAt?: string;
+    endsAt?: string;
+    hostMosqueId?: string | null;
+  }
+): Promise<ServiceResult<QuranDayArchiveRecord | null>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const [snapRes, existingRes] = await Promise.all([
+    fetchComplexWorkspaceSnapshot(complexId),
+    fetchQuranDayArchives(complexId),
+  ]);
+
+  if (snapRes.error || !snapRes.data) {
+    return { error: snapRes.error || 'تعذر قراءة بيانات اليوم القرآني لأرشفتها.' };
+  }
+
+  const snap = snapRes.data;
+  const existingArchives = existingRes.data || [];
+  const startsAt = overrides?.startsAt || snap.schedule?.startsAt || new Date().toISOString();
+  const endsAt = overrides?.endsAt || snap.schedule?.endsAt || new Date().toISOString();
+  const hostMosqueId =
+    overrides?.hostMosqueId !== undefined
+      ? overrides.hostMosqueId
+      : snap.schedule?.hostMosqueId ?? null;
+
+  const students = snap.users.filter((u) => u.role === 'student');
+  const presentStudents = students.filter((s) => s.attendanceStatus === 'حاضر');
+  const testedStudents = students.filter(
+    (s) => s.hasTested || (s.examScore !== null && s.examScore !== undefined)
+  );
+  const scored = students.filter((s) => typeof s.examScore === 'number');
+  const avgScore =
+    scored.length > 0
+      ? Number(
+          (
+            scored.reduce((acc, s) => acc + (s.examScore || 0), 0) / scored.length
+          ).toFixed(1)
+        )
+      : null;
+  const presentTeachers = snap.users.filter(
+    (u) => u.role === 'teacher' && u.attendanceStatus === 'حاضر'
+  ).length;
+
+  const hasDayActivity =
+    Boolean(snap.schedule) ||
+    presentStudents.length > 0 ||
+    testedStudents.length > 0 ||
+    presentTeachers > 0 ||
+    snap.committees.length > 0 ||
+    students.some((s) => Boolean(s.temporaryHalqaName || s.temporaryTeacherId));
+
+  if (!hasDayActivity) {
+    return { data: null };
+  }
+
+  const existingMatch = existingArchives.find((a) => a.startsAt === startsAt);
+  const dayNumber = existingMatch
+    ? existingMatch.dayNumber
+    : existingArchives.reduce((max, a) => Math.max(max, a.dayNumber), 0) + 1;
+
+  const dateLabel = new Intl.DateTimeFormat('ar-SA', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(startsAt));
+  const title = `اليوم القرآني #${dayNumber} — ${dateLabel}`;
+  const hostMosqueName = hostMosqueId
+    ? snap.mosques.find((m) => m.id === hostMosqueId)?.name || ''
+    : '';
+  const archivedAt = new Date().toISOString();
+
+  const summary: QuranDayArchiveSummary = {
+    totalStudents: students.length,
+    presentStudents: presentStudents.length,
+    testedStudents: testedStudents.length,
+    avgScore,
+    presentTeachers,
+    committeesCount: snap.committees.length,
+  };
+
+  const snapshotPayload = {
+    mosques: snap.mosques,
+    halaqat: snap.halaqat,
+    committees: snap.committees,
+    users: snap.users,
+  };
+
+  const recordId =
+    existingMatch?.id ||
+    (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+
+  const archiveRecord: QuranDayArchiveRecord = {
+    id: recordId,
+    complexId,
+    dayNumber,
+    title,
+    hostMosqueId,
+    hostMosqueName,
+    startsAt,
+    endsAt,
+    archivedAt,
+    summary,
+    mosques: snap.mosques,
+    halaqat: snap.halaqat,
+    committees: snap.committees,
+    users: snap.users,
+  };
+
+  if (existingMatch) {
+    const { error: updErr } = await supabase
+      .from('quran_day_archives')
+      .update({
+        ends_at: endsAt,
+        archived_at: archivedAt,
+        host_mosque_id: hostMosqueId,
+        host_mosque_name: hostMosqueName,
+        summary,
+        snapshot: snapshotPayload,
+      })
+      .eq('id', existingMatch.id);
+
+    if (!updErr) {
+      const nextList = [
+        archiveRecord,
+        ...existingArchives.filter((a) => a.id !== existingMatch.id),
+      ];
+      writeLocalArchives(complexId, nextList);
+      return { data: archiveRecord };
+    }
+  } else {
+    const { data: inserted, error: insErr } = await supabase
+      .from('quran_day_archives')
+      .insert({
+        id: recordId,
+        complex_id: complexId,
+        day_number: dayNumber,
+        title,
+        host_mosque_id: hostMosqueId,
+        host_mosque_name: hostMosqueName,
+        starts_at: startsAt,
+        ends_at: endsAt,
+        archived_at: archivedAt,
+        summary,
+        snapshot: snapshotPayload,
+      })
+      .select('*')
+      .maybeSingle<DbArchiveRow>();
+
+    if (!insErr && inserted) {
+      const mapped = mapDbArchive(inserted);
+      const nextList = [mapped, ...existingArchives.filter((a) => a.id !== mapped.id)];
+      writeLocalArchives(complexId, nextList);
+      return { data: mapped };
+    }
+
+    if (insErr && !isSchemaError(insErr)) {
+      return { error: formatDbError(insErr, 'تعذر حفظ أرشيف اليوم القرآني.') };
+    }
+  }
+
+  // Fallback persistence in app_settings + localStorage
+  const nextList = [
+    archiveRecord,
+    ...existingArchives.filter((a) => a.id !== archiveRecord.id),
+  ];
+  writeLocalArchives(complexId, nextList);
+  await supabase.from('app_settings').upsert(
+    {
+      key: `quran_day_archives_${complexId}`,
+      value: JSON.stringify(nextList),
+      description: `أرشيف الأيام القرآنية للمجمع ${complexId}`,
+      updated_at: archivedAt,
+    },
+    { onConflict: 'key' }
+  );
+
+  return { data: archiveRecord };
+}
+
+export async function resetQuranDayOperationalState(
+  complexId: string
+): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const { data: userRows } = await supabase
+    .from('platform_users')
+    .select('id, role, has_tested, exam_score, outside_exam_score, plan_approval_status, trip_approved')
+    .eq('complex_id', complexId)
+    .eq('is_trial', false);
+
+  const usersList = (userRows || []) as Array<{
+    id: string;
+    role: UserRole;
+    has_tested?: boolean | null;
+    exam_score?: number | string | null;
+    outside_exam_score?: number | string | null;
+    plan_approval_status?: string | null;
+    trip_approved?: boolean | null;
+  }>;
+
+  const studentIds: string[] = [];
+  const staffIds: string[] = [];
+
+  for (const u of usersList) {
+    if (u.role === 'student') {
+      studentIds.push(u.id);
+      const prevScore = parseNumericScore(u.exam_score);
+      const prevOutside = parseNumericScore(u.outside_exam_score);
+      const savedOutside = prevScore !== null ? prevScore : prevOutside;
+
+      const studentResetPatch: Record<string, unknown> = {
+        attendance_status: 'غائب',
+        arrival_method: 'لم يحضر بعد',
+        recitation_status: 'لم يبدأ',
+        has_tested: false,
+        exam_score: null,
+        outside_exam_score: savedOutside,
+        exam_questions: [],
+        exam_mistakes: [],
+        exam_evaluations: [],
+        exam_overall_note: null,
+        failed_parts: [],
+        temporary_halqa_name: null,
+        temporary_teacher_id: null,
+        assigned_committee: null,
+        quran_committee_id: null,
+        committee_transfer_status: 'idle',
+        late_delivered: false,
+        delivery_verified_at: null,
+        returned_at: null,
+        returned_with: null,
+        return_recorded_by: null,
+        trip_status: 'بانتظار الانطلاق',
+        transport_assignment: 'unassigned',
+        companion_user_id: null,
+        companion_name: '',
+        companion_phone: '',
+        live_lat: null,
+        live_lng: null,
+        live_location_updated_at: null,
+        recitation_stop_surah: null,
+        recitation_stop_ayah: null,
+        recitation_stop_page: null,
+      };
+      if (u.plan_approval_status === 'excluded' || u.trip_approved === false) {
+        studentResetPatch.plan_approval_status = 'approved';
+        studentResetPatch.trip_approved = true;
+        studentResetPatch.plan_rejection_note = '';
+      }
+
+      const stuRes = await supabase
+        .from('platform_users')
+        .update(studentResetPatch)
+        .eq('id', u.id);
+
+      if (stuRes.error && isSchemaError(stuRes.error)) {
+        await supabase
+          .from('platform_users')
+          .update({
+            attendance_status: 'غائب',
+            arrival_method: 'لم يحضر بعد',
+            recitation_status: 'لم يبدأ',
+            has_tested: false,
+            exam_score: null,
+            exam_questions: [],
+            exam_mistakes: [],
+            assigned_committee: null,
+            quran_committee_id: null,
+          })
+          .eq('id', u.id);
+      }
+
+      try {
+        localStorage.removeItem(`qd_stop_${u.id}`);
+      } catch {
+        // ignore
+      }
+    } else {
+      staffIds.push(u.id);
+    }
+  }
+
+  if (staffIds.length > 0) {
+    const staffRes = await supabase
+      .from('platform_users')
+      .update({
+        attendance_status: 'غائب',
+        temporary_halqa_name: null,
+        active_reciting_student_id: null,
+        active_reciting_surah: '',
+        active_reciting_page: null,
+        quran_committee_id: null,
+        assigned_committee: null,
+      })
+      .in('id', staffIds);
+
+    if (staffRes.error && isSchemaError(staffRes.error)) {
+      await supabase
+        .from('platform_users')
+        .update({
+          attendance_status: 'غائب',
+          quran_committee_id: null,
+          assigned_committee: null,
+        })
+        .in('id', staffIds);
+    }
+  }
+
+  await Promise.all([
+    supabase
+      .from('mosques')
+      .update({ attendance_finalized: false })
+      .eq('complex_id', complexId),
+    supabase.from('quran_committees').delete().eq('complex_id', complexId),
+    supabase
+      .from('transport_buses')
+      .update({
+        passenger_ids: [],
+        status: 'توّه يعبّي',
+        boarding_stage: 'idle',
+        filling_started_at: null,
+        departed_at: null,
+        trip_direction: 'go',
+      })
+      .eq('complex_id', complexId),
+    supabase.from('supervisor_tasks').delete().eq('complex_id', complexId),
+    supabase.from('admin_incidents').delete().eq('complex_id', complexId),
+    supabase.from('student_transfers').delete().eq('complex_id', complexId),
+    supabase
+      .from('quran_day_schedules')
+      .update({ distribution_confirmed: false })
+      .eq('complex_id', complexId),
+  ]);
+
+  try {
+    localStorage.setItem(`qd_dist_confirmed_${complexId}`, '0');
+  } catch {
+    // ignore
+  }
+
+  broadcastComplexTableEvent(complexId, 'platform_users', 'refresh');
+  broadcastComplexTableEvent(complexId, 'mosques', 'refresh');
+  broadcastComplexTableEvent(complexId, 'quran_committees', 'refresh');
+  broadcastComplexTableEvent(complexId, 'transport_buses', 'refresh');
+  broadcastComplexTableEvent(complexId, 'supervisor_tasks', 'refresh');
+  broadcastComplexTableEvent(complexId, 'admin_incidents', 'refresh');
+  broadcastComplexTableEvent(complexId, 'student_transfers', 'refresh');
+  broadcastComplexTableEvent(complexId, 'quran_day_schedules', 'refresh');
+
+  return {};
+}
+
 export async function upsertQuranDaySchedule(
   complexId: string,
   startsAtIso: string,
   endsAtIso: string,
   hostMosqueId?: string | null
-): Promise<ServiceResult<QuranDayScheduleRecord>> {
+): Promise<ServiceResult<QuranDayScheduleRecord> & { startedFreshDay?: boolean }> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
   const startMs = new Date(startsAtIso).getTime();
@@ -2798,40 +3281,97 @@ export async function upsertQuranDaySchedule(
     return { error: 'يرجى التأكد من أن وقت الانتهاء بعد وقت البداية.' };
   }
 
-  const nowIso = new Date().toISOString();
-  const { data, error } = await supabase
+  const { data: existingSchedule } = await supabase
     .from('quran_day_schedules')
-    .upsert(
-      {
-        complex_id: complexId,
-        host_mosque_id: hostMosqueId || null,
-        starts_at: startsAtIso,
-        ends_at: endsAtIso,
-        updated_at: nowIso,
-      },
-      { onConflict: 'complex_id' }
-    )
+    .select('*')
+    .eq('complex_id', complexId)
+    .maybeSingle<DbScheduleRow>();
+
+  const nowMs = Date.now();
+  const previousWasEnded = Boolean(
+    existingSchedule && new Date(existingSchedule.ends_at).getTime() <= nowMs
+  );
+  let startedFreshDay = false;
+
+  if (previousWasEnded && endMs > nowMs && existingSchedule) {
+    await archiveCurrentQuranDay(complexId, {
+      startsAt: existingSchedule.starts_at,
+      endsAt: existingSchedule.ends_at,
+      hostMosqueId: existingSchedule.host_mosque_id ?? null,
+    });
+    await resetQuranDayOperationalState(complexId);
+    startedFreshDay = true;
+  }
+
+  const nowIso = new Date().toISOString();
+  const upsertPayload: Record<string, unknown> = {
+    complex_id: complexId,
+    host_mosque_id: hostMosqueId || null,
+    starts_at: startsAtIso,
+    ends_at: endsAtIso,
+    updated_at: nowIso,
+  };
+  if (startedFreshDay) {
+    upsertPayload.distribution_confirmed = false;
+  }
+
+  let res = await supabase
+    .from('quran_day_schedules')
+    .upsert(upsertPayload, { onConflict: 'complex_id' })
     .select('*')
     .single<DbScheduleRow>();
 
-  if (error || !data) {
+  if (res.error && isSchemaError(res.error)) {
+    res = await supabase
+      .from('quran_day_schedules')
+      .upsert(
+        {
+          complex_id: complexId,
+          host_mosque_id: hostMosqueId || null,
+          starts_at: startsAtIso,
+          ends_at: endsAtIso,
+          updated_at: nowIso,
+        },
+        { onConflict: 'complex_id' }
+      )
+      .select('*')
+      .single<DbScheduleRow>();
+  }
+
+  if (res.error || !res.data) {
     return {
-      error: formatDbError(error, 'تعذر حفظ موعد اليوم القرآني.'),
-      schemaMissing: isSchemaError(error),
+      error: formatDbError(res.error, 'تعذر حفظ موعد اليوم القرآني.'),
+      schemaMissing: isSchemaError(res.error),
     };
   }
 
-  const mapped = mapDbSchedule(data);
+  const mapped = mapDbSchedule(res.data);
   broadcastComplexTableEvent(mapped.complexId, 'quran_day_schedules', 'upsert', {
     id: mapped.id,
     record: mapped,
   });
 
-  return { data: mapped };
+  return { data: mapped, startedFreshDay };
 }
 
 export async function clearQuranDaySchedule(complexId: string): Promise<ServiceResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const { data: existingSchedule } = await supabase
+    .from('quran_day_schedules')
+    .select('*')
+    .eq('complex_id', complexId)
+    .maybeSingle<DbScheduleRow>();
+
+  if (existingSchedule && new Date(existingSchedule.ends_at).getTime() <= Date.now()) {
+    await archiveCurrentQuranDay(complexId, {
+      startsAt: existingSchedule.starts_at,
+      endsAt: existingSchedule.ends_at,
+      hostMosqueId: existingSchedule.host_mosque_id ?? null,
+    });
+    await resetQuranDayOperationalState(complexId);
+  }
+
   const { error } = await supabase
     .from('quran_day_schedules')
     .delete()
@@ -4691,7 +5231,21 @@ export async function runJuzBalancedAllocation(input: {
     if (!error) updatedCount++;
   }
 
-  if (updatedCount > 0) {
+  // Persist temporary_halqa_name on each participating teacher so their halqa remains visible even if all students finish or transfer out
+  await supabase
+    .from('platform_users')
+    .update({ temporary_halqa_name: null })
+    .eq('complex_id', input.complexId)
+    .eq('role', 'teacher');
+
+  for (const bucket of teacherBuckets) {
+    await supabase
+      .from('platform_users')
+      .update({ temporary_halqa_name: bucket.sahabaName })
+      .eq('id', bucket.teacher.id);
+  }
+
+  if (updatedCount > 0 || teacherBuckets.length > 0) {
     broadcastComplexTableEvent(input.complexId, 'platform_users', 'refresh');
   }
 
@@ -4892,8 +5446,16 @@ export async function assignStudentsToNewlyArrivedTeacher(input: {
   );
   const sahabaName =
     existingForTeacher.find((s) => s.temporaryHalqaName)?.temporaryHalqaName ||
+    input.arrivingTeacher.temporaryHalqaName ||
     SAHABA_HALQA_NAMES.find((n) => !usedSahaba.has(n)) ||
     SAHABA_HALQA_NAMES[usedSahaba.size % SAHABA_HALQA_NAMES.length];
+
+  if (!input.arrivingTeacher.temporaryHalqaName || input.arrivingTeacher.temporaryHalqaName !== sahabaName) {
+    await supabase
+      .from('platform_users')
+      .update({ temporary_halqa_name: sahabaName })
+      .eq('id', input.arrivingTeacher.id);
+  }
 
   if (existingForTeacher.length > 0) {
     const juz = existingForTeacher.reduce((acc, s) => acc + parseJuzCount(s.track), 0);
@@ -6555,9 +7117,17 @@ export async function setQuranDayDistributionConfirmed(
   return {};
 }
 
-export async function endQuranDayNow(complexId: string): Promise<ServiceResult> {
+export async function endQuranDayNow(
+  complexId: string
+): Promise<ServiceResult<QuranDayArchiveRecord | null>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const nowMinusSec = new Date(Date.now() - 1000).toISOString();
+
+  // Archive the current day snapshot before closing the schedule
+  const archiveRes = await archiveCurrentQuranDay(complexId, {
+    endsAt: nowMinusSec,
+  });
+
   const { data: updatedSched, error } = await supabase
     .from('quran_day_schedules')
     .update({
@@ -6603,7 +7173,7 @@ export async function endQuranDayNow(complexId: string): Promise<ServiceResult> 
   } catch {
     // ignore
   }
-  return {};
+  return { data: archiveRes.data ?? null };
 }
 
 export async function extendQuranDaySchedule(
