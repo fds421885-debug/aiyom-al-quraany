@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { supabase } from '../lib/supabase';
+import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
+import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
 import {
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
@@ -12,6 +13,7 @@ import {
   UserProfile,
 } from '../types';
 import { BrandLogo, LivingBackground } from './BrandLogo';
+import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
 
@@ -30,6 +32,12 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [schedule, setSchedule] = useState<QuranDayScheduleRecord | null>(null);
   const [loading, setLoading] = useState(true);
+  const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
+  const { phaseInfo } = useLiveQuranDayClock({
+    schedule,
+    triggerSync,
+    completeSync,
+  });
 
   const loadData = useCallback(async () => {
     const resolved = await resolveManagerComplex(currentUser);
@@ -52,35 +60,17 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
     loadData();
   }, [loadData]);
 
-  useEffect(() => {
-    if (!supabase || !complexId) return;
-    const ch = supabase
-      .channel(`student-live-${currentUser.id}-${complexId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'platform_users',
-          filter: `id=eq.${currentUser.id}`,
-        },
-        () => loadData()
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'quran_day_schedules',
-          filter: `complex_id=eq.${complexId}`,
-        },
-        () => loadData()
-      )
-      .subscribe();
-    return () => {
-      supabase?.removeChannel(ch);
-    };
-  }, [complexId, currentUser.id, loadData]);
+  useComplexRealtimeSync({
+    complexId: complexId || undefined,
+    currentUserId: currentUser.id,
+    mode: 'student',
+    setMosques,
+    setHalaqat,
+    setUsers,
+    setSchedule,
+    triggerSync,
+    completeSync,
+  });
 
   const liveStudent = useMemo(
     () => users.find((u) => u.id === currentUser.id) || currentUser,
@@ -140,14 +130,19 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
             )}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onLogout}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-light-error font-label text-label-md hover:bg-light-error-container/40 shrink-0 transition-colors"
-        >
-          <span className="material-symbols-outlined text-[18px]">logout</span>
-          <span>خروج</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <span className={`px-3 py-1 rounded-full font-label text-label-md whitespace-nowrap ${phaseInfo.badgeClass}`}>
+            {phaseInfo.badgeText}
+          </span>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-light-error font-label text-label-md hover:bg-light-error-container/40 shrink-0 transition-colors"
+          >
+            <span className="material-symbols-outlined text-[18px]">logout</span>
+            <span>خروج</span>
+          </button>
+        </div>
       </header>
 
       <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-4xl w-full mx-auto flex flex-col gap-5 relative z-10">
@@ -302,6 +297,7 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
           </>
         )}
       </main>
+      <LiveSyncToast state={syncState} />
     </div>
   );
 };

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
+import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
 import {
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
@@ -31,6 +33,7 @@ import { ComplexStaff } from './ComplexStaff';
 import { ComplexStudents } from './ComplexStudents';
 import { ComplexTeachers } from './ComplexTeachers';
 import { ComplexTransport } from './ComplexTransport';
+import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 
 interface ComplexManagerWorkspaceProps {
@@ -53,11 +56,16 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [schedule, setSchedule] = useState<QuranDayScheduleRecord | null>(null);
   const [buses, setBuses] = useState<TransportBusRecord[]>([]);
-  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [loading, setLoading] = useState(true);
   const [schemaMissing, setSchemaMissing] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
+  const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
+    schedule,
+    triggerSync,
+    completeSync,
+  });
 
   const [addMosqueModalOpen, setAddMosqueModalOpen] = useState(false);
   const [addHalqaModalOpen, setAddHalqaModalOpen] = useState(false);
@@ -67,13 +75,6 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
   const [reportKind, setReportKind] = useState<ReportKind>('student');
   const [reportPdfTrigger, setReportPdfTrigger] = useState(0);
   const [reportExcelTrigger, setReportExcelTrigger] = useState(0);
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 30000);
-    return () => window.clearInterval(id);
-  }, []);
 
   const loadWorkspace = useCallback(async () => {
     const resolved = await resolveManagerComplex(currentUser);
@@ -116,6 +117,26 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
     loadWorkspace();
   }, [loadWorkspace]);
 
+  useComplexRealtimeSync({
+    complexId: complex?.id,
+    currentUserId: currentUser.id,
+    mode: 'complex_manager',
+    setComplex,
+    setMosques,
+    setHalaqat,
+    setCommittees,
+    setUsers,
+    setSchedule,
+    setBuses,
+    triggerSync,
+    completeSync,
+  });
+
+  const liveCurrentUser = useMemo(
+    () => users.find((u) => u.id === currentUser.id) || currentUser,
+    [users, currentUser]
+  );
+
   const selectedMosque = useMemo(
     () => (selectedMosqueId ? mosques.find((m) => m.id === selectedMosqueId) || null : null),
     [mosques, selectedMosqueId]
@@ -135,17 +156,18 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
     window.setTimeout(() => setTabSwitching(false), 180);
   };
 
-  const phaseInfo = computeQuranDayPhase(schedule, nowMs);
   const autoMode: QuranDayMode = phaseInfo.phase === 'live' ? 'inside' : 'outside';
-  const complexName = complex?.name || currentUser.assignedComplex || 'مجمعك القرآني';
+  const complexName = complex?.name || liveCurrentUser.assignedComplex || 'مجمعك القرآني';
 
-  let pageTitle = `${complexName} — لوحة مدير المجمع`;
-  let pageSubtitle: string | undefined = 'متابعة الحضور المباشر والاختبارات واللجان';
-  let headerAction: React.ReactNode = (
-    <span className={`px-3 py-1 rounded-full font-label text-label-md shrink-0 ${phaseInfo.badgeClass}`}>
+  const statusBadge = (
+    <span className={`px-3 py-1 rounded-full font-label text-label-md shrink-0 whitespace-nowrap ${phaseInfo.badgeClass}`}>
       {phaseInfo.badgeText}
     </span>
   );
+
+  let pageTitle = `${complexName} — لوحة مدير المجمع`;
+  let pageSubtitle: string | undefined = 'متابعة الحضور المباشر والاختبارات واللجان';
+  let headerAction: React.ReactNode = undefined;
 
   if (activeTab === 'quran_day') {
     pageTitle = 'اليوم القرآني — الجدولة والضبط الزمني';
@@ -273,12 +295,14 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
     activeTab === 'mosques' && selectedMosque ? `mosque-${selectedMosque.id}` : activeTab;
 
   return (
+    <>
     <ComplexLayout
-      currentUser={currentUser}
+      currentUser={liveCurrentUser}
       complexName={complex?.name}
       activeTab={activeTab}
       title={pageTitle}
       subtitle={pageSubtitle}
+      statusBadge={statusBadge}
       headerAction={headerAction}
       toast={toast}
       schemaMissing={schemaMissing}
@@ -480,5 +504,7 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
         </AnimatePresence>
       )}
     </ComplexLayout>
+    <LiveSyncToast state={syncState} />
+    </>
   );
 };

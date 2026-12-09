@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import * as XLSX from 'xlsx';
 import {
   HalqaRecord,
   MosqueRecord,
@@ -171,7 +172,7 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
             ? [['الملاحظة الختامية', selectedStudent.examOverallNote]]
             : []),
         ],
-        filename: `تقرير-طالب-${selectedStudent.name}.xls`,
+        filename: `تقرير-طالب-${selectedStudent.name}.xlsx`,
       };
     }
 
@@ -189,7 +190,7 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
           s.examScore !== null && s.examScore !== undefined ? String(s.examScore) : '—',
           resolveSheikhInQuranDay(s),
         ]),
-        filename: `تقرير-حلقة-${selectedHalqa.name}.xls`,
+        filename: `تقرير-حلقة-${selectedHalqa.name}.xlsx`,
       };
     }
 
@@ -216,7 +217,7 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
                 : '—';
             return [h.name, String(list.length), att, avg];
           }),
-          filename: `تقرير-حلقات-${selectedMosque.name}.xls`,
+          filename: `تقرير-حلقات-${selectedMosque.name}.xlsx`,
         };
       }
 
@@ -231,7 +232,7 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
           s.examScore !== null && s.examScore !== undefined ? String(s.examScore) : '—',
           resolveSheikhInQuranDay(s),
         ]),
-        filename: `تقرير-طلاب-${selectedMosque.name}.xls`,
+        filename: `تقرير-طلاب-${selectedMosque.name}.xlsx`,
       };
     }
 
@@ -265,7 +266,7 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
             avg,
           ];
         }),
-        filename: `تقرير-شامل-المساجد.xls`,
+        filename: `تقرير-شامل-المساجد.xlsx`,
       };
     }
 
@@ -295,7 +296,7 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
             avg,
           ];
         }),
-        filename: `تقرير-شامل-الحلقات.xls`,
+        filename: `تقرير-شامل-الحلقات.xlsx`,
       };
     }
 
@@ -315,7 +316,7 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
           resolveSheikhInQuranDay(s),
         ];
       }),
-      filename: `تقرير-شامل-الطلاب.xls`,
+      filename: `تقرير-شامل-الطلاب.xlsx`,
     };
   };
 
@@ -399,50 +400,45 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
       return;
     }
 
-    const headCells = payload.headers
-      .map(
-        (h) =>
-          `<th style="background:#004352;color:#ffffff;font-weight:bold;padding:8px;border:1px solid #BFC8CC;">${escapeHtml(
-            h
-          )}</th>`
-      )
-      .join('');
-    const bodyRows = payload.rows
-      .map(
-        (r) =>
-          `<tr>${r
-            .map(
-              (cell) =>
-                `<td style="padding:6px;border:1px solid #BFC8CC;">${escapeHtml(cell)}</td>`
-            )
-            .join('')}</tr>`
-      )
-      .join('');
+    try {
+      const sheetRows: (string | number)[][] = [
+        [payload.title],
+        [payload.subtitle],
+        [],
+        payload.headers,
+        ...payload.rows,
+      ];
 
-    const htmlExcel = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" lang="ar" dir="rtl">
-<head><meta charset="UTF-8"></head>
-<body dir="rtl">
-  <h3>${escapeHtml(payload.title)}</h3>
-  <p>${escapeHtml(payload.subtitle)}</p>
-  <table dir="rtl" border="1">
-    <thead><tr>${headCells}</tr></thead>
-    <tbody>${bodyRows}</tbody>
-  </table>
-</body>
-</html>`;
+      const ws = XLSX.utils.aoa_to_sheet(sheetRows);
+      ws['!views'] = [{ rightToLeft: true }];
 
-    const blob = new Blob(['\uFEFF' + htmlExcel], {
-      type: 'application/vnd.ms-excel;charset=utf-8;',
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = payload.filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-    onShowToast({ type: 'success', text: `تم تصدير «${payload.filename}» بصيغة Excel بنجاح.` });
+      const colCount = Math.max(payload.headers.length, ...payload.rows.map((r) => r.length));
+      const cols: XLSX.ColInfo[] = [];
+      for (let c = 0; c < colCount; c++) {
+        let maxLen = String(payload.headers[c] || '').length;
+        for (const r of payload.rows) {
+          const valLen = String(r[c] ?? '').length;
+          if (valLen > maxLen) maxLen = valLen;
+        }
+        cols.push({ wch: Math.min(60, Math.max(14, maxLen + 6)) });
+      }
+      ws['!cols'] = cols;
+
+      if (payload.headers.length > 1) {
+        ws['!merges'] = [
+          { s: { r: 0, c: 0 }, e: { r: 0, c: payload.headers.length - 1 } },
+          { s: { r: 1, c: 0 }, e: { r: 1, c: payload.headers.length - 1 } },
+        ];
+      }
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'التقرير');
+      XLSX.writeFile(wb, payload.filename, { bookType: 'xlsx' });
+      onShowToast({ type: 'success', text: `تم تصدير «${payload.filename}» بصيغة Excel بنجاح.` });
+    } catch (err) {
+      console.error('Excel export failed:', err);
+      onShowToast({ type: 'error', text: 'تعذر إنشاء ملف Excel. يرجى المحاولة مرة أخرى.' });
+    }
   };
 
   useEffect(() => {

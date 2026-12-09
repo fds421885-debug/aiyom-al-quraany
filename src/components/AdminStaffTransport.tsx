@@ -587,15 +587,33 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
       {/* Mosque Bus Live Workflow & Map */}
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+          <div className="flex flex-col gap-1">
             <h3 className="font-headline text-headline-sm text-light-on-surface">
               {mosqueBus ? mosqueBus.name : `باص ${mosque.name}`}
             </h3>
             <span className="text-body-sm text-light-on-surface-variant">
               {mosqueBus
-                ? `السائق: ${mosqueBus.driverName} • الجوال: ${mosqueBus.driverPhone || '—'} • الركاب: ${busPassengers.length} • الحالة: ${mosqueBus.status}`
+                ? `السائق: ${mosqueBus.driverName}${
+                    mosqueBus.driverNationalId ? ` • الهوية: ${mosqueBus.driverNationalId}` : ''
+                  } • الجوال: ${mosqueBus.driverPhone || '—'} • الركاب: ${busPassengers.length} • الحالة: ${mosqueBus.status}`
                 : 'لم يتم إدخال بيانات باص المسجد بعد'}
             </span>
+            {mosqueBus && (
+              <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                <span className="px-2 py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-[11px] font-label">
+                  {mosqueBus.tripDirection === 'return' ? 'اتجاه العودة' : 'اتجاه الذهاب'}
+                </span>
+                <span className="px-2 py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-[11px] font-label">
+                  {mosqueBus.isAccompanied === false ? 'غير مرافق (رابط سائق)' : 'مرافق (إشراف إداري)'}
+                </span>
+                {(mosqueBus.currentLat != null || mapOrigin.latitude != null) && (
+                  <span className="px-2 py-0.5 rounded-sm bg-success-container/70 text-on-success-container text-[11px] font-label inline-flex items-center gap-1">
+                    <span className="material-symbols-outlined text-[13px]">location_on</span>
+                    <span>الموقع والخريطة مفعّلان</span>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
           <button
             type="button"
@@ -699,11 +717,11 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
             {mosqueBus.isAccompanied !== false ? (
               <LiveTripNavigationCard
                 mapElementId={`admin-staff-bus-map-${mosqueBus.id}-${tripDir}`}
-                originLat={mosqueBus.currentLat ?? mapOrigin.latitude ?? null}
-                originLng={mosqueBus.currentLng ?? mapOrigin.longitude ?? null}
+                originLat={mosqueBus.currentLat ?? mapOrigin.latitude ?? mosque.latitude ?? null}
+                originLng={mosqueBus.currentLng ?? mapOrigin.longitude ?? mosque.longitude ?? null}
                 originTitle={mapOrigin.name}
-                destLat={mapDest.latitude ?? null}
-                destLng={mapDest.longitude ?? null}
+                destLat={mapDest.latitude ?? mosqueBus.currentLat ?? mapOrigin.latitude ?? null}
+                destLng={mapDest.longitude ?? mosqueBus.currentLng ?? mapOrigin.longitude ?? null}
                 destTitle={mapDest.name}
                 liveGpsCoords={
                   mosqueBus.currentLat != null && mosqueBus.currentLng != null

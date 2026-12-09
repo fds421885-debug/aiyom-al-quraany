@@ -5,6 +5,7 @@ import {
   SyncTableName,
   fetchComplexBusesOnly,
   fetchComplexCommitteesOnly,
+  fetchComplexCriteriaOnly,
   fetchComplexHalaqatOnly,
   fetchComplexIncidentsOnly,
   fetchComplexMosquesOnly,
@@ -15,6 +16,7 @@ import {
   mapRealtimeBusRow,
   mapRealtimeCommitteeRow,
   mapRealtimeComplexRow,
+  mapRealtimeCriterionRow,
   mapRealtimeHalqaRow,
   mapRealtimeIncidentRow,
   mapRealtimeMosqueRow,
@@ -26,6 +28,7 @@ import {
 import {
   AdminIncidentRecord,
   ComplexRecord,
+  EvaluationCriterionRecord,
   HalqaRecord,
   MosqueRecord,
   QuranCommitteeRecord,
@@ -39,17 +42,26 @@ import {
 export interface UseComplexRealtimeSyncOptions {
   complexId?: string | null;
   currentUserId: string;
-  mode: 'admin_staff' | 'admin_supervisor';
-  setComplex: Dispatch<SetStateAction<ComplexRecord | null>>;
-  setMosques: Dispatch<SetStateAction<MosqueRecord[]>>;
-  setHalaqat: Dispatch<SetStateAction<HalqaRecord[]>>;
-  setCommittees: Dispatch<SetStateAction<QuranCommitteeRecord[]>>;
-  setUsers: Dispatch<SetStateAction<UserProfile[]>>;
-  setSchedule: Dispatch<SetStateAction<QuranDayScheduleRecord | null>>;
-  setBuses: Dispatch<SetStateAction<TransportBusRecord[]>>;
-  setTasks: Dispatch<SetStateAction<SupervisorTaskRecord[]>>;
-  setIncidents: Dispatch<SetStateAction<AdminIncidentRecord[]>>;
+  mode:
+    | 'admin_staff'
+    | 'admin_supervisor'
+    | 'complex_manager'
+    | 'edu_supervisor'
+    | 'edu_coordinator'
+    | 'teacher'
+    | 'student'
+    | 'parent';
+  setComplex?: Dispatch<SetStateAction<ComplexRecord | null>>;
+  setMosques?: Dispatch<SetStateAction<MosqueRecord[]>>;
+  setHalaqat?: Dispatch<SetStateAction<HalqaRecord[]>>;
+  setCommittees?: Dispatch<SetStateAction<QuranCommitteeRecord[]>>;
+  setUsers?: Dispatch<SetStateAction<UserProfile[]>>;
+  setSchedule?: Dispatch<SetStateAction<QuranDayScheduleRecord | null>>;
+  setBuses?: Dispatch<SetStateAction<TransportBusRecord[]>>;
+  setTasks?: Dispatch<SetStateAction<SupervisorTaskRecord[]>>;
+  setIncidents?: Dispatch<SetStateAction<AdminIncidentRecord[]>>;
   setTransfers?: Dispatch<SetStateAction<StudentTransferRecord[]>>;
+  setCriteria?: Dispatch<SetStateAction<EvaluationCriterionRecord[]>>;
   onTaskClaimable?: (task: SupervisorTaskRecord) => void;
   triggerSync: (title?: string, subtitle?: string) => void;
   completeSync: (doneTitle?: string, doneSubtitle?: string) => void;
@@ -166,6 +178,7 @@ export function useComplexRealtimeSync({
   setTasks,
   setIncidents,
   setTransfers,
+  setCriteria,
   onTaskClaimable,
   triggerSync,
   completeSync,
@@ -221,6 +234,7 @@ export function useComplexRealtimeSync({
     // ---- 0ms Entity Upsert / Delete Handlers ----
 
     const applyTaskUpsert = (task: SupervisorTaskRecord, sourceLabel?: string) => {
+      if (!setTasks) return;
       const sig = `task:${task.id}:${task.status}:${task.assignedToId || ''}:${task.title}`;
       if (isDupSig(sig)) return;
 
@@ -255,7 +269,7 @@ export function useComplexRealtimeSync({
     };
 
     const applyTaskDelete = (taskId: string) => {
-      if (isDupSig(`task-del:${taskId}`)) return;
+      if (!setTasks || isDupSig(`task-del:${taskId}`)) return;
       flashSync(
         'تحديث قائمة المهام...',
         'إزالة مهمة من قاعدة البيانات',
@@ -266,7 +280,7 @@ export function useComplexRealtimeSync({
     };
 
     const applyUserUpsert = (user: UserProfile, silent = false) => {
-      if (!user.isActive || user.complexId !== cid) return;
+      if (!setUsers || !user.isActive || user.complexId !== cid) return;
       const sig = `user:${user.id}:${user.attendanceStatus}:${user.tripStatus}:${user.transportAssignment}:${user.temporaryHalqaName || ''}:${user.temporaryTeacherId || ''}:${user.lateDelivered ? '1' : '0'}:${user.returnedAt || ''}:${user.recitationStatus}:${user.hasTested ? '1' : '0'}:${user.isOnline ? '1' : '0'}:${user.mosqueId || ''}:${user.halqaId || ''}:${user.quranCommitteeId || ''}:${user.committeeTransferStatus || ''}:${user.liveLat ?? ''},${user.liveLng ?? ''}`;
       if (silent) {
         setUsers((prev) => upsertById(prev, user));
@@ -283,7 +297,7 @@ export function useComplexRealtimeSync({
     };
 
     const applyUserDelete = (userId: string) => {
-      if (isDupSig(`user-del:${userId}`)) return;
+      if (!setUsers || isDupSig(`user-del:${userId}`)) return;
       setUsers((prev) => prev.filter((u) => u.id !== userId));
       flashSync(
         'تحديث الحسابات والطلاب...',
@@ -294,6 +308,7 @@ export function useComplexRealtimeSync({
     };
 
     const applyBusUpsert = (bus: TransportBusRecord, silentGpsOnly = false) => {
+      if (!setBuses) return;
       const sig = `bus:${bus.id}:${bus.status}:${bus.boardingStage || ''}:${bus.tripDirection || ''}:${bus.isAccompanied ? '1' : '0'}:${bus.passengerIds.join(',')}:${bus.driverName}:${bus.currentLat ?? ''},${bus.currentLng ?? ''}`;
       setBuses((prev) => upsertById(prev, bus));
       if (silentGpsOnly) return;
@@ -307,7 +322,7 @@ export function useComplexRealtimeSync({
     };
 
     const applyBusDelete = (busId: string) => {
-      if (isDupSig(`bus-del:${busId}`)) return;
+      if (!setBuses || isDupSig(`bus-del:${busId}`)) return;
       setBuses((prev) => prev.filter((b) => b.id !== busId));
       flashSync(
         'تحديث قائمة الباصات...',
@@ -318,6 +333,7 @@ export function useComplexRealtimeSync({
     };
 
     const applyIncidentUpsert = (inc: AdminIncidentRecord) => {
+      if (!setIncidents) return;
       const sig = `inc:${inc.id}:${inc.solved ? '1' : '0'}:${inc.title}:${inc.assignedAdminId || ''}`;
       if (isDupSig(sig)) return;
       setIncidents((prev) => upsertById(prev, inc, true));
@@ -330,7 +346,7 @@ export function useComplexRealtimeSync({
     };
 
     const applyIncidentDelete = (incId: string) => {
-      if (isDupSig(`inc-del:${incId}`)) return;
+      if (!setIncidents || isDupSig(`inc-del:${incId}`)) return;
       setIncidents((prev) => prev.filter((i) => i.id !== incId));
       flashSync(
         'تحديث البلاغات الميدانية...',
@@ -341,6 +357,7 @@ export function useComplexRealtimeSync({
     };
 
     const applyMosqueUpsert = (mosque: MosqueRecord) => {
+      if (!setMosques) return;
       const sig = `mosque:${mosque.id}:${mosque.name}:${mosque.attendanceFinalized ? '1' : '0'}:${mosque.latitude ?? ''},${mosque.longitude ?? ''}`;
       if (isDupSig(sig)) return;
       setMosques((prev) => upsertById(prev, mosque));
@@ -353,7 +370,7 @@ export function useComplexRealtimeSync({
     };
 
     const applyMosqueDelete = (mosqueId: string) => {
-      if (isDupSig(`mosque-del:${mosqueId}`)) return;
+      if (!setMosques || isDupSig(`mosque-del:${mosqueId}`)) return;
       setMosques((prev) => prev.filter((m) => m.id !== mosqueId));
       flashSync(
         'تحديث بيانات المساجد...',
@@ -364,6 +381,7 @@ export function useComplexRealtimeSync({
     };
 
     const applyHalqaUpsert = (halqa: HalqaRecord) => {
+      if (!setHalaqat) return;
       const sig = `halqa:${halqa.id}:${halqa.name}:${halqa.teacherId || ''}:${halqa.mosqueId}`;
       if (isDupSig(sig)) return;
       setHalaqat((prev) => upsertById(prev, halqa));
@@ -376,7 +394,7 @@ export function useComplexRealtimeSync({
     };
 
     const applyHalqaDelete = (halqaId: string) => {
-      if (isDupSig(`halqa-del:${halqaId}`)) return;
+      if (!setHalaqat || isDupSig(`halqa-del:${halqaId}`)) return;
       setHalaqat((prev) => prev.filter((h) => h.id !== halqaId));
       flashSync(
         'تحديث الحلقات القرآنية...',
@@ -387,6 +405,7 @@ export function useComplexRealtimeSync({
     };
 
     const applyCommitteeUpsert = (comm: QuranCommitteeRecord) => {
+      if (!setCommittees) return;
       const sig = `comm:${comm.id}:${comm.status}:${comm.currentlyRecitingStudentId || ''}:${comm.testedCount || 0}:${comm.supervisorDecision || ''}:${comm.lastActivityAt || ''}`;
       if (isDupSig(sig, 800)) return;
       setCommittees((prev) => upsertById(prev, comm));
@@ -399,7 +418,7 @@ export function useComplexRealtimeSync({
     };
 
     const applyCommitteeDelete = (commId: string) => {
-      if (isDupSig(`comm-del:${commId}`)) return;
+      if (!setCommittees || isDupSig(`comm-del:${commId}`)) return;
       setCommittees((prev) => prev.filter((c) => c.id !== commId));
       flashSync(
         'تحديث اللجان القرآنية...',
@@ -410,6 +429,7 @@ export function useComplexRealtimeSync({
     };
 
     const applyScheduleUpsert = (sched: QuranDayScheduleRecord) => {
+      if (!setSchedule) return;
       const sig = `sched:${sched.id}:${sched.startsAt}:${sched.endsAt}:${sched.distributionConfirmed ? '1' : '0'}:${sched.passingPercentage ?? ''}:${sched.hostMosqueId || ''}`;
       if (isDupSig(sig)) return;
       setSchedule(sched);
@@ -422,7 +442,7 @@ export function useComplexRealtimeSync({
     };
 
     const applyScheduleDelete = () => {
-      if (isDupSig(`sched-del:${cid}`)) return;
+      if (!setSchedule || isDupSig(`sched-del:${cid}`)) return;
       setSchedule(null);
       flashSync(
         'تحديث جدول اليوم القرآني...',
@@ -438,7 +458,7 @@ export function useComplexRealtimeSync({
       managerId: string | null;
       createdAt: string;
     }) => {
-      if (isDupSig(`complex:${nextComplex.id}:${nextComplex.name}:${nextComplex.managerId || ''}`)) {
+      if (!setComplex || isDupSig(`complex:${nextComplex.id}:${nextComplex.name}:${nextComplex.managerId || ''}`)) {
         return;
       }
       setComplex((prev) =>
@@ -476,13 +496,31 @@ export function useComplexRealtimeSync({
       setTransfers((prev) => prev.filter((t) => t.id !== trId));
     };
 
+    const applyCriterionUpsert = (crit: EvaluationCriterionRecord) => {
+      if (!setCriteria) return;
+      const sig = `crit:${crit.id}:${crit.name}:${crit.maxValue}:${crit.sortOrder}`;
+      if (isDupSig(sig)) return;
+      setCriteria((prev) => upsertById(prev, crit));
+      flashSync(
+        'تحديث معايير التقييم...',
+        crit.name,
+        'تم تحديث المعايير لحظياً',
+        crit.name
+      );
+    };
+
+    const applyCriterionDelete = (critId: string) => {
+      if (!setCriteria || isDupSig(`crit-del:${critId}`)) return;
+      setCriteria((prev) => prev.filter((c) => c.id !== critId));
+    };
+
     const refreshTableByName = (table: SyncTableName) => {
-      if (table === 'supervisor_tasks') {
+      if (table === 'supervisor_tasks' && setTasks) {
         scheduleTableFetch('tasks', 'تحديث جدول المهام...', 'تم تحديث المهام لحظياً', async () => {
           const res = await fetchComplexTasksOnly(cid);
           if (res.data) setTasks(res.data);
         });
-      } else if (table === 'platform_users') {
+      } else if (table === 'platform_users' && setUsers) {
         scheduleTableFetch(
           'users',
           'تحديث بيانات الحسابات والطلاب...',
@@ -492,7 +530,7 @@ export function useComplexRealtimeSync({
             if (res.data) setUsers(res.data);
           }
         );
-      } else if (table === 'transport_buses') {
+      } else if (table === 'transport_buses' && setBuses) {
         scheduleTableFetch(
           'buses',
           'تحديث حالة الباصات والنقل...',
@@ -502,7 +540,7 @@ export function useComplexRealtimeSync({
             if (res.data) setBuses(res.data);
           }
         );
-      } else if (table === 'admin_incidents') {
+      } else if (table === 'admin_incidents' && setIncidents) {
         scheduleTableFetch(
           'incidents',
           'تحديث البلاغات الميدانية...',
@@ -512,7 +550,7 @@ export function useComplexRealtimeSync({
             if (res.data) setIncidents(res.data);
           }
         );
-      } else if (table === 'mosques') {
+      } else if (table === 'mosques' && setMosques) {
         scheduleTableFetch(
           'mosques',
           'تحديث بيانات المساجد...',
@@ -522,7 +560,7 @@ export function useComplexRealtimeSync({
             if (res.data) setMosques(res.data);
           }
         );
-      } else if (table === 'halaqat') {
+      } else if (table === 'halaqat' && setHalaqat) {
         scheduleTableFetch(
           'halaqat',
           'تحديث الحلقات...',
@@ -532,7 +570,7 @@ export function useComplexRealtimeSync({
             if (res.data) setHalaqat(res.data);
           }
         );
-      } else if (table === 'quran_committees') {
+      } else if (table === 'quran_committees' && setCommittees) {
         scheduleTableFetch(
           'committees',
           'تحديث اللجان القرآنية...',
@@ -542,7 +580,7 @@ export function useComplexRealtimeSync({
             if (res.data) setCommittees(res.data);
           }
         );
-      } else if (table === 'quran_day_schedules') {
+      } else if (table === 'quran_day_schedules' && setSchedule) {
         scheduleTableFetch(
           'schedule',
           'تحديث جدول اليوم القرآني...',
@@ -560,6 +598,16 @@ export function useComplexRealtimeSync({
           async () => {
             const res = await fetchComplexTransfersOnly(cid);
             if (res.data) setTransfers(res.data);
+          }
+        );
+      } else if (table === 'evaluation_criteria' && setCriteria) {
+        scheduleTableFetch(
+          'criteria',
+          'تحديث معايير التقييم...',
+          'تم تحديث المعايير لحظياً',
+          async () => {
+            const res = await fetchComplexCriteriaOnly(cid);
+            if (res.data) setCriteria(res.data);
           }
         );
       }
@@ -778,6 +826,26 @@ export function useComplexRealtimeSync({
           refreshTableByName('student_transfers');
         }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'evaluation_criteria', filter },
+        (payload) => {
+          if (payload.eventType === 'DELETE') {
+            const oldId = (payload.old as { id?: string } | null)?.id;
+            if (oldId) {
+              applyCriterionDelete(oldId);
+              return;
+            }
+          } else {
+            const mapped = mapRealtimeCriterionRow(payload.new);
+            if (mapped) {
+              applyCriterionUpsert(mapped);
+              return;
+            }
+          }
+          refreshTableByName('evaluation_criteria');
+        }
+      )
       .subscribe();
 
     const fastChannel = sb
@@ -809,6 +877,7 @@ export function useComplexRealtimeSync({
           else if (msg.table === 'quran_committees') applyCommitteeDelete(msg.id);
           else if (msg.table === 'quran_day_schedules') applyScheduleDelete();
           else if (msg.table === 'student_transfers') applyTransferDelete(msg.id);
+          else if (msg.table === 'evaluation_criteria') applyCriterionDelete(msg.id);
           return;
         }
 
@@ -860,6 +929,10 @@ export function useComplexRealtimeSync({
             applyTransferUpsert(msg.record as StudentTransferRecord);
             return;
           }
+          if (msg.table === 'evaluation_criteria') {
+            applyCriterionUpsert(msg.record as EvaluationCriterionRecord);
+            return;
+          }
         }
 
         // 'refresh' or record omitted
@@ -888,6 +961,7 @@ export function useComplexRealtimeSync({
     setTasks,
     setIncidents,
     setTransfers,
+    setCriteria,
     triggerSync,
     completeSync,
   ]);

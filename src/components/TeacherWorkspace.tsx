@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { supabase } from '../lib/supabase';
+import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
+import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
 import {
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
@@ -14,7 +15,7 @@ import {
   UserProfile,
 } from '../types';
 import { ToastMessage } from './AdminLayout';
-import { computeQuranDayPhase } from './ComplexQuranDay';
+import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { TeacherDashboard } from './TeacherDashboard';
 import { TeacherLayout } from './TeacherLayout';
@@ -38,10 +39,16 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [schedule, setSchedule] = useState<QuranDayScheduleRecord | null>(null);
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [addStudentModalOpen, setAddStudentModalOpen] = useState(false);
+
+  const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
+  const { setNowMs, phaseInfo } = useLiveQuranDayClock({
+    schedule,
+    triggerSync,
+    completeSync,
+  });
 
   const loadWorkspace = useCallback(async () => {
     const resolved = await resolveManagerComplex(currentUser);
@@ -79,12 +86,6 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
     loadWorkspace();
   }, [loadWorkspace]);
 
-  // Periodic time tick so start/end/extend schedule transitions automatically
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 15000);
-    return () => window.clearInterval(id);
-  }, []);
-
   // Auto-dismiss toast after 4.5s
   useEffect(() => {
     if (!toast) return;
@@ -92,47 +93,18 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  // Real-time synchronization for attendance, distribution confirmation, transfers, and coordinator approvals
-  useEffect(() => {
-    if (!supabase || !complex?.id) return;
-    const channel = supabase
-      .channel(`teacher-live-${currentUser.id}-${complex.id}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'platform_users',
-          filter: `complex_id=eq.${complex.id}`,
-        },
-        () => loadWorkspace()
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'halaqat',
-          filter: `complex_id=eq.${complex.id}`,
-        },
-        () => loadWorkspace()
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'quran_day_schedules',
-          filter: `complex_id=eq.${complex.id}`,
-        },
-        () => loadWorkspace()
-      )
-      .subscribe();
-
-    return () => {
-      supabase?.removeChannel(channel);
-    };
-  }, [complex?.id, currentUser.id, loadWorkspace]);
+  useComplexRealtimeSync({
+    complexId: complex?.id,
+    currentUserId: currentUser.id,
+    mode: 'teacher',
+    setComplex,
+    setMosques,
+    setHalaqat,
+    setUsers,
+    setSchedule,
+    triggerSync,
+    completeSync,
+  });
 
   const liveTeacher = useMemo(
     () => users.find((u) => u.id === currentUser.id) || currentUser,
@@ -178,11 +150,6 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
     const first = dayStudents.find((s) => Boolean(s.temporaryHalqaName));
     return first?.temporaryHalqaName || liveTeacher.temporaryHalqaName || '';
   }, [dayStudents, liveTeacher.temporaryHalqaName]);
-
-  const phaseInfo = useMemo(
-    () => computeQuranDayPhase(schedule, nowMs),
-    [schedule, nowMs]
-  );
 
   const teacherAttended =
     liveTeacher.attendanceStatus === 'حاضر' || liveTeacher.attendanceStatus === 'متأخر';
@@ -262,6 +229,7 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
   }
 
   return (
+    <>
     <TeacherLayout
       currentUser={liveTeacher}
       mosqueName={teacherMosque?.name || ''}
@@ -272,6 +240,7 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
       }
       isInsideQuranDay={isInsideQuranDay}
       distributionConfirmed={distributionConfirmed}
+      phaseInfo={phaseInfo}
       activeTab={activeTab}
       title={pageTitle}
       subtitle={pageSubtitle}
@@ -349,5 +318,7 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
         </AnimatePresence>
       )}
     </TeacherLayout>
+    <LiveSyncToast state={syncState} />
+    </>
   );
 };

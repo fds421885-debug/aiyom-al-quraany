@@ -10,6 +10,7 @@ interface ComplexLayoutProps {
   activeTab: ComplexManagerTab;
   title: string;
   subtitle?: string;
+  statusBadge?: React.ReactNode;
   headerAction?: React.ReactNode;
   toast: ToastMessage | null;
   schemaMissing?: boolean;
@@ -26,6 +27,7 @@ export const ComplexLayout: React.FC<ComplexLayoutProps> = ({
   activeTab,
   title,
   subtitle,
+  statusBadge,
   headerAction,
   toast,
   schemaMissing,
@@ -183,7 +185,12 @@ export const ComplexLayout: React.FC<ComplexLayoutProps> = ({
             </div>
           </div>
 
-          {headerAction && <div className="flex items-center gap-2 shrink-0">{headerAction}</div>}
+          {(statusBadge || headerAction) && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {statusBadge}
+              {headerAction}
+            </div>
+          )}
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto flex flex-col gap-6">

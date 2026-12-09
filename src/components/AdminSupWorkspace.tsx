@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
+import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
 import {
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
@@ -25,7 +26,6 @@ import { AdminSupLayout } from './AdminSupLayout';
 import { AdminSupTasks } from './AdminSupTasks';
 import { ComplexAttendance } from './ComplexAttendance';
 import { ComplexDashboard } from './ComplexDashboard';
-import { computeQuranDayPhase } from './ComplexQuranDay';
 import { ComplexReports, ReportKind } from './ComplexReports';
 import { ComplexTransport } from './ComplexTransport';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
@@ -54,7 +54,6 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   const [tasks, setTasks] = useState<SupervisorTaskRecord[]>([]);
   const [incidents, setIncidents] = useState<AdminIncidentRecord[]>([]);
   const [transfers, setTransfers] = useState<StudentTransferRecord[]>([]);
-  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [loading, setLoading] = useState(true);
   const [schemaMissing, setSchemaMissing] = useState(false);
@@ -68,13 +67,11 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   const [reportExcelTrigger, setReportExcelTrigger] = useState(0);
 
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 15000);
-    return () => window.clearInterval(id);
-  }, []);
+  const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
+    schedule,
+    triggerSync,
+    completeSync,
+  });
 
   const loadWorkspace = useCallback(async () => {
     const resolved = await resolveManagerComplex(currentUser);
@@ -151,7 +148,6 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
     window.setTimeout(() => setTabSwitching(false), 180);
   };
 
-  const phaseInfo = computeQuranDayPhase(schedule, nowMs);
   const activeTransfersCount = useMemo(
     () => transfers.filter((tr) => tr.status === 'transferring').length,
     [transfers]
@@ -171,13 +167,15 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
     return list.filter((i) => !i.solved).length;
   }, [buses, mosques, users, tasks, schedule, incidents, nowMs]);
 
-  let pageTitle = `${complexName} — لوحة المشرف الإداري`;
-  let pageSubtitle: string | undefined = 'متابعة الحضور المباشر والإداريين والنقل والبلاغات';
-  let headerAction: React.ReactNode = (
-    <span className={`px-3 py-1 rounded-full font-label text-label-md shrink-0 ${phaseInfo.badgeClass}`}>
+  const statusBadge = (
+    <span className={`px-3 py-1 rounded-full font-label text-label-md shrink-0 whitespace-nowrap ${phaseInfo.badgeClass}`}>
       {phaseInfo.badgeText}
     </span>
   );
+
+  let pageTitle = `${complexName} — لوحة المشرف الإداري`;
+  let pageSubtitle: string | undefined = 'متابعة الحضور المباشر والإداريين والنقل والبلاغات';
+  let headerAction: React.ReactNode = undefined;
 
   if (activeTab === 'admins') {
     pageTitle = 'الإداريون — المتابعة اللحظية والمهام';
@@ -260,6 +258,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
           ? `متابعة الحضور المباشر والإداريين والنقل والبلاغات (${activeTransfersCount} نقل طالب جارٍ)`
           : pageSubtitle
       }
+      statusBadge={statusBadge}
       headerAction={headerAction}
       toast={toast}
       schemaMissing={schemaMissing}

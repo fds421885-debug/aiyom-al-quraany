@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { supabase } from '../lib/supabase';
+import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
+import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
 import {
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
@@ -16,12 +17,12 @@ import {
   UserProfile,
 } from '../types';
 import { ToastMessage } from './AdminLayout';
-import { computeQuranDayPhase } from './ComplexQuranDay';
 import { EduCoordApprovals } from './EduCoordApprovals';
 import { EduCoordCommittee } from './EduCoordCommittee';
 import { EduCoordDashboard } from './EduCoordDashboard';
 import { EduCoordHalaqat } from './EduCoordHalaqat';
 import { EduCoordLayout } from './EduCoordLayout';
+import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { ScopedAccountsManager } from './ScopedAccountsManager';
 
@@ -43,10 +44,17 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
   const [criteria, setCriteria] = useState<EvaluationCriterionRecord[]>([]);
   const [schedule, setSchedule] = useState<QuranDayScheduleRecord | null>(null);
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [addHalqaModalOpen, setAddHalqaModalOpen] = useState(false);
+
+  const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
+  const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
+    schedule,
+    forceFastTick: activeTab === 'committee',
+    triggerSync,
+    completeSync,
+  });
 
   const loadWorkspace = useCallback(async () => {
     const resolved = await resolveManagerComplex(currentUser);
@@ -86,49 +94,25 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
     loadWorkspace();
   }, [loadWorkspace]);
 
-  // 1-second tick when on committee tab for smooth countdown clock, 15s otherwise
-  useEffect(() => {
-    const ms = activeTab === 'committee' ? 1000 : 15000;
-    const id = window.setInterval(() => setNowMs(Date.now()), ms);
-    return () => window.clearInterval(id);
-  }, [activeTab]);
+  useComplexRealtimeSync({
+    complexId: complex?.id,
+    currentUserId: currentUser.id,
+    mode: 'edu_coordinator',
+    setComplex,
+    setMosques,
+    setHalaqat,
+    setCommittees,
+    setUsers,
+    setCriteria,
+    setSchedule,
+    triggerSync,
+    completeSync,
+  });
 
-  // Real-time synchronization for dual-coordinator live exams & approvals
-  useEffect(() => {
-    if (!supabase || !complex?.id) return;
-    const channel = supabase
-      .channel(`edu-coord-live-${complex.id}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'quran_committees', filter: `complex_id=eq.${complex.id}` },
-        () => loadWorkspace()
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'platform_users', filter: `complex_id=eq.${complex.id}` },
-        () => loadWorkspace()
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'halaqat', filter: `complex_id=eq.${complex.id}` },
-        () => loadWorkspace()
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'evaluation_criteria', filter: `complex_id=eq.${complex.id}` },
-        () => loadWorkspace()
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'quran_day_schedules', filter: `complex_id=eq.${complex.id}` },
-        () => loadWorkspace()
-      )
-      .subscribe();
-
-    return () => {
-      supabase?.removeChannel(channel);
-    };
-  }, [complex?.id, loadWorkspace]);
+  const liveCurrentUser = useMemo(
+    () => users.find((u) => u.id === currentUser.id) || currentUser,
+    [users, currentUser]
+  );
 
   const coordMosque = useMemo(
     () =>
@@ -186,20 +170,16 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
     [mosqueUsers]
   );
 
-  const phaseInfo = computeQuranDayPhase(schedule, nowMs);
   const branchLabel = coordMosque?.branchName || coordMosque?.name || complex?.name || 'المجمع';
+  const statusBadge = (
+    <span className={`px-3 py-1 rounded-full font-label text-label-md shrink-0 whitespace-nowrap ${phaseInfo.badgeClass}`}>
+      {phaseInfo.badgeText}
+    </span>
+  );
 
   let pageTitle = `لوحة المنسق التعليمي — ${branchLabel}`;
   let pageSubtitle: string | undefined = 'جميع الإحصائيات والبيانات مقتصرة على مجمعك ومسجدك';
-  let headerAction: React.ReactNode = (
-    <span className="px-3 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-md shrink-0 whitespace-nowrap">
-      {phaseInfo.phase === 'live'
-        ? 'اليوم القرآني جارٍ الآن'
-        : phaseInfo.phase === 'upcoming'
-        ? 'اليوم القرآني قريباً'
-        : 'جاهز للمتابعة'}
-    </span>
-  );
+  let headerAction: React.ReactNode = null;
 
   if (activeTab === 'halaqat') {
     pageTitle = `حلقات المسجد — ${branchLabel}`;
@@ -249,12 +229,14 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
   }
 
   return (
+    <>
     <EduCoordLayout
-      currentUser={currentUser}
+      currentUser={liveCurrentUser}
       mosqueName={branchLabel}
       activeTab={activeTab}
       pageTitle={pageTitle}
       pageSubtitle={pageSubtitle}
+      statusBadge={statusBadge}
       headerAction={headerAction}
       pendingApprovalsCount={pendingApprovalsCount}
       committeeSuspended={committeeSuspended}
@@ -350,5 +332,7 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
         </AnimatePresence>
       )}
     </EduCoordLayout>
+    <LiveSyncToast state={syncState} />
+    </>
   );
 };

@@ -55,7 +55,7 @@ export function computeQuranDayPhase(
     const diffMs = startMs - nowMs;
     if (diffMs <= 60000) {
       const secs = Math.max(0, Math.ceil(diffMs / 1000));
-      const remainingText = `تبقى ${secs} ثانية على البدء`;
+      const remainingText = `متبقي ${secs} ثانية على البدء`;
       return {
         phase: 'upcoming',
         badgeText: remainingText,
@@ -89,11 +89,11 @@ export function computeQuranDayPhase(
   if (nowMs >= startMs && nowMs <= endMs) {
     return {
       phase: 'live',
-      badgeText: 'اليوم القرآني جارٍ الآن',
+      badgeText: 'داخل اليوم القرآني — جارٍ الآن',
       badgeClass: 'bg-success-container text-on-success-container',
       cardTitle: 'اليوم القرآني جارٍ الآن',
       cardDesc: `من ${startLabel} حتى ${endLabel} • تم تحويل قوائم الحلقات والطلاب والمعلمين تلقائياً إلى وضع «داخل اليوم القرآني».`,
-      pillText: 'نشط الآن',
+      pillText: 'داخل اليوم القرآني',
     };
   }
 

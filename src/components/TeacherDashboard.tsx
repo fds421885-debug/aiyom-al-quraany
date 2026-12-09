@@ -211,8 +211,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
           </h2>
           <p className="text-body-sm text-light-on-surface-variant mt-1">
             {distributionConfirmed
-              ? 'تم تأكيد التوزيع من الإداري — يمكنك الآن الانتقال إلى تبويب «قراءة» وبدء التسميع من الأقل مقداراً للأكثر.'
-              : 'اجمع الطلاب المسندين إليك اليوم واجلس معهم، وبمجرد أن يضغط الإداري «تم التوزيع» سيظهر لك تبويب «قراءة» تلقائياً.'}
+              ? 'تم تأكيد التوزيع من المشرف التعليمي — يمكنك الآن الانتقال إلى تبويب «قراءة» وبدء التسميع من الأقل مقداراً للأكثر.'
+              : 'اجمع الطلاب المسندين إليك اليوم واجلس معهم، وبمجرد أن يضغط المشرف التعليمي «تم التوزيع» سيظهر لك تبويب «قراءة» تلقائياً.'}
           </p>
         </div>
 
@@ -230,7 +230,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             <span className="material-symbols-outlined text-[18px] animate-spin">
               progress_activity
             </span>
-            <span>بانتظار «تم التوزيع» من الإداري</span>
+            <span>بانتظار «تم التوزيع» من المشرف التعليمي</span>
           </span>
         )}
       </section>
@@ -258,7 +258,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
         {sortedDayStudents.length === 0 ? (
           <div className="p-8 text-center text-body-md text-light-on-surface-variant">
-            لم يُسند إليك طلاب بعد من التوزيع العادل. ستظهر أسماؤهم هنا لحظياً فور تشغيل التوزيع من الإداري.
+            لم يُسند إليك طلاب بعد من التوزيع العادل. ستظهر أسماؤهم هنا لحظياً فور تشغيل التوزيع من المشرف التعليمي.
           </div>
         ) : (
           <div className="divide-y divide-light-outline-variant">

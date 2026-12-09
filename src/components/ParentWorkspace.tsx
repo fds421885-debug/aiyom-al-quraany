@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getSurahMeta } from '../data/madinahMushafData';
-import { supabase } from '../lib/supabase';
+import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
+import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
 import {
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
@@ -17,6 +18,7 @@ import {
 } from '../types';
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import { LiveTripNavigationCard } from './GoogleMapsWidgets';
+import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { ModalShell } from './ModalShell';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
@@ -46,6 +48,12 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
   const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
   const [trackedTripChildId, setTrackedTripChildId] = useState<string | null>(null);
   const [liveCoords, setLiveCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
+  const { phaseInfo } = useLiveQuranDayClock({
+    schedule,
+    triggerSync,
+    completeSync,
+  });
 
   const loadData = useCallback(async () => {
     const resolved = await resolveManagerComplex(currentUser);
@@ -75,57 +83,18 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  // Real-time live tracking of children's recitation, exam status, score & trip updates
-  useEffect(() => {
-    if (!supabase || !complexId) return;
-    const ch = supabase
-      .channel(`parent-live-${currentUser.id}-${complexId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'platform_users',
-          filter: `complex_id=eq.${complexId}`,
-        },
-        () => loadData()
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'quran_committees',
-          filter: `complex_id=eq.${complexId}`,
-        },
-        () => loadData()
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'transport_buses',
-          filter: `complex_id=eq.${complexId}`,
-        },
-        () => loadData()
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'quran_day_schedules',
-          filter: `complex_id=eq.${complexId}`,
-        },
-        () => loadData()
-      )
-      .subscribe();
-
-    return () => {
-      supabase?.removeChannel(ch);
-    };
-  }, [complexId, currentUser.id, loadData]);
+  useComplexRealtimeSync({
+    complexId: complexId || undefined,
+    currentUserId: currentUser.id,
+    mode: 'parent',
+    setMosques,
+    setUsers,
+    setBuses,
+    setCommittees,
+    setSchedule,
+    triggerSync,
+    completeSync,
+  });
 
   const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
@@ -524,14 +493,19 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
             </span>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onLogout}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-light-error font-label text-label-md hover:bg-light-error-container/40 shrink-0 transition-colors"
-        >
-          <span className="material-symbols-outlined text-[18px]">logout</span>
-          <span>خروج</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <span className={`px-3 py-1 rounded-full font-label text-label-md whitespace-nowrap ${phaseInfo.badgeClass}`}>
+            {phaseInfo.badgeText}
+          </span>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-light-error font-label text-label-md hover:bg-light-error-container/40 shrink-0 transition-colors"
+          >
+            <span className="material-symbols-outlined text-[18px]">logout</span>
+            <span>خروج</span>
+          </button>
+        </div>
       </header>
 
       <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-5xl w-full mx-auto flex flex-col gap-5 relative z-10">
@@ -1166,6 +1140,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
           </div>
         )}
       </ModalShell>
+      <LiveSyncToast state={syncState} />
     </div>
   );
 };

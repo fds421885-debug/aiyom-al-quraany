@@ -10,12 +10,17 @@ import {
   UserProfile,
 } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { QuranDayPhaseInfo } from './ComplexQuranDay';
 
 interface AdminStaffAttendanceProps {
   mosque: MosqueRecord;
   allMosques: MosqueRecord[];
   mosqueUsers: UserProfile[];
+  allUsers: UserProfile[];
   mosqueBus: TransportBusRecord | null;
+  allBuses: TransportBusRecord[];
+  phaseInfo: QuranDayPhaseInfo;
+  onTeacherArrivedLate?: (teacher: UserProfile) => void;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
 }
@@ -24,36 +29,57 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
   mosque,
   allMosques,
   mosqueUsers,
+  allUsers,
   mosqueBus,
+  allBuses,
+  phaseInfo,
+  onTeacherArrivedLate,
   onRefresh,
   onShowToast,
 }) => {
   const [subTab, setSubTab] = useState<'students' | 'teachers' | 'coordinators'>('students');
+  const [scope, setScope] = useState<'mosque' | 'complex'>('mosque');
   const [drafts, setDrafts] = useState<Record<string, AttendanceStatus>>({});
   const [saving, setSaving] = useState(false);
 
+  const isLive = phaseInfo.phase === 'live';
+  const effectiveScope = isLive ? scope : 'mosque';
+  const sourcePool = effectiveScope === 'complex' ? allUsers : mosqueUsers;
+  const mosqueById = useMemo(() => new Map(allMosques.map((m) => [m.id, m.name])), [allMosques]);
+
   const students = useMemo(
     () =>
-      mosqueUsers.filter(
-        (u) => u.role === 'student' && u.tripApproved !== false
+      sourcePool.filter(
+        (u) =>
+          u.role === 'student' &&
+          u.tripApproved !== false &&
+          !u.returnedAt &&
+          (effectiveScope === 'mosque' || u.mosqueId !== mosque.id)
       ),
-    [mosqueUsers]
+    [sourcePool, effectiveScope, mosque.id]
   );
   const teachers = useMemo(
-    () => mosqueUsers.filter((u) => u.role === 'teacher'),
-    [mosqueUsers]
+    () =>
+      sourcePool.filter(
+        (u) =>
+          u.role === 'teacher' &&
+          (effectiveScope === 'mosque' || u.mosqueId !== mosque.id)
+      ),
+    [sourcePool, effectiveScope, mosque.id]
   );
   const coordinators = useMemo(
     () =>
-      mosqueUsers.filter(
-        (u) => u.role === 'edu_coordinator' || u.role === 'coordinator'
+      sourcePool.filter(
+        (u) =>
+          (u.role === 'edu_coordinator' || u.role === 'coordinator') &&
+          (effectiveScope === 'mosque' || u.mosqueId !== mosque.id)
       ),
-    [mosqueUsers]
+    [sourcePool, effectiveScope, mosque.id]
   );
 
   useEffect(() => {
     const allMap = new Map<string, AttendanceStatus>();
-    for (const u of [...students, ...teachers, ...coordinators]) {
+    for (const u of allUsers) {
       allMap.set(u.id, u.attendanceStatus);
     }
     setDrafts((prev) => {
@@ -69,7 +95,7 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
       }
       return changed ? next : prev;
     });
-  }, [students, teachers, coordinators]);
+  }, [allUsers]);
 
   const activeRows =
     subTab === 'students'
@@ -78,13 +104,14 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
       ? teachers
       : coordinators;
 
-  const busHasArrived =
-    mosqueBus?.status === 'وصل للمقر';
-
   const isStudentPresentLocked = (u: UserProfile): boolean => {
     if (u.role !== 'student') return false;
     if (u.transportAssignment !== 'bus') return false;
-    return !busHasArrived && u.tripStatus !== 'وصل للمقر';
+    const studentBus =
+      allBuses.find((b) => b.mosqueId === u.mosqueId || b.passengerIds.includes(u.id)) ||
+      mosqueBus;
+    const busArrived = studentBus?.status === 'وصل للمقر';
+    return !busArrived && u.tripStatus !== 'وصل للمقر';
   };
 
   const activePendingCount = useMemo(
@@ -112,6 +139,27 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
     });
   };
 
+  const notifyLateArrivedTeachers = (updates: Array<{ userId: string; attendanceStatus: AttendanceStatus }>) => {
+    if (!isLive || !onTeacherArrivedLate) return;
+    const distributionStarted = allUsers.some(
+      (u) => u.role === 'student' && Boolean(u.temporaryTeacherId) && !u.returnedAt
+    );
+    if (!distributionStarted) return;
+
+    for (const upd of updates) {
+      if (upd.attendanceStatus !== 'حاضر') continue;
+      const teacher = allUsers.find((u) => u.id === upd.userId && u.role === 'teacher');
+      if (!teacher || teacher.attendanceStatus === 'حاضر') continue;
+      const alreadyHasStudents = allUsers.some(
+        (s) => s.role === 'student' && s.temporaryTeacherId === teacher.id && !s.returnedAt
+      );
+      if (!alreadyHasStudents) {
+        onTeacherArrivedLate({ ...teacher, attendanceStatus: 'حاضر' });
+        break;
+      }
+    }
+  };
+
   const handleSaveAttendance = async () => {
     const updates = activeRows
       .filter((u) => drafts[u.id] && drafts[u.id] !== u.attendanceStatus)
@@ -129,6 +177,7 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
       onShowToast({ type: 'error', text: res.error });
       return;
     }
+    notifyLateArrivedTeachers(updates);
     const savedIds = new Set(updates.map((x) => x.userId));
     setDrafts((prev) => {
       const next = { ...prev };
@@ -141,12 +190,12 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
 
   const handleFinalizeMosque = async () => {
     setSaving(true);
-    // Flush any unsaved drafts across all 3 lists first
     const allChanges = [...students, ...teachers, ...coordinators]
       .filter((u) => drafts[u.id] && drafts[u.id] !== u.attendanceStatus)
       .map((u) => ({ userId: u.id, attendanceStatus: drafts[u.id] }));
     if (allChanges.length > 0) {
       await batchUpdateAttendance(allChanges);
+      notifyLateArrivedTeachers(allChanges);
     }
 
     const res = await setMosqueAttendanceFinalized(mosque.id, !mosque.attendanceFinalized);
@@ -208,56 +257,90 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
         </button>
       </section>
 
-      {/* Sub-tabs & Save */}
-      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Sub-tabs, Live Complex Scope Switcher & Save */}
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-col gap-3">
+        {isLive && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-light-outline-variant">
+            <span className="text-body-sm text-light-on-surface-variant">
+              نطاق التحضير داخل اليوم القرآني (متاح لك تحضير طلاب ومعلمي المجمع المتاحين):
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setScope('mosque')}
+                className={`px-3 py-1.5 rounded-sm font-label text-label-sm ${
+                  effectiveScope === 'mosque'
+                    ? 'bg-light-primary text-light-on-primary'
+                    : 'bg-light-surface-container-low text-light-on-surface-variant'
+                }`}
+              >
+                مسجدي ({mosque.name})
+              </button>
+              <button
+                type="button"
+                onClick={() => setScope('complex')}
+                className={`px-3 py-1.5 rounded-sm font-label text-label-sm ${
+                  effectiveScope === 'complex'
+                    ? 'bg-light-primary text-light-on-primary'
+                    : 'bg-light-surface-container-low text-light-on-surface-variant'
+                }`}
+              >
+                المجمع (خارج مسجدي)
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSubTab('students')}
+              className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md ${
+                subTab === 'students'
+                  ? 'bg-light-primary text-light-on-primary'
+                  : 'bg-light-surface-container-low text-light-on-surface-variant'
+              }`}
+            >
+              الطلاب ({students.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('teachers')}
+              className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md ${
+                subTab === 'teachers'
+                  ? 'bg-light-primary text-light-on-primary'
+                  : 'bg-light-surface-container-low text-light-on-surface-variant'
+              }`}
+            >
+              المعلمون ({teachers.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('coordinators')}
+              className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md ${
+                subTab === 'coordinators'
+                  ? 'bg-light-primary text-light-on-primary'
+                  : 'bg-light-surface-container-low text-light-on-surface-variant'
+              }`}
+            >
+              المنسقون التعليميون ({coordinators.length})
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={() => setSubTab('students')}
-            className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md ${
-              subTab === 'students'
-                ? 'bg-light-primary text-light-on-primary'
-                : 'bg-light-surface-container-low text-light-on-surface-variant'
-            }`}
+            disabled={saving}
+            onClick={handleSaveAttendance}
+            className="px-4 py-2 min-h-[44px] rounded-sm bg-success text-white font-label text-label-md hover:opacity-95 disabled:opacity-50"
           >
-            الطلاب ({students.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('teachers')}
-            className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md ${
-              subTab === 'teachers'
-                ? 'bg-light-primary text-light-on-primary'
-                : 'bg-light-surface-container-low text-light-on-surface-variant'
-            }`}
-          >
-            المعلمون ({teachers.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('coordinators')}
-            className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md ${
-              subTab === 'coordinators'
-                ? 'bg-light-primary text-light-on-primary'
-                : 'bg-light-surface-container-low text-light-on-surface-variant'
-            }`}
-          >
-            المنسقون التعليميون ({coordinators.length})
+            {saving
+              ? 'جارٍ الحفظ...'
+              : activePendingCount > 0
+              ? `حفظ التغييرات (${activePendingCount})`
+              : 'حفظ التغييرات'}
           </button>
         </div>
-
-        <button
-          type="button"
-          disabled={saving}
-          onClick={handleSaveAttendance}
-          className="px-4 py-2 min-h-[44px] rounded-sm bg-success text-white font-label text-label-md hover:opacity-95 disabled:opacity-50"
-        >
-          {saving
-            ? 'جارٍ الحفظ...'
-            : activePendingCount > 0
-            ? `حفظ التغييرات (${activePendingCount})`
-            : 'حفظ التغييرات'}
-        </button>
       </section>
 
       {/* Attendance List */}
@@ -290,7 +373,14 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
                   const lockedBus = isStudentPresentLocked(u);
                   return (
                     <tr key={u.id}>
-                      <td className="px-4 py-3 font-medium">{u.name}</td>
+                      <td className="px-4 py-3 font-medium">
+                        <span>{u.name}</span>
+                        {effectiveScope === 'complex' && u.mosqueId && (
+                          <span className="block text-[11px] text-light-primary font-normal">
+                            {mosqueById.get(u.mosqueId) || 'مسجد بالمجمع'}
+                          </span>
+                        )}
+                      </td>
                       <td className="px-4 py-3 font-mono tabular-nums text-light-on-surface-variant">
                         {u.nationalId}
                       </td>

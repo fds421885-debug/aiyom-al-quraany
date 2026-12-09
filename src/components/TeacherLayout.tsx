@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { TeacherTab, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { BrandLogo, LivingBackground } from './BrandLogo';
+import { QuranDayPhaseInfo } from './ComplexQuranDay';
 
 interface TeacherLayoutProps {
   currentUser: UserProfile;
@@ -10,6 +11,7 @@ interface TeacherLayoutProps {
   halqaSubtitle: string;
   isInsideQuranDay: boolean;
   distributionConfirmed: boolean;
+  phaseInfo?: QuranDayPhaseInfo;
   activeTab: TeacherTab;
   title: string;
   subtitle?: string;
@@ -29,6 +31,7 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
   halqaSubtitle,
   isInsideQuranDay,
   distributionConfirmed,
+  phaseInfo,
   activeTab,
   title,
   subtitle,
@@ -169,7 +172,7 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
                 <span>تبويب «قراءة» مغلق مؤقتاً</span>
               </div>
               <p className="text-[11px] leading-relaxed">
-                سيظهر تبويب «قراءة» تلقائياً فور تأكيد الإداري لـ «تم التوزيع».
+                سيظهر تبويب «قراءة» تلقائياً فور تأكيد المشرف التعليمي لـ «تم التوزيع».
               </p>
             </div>
           )}
@@ -216,21 +219,33 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {headerAction}
             <span
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-label text-label-md whitespace-nowrap ${
                 isInsideQuranDay
                   ? 'bg-success-container text-on-success-container'
+                  : phaseInfo
+                  ? phaseInfo.badgeClass
                   : 'bg-light-surface-container-high text-light-on-surface-variant'
               }`}
             >
               <span
                 className={`w-2 h-2 rounded-full ${
-                  isInsideQuranDay ? 'bg-success animate-pulse' : 'bg-light-outline'
+                  isInsideQuranDay
+                    ? 'bg-success animate-pulse'
+                    : phaseInfo?.isLastMinute
+                    ? 'bg-white animate-ping'
+                    : 'bg-light-outline'
                 }`}
               />
-              <span>{isInsideQuranDay ? 'داخل اليوم القرآني' : 'خارج اليوم القرآني'}</span>
+              <span>
+                {isInsideQuranDay
+                  ? 'داخل اليوم القرآني'
+                  : phaseInfo
+                  ? phaseInfo.badgeText
+                  : 'خارج اليوم القرآني'}
+              </span>
             </span>
           </div>
         </header>

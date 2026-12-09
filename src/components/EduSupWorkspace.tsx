@@ -1,11 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { supabase } from '../lib/supabase';
+import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
+import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
 import {
-  fetchComplexCommitteesOnly,
-  fetchComplexHalaqatOnly,
-  fetchComplexTasksOnly,
-  fetchComplexUsers,
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
 } from '../services/platformService';
@@ -23,8 +20,8 @@ import {
 } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { ComplexDashboard } from './ComplexDashboard';
-import { computeQuranDayPhase } from './ComplexQuranDay';
 import { ComplexReports, ReportKind } from './ComplexReports';
+import { EduSupAllocation } from './EduSupAllocation';
 import { EduSupApprovedResults } from './EduSupApprovedResults';
 import { EduSupCommittees } from './EduSupCommittees';
 import { EduSupCriteria } from './EduSupCriteria';
@@ -59,24 +56,21 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
   const [criteria, setCriteria] = useState<EvaluationCriterionRecord[]>([]);
   const [transfers, setTransfers] = useState<StudentTransferRecord[]>([]);
   const [tasks, setTasks] = useState<SupervisorTaskRecord[]>([]);
-  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [loading, setLoading] = useState(true);
   const [schemaMissing, setSchemaMissing] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
+  const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
+    schedule,
+    triggerSync,
+    completeSync,
+  });
 
   const [createCriterionModalOpen, setCreateCriterionModalOpen] = useState(false);
   const [reportKind, setReportKind] = useState<ReportKind>('student');
   const [reportPdfTrigger, setReportPdfTrigger] = useState(0);
   const [reportExcelTrigger, setReportExcelTrigger] = useState(0);
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 15000);
-    return () => window.clearInterval(id);
-  }, []);
 
   const loadWorkspace = useCallback(async () => {
     const resolved = await resolveManagerComplex(currentUser);
@@ -121,77 +115,27 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
     loadWorkspace();
   }, [loadWorkspace]);
 
-  // Event-driven per-table Realtime updates with smooth bottom-right sync indicator
-  useEffect(() => {
-    const sb = supabase;
-    const cid = complex?.id;
-    if (!sb || !cid) return;
+  useComplexRealtimeSync({
+    complexId: complex?.id,
+    currentUserId: currentUser.id,
+    mode: 'edu_supervisor',
+    setComplex,
+    setMosques,
+    setHalaqat,
+    setCommittees,
+    setUsers,
+    setSchedule,
+    setCriteria,
+    setTasks,
+    setTransfers,
+    triggerSync,
+    completeSync,
+  });
 
-    const timers: Partial<Record<string, number>> = {};
-    const scheduleTableFetch = (
-      key: string,
-      syncTitle: string,
-      doneTitle: string,
-      fn: () => Promise<void>
-    ) => {
-      triggerSync(syncTitle, 'جاري جلب أحدث البيانات لحظياً');
-      if (timers[key] !== undefined) window.clearTimeout(timers[key]);
-      timers[key] = window.setTimeout(() => {
-        delete timers[key];
-        void fn().finally(() => {
-          completeSync(doneTitle, 'تمت المزامنة بدون إعادة تحميل الصفحة');
-        });
-      }, 40);
-    };
-
-    const filter = `complex_id=eq.${cid}`;
-    const ch = sb
-      .channel(`edu-sup-live-${cid}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'platform_users', filter },
-        () =>
-          scheduleTableFetch('users', 'تحديث بيانات الحسابات والطلاب...', 'تم تحديث الحسابات لحظياً', async () => {
-            const res = await fetchComplexUsers(cid);
-            if (res.data) setUsers(res.data);
-          })
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'quran_committees', filter },
-        () =>
-          scheduleTableFetch('committees', 'تحديث اللجان القرآنية...', 'تم تحديث اللجان لحظياً', async () => {
-            const res = await fetchComplexCommitteesOnly(cid);
-            if (res.data) setCommittees(res.data);
-          })
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'halaqat', filter },
-        () =>
-          scheduleTableFetch('halaqat', 'تحديث الحلقات...', 'تم تحديث الحلقات لحظياً', async () => {
-            const res = await fetchComplexHalaqatOnly(cid);
-            if (res.data) setHalaqat(res.data);
-          })
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'supervisor_tasks', filter },
-        () =>
-          scheduleTableFetch('tasks', 'تحديث المهام...', 'تم تحديث المهام لحظياً', async () => {
-            const res = await fetchComplexTasksOnly(cid);
-            if (res.data) setTasks(res.data);
-          })
-      )
-      .subscribe();
-
-    return () => {
-      Object.values(timers).forEach((t) => {
-        if (t !== undefined) window.clearTimeout(t);
-      });
-      sb.removeChannel(ch);
-    };
-  }, [complex?.id, triggerSync, completeSync]);
+  const liveCurrentUser = useMemo(
+    () => users.find((u) => u.id === currentUser.id) || currentUser,
+    [users, currentUser]
+  );
 
   const handleNavigateTab = (tab: EduSupTab) => {
     if (tab === activeTab) return;
@@ -200,8 +144,7 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
     window.setTimeout(() => setTabSwitching(false), 160);
   };
 
-  const phaseInfo = computeQuranDayPhase(schedule, nowMs);
-  const complexName = complex?.name || currentUser.assignedComplex || 'مجمعك القرآني';
+  const complexName = complex?.name || liveCurrentUser.assignedComplex || 'مجمعك القرآني';
 
   const delayedTransfersCount = useMemo(() => {
     if (phaseInfo.phase !== 'live') return 0;
@@ -212,13 +155,15 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
     ).length;
   }, [transfers, nowMs, phaseInfo.phase]);
 
-  let pageTitle = `${complexName} — لوحة المشرف التعليمي`;
-  let pageSubtitle: string | undefined = 'متابعة الحضور المباشر واللجان والنتائج والعملية التعليمية';
-  let headerAction: React.ReactNode = (
-    <span className={`px-3 py-1 rounded-full font-label text-label-md shrink-0 ${phaseInfo.badgeClass}`}>
+  const statusBadge = (
+    <span className={`px-3 py-1 rounded-full font-label text-label-md shrink-0 whitespace-nowrap ${phaseInfo.badgeClass}`}>
       {phaseInfo.badgeText}
     </span>
   );
+
+  let pageTitle = `${complexName} — لوحة المشرف التعليمي`;
+  let pageSubtitle: string | undefined = 'متابعة الحضور المباشر واللجان والنتائج والعملية التعليمية';
+  let headerAction: React.ReactNode = undefined;
 
   if (activeTab === 'committees') {
     pageTitle = 'اللجان — المتابعة الحية ونقل الطلاب';
@@ -261,6 +206,10 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
     pageTitle = 'المساجد — الدرجات والتفاصيل الشاملة';
     pageSubtitle = 'نظرة موحدة على كل مسجد وحلقاته ومعلميه ونتائج طلابه';
     headerAction = undefined;
+  } else if (activeTab === 'allocation') {
+    pageTitle = 'التوزيع — توزيع اليوم القرآني العادل';
+    pageSubtitle = 'جاهزية المساجد وحضور الكادر وإجراء التوزيع ونقل الطلاب لحظياً بين الحلقات';
+    headerAction = undefined;
   } else if (activeTab === 'live_ops') {
     pageTitle = 'العمليات المباشرة — المتابعة الميدانية والنقل';
     pageSubtitle = 'متابعة اللجان والحلقات ونقل الطلاب لحظياً وتنبيهات التأخر';
@@ -293,12 +242,13 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
 
   return (
     <EduSupLayout
-      currentUser={currentUser}
+      currentUser={liveCurrentUser}
       complexName={complex?.name}
       activeTab={activeTab}
       delayedTransfersCount={delayedTransfersCount}
       title={pageTitle}
       subtitle={pageSubtitle}
+      statusBadge={statusBadge}
       headerAction={headerAction}
       toast={toast}
       schemaMissing={schemaMissing}
@@ -409,6 +359,20 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
 
             {activeTab === 'mosques' && (
               <EduSupMosques mosques={mosques} halaqat={halaqat} users={users} />
+            )}
+
+            {activeTab === 'allocation' && (
+              <EduSupAllocation
+                complexId={complex.id}
+                currentUserId={liveCurrentUser.id}
+                mosques={mosques}
+                users={users}
+                schedule={schedule}
+                transfers={transfers}
+                phaseInfo={phaseInfo}
+                onRefresh={loadWorkspace}
+                onShowToast={setToast}
+              />
             )}
 
             {activeTab === 'live_ops' && (

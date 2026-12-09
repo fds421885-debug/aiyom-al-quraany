@@ -3,19 +3,20 @@ import { AnimatePresence, motion } from 'motion/react';
 import { parseJuzCount } from '../data/sahabaNames';
 import {
   assignSingleLateStudent,
+  assignStudentsToNewlyArrivedTeacher,
   createAdminIncident,
   markStudentDeliveredToHalqa,
   rebalanceLateTeacherStudents,
-  runJuzBalancedAllocation,
-  setQuranDayDistributionConfirmed,
 } from '../services/platformService';
 import {
   AdminIncidentRecord,
   MosqueRecord,
+  StudentTransferRecord,
   UserProfile,
 } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
+import { QuranDayPhaseInfo } from './ComplexQuranDay';
 
 interface AdminStaffAllocationProps {
   complexId: string;
@@ -24,9 +25,12 @@ interface AdminStaffAllocationProps {
   allMosques: MosqueRecord[];
   allUsers: UserProfile[];
   incidents: AdminIncidentRecord[];
+  transfers: StudentTransferRecord[];
+  phaseInfo: QuranDayPhaseInfo;
   nowMs: number;
   distributionConfirmed?: boolean;
-  onGoToAttendance: () => void;
+  focusedTeacherId?: string | null;
+  onClearFocusedTeacher?: () => void;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
 }
@@ -40,16 +44,22 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
   allMosques,
   allUsers,
   incidents,
+  transfers,
+  phaseInfo,
   nowMs,
   distributionConfirmed = false,
-  onGoToAttendance,
+  focusedTeacherId = null,
+  onClearFocusedTeacher,
   onRefresh,
   onShowToast,
 }) => {
   const [busy, setBusy] = useState(false);
   const [lateStudentId, setLateStudentId] = useState('');
   const [absentTeacherId, setAbsentTeacherId] = useState('');
+  const [lateTeacherAssigning, setLateTeacherAssigning] = useState(false);
+  const [highlightedTeacherId, setHighlightedTeacherId] = useState<string | null>(null);
   const escalatedIdsRef = useRef<Set<string>>(new Set());
+  const processedFocusRef = useRef<string | null>(null);
 
   const allApprovedStudents = useMemo(
     () =>
@@ -90,11 +100,16 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
     [allMosques]
   );
 
-  const pendingMosques = useMemo(
-    () => allMosques.filter((m) => !m.attendanceFinalized),
-    [allMosques]
-  );
-  const allFinalized = allMosques.length > 0 && pendingMosques.length === 0;
+  const latestTransferByStudent = useMemo(() => {
+    const map = new Map<string, StudentTransferRecord>();
+    const sorted = [...transfers].sort(
+      (a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime()
+    );
+    for (const tr of sorted) {
+      if (!map.has(tr.studentId)) map.set(tr.studentId, tr);
+    }
+    return map;
+  }, [transfers]);
 
   // Mosque students assigned to a Sahaba Halqa and waiting for physical delivery ("تم")
   const undeliveredQueue = useMemo(
@@ -224,25 +239,65 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
     [allTeachers, allApprovedStudents]
   );
 
-  const handleRunAllocation = async () => {
-    setBusy(true);
-    const res = await runJuzBalancedAllocation({
+  const handleAssignArrivingTeacher = async (teacher: UserProfile) => {
+    setLateTeacherAssigning(true);
+    const res = await assignStudentsToNewlyArrivedTeacher({
       complexId,
-      students: presentStudents,
-      teachers: presentTeachers,
+      arrivingTeacher: teacher,
+      allStudents: allApprovedStudents,
+      allTeachers,
+      createdById: currentUser.id,
     });
-    setBusy(false);
-
+    setLateTeacherAssigning(false);
     if (res.error) {
       onShowToast({ type: 'error', text: res.error });
       return;
     }
-    onShowToast({
-      type: 'success',
-      text: `تم إجراء التوزيع العادل بالأجزاء على ${res.data} طالباً وربطهم بأسماء الصحابة.`,
-    });
+    setHighlightedTeacherId(teacher.id);
+    if (res.data) {
+      onShowToast({
+        type: 'success',
+        text: `تم إسناد ${res.data.movedCount} طلاب (${res.data.totalJuz} جزء) لحلقة ${res.data.sahabaName} مع ${teacher.name} وبث مهام النقل للإداريين لحظياً.`,
+      });
+    }
     await onRefresh();
   };
+
+  // Auto-navigate & execute calculation when arriving from Late Teacher Alert Banner
+  useEffect(() => {
+    if (phaseInfo.phase !== 'live' || !focusedTeacherId) return;
+    if (processedFocusRef.current === focusedTeacherId) return;
+
+    const targetTeacher = allTeachers.find((t) => t.id === focusedTeacherId);
+    if (!targetTeacher) return;
+
+    processedFocusRef.current = focusedTeacherId;
+    setHighlightedTeacherId(focusedTeacherId);
+
+    const hasExistingGroup = sahabaGroups.some((g) => g.teacherId === focusedTeacherId);
+    if (!hasExistingGroup && sahabaGroups.length > 0) {
+      void (async () => {
+        await handleAssignArrivingTeacher(targetTeacher);
+        onClearFocusedTeacher?.();
+      })();
+    } else {
+      window.setTimeout(() => {
+        const el = document.getElementById(`teacher-slot-${focusedTeacherId}`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 150);
+      onClearFocusedTeacher?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusedTeacherId, phaseInfo.phase, allTeachers, sahabaGroups.length]);
+
+  useEffect(() => {
+    if (!highlightedTeacherId) return;
+    const t = window.setTimeout(() => {
+      const el = document.getElementById(`teacher-slot-${highlightedTeacherId}`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 120);
+    return () => window.clearTimeout(t);
+  }, [highlightedTeacherId, sahabaGroups.length]);
 
   const handleMarkDelivered = async (student: UserProfile) => {
     const res = await markStudentDeliveredToHalqa(student.id);
@@ -305,55 +360,31 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
     await onRefresh();
   };
 
-  if (!allFinalized) {
+  // Rule 1: Admin Staff cannot open Allocation until Quran Day starts
+  if (phaseInfo.phase !== 'live') {
     return (
-      <div className="flex flex-col gap-5">
-        <section className="bg-warning-container/70 text-on-warning-container border border-warning/30 rounded-md p-6 sm:p-8 flex flex-col items-center text-center gap-4">
-          <span className="material-symbols-outlined text-[42px]">hourglass_top</span>
-          <h2 className="font-headline text-headline-md">
-            بانتظار اكتمال تحضير الإداريين الباقين
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-8 sm:p-10 flex flex-col items-center text-center gap-4">
+        <span className="w-16 h-16 rounded-full bg-warning-container text-on-warning-container flex items-center justify-center">
+          <span className="material-symbols-outlined text-[34px]">lock_clock</span>
+        </span>
+        <div className="flex flex-col gap-1.5 max-w-lg">
+          <h2 className="font-headline text-headline-sm text-light-on-surface">
+            قسم التوزيع لا يفتح إلا عند بداية اليوم القرآني
           </h2>
-          <p className="text-body-md max-w-xl">
-            يبدأ التوزيع العادل للطلاب على حلقات الصحابة بعد اعتماد تحضير كافة مساجد المجمع لضمان تكافؤ نصاب الأجزاء وعدم تكدس الطلاب.
+          <p className="text-body-md text-light-on-surface-variant">
+            يتم فتح هذا القسم تلقائياً فور انطلاق اليوم القرآني، وبعد قيام المشرف التعليمي بتشغيل التوزيع ستظهر حلقات اليوم القرآني والطلاب مباشرة لتنظيمهم وتسليمهم.
           </p>
-
-          <div className="w-full max-w-xl grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-right mt-2">
-            {allMosques.map((m) => (
-              <div
-                key={m.id}
-                className="p-3 rounded bg-light-surface-container-lowest/95 border border-light-outline-variant flex items-center justify-between gap-2 text-light-on-surface"
-              >
-                <span className="font-label text-label-md truncate">{m.name}</span>
-                <span
-                  className={`px-2.5 py-0.5 rounded-full text-[12px] font-label shrink-0 ${
-                    m.attendanceFinalized
-                      ? 'bg-success-container text-on-success-container'
-                      : 'bg-warning-container text-on-warning-container'
-                  }`}
-                >
-                  {m.attendanceFinalized ? 'تم الاعتماد' : 'قيد التحضير'}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          {!mosque.attendanceFinalized && (
-            <button
-              type="button"
-              onClick={onGoToAttendance}
-              className="px-5 py-2.5 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
-            >
-              الانتقال لاعتماد تحضير {mosque.name}
-            </button>
-          )}
-        </section>
-      </div>
+        </div>
+        <span className={`px-4 py-1.5 rounded-full font-label text-label-md ${phaseInfo.badgeClass}`}>
+          {phaseInfo.badgeText}
+        </span>
+      </section>
     );
   }
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Allocation Summary & Trigger */}
+      {/* Live Read-Only Summary (Distribution triggered strictly by Educational Supervisor) */}
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h2 className="font-headline text-headline-sm text-light-on-surface">
@@ -363,61 +394,63 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
             إجمالي أجزاء الحاضرين:{' '}
             <strong className="font-mono text-light-primary">{totalJuz}</strong> جزءاً • المعلمون الحاضرون:{' '}
             <strong className="font-mono text-light-primary">{presentTeachers.length}</strong> • النصاب التقريبي للمعلم:{' '}
-            <strong className="font-mono text-success">{fairTarget}</strong> جزءاً • توزيع عشوائي منظم يراعي{' '}
-            <strong className="text-light-primary">تقارب أعمار الطلاب</strong> ومنع تكرار معلم الحلقة الأصلي ودمج المساجد.
+            <strong className="font-mono text-success">{fairTarget}</strong> جزءاً
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleRunAllocation}
-            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-60"
-          >
-            <span className="material-symbols-outlined text-[18px]">hub</span>
-            <span>{busy ? 'جارٍ التوزيع...' : 'تشغيل / تحديث التوزيع العادل'}</span>
-          </button>
-
-          {sahabaGroups.length > 0 && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                const next = !distributionConfirmed;
-                const res = await setQuranDayDistributionConfirmed(complexId, next);
-                setBusy(false);
-                if (res.error) {
-                  onShowToast({ type: 'error', text: res.error });
-                  return;
-                }
-                onShowToast({
-                  type: 'success',
-                  text: next
-                    ? 'تم تأكيد «تم التوزيع» — فُتح تبويب «قراءة» الآن لجميع المعلمين.'
-                    : 'تم إيقاف تبويب «قراءة» مؤقتاً حتى إعادة تأكيد التوزيع.',
-                });
-                await onRefresh();
-              }}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-sm font-label text-label-md disabled:opacity-60 ${
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {sahabaGroups.length === 0 ? (
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-warning-container text-on-warning-container font-label text-label-md">
+              <span className="material-symbols-outlined text-[18px] animate-spin">
+                progress_activity
+              </span>
+              <span>بانتظار بدء التوزيع من المشرف التعليمي</span>
+            </span>
+          ) : (
+            <span
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full font-label text-label-md ${
                 distributionConfirmed
                   ? 'bg-success-container text-on-success-container border border-success/30'
-                  : 'bg-success text-on-success hover:opacity-95'
+                  : 'bg-info-container text-on-info-container'
               }`}
             >
               <span className="material-symbols-outlined text-[18px]">
-                {distributionConfirmed ? 'verified' : 'check_circle'}
+                {distributionConfirmed ? 'verified' : 'hub'}
               </span>
               <span>
                 {distributionConfirmed
-                  ? 'تم التوزيع (تبويب قراءة مفتوح)'
-                  : 'تم التوزيع (فتح قراءة للمعلمين)'}
+                  ? 'تم اعتماد التوزيع (قراءة مفتوحة للمعلمين)'
+                  : 'تم التوزيع المبدئي — بانتظار اعتماد المشرف التعليمي'}
               </span>
-            </button>
+            </span>
           )}
         </div>
       </section>
+
+      {lateTeacherAssigning && (
+        <section className="px-4 py-3.5 rounded-md bg-info-container text-on-info-container border border-light-primary/25 flex items-center gap-3">
+          <span className="material-symbols-outlined text-[22px] animate-spin shrink-0">
+            progress_activity
+          </span>
+          <span className="font-label text-label-md">
+            جارٍ حساب أنصبة الأجزاء وإسناد الطلاب للمعلم المتأخر وتحديث المهام لحظياً...
+          </span>
+        </section>
+      )}
+
+      {sahabaGroups.length === 0 ? (
+        <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-8 text-center flex flex-col items-center gap-3">
+          <span className="material-symbols-outlined text-[36px] text-light-primary">
+            hourglass_top
+          </span>
+          <h3 className="font-headline text-title-md text-light-on-surface">
+            بانتظار تشغيل التوزيع من المشرف التعليمي
+          </h3>
+          <p className="text-body-md text-light-on-surface-variant max-w-lg">
+            يتولى المشرف التعليمي تشغيل التوزيع العادل من لوحته بعد مراجعة حضور المساجد. فور الضغط على توزيع ستظهر الحلقات والطلاب هنا تلقائياً بدون تحديث الصفحة.
+          </p>
+        </section>
+      ) : null}
 
       {/* Animated Mosque Undelivered Queue ("لم يوزعوا بعد") */}
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
@@ -567,10 +600,16 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
               const maxAge = g.ages.length > 0 ? Math.max(...g.ages) : null;
               const isLate = g.teacherStatus === 'متأخر';
               const isAbsent = g.teacherStatus === 'غائب';
+              const isFocused = Boolean(g.teacherId && g.teacherId === highlightedTeacherId);
               return (
                 <article
                   key={g.sahabaName}
-                  className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-col gap-3"
+                  id={g.teacherId ? `teacher-slot-${g.teacherId}` : undefined}
+                  className={`bg-light-surface-container-lowest/95 rounded-md p-4 flex flex-col gap-3 transition-all ${
+                    isFocused
+                      ? 'border-2 border-light-primary ring-4 ring-light-primary/20 shadow-md'
+                      : 'border border-light-outline-variant'
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant pb-2.5">
                     <div className="min-w-0">
@@ -636,40 +675,57 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
                     {g.students
                       .slice()
                       .sort((a, b) => (a.age || 99) - (b.age || 99))
-                      .map((stu) => (
-                        <div
-                          key={stu.id}
-                          className="relative flex items-center justify-between gap-2 pr-4 text-body-sm"
-                        >
-                          <span
-                            className={`absolute -right-[6px] w-2.5 h-2.5 rounded-full border-2 border-light-surface-container-lowest ${
-                              stu.lateDelivered ? 'bg-success' : 'bg-light-primary'
-                            }`}
-                          />
-                          <div className="min-w-0">
-                            <span className="font-medium text-light-on-surface block truncate">
-                              {stu.name}
-                              {stu.age ? (
-                                <span className="text-light-on-surface-variant font-normal">
-                                  {' '}
-                                  ({stu.age} سنة)
-                                </span>
-                              ) : null}
-                            </span>
-                            <span className="text-[11px] text-light-on-surface-variant block truncate">
-                              {stu.mosqueId ? mosqueById.get(stu.mosqueId)?.name : ''} •{' '}
-                              {stu.track || '5 أجزاء'}
-                            </span>
+                      .map((stu) => {
+                        const tr = latestTransferByStudent.get(stu.id);
+                        const isTransferring =
+                          tr?.status === 'transferring' ||
+                          stu.committeeTransferStatus === 'transferring';
+                        const isCompletedTransfer =
+                          !isTransferring &&
+                          (tr?.status === 'completed' || (Boolean(tr) && stu.lateDelivered));
+                        return (
+                          <div
+                            key={stu.id}
+                            className="relative flex items-center justify-between gap-2 pr-4 text-body-sm"
+                          >
+                            <span
+                              className={`absolute -right-[6px] w-2.5 h-2.5 rounded-full border-2 border-light-surface-container-lowest ${
+                                stu.lateDelivered ? 'bg-success' : 'bg-light-primary'
+                              }`}
+                            />
+                            <div className="min-w-0">
+                              <span className="font-medium text-light-on-surface block truncate">
+                                {stu.name}
+                                {stu.age ? (
+                                  <span className="text-light-on-surface-variant font-normal">
+                                    {' '}
+                                    ({stu.age} سنة)
+                                  </span>
+                                ) : null}
+                              </span>
+                              <span className="text-[11px] text-light-on-surface-variant block truncate">
+                                {stu.mosqueId ? mosqueById.get(stu.mosqueId)?.name : ''} •{' '}
+                                {stu.track || '5 أجزاء'}
+                              </span>
+                            </div>
+                            {isTransferring ? (
+                              <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container text-[11px] font-label shrink-0 animate-pulse">
+                                جاري النقل
+                              </span>
+                            ) : isCompletedTransfer ? (
+                              <span className="px-2 py-0.5 rounded-full bg-success-container text-on-success-container text-[11px] font-label shrink-0">
+                                تم النقل
+                              </span>
+                            ) : stu.lateDelivered ? (
+                              <span className="material-symbols-outlined text-[16px] text-success shrink-0" title="تم التسليم">
+                                check_circle
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-warning shrink-0">بانتظار</span>
+                            )}
                           </div>
-                          {stu.lateDelivered ? (
-                            <span className="material-symbols-outlined text-[16px] text-success shrink-0" title="تم التسليم">
-                              check_circle
-                            </span>
-                          ) : (
-                            <span className="text-[11px] text-warning shrink-0">بانتظار</span>
-                          )}
-                        </div>
-                      ))}
+                        );
+                      })}
                   </div>
                 </article>
               );
@@ -677,19 +733,49 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
           </div>
 
           {unassignedTeachers.length > 0 && (
-            <div className="bg-light-surface-container-lowest/95 border border-warning/30 rounded-md p-4 flex flex-col gap-2">
+            <div className="bg-light-surface-container-lowest/95 border border-warning/30 rounded-md p-4 flex flex-col gap-3">
               <span className="font-label text-label-md text-warning">
-                معلمون لم يُوزّعوا بعد (متأخرون / غائبون — عند حضورهم أعد التوزيع أو ألحق بهم طلاباً):
+                معلمون لم يُوزّعوا بعد ({unassignedTeachers.length}) — عند حضور أي معلم متأخر اضغط لإسناد طلابه تلقائياً:
               </span>
               <div className="flex flex-wrap gap-2">
-                {unassignedTeachers.map((t) => (
-                  <span
-                    key={t.id}
-                    className="px-2.5 py-1 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-body-sm"
-                  >
-                    {t.name} ({t.attendanceStatus})
-                  </span>
-                ))}
+                {unassignedTeachers.map((t) => {
+                  const isPresent = t.attendanceStatus === 'حاضر';
+                  const mName = t.mosqueId ? mosqueById.get(t.mosqueId)?.name || '' : '';
+                  return (
+                    <div
+                      key={t.id}
+                      id={`teacher-slot-${t.id}`}
+                      className={`px-3 py-2 rounded-sm border flex flex-wrap items-center gap-2 text-body-sm ${
+                        highlightedTeacherId === t.id
+                          ? 'bg-info-container border-light-primary ring-2 ring-light-primary/25'
+                          : 'bg-light-surface-container-low border-light-outline-variant'
+                      }`}
+                    >
+                      <span className="font-medium text-light-on-surface">
+                        {t.name} {mName ? `(${mName})` : ''}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-label ${
+                          isPresent
+                            ? 'bg-success-container text-on-success-container'
+                            : 'bg-warning-container text-on-warning-container'
+                        }`}
+                      >
+                        {t.attendanceStatus}
+                      </span>
+                      {isPresent && (
+                        <button
+                          type="button"
+                          disabled={lateTeacherAssigning}
+                          onClick={() => handleAssignArrivingTeacher(t)}
+                          className="px-2.5 py-1 rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container disabled:opacity-50"
+                        >
+                          إسناد طلاب له الآن
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

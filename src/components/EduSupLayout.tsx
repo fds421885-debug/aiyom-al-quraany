@@ -11,6 +11,7 @@ interface EduSupLayoutProps {
   delayedTransfersCount?: number;
   title: string;
   subtitle?: string;
+  statusBadge?: React.ReactNode;
   headerAction?: React.ReactNode;
   toast: ToastMessage | null;
   schemaMissing?: boolean;
@@ -28,6 +29,7 @@ export const EduSupLayout: React.FC<EduSupLayoutProps> = ({
   delayedTransfersCount = 0,
   title,
   subtitle,
+  statusBadge,
   headerAction,
   toast,
   schemaMissing,
@@ -53,6 +55,7 @@ export const EduSupLayout: React.FC<EduSupLayoutProps> = ({
     { id: 'members_perf', label: 'أداء الأعضاء', icon: 'analytics' },
     { id: 'teachers', label: 'المعلمون', icon: 'school' },
     { id: 'mosques', label: 'المساجد', icon: 'mosque' },
+    { id: 'allocation', label: 'التوزيع', icon: 'hub' },
     {
       id: 'live_ops',
       label: 'العمليات المباشرة',
@@ -202,7 +205,12 @@ export const EduSupLayout: React.FC<EduSupLayoutProps> = ({
             </div>
           </div>
 
-          {headerAction && <div className="flex items-center gap-2 shrink-0">{headerAction}</div>}
+          {(statusBadge || headerAction) && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {statusBadge}
+              {headerAction}
+            </div>
+          )}
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto flex flex-col gap-6">
