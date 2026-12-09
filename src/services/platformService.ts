@@ -24,6 +24,8 @@ import {
   QuranDayScheduleRecord,
   RecitationStatus,
   ROLE_TO_LABEL,
+  StudentRecitationSession,
+  StudentRecitationTelemetry,
   StudentTransferRecord,
   StudentTransferStatus,
   StudentTripStatus,
@@ -101,6 +103,7 @@ interface DbUserRow {
   active_reciting_student_id?: string | null;
   active_reciting_surah?: string | null;
   active_reciting_page?: number | null;
+  recitation_telemetry?: unknown;
   failed_parts?: unknown;
   committee_transfer_status?: 'idle' | 'transferring' | 'arrived' | 'returning' | null;
   parent_national_id: string | null;
@@ -378,6 +381,71 @@ function parseNumericScore(raw: number | string | null | undefined): number | nu
   return Number.isFinite(num) ? num : null;
 }
 
+function parseRecitationTelemetry(raw: unknown): StudentRecitationTelemetry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const visitedForwardPages = Array.isArray(obj.visitedForwardPages)
+    ? Array.from(
+        new Set(
+          obj.visitedForwardPages
+            .map((p) => Number(p))
+            .filter((p) => Number.isFinite(p) && p >= 1 && p <= 604)
+        )
+      ).sort((a, b) => a - b)
+    : [];
+  const sessions: StudentRecitationSession[] = Array.isArray(obj.sessions)
+    ? obj.sessions
+        .filter((s): s is Record<string, unknown> => Boolean(s) && typeof s === 'object')
+        .map((s, idx) => ({
+          id: typeof s.id === 'string' ? s.id : `sess-${idx}`,
+          teacherId: typeof s.teacherId === 'string' ? s.teacherId : '',
+          startedAt: typeof s.startedAt === 'string' ? s.startedAt : new Date().toISOString(),
+          endedAt: typeof s.endedAt === 'string' ? s.endedAt : null,
+          durationSeconds: Math.max(0, Number(s.durationSeconds) || 0),
+          pagesCount: Math.max(0, Number(s.pagesCount) || 0),
+          startPage: Math.max(1, Number(s.startPage) || 1),
+          maxPage: Math.max(1, Number(s.maxPage) || 1),
+        }))
+    : [];
+
+  return {
+    furthestPage:
+      typeof obj.furthestPage === 'number' && Number.isFinite(obj.furthestPage)
+        ? obj.furthestPage
+        : null,
+    visitedForwardPages,
+    totalPagesRecited: Math.max(
+      visitedForwardPages.length,
+      Number(obj.totalPagesRecited) || 0
+    ),
+    totalDurationSeconds: Math.max(0, Number(obj.totalDurationSeconds) || 0),
+    activeSessionStartedAt:
+      typeof obj.activeSessionStartedAt === 'string' ? obj.activeSessionStartedAt : null,
+    activeSessionStartPage:
+      typeof obj.activeSessionStartPage === 'number' && Number.isFinite(obj.activeSessionStartPage)
+        ? obj.activeSessionStartPage
+        : null,
+    lastSessionDurationSeconds:
+      typeof obj.lastSessionDurationSeconds === 'number' &&
+      Number.isFinite(obj.lastSessionDurationSeconds)
+        ? Math.max(0, obj.lastSessionDurationSeconds)
+        : null,
+    lastSessionPagesCount:
+      typeof obj.lastSessionPagesCount === 'number' &&
+      Number.isFinite(obj.lastSessionPagesCount)
+        ? Math.max(0, obj.lastSessionPagesCount)
+        : null,
+    lastSessionEndedAt:
+      typeof obj.lastSessionEndedAt === 'string' ? obj.lastSessionEndedAt : null,
+    avgMinutesPerPage:
+      typeof obj.avgMinutesPerPage === 'number' && Number.isFinite(obj.avgMinutesPerPage)
+        ? Number(obj.avgMinutesPerPage.toFixed(2))
+        : null,
+    sessions,
+    updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : new Date().toISOString(),
+  };
+}
+
 function parseEvaluatorEntries(raw: unknown): EvaluatorScoreEntry[] {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -494,6 +562,7 @@ function mapDbUser(row: DbUserRow): UserProfile {
     activeRecitingSurah: row.active_reciting_surah ?? '',
     activeRecitingPage:
       typeof row.active_reciting_page === 'number' ? row.active_reciting_page : null,
+    recitationTelemetry: parseRecitationTelemetry(row.recitation_telemetry),
     failedParts: parseStringArray(row.failed_parts),
     committeeTransferStatus:
       row.committee_transfer_status === 'transferring' ||
@@ -725,6 +794,7 @@ export function mapRealtimeUserRow(raw: unknown): UserProfile | null {
     active_reciting_student_id: r.active_reciting_student_id ?? null,
     active_reciting_surah: r.active_reciting_surah ?? '',
     active_reciting_page: r.active_reciting_page ?? null,
+    recitation_telemetry: r.recitation_telemetry ?? null,
     failed_parts: r.failed_parts ?? [],
     committee_transfer_status: r.committee_transfer_status ?? 'idle',
     parent_national_id: r.parent_national_id ?? null,
@@ -2118,7 +2188,16 @@ export async function fetchComplexWorkspaceSnapshot(
     createdAt: c.created_at,
   }));
 
-  const users = ((usersRes.data || []) as DbUserRow[]).map(mapDbUser);
+  const rawUsers = ((usersRes.data || []) as DbUserRow[]).map(mapDbUser);
+  const telemetryMap = await fetchComplexRecitationTelemetryMap(complexId);
+  const users = rawUsers.map((u) => {
+    const mirror = telemetryMap[u.id];
+    if (!mirror) return u;
+    if (!u.recitationTelemetry || new Date(mirror.updatedAt).getTime() >= new Date(u.recitationTelemetry.updatedAt).getTime()) {
+      return { ...u, recitationTelemetry: mirror };
+    }
+    return u;
+  });
   const cRow = complexRes.data;
 
   const schedule: QuranDayScheduleRecord | null =
@@ -2349,7 +2428,17 @@ export async function fetchComplexUsersOnly(
     .eq('is_trial', false)
     .order('created_at', { ascending: true });
   if (error) return { error: formatDbError(error, 'تعذر تحديث قائمة المستخدمين.') };
-  return { data: ((data || []) as DbUserRow[]).map(mapDbUser) };
+  const rawUsers = ((data || []) as DbUserRow[]).map(mapDbUser);
+  const telemetryMap = await fetchComplexRecitationTelemetryMap(complexId);
+  const users = rawUsers.map((u) => {
+    const mirror = telemetryMap[u.id];
+    if (!mirror) return u;
+    if (!u.recitationTelemetry || new Date(mirror.updatedAt).getTime() >= new Date(u.recitationTelemetry.updatedAt).getTime()) {
+      return { ...u, recitationTelemetry: mirror };
+    }
+    return u;
+  });
+  return { data: users };
 }
 
 export async function fetchComplexMosquesOnly(
@@ -3158,6 +3247,7 @@ export async function resetQuranDayOperationalState(
         recitation_stop_surah: null,
         recitation_stop_ayah: null,
         recitation_stop_page: null,
+        recitation_telemetry: null,
       };
       if (u.plan_approval_status === 'excluded' || u.trip_approved === false) {
         studentResetPatch.plan_approval_status = 'approved';
@@ -3247,10 +3337,15 @@ export async function resetQuranDayOperationalState(
       .from('quran_day_schedules')
       .update({ distribution_confirmed: false })
       .eq('complex_id', complexId),
+    supabase
+      .from('app_settings')
+      .delete()
+      .eq('key', `complex_recitation_telemetry:${complexId}`),
   ]);
 
   try {
     localStorage.setItem(`qd_dist_confirmed_${complexId}`, '0');
+    localStorage.removeItem(`qd_telemetry_${complexId}`);
   } catch {
     // ignore
   }
@@ -7807,6 +7902,119 @@ export async function saveStudentRecitationReview(input: {
 
   await setTeacherActiveRecitation({ teacherId: input.teacherId, studentId: null });
   return {};
+}
+
+async function fetchComplexRecitationTelemetryMap(
+  complexId: string
+): Promise<Record<string, StudentRecitationTelemetry>> {
+  const result: Record<string, StudentRecitationTelemetry> = {};
+
+  try {
+    const rawLocal = localStorage.getItem(`qd_telemetry_${complexId}`);
+    if (rawLocal) {
+      const parsedLocal = JSON.parse(rawLocal) as Record<string, unknown>;
+      if (parsedLocal && typeof parsedLocal === 'object') {
+        for (const [sid, val] of Object.entries(parsedLocal)) {
+          const parsed = parseRecitationTelemetry(val);
+          if (parsed) result[sid] = parsed;
+        }
+      }
+    }
+  } catch {
+    // ignore local parse issues
+  }
+
+  if (!supabase) return result;
+  try {
+    const { data } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', `complex_recitation_telemetry:${complexId}`)
+      .maybeSingle<{ value: string }>();
+    if (data?.value) {
+      const parsedDb = JSON.parse(data.value) as Record<string, unknown>;
+      if (parsedDb && typeof parsedDb === 'object') {
+        for (const [sid, val] of Object.entries(parsedDb)) {
+          const parsed = parseRecitationTelemetry(val);
+          if (!parsed) continue;
+          const prev = result[sid];
+          if (
+            !prev ||
+            new Date(parsed.updatedAt).getTime() >= new Date(prev.updatedAt).getTime()
+          ) {
+            result[sid] = parsed;
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore app_settings fallback failures
+  }
+
+  return result;
+}
+
+export async function updateStudentRecitationTelemetry(input: {
+  complexId: string;
+  studentId: string;
+  telemetry: StudentRecitationTelemetry;
+}): Promise<ServiceResult<StudentRecitationTelemetry>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  // 1. Save locally immediately for zero-lag teacher responsiveness
+  const currentMap = await fetchComplexRecitationTelemetryMap(input.complexId);
+  currentMap[input.studentId] = input.telemetry;
+  try {
+    localStorage.setItem(`qd_telemetry_${input.complexId}`, JSON.stringify(currentMap));
+  } catch {
+    // ignore storage quota errors
+  }
+
+  // 2. Persist into app_settings (guaranteed cross-device availability without migration dependency)
+  await supabase.from('app_settings').upsert(
+    {
+      key: `complex_recitation_telemetry:${input.complexId}`,
+      value: JSON.stringify(currentMap),
+      description: `Recitation pace telemetry for complex ${input.complexId}`,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'key' }
+  );
+
+  // 3. Persist directly onto platform_users.recitation_telemetry when schema exists
+  const userUpd = await supabase
+    .from('platform_users')
+    .update({ recitation_telemetry: input.telemetry })
+    .eq('id', input.studentId)
+    .select('*')
+    .maybeSingle<DbUserRow>();
+
+  let broadcastRecord: UserProfile | null = null;
+  if (!userUpd.error && userUpd.data) {
+    broadcastRecord = mapDbUser(userUpd.data);
+  } else {
+    const { data: rowFallback } = await supabase
+      .from('platform_users')
+      .select('*')
+      .eq('id', input.studentId)
+      .maybeSingle<DbUserRow>();
+    if (rowFallback) {
+      broadcastRecord = mapDbUser(rowFallback);
+    }
+  }
+
+  if (broadcastRecord) {
+    broadcastRecord = {
+      ...broadcastRecord,
+      recitationTelemetry: input.telemetry,
+    };
+    broadcastComplexTableEvent(input.complexId, 'platform_users', 'upsert', {
+      id: broadcastRecord.id,
+      record: broadcastRecord,
+    });
+  }
+
+  return { data: input.telemetry };
 }
 
 export async function sendStudentToCommitteeExam(input: {

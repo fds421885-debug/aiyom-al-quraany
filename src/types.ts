@@ -88,6 +88,32 @@ export interface QuestionEvaluation {
 
 export type StudentTransferStatus = 'transferring' | 'completed';
 
+export interface StudentRecitationSession {
+  id: string;
+  teacherId: string;
+  startedAt: string;
+  endedAt?: string | null;
+  durationSeconds: number;
+  pagesCount: number;
+  startPage: number;
+  maxPage: number;
+}
+
+export interface StudentRecitationTelemetry {
+  furthestPage: number | null;
+  visitedForwardPages: number[];
+  totalPagesRecited: number;
+  totalDurationSeconds: number;
+  activeSessionStartedAt: string | null;
+  activeSessionStartPage: number | null;
+  lastSessionDurationSeconds: number | null;
+  lastSessionPagesCount: number | null;
+  lastSessionEndedAt: string | null;
+  avgMinutesPerPage: number | null;
+  sessions: StudentRecitationSession[];
+  updatedAt: string;
+}
+
 export interface StudentTransferRecord {
   id: string;
   complexId: string;
@@ -135,6 +161,7 @@ export interface UserProfile {
   activeRecitingStudentId?: string | null;
   activeRecitingSurah?: string;
   activeRecitingPage?: number | null;
+  recitationTelemetry?: StudentRecitationTelemetry | null;
   failedParts?: string[];
   committeeTransferStatus?: 'idle' | 'transferring' | 'arrived' | 'returning';
   parentNationalId?: string;

@@ -56,8 +56,16 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
       .filter((u): u is UserProfile => Boolean(u));
   };
 
+  const resolveCommitteeVisibleStudents = (c: QuranCommitteeRecord): UserProfile[] =>
+    students.filter(
+      (s) =>
+        s.quranCommitteeId === c.id &&
+        s.committeeTransferStatus !== 'returning' &&
+        !(s.hasTested && s.failedParts && s.failedParts.length > 0)
+    );
+
   const resolveWaitingStudents = (c: QuranCommitteeRecord): UserProfile[] => {
-    const assigned = students.filter((s) => s.quranCommitteeId === c.id);
+    const assigned = resolveCommitteeVisibleStudents(c);
     return assigned.filter(
       (s) =>
         !s.hasTested &&
@@ -69,7 +77,7 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
   };
 
   const resolveIncomingTransferStudents = (c: QuranCommitteeRecord): UserProfile[] => {
-    const assigned = students.filter((s) => s.quranCommitteeId === c.id);
+    const assigned = resolveCommitteeVisibleStudents(c);
     return assigned.filter(
       (s) => !s.hasTested && !s.returnedAt && s.committeeTransferStatus === 'transferring'
     );
@@ -81,6 +89,10 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
   );
 
   const handleConfirmTransfer = async (st: UserProfile) => {
+    if (st.hasTested || st.committeeTransferStatus === 'returning') {
+      onShowToast({ type: 'error', text: 'لا يمكن نقل طالب أنهى اختباره بالفعل.' });
+      return;
+    }
     if (!targetCommitteeId) return;
     const dest = committees.find((c) => c.id === targetCommitteeId);
     if (!dest) return;
@@ -206,12 +218,13 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
                 : [];
             const memberCount = members.length > 0 ? members.length : fallbackSheikhs.length;
             const isComplete = memberCount >= 2 || c.supervisorDecision === 'continue_solo';
-            const cStudents = students.filter((s) => s.quranCommitteeId === c.id);
+            const cStudents = resolveCommitteeVisibleStudents(c);
+            const passedStudents = cStudents.filter((s) => s.hasTested);
             const waitingStudents = resolveWaitingStudents(c);
             const incomingStudents = resolveIncomingTransferStudents(c);
             const recitingStudent = c.currentlyRecitingStudentId
               ? userById.get(c.currentlyRecitingStudentId)
-              : cStudents.find((s) => s.recitationStatus === 'قيد التسميع');
+              : cStudents.find((s) => !s.hasTested && s.recitationStatus === 'قيد التسميع');
 
             return (
               <article
@@ -240,6 +253,11 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
                     {incomingStudents.length > 0 && (
                       <span className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-info-container text-on-info-container font-label text-[11px] tabular-nums">
                         جاري نقل: {incomingStudents.length}
+                      </span>
+                    )}
+                    {passedStudents.length > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-success-container text-on-success-container font-label text-[11px] tabular-nums">
+                        اختبر ونجح: {passedStudents.length}
                       </span>
                     )}
                   </div>
@@ -330,11 +348,13 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
         {detailCommittee &&
           (() => {
             const members = resolveCommitteeMembers(detailCommittee);
-            const cStudents = students.filter((s) => s.quranCommitteeId === detailCommittee.id);
+            const cStudents = resolveCommitteeVisibleStudents(detailCommittee);
+            const activeCommitteeStudents = cStudents.filter((s) => !s.hasTested);
+            const passedCommitteeStudents = cStudents.filter((s) => s.hasTested);
             const waitingStudents = resolveWaitingStudents(detailCommittee);
             const recitingStudent = detailCommittee.currentlyRecitingStudentId
               ? userById.get(detailCommittee.currentlyRecitingStudentId)
-              : cStudents.find((s) => s.recitationStatus === 'قيد التسميع');
+              : activeCommitteeStudents.find((s) => s.recitationStatus === 'قيد التسميع');
             const askerName =
               detailCommittee.currentAskerName ||
               members[0]?.name ||
@@ -486,24 +506,24 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
                   )}
                 </div>
 
-                {/* Waiting Students Queue + Transfer */}
+                {/* Waiting Students Queue + Transfer (Only unfinished students can be transferred) */}
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-headline text-title-md text-light-on-surface">
                       الطلاب في الانتظار ({waitingStudents.length})
                     </h3>
                     <span className="text-body-sm text-light-on-surface-variant tabular-nums">
-                      إجمالي اللجنة: {cStudents.length}
+                      في الطابور: {activeCommitteeStudents.length} • اختبر ونجح: {passedCommitteeStudents.length}
                     </span>
                   </div>
 
-                  {cStudents.length === 0 ? (
+                  {activeCommitteeStudents.length === 0 ? (
                     <div className="p-3 rounded bg-light-surface-container-low text-light-on-surface-variant text-body-md">
-                      لا يوجد طلاب في هذه اللجنة حالياً.
+                      لا يوجد طلاب في قائمة الانتظار بهذه اللجنة حالياً.
                     </div>
                   ) : (
                     <div className="flex flex-col gap-2">
-                      {cStudents.map((s, idx) => {
+                      {activeCommitteeStudents.map((s, idx) => {
                         const isTransferring = transferStudentId === s.id;
                         const isCurrent = recitingStudent?.id === s.id;
                         return (
@@ -522,17 +542,15 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
                                     {s.track || 'بدون مسار'} •{' '}
                                     {isCurrent
                                       ? 'يختبر الآن'
-                                      : s.hasTested
-                                        ? `تم اختباره (${s.examScore ?? 0}%)`
-                                        : s.committeeTransferStatus === 'transferring'
-                                          ? `جاري النقل إلى لجنة ${detailCommittee.name}`
-                                          : s.committeeTransferStatus === 'arrived'
-                                            ? 'وصل للجنة وينتظر الاختبار'
-                                            : s.recitationStatus}
+                                      : s.committeeTransferStatus === 'transferring'
+                                        ? `جاري النقل إلى لجنة ${detailCommittee.name}`
+                                        : s.committeeTransferStatus === 'arrived'
+                                          ? 'وصل للجنة وينتظر الاختبار'
+                                          : s.recitationStatus}
                                   </span>
                                 </div>
                               </div>
-                              {committees.length > 1 && (
+                              {committees.length > 1 && !isCurrent && (
                                 <button
                                   type="button"
                                   onClick={() => setTransferStudentId(isTransferring ? null : s.id)}
@@ -543,7 +561,7 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
                               )}
                             </div>
 
-                            {isTransferring && (
+                            {isTransferring && !isCurrent && (
                               <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-light-outline-variant">
                                 <div className="flex-1 min-w-[180px]">
                                   <AppSelect
@@ -571,6 +589,46 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
                     </div>
                   )}
                 </div>
+
+                {/* Passed & Completed Students ("اختبر ونجح" — No Transfer Allowed) */}
+                {passedCommitteeStudents.length > 0 && (
+                  <div className="flex flex-col gap-2 pt-3 border-t border-light-outline-variant">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-headline text-title-md text-success flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[20px]">verified</span>
+                        <span>اختبر ونجح ({passedCommitteeStudents.length})</span>
+                      </h3>
+                      <span className="text-[12px] text-light-on-surface-variant">
+                        أتمّوا الاختبار ولا يمكن نقلهم
+                      </span>
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      {passedCommitteeStudents.map((s, idx) => (
+                        <div
+                          key={s.id}
+                          className="p-3 rounded bg-success-container/35 border border-success/25 flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-6 h-6 rounded-full bg-success text-on-success font-mono text-label-sm flex items-center justify-center shrink-0 tabular-nums">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <strong className="font-medium block truncate text-light-on-surface">
+                                {s.name}
+                              </strong>
+                              <span className="text-body-sm text-light-on-surface-variant">
+                                {s.track || 'بدون مسار'}
+                              </span>
+                            </div>
+                          </div>
+                          <span className="px-3 py-1 rounded-full bg-success text-on-success font-label text-label-sm tabular-nums shrink-0">
+                            اختبر ونجح ({s.examScore ?? 0}%)
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })()}

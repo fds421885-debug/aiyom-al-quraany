@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
@@ -6,6 +6,7 @@ import {
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
 } from '../services/platformService';
+import { analyzeQuranDayHalaqatPace } from '../utils/quranDayPaceAnalyzer';
 import {
   ComplexRecord,
   EduSupTab,
@@ -74,6 +75,8 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
   const [reportKind, setReportKind] = useState<ReportKind>('student');
   const [reportPdfTrigger, setReportPdfTrigger] = useState(0);
   const [reportExcelTrigger, setReportExcelTrigger] = useState(0);
+  const [focusedLiveHalqa, setFocusedLiveHalqa] = useState<string | null>(null);
+  const lastNotifiedScanRef = useRef<number>(0);
 
   const loadWorkspace = useCallback(async () => {
     const resolved = await resolveManagerComplex(currentUser);
@@ -141,13 +144,60 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
   );
 
   const handleNavigateTab = (tab: EduSupTab) => {
+    if (tab !== 'live_ops') {
+      setFocusedLiveHalqa(null);
+    }
     if (tab === activeTab) return;
     setTabSwitching(true);
     setActiveTab(tab);
     window.setTimeout(() => setTabSwitching(false), 160);
   };
 
+  const handleGoToLiveHalqa = (sahabaName: string) => {
+    setFocusedLiveHalqa(sahabaName);
+    if (activeTab !== 'live_ops') {
+      setTabSwitching(true);
+      setActiveTab('live_ops');
+      window.setTimeout(() => setTabSwitching(false), 160);
+    }
+  };
+
   const complexName = complex?.name || liveCurrentUser.assignedComplex || 'مجمعك القرآني';
+
+  const paceScanSummary = useMemo(
+    () =>
+      analyzeQuranDayHalaqatPace({
+        schedule,
+        teachers: users.filter((u) => u.role === 'teacher'),
+        students: users.filter((u) => u.role === 'student'),
+        mosques,
+        nowMs,
+      }),
+    [schedule, users, mosques, nowMs]
+  );
+
+  useEffect(() => {
+    if (phaseInfo.phase !== 'live') {
+      lastNotifiedScanRef.current = 0;
+      return;
+    }
+    if (
+      paceScanSummary.latestScanIndex > 0 &&
+      paceScanSummary.latestScanIndex > lastNotifiedScanRef.current
+    ) {
+      lastNotifiedScanRef.current = paceScanSummary.latestScanIndex;
+      if (paceScanSummary.stumbledHalaqat.length > 0) {
+        const names = paceScanSummary.stumbledHalaqat
+          .slice(0, 2)
+          .map((h) => `حلقة ${h.sahabaName}`)
+          .join(' و');
+        setToast({
+          type: 'warning',
+          text: `الفحص الدوري (د${paceScanSummary.lastScanAtMinute}): رُصد تعثر أداء في ${names} — راجع قسم التعثرات أو العمليات المباشرة.`,
+        });
+      }
+    }
+  }, [phaseInfo.phase, paceScanSummary]);
 
   const delayedTransfersCount = useMemo(() => {
     if (phaseInfo.phase !== 'live') return 0;
@@ -366,8 +416,10 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
                 committees={committees}
                 users={users}
                 tasks={tasks}
+                schedule={schedule}
                 phaseInfo={phaseInfo}
                 nowMs={nowMs}
+                onGoToHalqa={handleGoToLiveHalqa}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}
               />
@@ -419,6 +471,9 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
                 committees={committees}
                 users={users}
                 transfers={transfers}
+                schedule={schedule}
+                focusedSahabaName={focusedLiveHalqa}
+                onClearFocusHalqa={() => setFocusedLiveHalqa(null)}
                 phaseInfo={phaseInfo}
                 nowMs={nowMs}
                 onRefresh={loadWorkspace}

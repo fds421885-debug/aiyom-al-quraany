@@ -150,6 +150,7 @@ CREATE TABLE IF NOT EXISTS public.platform_users (
   active_reciting_student_id UUID,
   active_reciting_surah TEXT,
   active_reciting_page INTEGER,
+  recitation_telemetry JSONB,
   failed_parts JSONB DEFAULT '[]'::jsonb,
   committee_transfer_status TEXT DEFAULT 'idle',
   parent_national_id TEXT,
@@ -363,6 +364,7 @@ ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS recitation_stop_page 
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS active_reciting_student_id UUID;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS active_reciting_surah TEXT;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS active_reciting_page INTEGER;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS recitation_telemetry JSONB;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS failed_parts JSONB DEFAULT '[]'::jsonb;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS committee_transfer_status TEXT DEFAULT 'idle';
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS live_lat DOUBLE PRECISION;

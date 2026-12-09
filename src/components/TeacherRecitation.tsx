@@ -12,6 +12,7 @@ import {
   saveStudentRecitationReview,
   sendStudentToCommitteeExam,
   setTeacherActiveRecitation,
+  updateStudentRecitationTelemetry,
 } from '../services/platformService';
 import {
   QuranAyahItem,
@@ -20,7 +21,11 @@ import {
   fetchPageUthmani,
   prefetchAdjacentMushafPages,
 } from '../services/quranService';
-import { UserProfile } from '../types';
+import { StudentRecitationTelemetry, UserProfile } from '../types';
+import {
+  PACE_THRESHOLD_MINUTES_PER_PAGE,
+  formatSecondsClock,
+} from '../utils/quranDayPaceAnalyzer';
 import { ToastMessage } from './AdminLayout';
 
 interface TeacherRecitationProps {
@@ -202,12 +207,24 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
   } | null>(null);
   const [fontScale, setFontScale] = useState<'md' | 'lg' | 'xl'>('lg');
   const [busy, setBusy] = useState(false);
+  const [liveTelemetryByStudent, setLiveTelemetryByStudent] = useState<
+    Record<string, StudentRecitationTelemetry>
+  >({});
+  const [clockMs, setClockMs] = useState(() => Date.now());
 
   const targetScrollAyahKeyRef = useRef<string | null>(null);
   const ayahRefs = useRef<Map<string, HTMLSpanElement>>(new Map());
   const lastTapRef = useRef<{ key: string; time: number } | null>(null);
   const prevQueueIdsRef = useRef<string[]>([]);
   const hasInitializedQueueRef = useRef(false);
+  const sessionInitialPagesCountRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    if (!activeStudentId) return;
+    setClockMs(Date.now());
+    const id = window.setInterval(() => setClockMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [activeStudentId]);
 
   // Clamp promptIndex when queue shrinks
   useEffect(() => {
@@ -288,12 +305,160 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
     }
   }, [activeStudent, pageAyahs.length, loadingPage, loadMushafPage]);
 
+  const getStudentTelemetry = useCallback(
+    (stu: UserProfile): StudentRecitationTelemetry => {
+      const localTel = liveTelemetryByStudent[stu.id];
+      const remoteTel = stu.recitationTelemetry || null;
+      if (localTel && remoteTel) {
+        return new Date(localTel.updatedAt).getTime() >= new Date(remoteTel.updatedAt).getTime()
+          ? localTel
+          : remoteTel;
+      }
+      if (localTel) return localTel;
+      if (remoteTel) return remoteTel;
+      return {
+        furthestPage: null,
+        visitedForwardPages: [],
+        totalPagesRecited: 0,
+        totalDurationSeconds: 0,
+        activeSessionStartedAt: null,
+        activeSessionStartPage: null,
+        lastSessionDurationSeconds: null,
+        lastSessionPagesCount: null,
+        lastSessionEndedAt: null,
+        avgMinutesPerPage: null,
+        sessions: [],
+        updatedAt: new Date().toISOString(),
+      };
+    },
+    [liveTelemetryByStudent]
+  );
+
+  const commitTelemetry = useCallback(
+    async (studentId: string, telemetry: StudentRecitationTelemetry) => {
+      setLiveTelemetryByStudent((prev) => ({ ...prev, [studentId]: telemetry }));
+      await updateStudentRecitationTelemetry({
+        complexId,
+        studentId,
+        telemetry,
+      });
+    },
+    [complexId]
+  );
+
+  const closeStudentTelemetrySession = useCallback(
+    async (
+      stu: UserProfile,
+      finalPage: number,
+      creditFinalPage: boolean
+    ) => {
+      const prev = getStudentTelemetry(stu);
+      const nowIso = new Date().toISOString();
+      const nowTime = Date.now();
+      const startedAtIso = prev.activeSessionStartedAt || nowIso;
+      const startedMs = new Date(startedAtIso).getTime();
+      const sessionSeconds = Math.max(
+        1,
+        Number.isFinite(startedMs) ? Math.floor((nowTime - startedMs) / 1000) : 1
+      );
+
+      const visited = new Set<number>(prev.visitedForwardPages || []);
+      if (creditFinalPage && finalPage >= 1 && finalPage <= 604) {
+        visited.add(finalPage);
+      }
+      const nextVisited = Array.from(visited).sort((a, b) => a - b);
+      const nextTotalPages = Math.max(nextVisited.length, prev.totalPagesRecited);
+      const basePagesBeforeSession =
+        sessionInitialPagesCountRef.current[stu.id] ??
+        Math.max(0, nextTotalPages - (creditFinalPage ? 1 : 0));
+      const sessionPages = Math.max(0, nextTotalPages - basePagesBeforeSession);
+      const nextTotalDuration = prev.totalDurationSeconds + sessionSeconds;
+      const nextFurthest =
+        prev.furthestPage !== null ? Math.max(prev.furthestPage, finalPage) : finalPage;
+
+      const avgMinutesPerPage =
+        nextTotalPages > 0
+          ? Number((nextTotalDuration / 60 / nextTotalPages).toFixed(2))
+          : Number((nextTotalDuration / 60).toFixed(2));
+
+      const closedSession = {
+        id: `sess-${nowTime}`,
+        teacherId: currentUser.id,
+        startedAt: startedAtIso,
+        endedAt: nowIso,
+        durationSeconds: sessionSeconds,
+        pagesCount: sessionPages,
+        startPage: prev.activeSessionStartPage || finalPage,
+        maxPage: nextFurthest,
+      };
+
+      const nextTelemetry: StudentRecitationTelemetry = {
+        ...prev,
+        furthestPage: nextFurthest,
+        visitedForwardPages: nextVisited,
+        totalPagesRecited: nextTotalPages,
+        totalDurationSeconds: nextTotalDuration,
+        activeSessionStartedAt: null,
+        activeSessionStartPage: null,
+        lastSessionDurationSeconds: sessionSeconds,
+        lastSessionPagesCount: sessionPages,
+        lastSessionEndedAt: nowIso,
+        avgMinutesPerPage,
+        sessions: [...(prev.sessions || []), closedSession].slice(-25),
+        updatedAt: nowIso,
+      };
+
+      delete sessionInitialPagesCountRef.current[stu.id];
+      await commitTelemetry(stu.id, nextTelemetry);
+    },
+    [commitTelemetry, currentUser.id, getStudentTelemetry]
+  );
+
+  // If teacher reloads mid-session and active student telemetry has no activeSessionStartedAt yet, ensure it initializes cleanly
+  useEffect(() => {
+    if (!activeStudent) return;
+    const tel = getStudentTelemetry(activeStudent);
+    if (!tel.activeSessionStartedAt) {
+      const b = resolveStudentBounds(activeStudent);
+      const nowIso = new Date().toISOString();
+      sessionInitialPagesCountRef.current[activeStudent.id] = tel.totalPagesRecited;
+      void commitTelemetry(activeStudent.id, {
+        ...tel,
+        furthestPage: tel.furthestPage !== null ? Math.max(tel.furthestPage, b.stopPage) : b.stopPage,
+        activeSessionStartedAt: nowIso,
+        activeSessionStartPage: b.stopPage,
+        updatedAt: nowIso,
+      });
+    } else if (sessionInitialPagesCountRef.current[activeStudent.id] === undefined) {
+      sessionInitialPagesCountRef.current[activeStudent.id] = tel.totalPagesRecited;
+    }
+  }, [activeStudent, commitTelemetry, getStudentTelemetry]);
+
   const startRecitingStudent = async (stu: UserProfile) => {
+    if (activeStudent && activeStudent.id !== stu.id) {
+      await closeStudentTelemetrySession(activeStudent, currentPage, false);
+    }
+
     const b = resolveStudentBounds(stu);
     setActiveStudentId(stu.id);
     setStopMark({ surah: b.stopSurah, ayah: b.stopAyah, page: b.stopPage });
     targetScrollAyahKeyRef.current = `${b.stopSurah}:${b.stopAyah}`;
     await loadMushafPage(b.stopPage);
+
+    const prevTel = getStudentTelemetry(stu);
+    const nowIso = new Date().toISOString();
+    sessionInitialPagesCountRef.current[stu.id] = prevTel.totalPagesRecited;
+    const nextTel: StudentRecitationTelemetry = {
+      ...prevTel,
+      furthestPage:
+        prevTel.furthestPage !== null
+          ? Math.max(prevTel.furthestPage, b.stopPage)
+          : b.stopPage,
+      activeSessionStartedAt: prevTel.activeSessionStartedAt || nowIso,
+      activeSessionStartPage: prevTel.activeSessionStartPage ?? b.stopPage,
+      updatedAt: nowIso,
+    };
+    void commitTelemetry(stu.id, nextTel);
 
     const surahName = `سورة ${getSurahMeta(b.stopSurah).name}`;
     await setTeacherActiveRecitation({
@@ -308,8 +473,50 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
   const handleTurnPage = async (nextPage: number) => {
     const safe = Math.max(1, Math.min(604, Math.round(nextPage)));
     if (safe === currentPage) return;
+    const prevPage = currentPage;
     await loadMushafPage(safe);
+
     if (activeStudent) {
+      // Smart forward-only page counter: going backward to verify an ayah NEVER counts a page!
+      const prevTel = getStudentTelemetry(activeStudent);
+      const currentFurthest = prevTel.furthestPage ?? prevPage;
+
+      if (safe > currentFurthest) {
+        const visited = new Set<number>(prevTel.visitedForwardPages || []);
+        const stepSpan = safe - currentFurthest;
+        if (stepSpan <= 5) {
+          for (let p = currentFurthest; p < safe; p++) {
+            visited.add(p);
+          }
+        } else {
+          visited.add(currentFurthest);
+        }
+        const nextVisited = Array.from(visited).sort((a, b) => a - b);
+        const nextTotalPages = Math.max(nextVisited.length, prevTel.totalPagesRecited);
+        const nowIso = new Date().toISOString();
+        const activeSecs = prevTel.activeSessionStartedAt
+          ? Math.max(
+              0,
+              Math.floor((Date.now() - new Date(prevTel.activeSessionStartedAt).getTime()) / 1000)
+            )
+          : 0;
+        const effectiveSecs = prevTel.totalDurationSeconds + activeSecs;
+        const avgMinutesPerPage =
+          nextTotalPages > 0 && effectiveSecs > 0
+            ? Number((effectiveSecs / 60 / nextTotalPages).toFixed(2))
+            : prevTel.avgMinutesPerPage;
+
+        const nextTel: StudentRecitationTelemetry = {
+          ...prevTel,
+          furthestPage: safe,
+          visitedForwardPages: nextVisited,
+          totalPagesRecited: nextTotalPages,
+          avgMinutesPerPage,
+          updatedAt: nowIso,
+        };
+        void commitTelemetry(activeStudent.id, nextTel);
+      }
+
       const ayahs = await fetchPageUthmani(safe);
       const firstSurah = ayahs[0]?.surahNumber;
       const surahLabel = firstSurah ? `سورة ${getSurahMeta(firstSurah).name}` : undefined;
@@ -360,6 +567,7 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
     };
 
     setBusy(true);
+    await closeStudentTelemetrySession(activeStudent, chosen.page, false);
     const res = await saveStudentRecitationReview({
       teacherId: currentUser.id,
       studentId: activeStudent.id,
@@ -392,6 +600,7 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
   const handleSendToExam = async () => {
     if (!activeStudent) return;
     setBusy(true);
+    await closeStudentTelemetrySession(activeStudent, currentPage, true);
     const res = await sendStudentToCommitteeExam({
       complexId,
       teacherId: currentUser.id,
@@ -694,6 +903,45 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {(() => {
+                  const tel = getStudentTelemetry(activeStudent);
+                  const activeSecs = tel.activeSessionStartedAt
+                    ? Math.max(
+                        0,
+                        Math.floor(
+                          (clockMs - new Date(tel.activeSessionStartedAt).getTime()) / 1000
+                        )
+                      )
+                    : 0;
+                  const totalSecs = tel.totalDurationSeconds + activeSecs;
+                  const pagesCount = tel.totalPagesRecited;
+                  const minPerPage =
+                    pagesCount > 0 && totalSecs > 0
+                      ? Number((totalSecs / 60 / pagesCount).toFixed(1))
+                      : activeSecs >= 20
+                      ? Number((activeSecs / 60).toFixed(1))
+                      : null;
+                  const isFastPace =
+                    minPerPage === null || minPerPage <= PACE_THRESHOLD_MINUTES_PER_PAGE;
+
+                  return (
+                    <>
+                      <span className="px-3 py-1 rounded-full bg-info-container text-on-info-container font-mono text-label-sm tabular-nums">
+                        الأوجه المسمّعة: {pagesCount}
+                      </span>
+                      <span
+                        className={`px-3 py-1 rounded-full font-mono text-label-sm tabular-nums ${
+                          isFastPace
+                            ? 'bg-success-container text-on-success-container'
+                            : 'bg-light-error-container text-light-on-error-container'
+                        }`}
+                      >
+                        الجلسة: {formatSecondsClock(activeSecs)}
+                        {minPerPage !== null ? ` • ${minPerPage} د/وجه` : ''}
+                      </span>
+                    </>
+                  );
+                })()}
                 {stopMark && (
                   <span className="px-3 py-1.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
                     نقطة الوقوف: {getSurahMeta(stopMark.surah).name} ({stopMark.ayah}) • ص{' '}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { formatMushafAmount } from '../data/madinahMushafData';
 import { parseJuzCount } from '../data/sahabaNames';
 import {
@@ -10,9 +10,15 @@ import {
   HalqaRecord,
   MosqueRecord,
   QuranCommitteeRecord,
+  QuranDayScheduleRecord,
   StudentTransferRecord,
   UserProfile,
 } from '../types';
+import {
+  analyzeQuranDayHalaqatPace,
+  formatMinutesDuration,
+  formatSecondsClock,
+} from '../utils/quranDayPaceAnalyzer';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
@@ -26,6 +32,9 @@ interface EduSupLiveOpsProps {
   committees: QuranCommitteeRecord[];
   users: UserProfile[];
   transfers: StudentTransferRecord[];
+  schedule?: QuranDayScheduleRecord | null;
+  focusedSahabaName?: string | null;
+  onClearFocusHalqa?: () => void;
   phaseInfo: QuranDayPhaseInfo;
   nowMs: number;
   onRefresh: () => Promise<void>;
@@ -72,6 +81,9 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
   committees,
   users,
   transfers,
+  schedule = null,
+  focusedSahabaName = null,
+  onClearFocusHalqa,
   phaseInfo,
   nowMs,
   onRefresh,
@@ -92,6 +104,19 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
   const [assignedAdminId, setAssignedAdminId] = useState('');
   const [resolveDelayModal, setResolveDelayModal] = useState<StudentTransferRecord | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const halqaCardRefs = useRef<Map<string, HTMLElement>>(new Map());
+
+  useEffect(() => {
+    if (!focusedSahabaName) return;
+    setSubTab('halaqat');
+    const timer = window.setTimeout(() => {
+      const el = halqaCardRefs.current.get(focusedSahabaName);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [focusedSahabaName]);
 
   const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
@@ -99,6 +124,17 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
   const students = useMemo(() => users.filter((u) => u.role === 'student'), [users]);
   const teachers = useMemo(() => users.filter((u) => u.role === 'teacher'), [users]);
   const teacherById = useMemo(() => new Map(teachers.map((t) => [t.id, t])), [teachers]);
+  const paceSummary = useMemo(
+    () =>
+      analyzeQuranDayHalaqatPace({
+        schedule,
+        teachers,
+        students,
+        mosques,
+        nowMs,
+      }),
+    [schedule, teachers, students, mosques, nowMs]
+  );
   const adminStaffUsers = useMemo(
     () =>
       users.filter((u) => u.role === 'admin_staff' || u.role === 'admin_supervisor'),
@@ -519,11 +555,15 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
           <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {committees.map((c) => {
               const cStudents = students.filter(
-                (s) => s.quranCommitteeId === c.id && s.committeeTransferStatus !== 'returning'
+                (s) =>
+                  s.quranCommitteeId === c.id &&
+                  s.committeeTransferStatus !== 'returning' &&
+                  !(s.hasTested && s.failedParts && s.failedParts.length > 0)
               );
               const waiting = cStudents.filter(
                 (s) => !s.hasTested && s.id !== c.currentlyRecitingStudentId
               );
+              const passedStudents = cStudents.filter((s) => s.hasTested);
               const reciting = c.currentlyRecitingStudentId
                 ? userById.get(c.currentlyRecitingStudentId)
                 : cStudents.find((s) => s.recitationStatus === 'قيد التسميع');
@@ -539,9 +579,16 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                         {(c.mosqueId && mosqueById.get(c.mosqueId)?.name) || 'مقر المجمع الرئيسي'}
                       </span>
                     </div>
-                    <span className="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container font-label text-label-md tabular-nums">
-                      في الانتظار: {waiting.length}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container font-label text-label-md tabular-nums">
+                        في الانتظار: {waiting.length}
+                      </span>
+                      {passedStudents.length > 0 && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm tabular-nums">
+                          اختبر ونجح: {passedStudents.length}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="p-3 rounded bg-light-surface-container-low border border-light-outline-variant text-body-sm flex flex-col gap-1">
                     <div>
@@ -555,6 +602,19 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                       <span>{c.sheikhNames || '—'}</span>
                     </div>
                   </div>
+                  {passedStudents.length > 0 && (
+                    <div className="pt-2 border-t border-light-outline-variant flex flex-wrap items-center gap-1.5 text-body-sm">
+                      <span className="font-label text-success">اختبر ونجح:</span>
+                      {passedStudents.map((ps) => (
+                        <span
+                          key={ps.id}
+                          className="px-2 py-0.5 rounded bg-success-container/70 text-on-success-container font-label text-[12px]"
+                        >
+                          {ps.name} ({ps.examScore ?? 0}%)
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </article>
               );
             })}
@@ -574,19 +634,80 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
           </div>
         ) : (
           <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {focusedSahabaName && (
+              <div className="lg:col-span-2 px-4 py-2.5 rounded-md bg-light-error-container/75 border border-light-error/35 text-light-on-error-container flex flex-wrap items-center justify-between gap-2">
+                <span className="font-label text-label-md">
+                  تم فتح حلقة «{focusedSahabaName}» مباشرة من قسم التعثرات لمتابعة طلابها ونقلهم.
+                </span>
+                {onClearFocusHalqa && (
+                  <button
+                    type="button"
+                    onClick={onClearFocusHalqa}
+                    className="px-3 py-1 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-sm"
+                  >
+                    إزالة التمييز
+                  </button>
+                )}
+              </div>
+            )}
             {insideSahabaGroups.map((g, groupIdx) => {
               const orderedStudents = [...g.remainingStudents, ...g.finishedStudents];
               const isEmptyOrFinished = g.remainingStudents.length === 0;
+              const pace = paceSummary.halqaBySahabaName.get(g.sahabaName);
+              const isFocused = focusedSahabaName === g.sahabaName;
+              const activeMetric = pace?.activeStudentMetric;
 
               return (
                 <article
                   key={g.sahabaName}
+                  ref={(node) => {
+                    if (node) halqaCardRefs.current.set(g.sahabaName, node);
+                    else halqaCardRefs.current.delete(g.sahabaName);
+                  }}
                   className={`bg-light-surface-container-lowest/95 rounded-md overflow-hidden flex flex-col border ${
-                    isEmptyOrFinished
+                    isFocused
+                      ? pace?.isStumbled
+                        ? 'border-light-error ring-2 ring-light-error/45'
+                        : 'border-light-primary ring-2 ring-light-primary/40'
+                      : pace?.isStumbled
+                      ? 'border-light-error/60 ring-1 ring-light-error/15'
+                      : isEmptyOrFinished
                       ? 'border-success/50 ring-1 ring-success/15'
                       : 'border-light-outline-variant'
                   }`}
                 >
+                  {/* Top Stumble Alert Banner (when halqa is stumbled or weakest) */}
+                  {pace?.isStumbled && (
+                    <div className="px-4 py-2.5 bg-light-error text-light-on-error flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="material-symbols-outlined text-[19px] shrink-0">
+                          warning
+                        </span>
+                        <span className="font-label text-label-md">
+                          {pace.isQuarterHourWeakest
+                            ? 'حلقة متعثرة (أضعف حلقة عند فحص الربع ساعة)'
+                            : 'حلقة متعثرة في الأداء (> دقيقتين للوجه)'}
+                        </span>
+                      </div>
+                      <span className="text-[12px] font-mono tabular-nums bg-white/15 px-2 py-0.5 rounded">
+                        {pace.totalPagesRecited} وجه •{' '}
+                        {pace.halqaAvgMinutesPerPage !== null
+                          ? `${Number(pace.halqaAvgMinutesPerPage.toFixed(1))} د/وجه`
+                          : 'بطيئة'}
+                      </span>
+                    </div>
+                  )}
+
+                  {pace?.stumbleReason && (
+                    <div className="px-4 py-2 bg-light-error-container/75 text-light-on-error-container text-body-sm border-b border-light-error/25 flex flex-wrap items-center justify-between gap-2">
+                      <span>{pace.stumbleReason}</span>
+                      <span className="text-[12px] font-label shrink-0">
+                        ماشي كويس: <strong>{pace.fastStudentsCount}</strong> • متعثر:{' '}
+                        <strong>{pace.stumbledStudentsCount}</strong>
+                      </span>
+                    </div>
+                  )}
+
                   <div className="px-4 py-3.5 bg-light-surface-container-low border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="w-8 h-8 rounded-full bg-light-primary text-light-on-primary font-mono text-label-md font-bold flex items-center justify-center shrink-0 tabular-nums">
@@ -604,6 +725,22 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {pace && (
+                        <span
+                          className={`px-2 py-0.5 rounded-sm font-mono text-label-sm tabular-nums ${
+                            pace.isExcelling
+                              ? 'bg-success text-on-success'
+                              : pace.isStumbled
+                              ? 'bg-light-error-container text-light-on-error-container'
+                              : 'bg-info-container text-on-info-container'
+                          }`}
+                        >
+                          {pace.totalPagesRecited} وجه
+                          {pace.halqaAvgMinutesPerPage !== null
+                            ? ` • ${Number(pace.halqaAvgMinutesPerPage.toFixed(1))} د/وجه`
+                            : ''}
+                        </span>
+                      )}
                       <span className="px-2 py-0.5 rounded-sm bg-success-container text-on-success-container font-mono text-label-sm tabular-nums">
                         الإنجاز: {g.completionRate}%
                       </span>
@@ -622,13 +759,41 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                   </div>
 
                   {g.activeRecitingStudent && (
-                    <div className="mx-4 mt-3 px-3 py-2 rounded-sm bg-success-container/70 text-on-success-container border border-success/25 text-label-sm flex items-center gap-2">
-                      <span className="material-symbols-outlined text-[16px] animate-pulse shrink-0">
-                        menu_book
-                      </span>
-                      <span className="truncate">
-                        يسمّع الآن للطالب: <strong>{g.activeRecitingStudent.name}</strong>
-                      </span>
+                    <div
+                      className={`mx-4 mt-3 px-3 py-2.5 rounded-sm border text-label-sm flex flex-wrap items-center justify-between gap-2 ${
+                        activeMetric?.paceStatus === 'stumbled'
+                          ? 'bg-light-error-container/75 text-light-on-error-container border-light-error/30'
+                          : 'bg-success-container/70 text-on-success-container border-success/25'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="material-symbols-outlined text-[16px] animate-pulse shrink-0">
+                          menu_book
+                        </span>
+                        <span className="truncate">
+                          يسمّع الآن: <strong>{g.activeRecitingStudent.name}</strong>
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] tabular-nums shrink-0">
+                        <span>
+                          جلسته أخذت:{' '}
+                          <strong>
+                            {activeMetric
+                              ? `${formatMinutesDuration(activeMetric.activeSessionMinutes)} (${formatSecondsClock(
+                                  activeMetric.activeSessionElapsedSeconds
+                                )})`
+                              : 'بدأت للتو'}
+                          </strong>
+                        </span>
+                        {activeMetric && (
+                          <span className="px-2 py-0.5 rounded bg-light-surface-container-lowest/80 text-light-on-surface">
+                            {activeMetric.totalPagesRecited} وجه •{' '}
+                            {activeMetric.paceStatus === 'stumbled'
+                              ? 'متعثر (> 2 د/وجه)'
+                              : 'ماشي كويس (< 2 د/وجه)'}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -649,13 +814,16 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                         const isCompletedTransfer =
                           !isTransferring &&
                           (tr?.status === 'completed' || (Boolean(tr) && st.lateDelivered));
+                        const stuMetric = pace?.studentMetricsById.get(st.id);
 
                         return (
                           <div
                             key={st.id}
                             className={`p-3 rounded border flex flex-wrap items-center justify-between gap-2 ${
                               isFinished
-                                ? 'bg-light-surface-container/55 border-light-outline-variant/60 opacity-85'
+                                ? 'bg-light-surface-container/55 border-light-outline-variant/60 opacity-90'
+                                : stuMetric?.paceStatus === 'stumbled'
+                                ? 'bg-light-error-container/25 border-light-error/35'
                                 : 'bg-light-surface-container-low/75 border-light-outline-variant'
                             }`}
                           >
@@ -677,21 +845,60 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                                   <span className="px-1.5 py-0.5 rounded bg-light-surface-container-lowest border border-light-outline-variant text-[11px] font-label text-light-primary">
                                     {getStudentAmountLabel(st)}
                                   </span>
+                                  {stuMetric?.paceStatus === 'good' && (
+                                    <span className="px-2 py-0.5 rounded-full bg-success-container text-on-success-container text-[11px] font-label">
+                                      ماشي كويس (&lt; دقيقتين/وجه)
+                                    </span>
+                                  )}
+                                  {stuMetric?.paceStatus === 'stumbled' && (
+                                    <span className="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container text-[11px] font-label">
+                                      متعثر (&gt; دقيقتين/وجه)
+                                    </span>
+                                  )}
                                   {st.failedParts && st.failedParts.length > 0 && !st.hasTested && (
                                     <span className="px-1.5 py-0.5 rounded bg-light-error-container text-light-on-error-container text-[11px] font-label">
                                       مراجعة متعثر
                                     </span>
                                   )}
                                 </div>
-                                <span className="text-body-sm text-light-on-surface-variant block">
-                                  {st.hasTested
-                                    ? `تم اختباره (${st.examScore ?? '—'}%)`
-                                    : isReturning
-                                      ? 'عائد من اللجنة لمراجعة المتعثر فيه'
-                                      : st.committeeTransferStatus === 'arrived'
-                                        ? `وصل إلى ${st.assignedCommittee || 'اللجنة'}`
-                                        : st.recitationStatus}
-                                </span>
+                                <div className="text-body-sm text-light-on-surface-variant flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                                  <span>
+                                    {st.hasTested
+                                      ? `تم اختباره (${st.examScore ?? '—'}%)`
+                                      : isReturning
+                                        ? 'عائد من اللجنة لمراجعة المتعثر فيه'
+                                        : st.committeeTransferStatus === 'arrived'
+                                          ? `وصل إلى ${st.assignedCommittee || 'اللجنة'}`
+                                          : stuMetric?.isCurrentlyReciting
+                                            ? 'يسمّع الآن'
+                                            : st.recitationStatus}
+                                  </span>
+                                  {stuMetric?.hasTelemetry && (
+                                    <span className="font-mono text-[12px] text-light-primary tabular-nums">
+                                      •{' '}
+                                      {stuMetric.isCurrentlyReciting
+                                        ? `جلسته الحالية: ${formatMinutesDuration(
+                                            stuMetric.activeSessionMinutes
+                                          )} (${stuMetric.totalPagesRecited} وجه${
+                                            stuMetric.avgMinutesPerPage !== null
+                                              ? ` • ${Number(
+                                                  stuMetric.avgMinutesPerPage.toFixed(1)
+                                                )} د/وجه`
+                                              : ''
+                                          })`
+                                        : `آخر جلسة: ${formatMinutesDuration(
+                                            stuMetric.lastSessionMinutes ??
+                                              stuMetric.totalDurationSeconds / 60
+                                          )} • متوسط ${
+                                            stuMetric.avgMinutesPerPage !== null
+                                              ? `${Number(
+                                                  stuMetric.avgMinutesPerPage.toFixed(1)
+                                                )} د/وجه`
+                                              : '—'
+                                          } (${stuMetric.totalPagesRecited} وجه)`}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             </div>
 
