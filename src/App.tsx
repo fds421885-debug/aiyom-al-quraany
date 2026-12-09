@@ -158,13 +158,25 @@ export default function App() {
     };
   }, [handleAuthenticated]);
 
-  // Live presence heartbeat while logged in
+  // Live presence heartbeat while logged in (only when tab is visible to save DB quota)
   useEffect(() => {
     if (!currentUser) return;
-    const interval = window.setInterval(() => {
-      sendPresenceHeartbeat(currentUser.id);
-    }, 60000);
-    return () => window.clearInterval(interval);
+    const ping = () => {
+      if (document.visibilityState === 'visible') {
+        sendPresenceHeartbeat(currentUser.id);
+      }
+    };
+    const interval = window.setInterval(ping, 120000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        sendPresenceHeartbeat(currentUser.id);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [currentUser]);
 
   const handleLogout = async () => {

@@ -1698,6 +1698,141 @@ export async function fetchComplexWorkspaceSnapshot(
   };
 }
 
+export async function fetchComplexTasksOnly(
+  complexId: string
+): Promise<ServiceResult<SupervisorTaskRecord[]>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const { data, error } = await supabase
+    .from('supervisor_tasks')
+    .select('*')
+    .eq('complex_id', complexId)
+    .order('created_at', { ascending: false });
+  if (error) return { error: formatDbError(error, 'تعذر تحديث المهام.') };
+  return { data: ((data || []) as DbTaskRow[]).map(mapDbTask) };
+}
+
+export async function fetchComplexBusesOnly(
+  complexId: string
+): Promise<ServiceResult<TransportBusRecord[]>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const { data, error } = await supabase
+    .from('transport_buses')
+    .select('*')
+    .eq('complex_id', complexId)
+    .order('created_at', { ascending: true });
+  if (error) return { error: formatDbError(error, 'تعذر تحديث بيانات النقل.') };
+  return { data: ((data || []) as DbBusRow[]).map(mapDbBus) };
+}
+
+export async function fetchComplexIncidentsOnly(
+  complexId: string
+): Promise<ServiceResult<AdminIncidentRecord[]>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const { data, error } = await supabase
+    .from('admin_incidents')
+    .select('*')
+    .eq('complex_id', complexId)
+    .order('created_at', { ascending: false });
+  if (error) return { error: formatDbError(error, 'تعذر تحديث البلاغات.') };
+  return { data: ((data || []) as DbIncidentRow[]).map(mapDbIncident) };
+}
+
+export async function fetchComplexHalaqatOnly(
+  complexId: string
+): Promise<ServiceResult<HalqaRecord[]>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const { data, error } = await supabase
+    .from('halaqat')
+    .select('*')
+    .eq('complex_id', complexId)
+    .order('created_at', { ascending: true });
+  if (error) return { error: formatDbError(error, 'تعذر تحديث الحلقات.') };
+  return {
+    data: ((data || []) as DbHalqaRow[]).map((h) => ({
+      id: h.id,
+      complexId: h.complex_id,
+      mosqueId: h.mosque_id,
+      name: h.name,
+      teacherId: h.teacher_id,
+      createdAt: h.created_at,
+    })),
+  };
+}
+
+export async function fetchComplexCommitteesOnly(
+  complexId: string
+): Promise<ServiceResult<QuranCommitteeRecord[]>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const { data, error } = await supabase
+    .from('quran_committees')
+    .select('*')
+    .eq('complex_id', complexId)
+    .order('created_at', { ascending: true });
+  if (error) return { error: formatDbError(error, 'تعذر تحديث اللجان.') };
+  return {
+    data: ((data || []) as DbCommitteeRow[]).map((c) => ({
+      id: c.id,
+      complexId: c.complex_id,
+      mosqueId: c.mosque_id,
+      name: c.name,
+      sheikhNames: c.sheikh_names || '',
+      memberIds: parseStringArray(c.member_ids),
+      branchMosqueIds: parseStringArray(c.branch_mosque_ids),
+      leadTeacherId: c.lead_teacher_id,
+      currentlyRecitingStudentId: c.currently_reciting_student_id,
+      currentAskerName: c.current_asker_name || undefined,
+      currentQuestion: c.current_question || undefined,
+      currentLiveNotes: c.current_live_notes || undefined,
+      lastActivityAt: c.last_activity_at || c.created_at,
+      supervisorDecision: c.supervisor_decision ?? null,
+      avgExamSeconds:
+        typeof c.avg_exam_seconds === 'number' && c.avg_exam_seconds > 0
+          ? c.avg_exam_seconds
+          : 510,
+      testedCount: typeof c.tested_count === 'number' ? c.tested_count : 0,
+      liveSession:
+        c.live_session && typeof c.live_session === 'object'
+          ? (c.live_session as CommitteeLiveSession)
+          : null,
+      status: c.status,
+      createdAt: c.created_at,
+    })),
+  };
+}
+
+export async function fetchComplexScheduleOnly(
+  complexId: string
+): Promise<ServiceResult<QuranDayScheduleRecord | null>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const { data, error } = await supabase
+    .from('quran_day_schedules')
+    .select('*')
+    .eq('complex_id', complexId)
+    .maybeSingle<DbScheduleRow>();
+  if (error) return { error: formatDbError(error, 'تعذر تحديث موعد اليوم القرآني.') };
+  return {
+    data: data
+      ? {
+          id: data.id,
+          complexId: data.complex_id,
+          hostMosqueId: data.host_mosque_id ?? null,
+          passingPercentage:
+            typeof data.passing_percentage === 'number' &&
+            Number.isFinite(data.passing_percentage)
+              ? data.passing_percentage
+              : 50,
+          distributionConfirmed:
+            typeof data.distribution_confirmed === 'boolean'
+              ? data.distribution_confirmed
+              : getSavedDistributionConfirmed(complexId),
+          startsAt: data.starts_at,
+          endsAt: data.ends_at,
+          updatedAt: data.updated_at,
+        }
+      : null,
+  };
+}
+
 export async function createHalqaWithMembers(input: {
   complexId: string;
   mosqueId: string;

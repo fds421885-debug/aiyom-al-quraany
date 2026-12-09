@@ -4,6 +4,14 @@ import { supabase } from '../lib/supabase';
 import {
   claimSupervisorTaskAtomically,
   createLiveOperationalTask,
+  fetchComplexBusesOnly,
+  fetchComplexCommitteesOnly,
+  fetchComplexHalaqatOnly,
+  fetchComplexIncidentsOnly,
+  fetchComplexMosques,
+  fetchComplexScheduleOnly,
+  fetchComplexTasksOnly,
+  fetchComplexUsers,
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
   updateSupervisorTask,
@@ -120,65 +128,107 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     return () => window.clearInterval(id);
   }, []);
 
-  // Supabase Realtime subscriptions for instant task claim lock, bus GPS/arrivals & attendance finalization
+  // Pure event-driven Supabase Realtime (zero DB polling): only refreshes the exact table that changed
   useEffect(() => {
-    if (!supabase || !complex?.id) return;
-    const channel = supabase
-      .channel(`admin-staff-live-${complex.id}`)
+    const sb = supabase;
+    const cid = complex?.id;
+    if (!sb || !cid) return;
+
+    const timers: Partial<Record<string, number>> = {};
+    const scheduleFetch = (key: string, fn: () => Promise<void>) => {
+      if (timers[key] !== undefined) {
+        window.clearTimeout(timers[key]);
+      }
+      timers[key] = window.setTimeout(() => {
+        delete timers[key];
+        void fn();
+      }, 250);
+    };
+
+    const filter = `complex_id=eq.${cid}`;
+    const channel = sb
+      .channel(`admin-staff-live-${cid}`)
       .on(
         'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'supervisor_tasks',
-          filter: `complex_id=eq.${complex.id}`,
-        },
-        () => {
-          loadWorkspace();
-        }
+        { event: '*', schema: 'public', table: 'supervisor_tasks', filter },
+        () =>
+          scheduleFetch('tasks', async () => {
+            const res = await fetchComplexTasksOnly(cid);
+            if (res.data) setTasks(res.data);
+          })
       )
       .on(
         'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'transport_buses',
-          filter: `complex_id=eq.${complex.id}`,
-        },
-        () => {
-          loadWorkspace();
-        }
+        { event: '*', schema: 'public', table: 'platform_users', filter },
+        () =>
+          scheduleFetch('users', async () => {
+            const res = await fetchComplexUsers(cid);
+            if (res.data) setUsers(res.data);
+          })
       )
       .on(
         'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'mosques',
-          filter: `complex_id=eq.${complex.id}`,
-        },
-        () => {
-          loadWorkspace();
-        }
+        { event: '*', schema: 'public', table: 'transport_buses', filter },
+        () =>
+          scheduleFetch('buses', async () => {
+            const res = await fetchComplexBusesOnly(cid);
+            if (res.data) setBuses(res.data);
+          })
       )
       .on(
         'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'platform_users',
-          filter: `complex_id=eq.${complex.id}`,
-        },
-        () => {
-          loadWorkspace();
-        }
+        { event: '*', schema: 'public', table: 'admin_incidents', filter },
+        () =>
+          scheduleFetch('incidents', async () => {
+            const res = await fetchComplexIncidentsOnly(cid);
+            if (res.data) setIncidents(res.data);
+          })
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'mosques', filter },
+        () =>
+          scheduleFetch('mosques', async () => {
+            const res = await fetchComplexMosques(cid);
+            if (res.data) setMosques(res.data);
+          })
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'halaqat', filter },
+        () =>
+          scheduleFetch('halaqat', async () => {
+            const res = await fetchComplexHalaqatOnly(cid);
+            if (res.data) setHalaqat(res.data);
+          })
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'quran_committees', filter },
+        () =>
+          scheduleFetch('committees', async () => {
+            const res = await fetchComplexCommitteesOnly(cid);
+            if (res.data) setCommittees(res.data);
+          })
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'quran_day_schedules', filter },
+        () =>
+          scheduleFetch('schedule', async () => {
+            const res = await fetchComplexScheduleOnly(cid);
+            if (res.data !== undefined) setSchedule(res.data);
+          })
       )
       .subscribe();
 
     return () => {
-      supabase?.removeChannel(channel);
+      Object.values(timers).forEach((t) => {
+        if (t !== undefined) window.clearTimeout(t);
+      });
+      sb.removeChannel(channel);
     };
-  }, [complex?.id, loadWorkspace]);
+  }, [complex?.id]);
 
   const phaseInfo = computeQuranDayPhase(schedule, nowMs);
 

@@ -62,12 +62,18 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
 
   useEffect(() => {
     loadDetail();
-    const interval = window.setInterval(() => loadDetail(), 20000);
 
     const sb = supabase;
-    if (!sb) {
-      return () => window.clearInterval(interval);
-    }
+    if (!sb) return;
+
+    let timer: number | undefined;
+    const scheduleRefresh = () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        loadDetail();
+      }, 300);
+    };
 
     const channel = sb
       .channel(`admin-complex-detail-live-${complex.id}`)
@@ -79,9 +85,7 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
           table: 'platform_users',
           filter: `complex_id=eq.${complex.id}`,
         },
-        () => {
-          loadDetail();
-        }
+        scheduleRefresh
       )
       .on(
         'postgres_changes',
@@ -91,14 +95,12 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
           table: 'mosques',
           filter: `complex_id=eq.${complex.id}`,
         },
-        () => {
-          loadDetail();
-        }
+        scheduleRefresh
       )
       .subscribe();
 
     return () => {
-      window.clearInterval(interval);
+      if (timer !== undefined) window.clearTimeout(timer);
       sb.removeChannel(channel);
     };
   }, [complex.id, loadDetail]);

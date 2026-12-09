@@ -87,33 +87,35 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
 
   useEffect(() => {
     loadData(false);
-    const interval = window.setInterval(() => loadData(true), 20000);
 
     const sb = supabase;
-    if (!sb) {
-      return () => window.clearInterval(interval);
-    }
+    if (!sb) return;
+
+    let timer: number | undefined;
+    const scheduleRefresh = () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        loadData(true);
+      }, 300);
+    };
 
     const channel = sb
       .channel('admin-accounts-live')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'platform_users' },
-        () => {
-          loadData(true);
-        }
+        scheduleRefresh
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'complexes' },
-        () => {
-          loadData(true);
-        }
+        scheduleRefresh
       )
       .subscribe();
 
     return () => {
-      window.clearInterval(interval);
+      if (timer !== undefined) window.clearTimeout(timer);
       sb.removeChannel(channel);
     };
   }, [loadData]);

@@ -58,33 +58,35 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
 
   useEffect(() => {
     loadStats(false);
-    const interval = window.setInterval(() => loadStats(false), 20000);
 
     const sb = supabase;
-    if (!sb) {
-      return () => window.clearInterval(interval);
-    }
+    if (!sb) return;
+
+    let timer: number | undefined;
+    const scheduleRefresh = () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        loadStats(false);
+      }, 300);
+    };
 
     const channel = sb
       .channel('admin-home-live-stats')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'platform_users' },
-        () => {
-          loadStats(false);
-        }
+        scheduleRefresh
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'complexes' },
-        () => {
-          loadStats(false);
-        }
+        scheduleRefresh
       )
       .subscribe();
 
     return () => {
-      window.clearInterval(interval);
+      if (timer !== undefined) window.clearTimeout(timer);
       sb.removeChannel(channel);
     };
   }, [loadStats]);
