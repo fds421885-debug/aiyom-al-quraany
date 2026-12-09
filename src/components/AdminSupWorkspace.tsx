@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { supabase } from '../lib/supabase';
 import {
@@ -11,6 +11,7 @@ import {
   fetchComplexTasksOnly,
   fetchComplexUsers,
   fetchComplexWorkspaceSnapshot,
+  mapRealtimeTaskRow,
   resolveManagerComplex,
 } from '../services/platformService';
 import {
@@ -35,6 +36,7 @@ import { ComplexDashboard } from './ComplexDashboard';
 import { computeQuranDayPhase } from './ComplexQuranDay';
 import { ComplexReports, ReportKind } from './ComplexReports';
 import { ComplexTransport } from './ComplexTransport';
+import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { ScopedAccountsManager } from './ScopedAccountsManager';
 
@@ -71,6 +73,9 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   const [reportKind, setReportKind] = useState<ReportKind>('student');
   const [reportPdfTrigger, setReportPdfTrigger] = useState(0);
   const [reportExcelTrigger, setReportExcelTrigger] = useState(0);
+
+  const recentTaskSigRef = useRef<Map<string, number>>(new Map());
+  const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -122,21 +127,71 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
     loadWorkspace();
   }, [loadWorkspace]);
 
-  // Pure event-driven Supabase Realtime (zero DB polling): only refreshes the exact table that changed
+  // Instant event-driven Supabase Realtime + fast Broadcast (0ms task patching, zero polling)
   useEffect(() => {
     const sb = supabase;
     const cid = complex?.id;
     if (!sb || !cid) return;
 
     const timers: Partial<Record<string, number>> = {};
-    const scheduleFetch = (key: string, fn: () => Promise<void>) => {
+
+    const applyTaskUpsert = (task: SupervisorTaskRecord, sourceLabel?: string) => {
+      const sig = `${task.id}:${task.status}:${task.assignedToId || ''}:${task.title}`;
+      const now = Date.now();
+      const prevAt = recentTaskSigRef.current.get(sig);
+      if (prevAt && now - prevAt < 1500) return;
+      recentTaskSigRef.current.set(sig, now);
+
+      const syncTitle =
+        task.status === 'doing'
+          ? 'تم استلام مهمة وجاري تنفيذها...'
+          : task.status === 'done'
+            ? 'تم إنجاز مهمة ميدانية...'
+            : sourceLabel || 'تحديث المهام في قاعدة البيانات...';
+
+      triggerSync(syncTitle, task.title);
+
+      setTasks((prev) => {
+        const idx = prev.findIndex((t) => t.id === task.id);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = task;
+          return next;
+        }
+        return [task, ...prev];
+      });
+
+      completeSync('تم تحديث المهام لحظياً', task.title);
+    };
+
+    const applyTaskDelete = (taskId: string) => {
+      const sig = `del:${taskId}`;
+      const now = Date.now();
+      const prevAt = recentTaskSigRef.current.get(sig);
+      if (prevAt && now - prevAt < 1500) return;
+      recentTaskSigRef.current.set(sig, now);
+
+      triggerSync('تحديث قائمة المهام...', 'إزالة مهمة من قاعدة البيانات');
+      setTasks((prev) => prev.filter((t) => t.id !== taskId));
+      completeSync('تم تحديث المهام لحظياً', 'تمت المزامنة بدون تحديث الصفحة');
+    };
+
+    const scheduleTableFetch = (
+      key: string,
+      syncTitle: string,
+      doneTitle: string,
+      fn: () => Promise<void>
+    ) => {
+      triggerSync(syncTitle, 'جاري جلب أحدث البيانات لحظياً');
       if (timers[key] !== undefined) {
         window.clearTimeout(timers[key]);
       }
       timers[key] = window.setTimeout(() => {
         delete timers[key];
-        void fn();
-      }, 250);
+        void fn().finally(() => {
+          completeSync(doneTitle, 'تمت المزامنة بدون إعادة تحميل الصفحة');
+        });
+      }, 40);
     };
 
     const filter = `complex_id=eq.${cid}`;
@@ -145,17 +200,31 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'supervisor_tasks', filter },
-        () =>
-          scheduleFetch('tasks', async () => {
+        (payload) => {
+          if (payload.eventType === 'DELETE') {
+            const oldId = (payload.old as { id?: string } | null)?.id;
+            if (oldId) {
+              applyTaskDelete(oldId);
+              return;
+            }
+          } else {
+            const mapped = mapRealtimeTaskRow(payload.new);
+            if (mapped) {
+              applyTaskUpsert(mapped, 'تحديث المهام من القاعدة...');
+              return;
+            }
+          }
+          scheduleTableFetch('tasks', 'تحديث جدول المهام...', 'تم تحديث المهام لحظياً', async () => {
             const res = await fetchComplexTasksOnly(cid);
             if (res.data) setTasks(res.data);
-          })
+          });
+        }
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'platform_users', filter },
         () =>
-          scheduleFetch('users', async () => {
+          scheduleTableFetch('users', 'تحديث بيانات الإداريين والحسابات...', 'تم تحديث الحسابات لحظياً', async () => {
             const res = await fetchComplexUsers(cid);
             if (res.data) setUsers(res.data);
           })
@@ -164,7 +233,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
         'postgres_changes',
         { event: '*', schema: 'public', table: 'transport_buses', filter },
         () =>
-          scheduleFetch('buses', async () => {
+          scheduleTableFetch('buses', 'تحديث حالة الباصات والنقل...', 'تم تحديث النقل لحظياً', async () => {
             const res = await fetchComplexBusesOnly(cid);
             if (res.data) setBuses(res.data);
           })
@@ -173,7 +242,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
         'postgres_changes',
         { event: '*', schema: 'public', table: 'admin_incidents', filter },
         () =>
-          scheduleFetch('incidents', async () => {
+          scheduleTableFetch('incidents', 'تحديث البلاغات الميدانية...', 'تم تحديث البلاغات لحظياً', async () => {
             const res = await fetchComplexIncidentsOnly(cid);
             if (res.data) setIncidents(res.data);
           })
@@ -182,7 +251,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
         'postgres_changes',
         { event: '*', schema: 'public', table: 'mosques', filter },
         () =>
-          scheduleFetch('mosques', async () => {
+          scheduleTableFetch('mosques', 'تحديث بيانات المساجد...', 'تم تحديث المساجد لحظياً', async () => {
             const res = await fetchComplexMosques(cid);
             if (res.data) setMosques(res.data);
           })
@@ -191,7 +260,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
         'postgres_changes',
         { event: '*', schema: 'public', table: 'halaqat', filter },
         () =>
-          scheduleFetch('halaqat', async () => {
+          scheduleTableFetch('halaqat', 'تحديث الحلقات...', 'تم تحديث الحلقات لحظياً', async () => {
             const res = await fetchComplexHalaqatOnly(cid);
             if (res.data) setHalaqat(res.data);
           })
@@ -200,7 +269,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
         'postgres_changes',
         { event: '*', schema: 'public', table: 'quran_committees', filter },
         () =>
-          scheduleFetch('committees', async () => {
+          scheduleTableFetch('committees', 'تحديث اللجان القرآنية...', 'تم تحديث اللجان لحظياً', async () => {
             const res = await fetchComplexCommitteesOnly(cid);
             if (res.data) setCommittees(res.data);
           })
@@ -209,11 +278,28 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
         'postgres_changes',
         { event: '*', schema: 'public', table: 'quran_day_schedules', filter },
         () =>
-          scheduleFetch('schedule', async () => {
+          scheduleTableFetch('schedule', 'تحديث جدول اليوم القرآني...', 'تم تحديث الجدولة لحظياً', async () => {
             const res = await fetchComplexScheduleOnly(cid);
             if (res.data !== undefined) setSchedule(res.data);
           })
       )
+      .subscribe();
+
+    const fastChannel = sb
+      .channel(`complex-fast-sync-${cid}`)
+      .on('broadcast', { event: 'task_sync' }, ({ payload }) => {
+        const msg = payload as {
+          action?: 'upsert' | 'delete';
+          task?: SupervisorTaskRecord;
+          taskId?: string;
+        } | null;
+        if (!msg) return;
+        if (msg.action === 'delete' && msg.taskId) {
+          applyTaskDelete(msg.taskId);
+        } else if (msg.action === 'upsert' && msg.task) {
+          applyTaskUpsert(msg.task, 'تحديث لحظي في المهام...');
+        }
+      })
       .subscribe();
 
     return () => {
@@ -221,8 +307,9 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
         if (t !== undefined) window.clearTimeout(t);
       });
       sb.removeChannel(ch);
+      sb.removeChannel(fastChannel);
     };
-  }, [complex?.id]);
+  }, [complex?.id, triggerSync, completeSync]);
 
   const handleNavigateTab = (tab: AdminSupTab) => {
     if (tab === activeTab) return;
@@ -324,6 +411,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   }
 
   return (
+    <>
     <AdminSupLayout
       currentUser={currentUser}
       complexName={complex?.name}
@@ -474,5 +562,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
         </AnimatePresence>
       )}
     </AdminSupLayout>
+    <LiveSyncToast state={syncState} />
+    </>
   );
 };

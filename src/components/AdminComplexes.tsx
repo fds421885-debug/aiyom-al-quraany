@@ -11,6 +11,7 @@ import {
 import { ComplexRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
+import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { AppSelect } from './AppSelect';
 
@@ -34,6 +35,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
   const [complexes, setComplexes] = useState<ComplexRecord[]>([]);
   const [managers, setManagers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
+  const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
   // Create modal state
   const [newName, setNewName] = useState('');
@@ -81,11 +83,14 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
 
     let timer: number | undefined;
     const scheduleRefresh = () => {
+      triggerSync('تحديث بيانات المجمعات...', 'جاري مزامنة قاعدة البيانات لحظياً');
       if (timer !== undefined) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         timer = undefined;
-        loadData(true);
-      }, 300);
+        void loadData(true).finally(() => {
+          completeSync('تم تحديث المجمعات لحظياً', 'تمت المزامنة بدون تحديث الصفحة');
+        });
+      }, 40);
     };
 
     const channel = sb
@@ -106,7 +111,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
       if (timer !== undefined) window.clearTimeout(timer);
       sb.removeChannel(channel);
     };
-  }, [loadData]);
+  }, [loadData, triggerSync, completeSync]);
 
   const handleCreateInlineManager = async () => {
     const cleanName = inlineMgrName.trim();
@@ -518,6 +523,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
         onCancel={() => setDeletingComplex(null)}
         onConfirm={handleConfirmDelete}
       />
+      <LiveSyncToast state={syncState} />
     </div>
   );
 };

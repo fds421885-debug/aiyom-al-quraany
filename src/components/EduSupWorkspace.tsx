@@ -2,6 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { supabase } from '../lib/supabase';
 import {
+  fetchComplexCommitteesOnly,
+  fetchComplexHalaqatOnly,
+  fetchComplexTasksOnly,
+  fetchComplexUsers,
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
 } from '../services/platformService';
@@ -30,6 +34,7 @@ import { EduSupMembersPerf } from './EduSupMembersPerf';
 import { EduSupMosques } from './EduSupMosques';
 import { EduSupStumbles } from './EduSupStumbles';
 import { EduSupTeachers } from './EduSupTeachers';
+import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { ScopedAccountsManager } from './ScopedAccountsManager';
 
@@ -59,6 +64,7 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
   const [loading, setLoading] = useState(true);
   const [schemaMissing, setSchemaMissing] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
   const [createCriterionModalOpen, setCreateCriterionModalOpen] = useState(false);
   const [reportKind, setReportKind] = useState<ReportKind>('student');
@@ -115,36 +121,77 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
     loadWorkspace();
   }, [loadWorkspace]);
 
-  // Real-time updates for accounts, online presence, committees & live transfers
+  // Event-driven per-table Realtime updates with smooth bottom-right sync indicator
   useEffect(() => {
-    if (!supabase || !complex?.id) return;
-    const ch = supabase
-      .channel(`edu-sup-live-${complex.id}`)
+    const sb = supabase;
+    const cid = complex?.id;
+    if (!sb || !cid) return;
+
+    const timers: Partial<Record<string, number>> = {};
+    const scheduleTableFetch = (
+      key: string,
+      syncTitle: string,
+      doneTitle: string,
+      fn: () => Promise<void>
+    ) => {
+      triggerSync(syncTitle, 'جاري جلب أحدث البيانات لحظياً');
+      if (timers[key] !== undefined) window.clearTimeout(timers[key]);
+      timers[key] = window.setTimeout(() => {
+        delete timers[key];
+        void fn().finally(() => {
+          completeSync(doneTitle, 'تمت المزامنة بدون إعادة تحميل الصفحة');
+        });
+      }, 40);
+    };
+
+    const filter = `complex_id=eq.${cid}`;
+    const ch = sb
+      .channel(`edu-sup-live-${cid}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'platform_users', filter: `complex_id=eq.${complex.id}` },
-        () => loadWorkspace()
+        { event: '*', schema: 'public', table: 'platform_users', filter },
+        () =>
+          scheduleTableFetch('users', 'تحديث بيانات الحسابات والطلاب...', 'تم تحديث الحسابات لحظياً', async () => {
+            const res = await fetchComplexUsers(cid);
+            if (res.data) setUsers(res.data);
+          })
       )
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'quran_committees', filter: `complex_id=eq.${complex.id}` },
-        () => loadWorkspace()
+        { event: '*', schema: 'public', table: 'quran_committees', filter },
+        () =>
+          scheduleTableFetch('committees', 'تحديث اللجان القرآنية...', 'تم تحديث اللجان لحظياً', async () => {
+            const res = await fetchComplexCommitteesOnly(cid);
+            if (res.data) setCommittees(res.data);
+          })
       )
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'halaqat', filter: `complex_id=eq.${complex.id}` },
-        () => loadWorkspace()
+        { event: '*', schema: 'public', table: 'halaqat', filter },
+        () =>
+          scheduleTableFetch('halaqat', 'تحديث الحلقات...', 'تم تحديث الحلقات لحظياً', async () => {
+            const res = await fetchComplexHalaqatOnly(cid);
+            if (res.data) setHalaqat(res.data);
+          })
       )
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'supervisor_tasks', filter: `complex_id=eq.${complex.id}` },
-        () => loadWorkspace()
+        { event: '*', schema: 'public', table: 'supervisor_tasks', filter },
+        () =>
+          scheduleTableFetch('tasks', 'تحديث المهام...', 'تم تحديث المهام لحظياً', async () => {
+            const res = await fetchComplexTasksOnly(cid);
+            if (res.data) setTasks(res.data);
+          })
       )
       .subscribe();
+
     return () => {
-      supabase?.removeChannel(ch);
+      Object.values(timers).forEach((t) => {
+        if (t !== undefined) window.clearTimeout(t);
+      });
+      sb.removeChannel(ch);
     };
-  }, [complex?.id, loadWorkspace]);
+  }, [complex?.id, triggerSync, completeSync]);
 
   const handleNavigateTab = (tab: EduSupTab) => {
     if (tab === activeTab) return;
@@ -410,6 +457,7 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
           </motion.div>
         </AnimatePresence>
       )}
+      <LiveSyncToast state={syncState} />
     </EduSupLayout>
   );
 };

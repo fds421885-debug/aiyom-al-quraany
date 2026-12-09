@@ -594,6 +594,52 @@ function mapDbTask(t: DbTaskRow): SupervisorTaskRecord {
   };
 }
 
+export function mapRealtimeTaskRow(raw: unknown): SupervisorTaskRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Partial<DbTaskRow>;
+  if (!r.id || !r.complex_id || !r.title) return null;
+  return mapDbTask({
+    id: String(r.id),
+    complex_id: String(r.complex_id),
+    title: String(r.title),
+    description: typeof r.description === 'string' ? r.description : '',
+    task_type: (r.task_type as TaskType) || 'general',
+    target_halqa_name: r.target_halqa_name ?? null,
+    target_student_id: r.target_student_id ?? null,
+    assigned_to_id: r.assigned_to_id ?? null,
+    status: (r.status as TaskStatus) || 'pending',
+    created_by_id: r.created_by_id ?? null,
+    claimed_at: r.claimed_at ?? null,
+    completed_at: r.completed_at ?? null,
+    created_at: r.created_at || new Date().toISOString(),
+  });
+}
+
+function broadcastComplexTaskEvent(
+  complexId: string | null | undefined,
+  action: 'upsert' | 'delete',
+  data: { task?: SupervisorTaskRecord; taskId?: string }
+): void {
+  if (!supabase || !complexId) return;
+  const topic = `complex-fast-sync-${complexId}`;
+  const existing = supabase.getChannels().find((c) => c.topic === `realtime:${topic}`);
+  const ch = existing || supabase.channel(topic);
+  void ch
+    .httpSend('task_sync', {
+      complexId,
+      action,
+      task: data.task,
+      taskId: data.taskId || data.task?.id,
+      ts: Date.now(),
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      if (!existing && supabase) {
+        void supabase.removeChannel(ch);
+      }
+    });
+}
+
 function mapDbIncident(i: DbIncidentRow): AdminIncidentRecord {
   return {
     id: i.id,
@@ -2424,7 +2470,9 @@ export async function createSupervisorTask(input: {
     };
   }
 
-  return { data: mapDbTask(data) };
+  const mapped = mapDbTask(data);
+  broadcastComplexTaskEvent(mapped.complexId, 'upsert', { task: mapped });
+  return { data: mapped };
 }
 
 export async function updateSupervisorTask(
@@ -2505,17 +2553,27 @@ export async function updateSupervisorTask(
     }
   }
 
-  return { data: mapDbTask(data) };
+  const mapped = mapDbTask(data);
+  broadcastComplexTaskEvent(mapped.complexId, 'upsert', { task: mapped });
+  return { data: mapped };
 }
 
 export async function deleteSupervisorTask(taskId: string): Promise<ServiceResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
-  const { error } = await supabase.from('supervisor_tasks').delete().eq('id', taskId);
+  const { data, error } = await supabase
+    .from('supervisor_tasks')
+    .delete()
+    .eq('id', taskId)
+    .select('complex_id')
+    .maybeSingle<{ complex_id: string }>();
   if (error) {
     return {
       error: formatDbError(error, 'تعذر حذف المهمة.'),
       schemaMissing: isSchemaError(error),
     };
+  }
+  if (data?.complex_id) {
+    broadcastComplexTaskEvent(data.complex_id, 'delete', { taskId });
   }
   return {};
 }
@@ -3868,7 +3926,9 @@ export async function claimSupervisorTaskAtomically(
   }
 
   if (openData) {
-    return { data: mapDbTask(openData) };
+    const mapped = mapDbTask(openData);
+    broadcastComplexTaskEvent(mapped.complexId, 'upsert', { task: mapped });
+    return { data: mapped };
   }
 
   // 2. Atomic claim for a pending task directly pre-assigned to this admin
@@ -3892,7 +3952,9 @@ export async function claimSupervisorTaskAtomically(
   }
 
   if (assignedData) {
-    return { data: mapDbTask(assignedData) };
+    const mapped = mapDbTask(assignedData);
+    broadcastComplexTaskEvent(mapped.complexId, 'upsert', { task: mapped });
+    return { data: mapped };
   }
 
   // 3. Conflict: already claimed by another admin or closed — fetch assignee name
@@ -3955,7 +4017,9 @@ export async function createLiveOperationalTask(input: {
       schemaMissing: isSchemaError(error),
     };
   }
-  return { data: mapDbTask(data) };
+  const mapped = mapDbTask(data);
+  broadcastComplexTaskEvent(mapped.complexId, 'upsert', { task: mapped });
+  return { data: mapped };
 }
 
 // ============================================================================

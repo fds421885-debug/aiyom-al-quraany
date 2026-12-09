@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import { fetchLivePlatformStats } from '../services/platformService';
 import { AdminNavTab, LivePlatformStats } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 
 interface AdminHomeProps {
@@ -36,6 +37,7 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
   const [stats, setStats] = useState<LivePlatformStats>(INITIAL_STATS);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
   const loadStats = useCallback(
     async (manual = false) => {
@@ -64,11 +66,14 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
 
     let timer: number | undefined;
     const scheduleRefresh = () => {
+      triggerSync('تحديث إحصائيات المتصلين...', 'جاري مزامنة قاعدة البيانات لحظياً');
       if (timer !== undefined) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         timer = undefined;
-        loadStats(false);
-      }, 300);
+        void loadStats(false).finally(() => {
+          completeSync('تم تحديث الإحصائيات لحظياً', 'تمت المزامنة بدون تحديث الصفحة');
+        });
+      }, 40);
     };
 
     const channel = sb
@@ -89,7 +94,7 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
       if (timer !== undefined) window.clearTimeout(timer);
       sb.removeChannel(channel);
     };
-  }, [loadStats]);
+  }, [loadStats, triggerSync, completeSync]);
 
   const stPct = calcPct(stats.studentsOnline, stats.studentsTotal);
   const tcPct = calcPct(stats.teachersOnline, stats.teachersTotal);
@@ -371,6 +376,7 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
           </div>
         </div>
       </section>
+      <LiveSyncToast state={syncState} />
     </div>
   );
 };

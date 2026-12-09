@@ -12,6 +12,7 @@ import {
 import { ComplexRecord, ROLE_TO_LABEL, UserProfile, UserRole } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
+import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { AppSelect } from './AppSelect';
 
@@ -46,6 +47,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   const [complexes, setComplexes] = useState<ComplexRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
   // Add account form
   const [name, setName] = useState('');
@@ -93,11 +95,14 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
 
     let timer: number | undefined;
     const scheduleRefresh = () => {
+      triggerSync('تحديث جدول الحسابات...', 'جاري جلب أحدث حالات الاتصال');
       if (timer !== undefined) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         timer = undefined;
-        loadData(true);
-      }, 300);
+        void loadData(true).finally(() => {
+          completeSync('تم تحديث الحسابات لحظياً', 'تمت المزامنة بدون تحديث الصفحة');
+        });
+      }, 40);
     };
 
     const channel = sb
@@ -118,7 +123,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
       if (timer !== undefined) window.clearTimeout(timer);
       sb.removeChannel(channel);
     };
-  }, [loadData]);
+  }, [loadData, triggerSync, completeSync]);
 
   const formatUserScope = (u: UserProfile): string => {
     const parts = [u.assignedComplex, u.halqaName].filter(Boolean);
@@ -806,6 +811,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
         onCancel={() => setDeleting(null)}
         onConfirm={handleConfirmDelete}
       />
+      <LiveSyncToast state={syncState} />
     </div>
   );
 };

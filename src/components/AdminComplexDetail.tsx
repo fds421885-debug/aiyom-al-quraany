@@ -28,6 +28,7 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { ComplexMosquesTab } from './ComplexMosquesTab';
 import { ComplexPeopleTab } from './ComplexPeopleTab';
+import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 
 interface AdminComplexDetailProps {
@@ -48,6 +49,7 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
   const [mosques, setMosques] = useState<MosqueRecord[]>([]);
   const [members, setMembers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
+  const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
   const loadDetail = useCallback(async () => {
     const [mRes, uRes] = await Promise.all([
@@ -68,11 +70,14 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
 
     let timer: number | undefined;
     const scheduleRefresh = () => {
+      triggerSync('تحديث أعضاء ومساجد المجمع...', 'جاري مزامنة التغييرات لحظياً');
       if (timer !== undefined) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         timer = undefined;
-        loadDetail();
-      }, 300);
+        void loadDetail().finally(() => {
+          completeSync('تم تحديث بيانات المجمع لحظياً', 'تمت المزامنة بدون تحديث الصفحة');
+        });
+      }, 40);
     };
 
     const channel = sb
@@ -103,7 +108,7 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
       if (timer !== undefined) window.clearTimeout(timer);
       sb.removeChannel(channel);
     };
-  }, [complex.id, loadDetail]);
+  }, [complex.id, loadDetail, triggerSync, completeSync]);
 
   const supervisorRoles = new Set<UserRole>(Object.values(SUPERVISOR_CATEGORY_TO_ROLE));
   const counts = {
@@ -355,6 +360,7 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
           </AnimatePresence>
         </>
       )}
+      <LiveSyncToast state={syncState} />
     </div>
   );
 };
