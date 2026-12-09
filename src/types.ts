@@ -414,6 +414,7 @@ export type EduSupTab =
   | 'members_perf'
   | 'teachers'
   | 'mosques'
+  | 'allocation'
   | 'live_ops'
   | 'accounts'
   | 'reports';

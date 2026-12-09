@@ -19,6 +19,8 @@ export interface QuranDayPhaseInfo {
   cardTitle: string;
   cardDesc: string;
   pillText: string;
+  isLastMinute?: boolean;
+  secondsRemaining?: number;
 }
 
 export function computeQuranDayPhase(
@@ -51,6 +53,21 @@ export function computeQuranDayPhase(
 
   if (nowMs < startMs) {
     const diffMs = startMs - nowMs;
+    if (diffMs <= 60000) {
+      const secs = Math.max(0, Math.ceil(diffMs / 1000));
+      const remainingText = `تبقى ${secs} ثانية على البدء`;
+      return {
+        phase: 'upcoming',
+        badgeText: remainingText,
+        badgeClass: 'bg-light-error text-light-on-error animate-pulse font-mono tabular-nums',
+        cardTitle: `ينطلق اليوم القرآني الآن — ${remainingText}`,
+        cardDesc: `من ${startLabel} حتى ${endLabel} • سيتم تحويل جميع الواجهات تلقائياً إلى «داخل اليوم القرآني» عند الصفر.`,
+        pillText: `${secs} ث`,
+        isLastMinute: true,
+        secondsRemaining: secs,
+      };
+    }
+
     const totalMins = Math.max(1, Math.ceil(diffMs / 60000));
     const hours = Math.floor(totalMins / 60);
     const mins = totalMins % 60;
