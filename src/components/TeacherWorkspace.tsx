@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
 import {
+  fetchComplexUsersOnly,
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
 } from '../services/platformService';
@@ -140,11 +141,72 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
       users.filter(
         (u) =>
           u.role === 'student' &&
-          u.temporaryTeacherId === liveTeacher.id &&
-          !u.returnedAt
+          !u.returnedAt &&
+          (u.temporaryTeacherId === liveTeacher.id ||
+            (!u.temporaryTeacherId &&
+              Boolean(liveTeacher.temporaryHalqaName) &&
+              u.temporaryHalqaName === liveTeacher.temporaryHalqaName))
       ),
-    [users, liveTeacher.id]
+    [users, liveTeacher.id, liveTeacher.temporaryHalqaName]
   );
+
+  // Focus/visibility fallback sync so returning to the Teacher tab always reflects confirmed transfers
+  useEffect(() => {
+    const cid = complex?.id;
+    if (!cid) return;
+    const syncNow = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      void fetchComplexUsersOnly(cid).then((res) => {
+        if (res.data) setUsers(res.data);
+      });
+    };
+    window.addEventListener('focus', syncNow);
+    document.addEventListener('visibilitychange', syncNow);
+    return () => {
+      window.removeEventListener('focus', syncNow);
+      document.removeEventListener('visibilitychange', syncNow);
+    };
+  }, [complex?.id]);
+
+  // Notify teacher immediately whenever a newly transferred or returned student is confirmed ready in their halqa
+  const readyDayStudentIds = useMemo(
+    () =>
+      dayStudents
+        .filter(
+          (s) =>
+            !s.hasTested &&
+            s.recitationStatus !== 'سمّع كاملاً' &&
+            s.committeeTransferStatus !== 'transferring' &&
+            s.committeeTransferStatus !== 'returning' &&
+            s.committeeTransferStatus !== 'arrived'
+        )
+        .map((s) => s.id),
+    [dayStudents]
+  );
+
+  const prevReadyIdsRef = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (loading) return;
+    if (prevReadyIdsRef.current === null) {
+      prevReadyIdsRef.current = new Set(readyDayStudentIds);
+      return;
+    }
+    const prev = prevReadyIdsRef.current;
+    const newlyReadyId = readyDayStudentIds.find((id) => !prev.has(id));
+    if (newlyReadyId) {
+      const stu = dayStudents.find((s) => s.id === newlyReadyId);
+      if (stu) {
+        setToast({
+          type: 'success',
+          text:
+            stu.failedParts && stu.failedParts.length > 0
+              ? `وصل الطالب «${stu.name}» عائداً من اللجنة لمراجعة الأجزاء المتعثرة وأصبح جاهزاً في قائمة التسميع.`
+              : `تم تأكيد نقل الطالب «${stu.name}» إلى حلقتك وأصبح ظاهراً في قائمة التسميع.`,
+        });
+      }
+    }
+    prevReadyIdsRef.current = new Set(readyDayStudentIds);
+  }, [loading, readyDayStudentIds, dayStudents]);
 
   const tempHalqaName = useMemo(() => {
     const first = dayStudents.find((s) => Boolean(s.temporaryHalqaName));

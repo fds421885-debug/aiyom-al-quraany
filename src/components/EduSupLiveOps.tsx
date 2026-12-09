@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import { formatMushafAmount } from '../data/madinahMushafData';
+import { parseJuzCount } from '../data/sahabaNames';
 import {
   buildWhatsAppLink,
   completeStudentHalqaTransfer,
@@ -32,6 +34,36 @@ interface EduSupLiveOpsProps {
 
 const DELAY_THRESHOLD_MS = 3 * 60 * 1000;
 
+function getStudentJuz(stu: UserProfile): number {
+  if (typeof stu.planPagesCount === 'number' && stu.planPagesCount > 0) {
+    return Number((stu.planPagesCount / 20).toFixed(1));
+  }
+  return parseJuzCount(stu.track);
+}
+
+function getStudentSortPages(stu: UserProfile): number {
+  if (typeof stu.planPagesCount === 'number' && stu.planPagesCount > 0) {
+    return stu.planPagesCount;
+  }
+  const j = parseJuzCount(stu.track);
+  return j > 0 ? j * 20 : 100;
+}
+
+function getStudentAmountLabel(stu: UserProfile): string {
+  if (typeof stu.planPagesCount === 'number' && stu.planPagesCount > 0) {
+    return formatMushafAmount(stu.planPagesCount).label;
+  }
+  return stu.track || '5 أجزاء';
+}
+
+function isStudentFinishedInsideDay(stu: UserProfile): boolean {
+  return Boolean(
+    stu.hasTested ||
+      stu.recitationStatus === 'سمّع كاملاً' ||
+      stu.committeeTransferStatus === 'arrived'
+  );
+}
+
 export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
   complexId,
   currentUserId,
@@ -45,12 +77,18 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
   onRefresh,
   onShowToast,
 }) => {
+  const isInsideQuranDay = phaseInfo.phase === 'live';
+
   const [subTab, setSubTab] = useState<'committees' | 'halaqat'>('halaqat');
+  const [insideSortMode, setInsideSortMode] = useState<'progress' | 'remaining'>('progress');
   const [transferTargetModal, setTransferTargetModal] = useState<{
+    mode: 'inside' | 'outside';
     student: UserProfile;
-    fromHalqa: HalqaRecord;
+    fromLabel: string;
+    fromHalqaId?: string | null;
+    fromTeacherId?: string | null;
   } | null>(null);
-  const [destHalqaId, setDestHalqaId] = useState('');
+  const [destKey, setDestKey] = useState('');
   const [assignedAdminId, setAssignedAdminId] = useState('');
   const [resolveDelayModal, setResolveDelayModal] = useState<StudentTransferRecord | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -59,16 +97,21 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
   const halqaById = useMemo(() => new Map(halaqat.map((h) => [h.id, h])), [halaqat]);
   const students = useMemo(() => users.filter((u) => u.role === 'student'), [users]);
+  const teachers = useMemo(() => users.filter((u) => u.role === 'teacher'), [users]);
+  const teacherById = useMemo(() => new Map(teachers.map((t) => [t.id, t])), [teachers]);
   const adminStaffUsers = useMemo(
     () =>
       users.filter((u) => u.role === 'admin_staff' || u.role === 'admin_supervisor'),
     [users]
   );
 
-  // Latest transfer status per student
+  // Latest transfer status per student (sorted newest first)
   const activeTransferByStudent = useMemo(() => {
     const map = new Map<string, StudentTransferRecord>();
-    for (const tr of transfers) {
+    const sorted = [...transfers].sort(
+      (a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime()
+    );
+    for (const tr of sorted) {
       if (!map.has(tr.studentId)) {
         map.set(tr.studentId, tr);
       }
@@ -77,53 +120,253 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
   }, [transfers]);
 
   const delayedTransfers = useMemo(() => {
+    if (!isInsideQuranDay) return [];
     return transfers.filter((tr) => {
       if (tr.status !== 'transferring') return false;
       const elapsed = nowMs - new Date(tr.requestedAt).getTime();
       return elapsed > DELAY_THRESHOLD_MS;
     });
-  }, [transfers, nowMs]);
+  }, [transfers, nowMs, isInsideQuranDay]);
 
-  if (phaseInfo.phase !== 'live') {
-    return (
-      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-10 text-center flex flex-col items-center gap-3">
-        <span className="material-symbols-outlined text-[40px] text-light-primary">schedule</span>
-        <h2 className="font-headline text-headline-md text-light-on-surface">
-          لا يوجد يوم قرآني جارٍ حالياً
-        </h2>
-        <p className="text-body-md text-light-on-surface-variant max-w-lg">
-          {phaseInfo.cardTitle} — {phaseInfo.cardDesc}
-        </p>
-        <span className={`px-3.5 py-1 rounded-full font-label text-label-md ${phaseInfo.badgeClass}`}>
-          {phaseInfo.badgeText}
-        </span>
-      </section>
+  // Inside Quran Day Sahaba Halaqat (sorted & ranked with full student turn order)
+  const insideSahabaGroups = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        sahabaName: string;
+        teacherId: string | null;
+        teacherName: string;
+        teacherMosque: string;
+        activeRecitingStudent: UserProfile | null;
+        students: UserProfile[];
+        remainingStudents: UserProfile[];
+        finishedStudents: UserProfile[];
+        totalJuz: number;
+        remainingJuz: number;
+        avgScore: number | null;
+        completionRate: number;
+      }
+    >();
+
+    for (const t of teachers) {
+      if (!t.temporaryHalqaName) continue;
+      const activeStu = t.activeRecitingStudentId
+        ? userById.get(t.activeRecitingStudentId) || null
+        : null;
+      map.set(t.temporaryHalqaName, {
+        sahabaName: t.temporaryHalqaName,
+        teacherId: t.id,
+        teacherName: t.name,
+        teacherMosque: t.mosqueId ? mosqueById.get(t.mosqueId)?.name || '' : '',
+        activeRecitingStudent: activeStu,
+        students: [],
+        remainingStudents: [],
+        finishedStudents: [],
+        totalJuz: 0,
+        remainingJuz: 0,
+        avgScore: null,
+        completionRate: 0,
+      });
+    }
+
+    const insideStudents = students.filter(
+      (s) =>
+        s.tripApproved !== false &&
+        !s.returnedAt &&
+        Boolean(s.temporaryHalqaName)
     );
-  }
 
-  const openTransferModal = (student: UserProfile, fromHalqa: HalqaRecord) => {
-    setTransferTargetModal({ student, fromHalqa });
+    for (const stu of insideStudents) {
+      const hName = stu.temporaryHalqaName!;
+      let grp = map.get(hName);
+      if (!grp) {
+        const t = stu.temporaryTeacherId ? teacherById.get(stu.temporaryTeacherId) : undefined;
+        const activeStu = t?.activeRecitingStudentId
+          ? userById.get(t.activeRecitingStudentId) || null
+          : null;
+        grp = {
+          sahabaName: hName,
+          teacherId: t?.id || stu.temporaryTeacherId || null,
+          teacherName: t?.name || 'غير محدد',
+          teacherMosque: t?.mosqueId ? mosqueById.get(t.mosqueId)?.name || '' : '',
+          activeRecitingStudent: activeStu,
+          students: [],
+          remainingStudents: [],
+          finishedStudents: [],
+          totalJuz: 0,
+          remainingJuz: 0,
+          avgScore: null,
+          completionRate: 0,
+        };
+        map.set(hName, grp);
+      }
+      const stuJuz = getStudentJuz(stu);
+      grp.students.push(stu);
+      grp.totalJuz = Number((grp.totalJuz + stuJuz).toFixed(1));
+      if (isStudentFinishedInsideDay(stu)) {
+        grp.finishedStudents.push(stu);
+      } else {
+        grp.remainingStudents.push(stu);
+        grp.remainingJuz = Number((grp.remainingJuz + stuJuz).toFixed(1));
+      }
+    }
+
+    const groups = Array.from(map.values()).map((g) => {
+      g.remainingStudents.sort((a, b) => getStudentSortPages(a) - getStudentSortPages(b));
+      g.finishedStudents.sort((a, b) => (b.examScore ?? 0) - (a.examScore ?? 0));
+      const scored = g.students.filter(
+        (s) => s.examScore !== null && s.examScore !== undefined
+      );
+      const avgScore =
+        scored.length > 0
+          ? Number(
+              (
+                scored.reduce((sum, s) => sum + (s.examScore || 0), 0) / scored.length
+              ).toFixed(1)
+            )
+          : null;
+      const completionRate =
+        g.students.length > 0
+          ? Math.round((g.finishedStudents.length / g.students.length) * 100)
+          : 100;
+      return {
+        ...g,
+        avgScore,
+        completionRate,
+      };
+    });
+
+    groups.sort((a, b) => {
+      if (insideSortMode === 'remaining') {
+        if (b.remainingJuz !== a.remainingJuz) return b.remainingJuz - a.remainingJuz;
+        return b.remainingStudents.length - a.remainingStudents.length;
+      }
+      if (b.completionRate !== a.completionRate) return b.completionRate - a.completionRate;
+      if ((b.avgScore ?? -1) !== (a.avgScore ?? -1)) {
+        return (b.avgScore ?? -1) - (a.avgScore ?? -1);
+      }
+      return b.finishedStudents.length - a.finishedStudents.length;
+    });
+
+    return groups;
+  }, [teachers, students, userById, teacherById, mosqueById, insideSortMode]);
+
+  // Outside Quran Day original halaqat (sorted cleanly by mosque & performance)
+  const outsideHalqaGroups = useMemo(() => {
+    return halaqat
+      .map((h) => {
+        const hStudents = students
+          .filter((s) => s.halqaId === h.id)
+          .sort((a, b) => getStudentSortPages(a) - getStudentSortPages(b));
+        const scored = hStudents.filter(
+          (s) =>
+            (s.outsideExamScore !== null && s.outsideExamScore !== undefined) ||
+            (s.examScore !== null && s.examScore !== undefined)
+        );
+        const avgScore =
+          scored.length > 0
+            ? Number(
+                (
+                  scored.reduce(
+                    (sum, s) => sum + (s.outsideExamScore ?? s.examScore ?? 0),
+                    0
+                  ) / scored.length
+                ).toFixed(1)
+              )
+            : null;
+        const approvedCount = hStudents.filter(
+          (s) => s.planApprovalStatus === 'approved' && s.tripApproved !== false
+        ).length;
+        const teacher = h.teacherId ? userById.get(h.teacherId) || null : null;
+        const mosque = mosqueById.get(h.mosqueId) || null;
+        return {
+          halqa: h,
+          mosque,
+          teacher,
+          students: hStudents,
+          avgScore,
+          approvedCount,
+        };
+      })
+      .sort((a, b) => {
+        if ((b.avgScore ?? -1) !== (a.avgScore ?? -1)) {
+          return (b.avgScore ?? -1) - (a.avgScore ?? -1);
+        }
+        return b.students.length - a.students.length;
+      });
+  }, [halaqat, students, userById, mosqueById]);
+
+  const openInsideTransferModal = (
+    student: UserProfile,
+    fromSahabaName: string,
+    fromTeacherId: string | null
+  ) => {
+    setTransferTargetModal({
+      mode: 'inside',
+      student,
+      fromLabel: `حلقة ${fromSahabaName}`,
+      fromHalqaId: student.halqaId || null,
+      fromTeacherId,
+    });
+    const otherGroup = insideSahabaGroups.find(
+      (g) => g.teacherId && g.teacherId !== fromTeacherId && g.sahabaName !== fromSahabaName
+    );
+    setDestKey(otherGroup?.teacherId || '');
+    setAssignedAdminId(adminStaffUsers[0]?.id || '');
+  };
+
+  const openOutsideTransferModal = (student: UserProfile, fromHalqa: HalqaRecord) => {
+    setTransferTargetModal({
+      mode: 'outside',
+      student,
+      fromLabel: fromHalqa.name,
+      fromHalqaId: fromHalqa.id,
+      fromTeacherId: fromHalqa.teacherId || null,
+    });
     const otherHalqa = halaqat.find((h) => h.id !== fromHalqa.id);
-    setDestHalqaId(otherHalqa?.id || '');
+    setDestKey(otherHalqa?.id || '');
     setAssignedAdminId(adminStaffUsers[0]?.id || '');
   };
 
   const handleStartTransfer = async () => {
-    if (!transferTargetModal) return;
-    const targetHalqa = destHalqaId ? halqaById.get(destHalqaId) : undefined;
+    if (!transferTargetModal || !destKey) return;
+
     setSubmitting(true);
-    const res = await initiateStudentHalqaTransfer({
-      complexId,
-      studentId: transferTargetModal.student.id,
-      studentName: transferTargetModal.student.name,
-      fromHalqaId: transferTargetModal.fromHalqa.id,
-      fromHalqaName: transferTargetModal.fromHalqa.name,
-      toHalqaId: targetHalqa?.id || null,
-      toHalqaName: targetHalqa?.name || 'حلقة / لجنة أخرى',
-      teacherId: transferTargetModal.fromHalqa.teacherId || null,
-      adminStaffId: assignedAdminId || null,
-      createdById: currentUserId,
-    });
+    let res;
+    if (transferTargetModal.mode === 'inside') {
+      const targetGroup = insideSahabaGroups.find((g) => g.teacherId === destKey);
+      res = await initiateStudentHalqaTransfer({
+        complexId,
+        studentId: transferTargetModal.student.id,
+        studentName: transferTargetModal.student.name,
+        fromHalqaId: transferTargetModal.fromHalqaId || null,
+        fromHalqaName: transferTargetModal.fromLabel,
+        toHalqaId: null,
+        toHalqaName: targetGroup ? `حلقة ${targetGroup.sahabaName}` : 'حلقة أخرى',
+        toTeacherId: targetGroup?.teacherId || destKey,
+        toTemporaryHalqaName: targetGroup?.sahabaName || null,
+        insideQuranDay: true,
+        teacherId: targetGroup?.teacherId || destKey,
+        adminStaffId: assignedAdminId || null,
+        createdById: currentUserId,
+      });
+    } else {
+      const targetHalqa = halqaById.get(destKey);
+      res = await initiateStudentHalqaTransfer({
+        complexId,
+        studentId: transferTargetModal.student.id,
+        studentName: transferTargetModal.student.name,
+        fromHalqaId: transferTargetModal.fromHalqaId || null,
+        fromHalqaName: transferTargetModal.fromLabel,
+        toHalqaId: targetHalqa?.id || null,
+        toHalqaName: targetHalqa?.name || 'حلقة أخرى',
+        toTeacherId: targetHalqa?.teacherId || null,
+        insideQuranDay: false,
+        teacherId: targetHalqa?.teacherId || null,
+        adminStaffId: assignedAdminId || null,
+        createdById: currentUserId,
+      });
+    }
     setSubmitting(false);
 
     if (res.error) {
@@ -151,16 +394,28 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
     await onRefresh();
     onShowToast({
       type: 'success',
-      text: studentName ? `تم تأكيد نقل «${studentName}» بنجاح.` : 'تم تأكيد إتمام النقل.',
+      text: studentName
+        ? `تم تأكيد نقل «${studentName}» وإظهاره لدى المعلم المستلم.`
+        : 'تم تأكيد إتمام النقل.',
     });
   };
 
+  const activeModeLabel = isInsideQuranDay
+    ? 'داخل اليوم القرآني — الحلقات المؤقتة وترتيبها المباشر'
+    : 'خارج اليوم القرآني — الحلقات الأساسية بالمساجد';
+
   return (
     <div className="flex flex-col gap-5">
-      {/* >3 Minute Delayed Transfer Alert Banner */}
+      {/* >3 Minute Delayed Transfer Alert Banner (inside Quran Day) */}
       {delayedTransfers.map((tr) => {
         const student = userById.get(tr.studentId);
         const mins = Math.max(4, Math.floor((nowMs - new Date(tr.requestedAt).getTime()) / 60000));
+        const destTeacher = tr.teacherId ? teacherById.get(tr.teacherId) : undefined;
+        const destLabel =
+          (tr.toHalqaId && halqaById.get(tr.toHalqaId)?.name) ||
+          (destTeacher?.temporaryHalqaName ? `حلقة ${destTeacher.temporaryHalqaName}` : '') ||
+          student?.assignedCommittee ||
+          'الحلقة الهدف';
         return (
           <div
             key={tr.id}
@@ -172,8 +427,7 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                 notification_important
               </span>
               <span className="font-label text-label-md">
-                تنبيه إشعارات: استغرق نقل الطالب «{student?.name || 'طالب'}» إلى «
-                {(tr.toHalqaId && halqaById.get(tr.toHalqaId)?.name) || 'الحلقة الهدف'}» أكثر من 3 دقائق ({mins} دقيقة).
+                تنبيه إشعارات: استغرق نقل الطالب «{student?.name || 'طالب'}» إلى «{destLabel}» أكثر من 3 دقائق ({mins} دقيقة).
               </span>
             </div>
             <button
@@ -187,9 +441,9 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
         );
       })}
 
-      {/* Live Ops Sub-tabs */}
-      <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
+      {/* Mode Banner & Sub-tabs */}
+      <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setSubTab('halaqat')}
@@ -199,7 +453,9 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                 : 'bg-light-surface-container-low border border-light-outline-variant text-light-on-surface'
             }`}
           >
-            الحلقات والنقل المباشر ({halaqat.length})
+            {isInsideQuranDay
+              ? `الحلقات داخل اليوم القرآني (${insideSahabaGroups.length})`
+              : `الحلقات خارج اليوم القرآني (${outsideHalqaGroups.length})`}
           </button>
           <button
             type="button"
@@ -214,20 +470,57 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
           </button>
         </div>
 
-        <span className={`px-3 py-1 rounded-full font-label text-label-md ${phaseInfo.badgeClass}`}>
-          {phaseInfo.badgeText}
+        <div className="flex flex-wrap items-center gap-2">
+          {isInsideQuranDay && subTab === 'halaqat' && insideSahabaGroups.length > 0 && (
+            <select
+              aria-label="طريقة ترتيب الحلقات"
+              value={insideSortMode}
+              onChange={(e) => setInsideSortMode(e.target.value as 'progress' | 'remaining')}
+              className="rounded-sm border border-light-outline-variant bg-light-surface-container-low px-3 py-1.5 font-label text-label-sm text-light-on-surface focus:outline-none focus:border-light-primary"
+            >
+              <option value="progress">ترتيب الحلقات: الأعلى إنجازاً وأداءً</option>
+              <option value="remaining">ترتيب الحلقات: الأعلى أجزاءً متبقية</option>
+            </select>
+          )}
+          <span className={`px-3 py-1 rounded-full font-label text-label-md ${phaseInfo.badgeClass}`}>
+            {phaseInfo.badgeText}
+          </span>
+        </div>
+      </div>
+
+      {/* Mode Explanation Strip */}
+      <div className="px-4 py-2.5 rounded-md bg-light-surface-container-lowest/95 border border-light-outline-variant flex flex-wrap items-center justify-between gap-2 text-body-sm">
+        <div className="flex items-center gap-2 text-light-on-surface">
+          <span className="material-symbols-outlined text-[18px] text-light-primary">
+            {isInsideQuranDay ? 'bolt' : 'menu_book'}
+          </span>
+          <span className="font-label text-label-md">{activeModeLabel}</span>
+        </div>
+        <span className="text-light-on-surface-variant">
+          {isInsideQuranDay
+            ? 'تظهر حلقات الصحابة بالترتيب مع طلابها حسب الدور الفعلي في اليوم القرآني وحالة النقل.'
+            : 'أنت حالياً خارج اليوم القرآني، لذا تظهر الحلقات الأساسية بالمساجد وطلابها.'}
         </span>
       </div>
 
       {subTab === 'committees' ? (
-        committees.length === 0 ? (
+        !isInsideQuranDay ? (
+          <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-10 text-center flex flex-col items-center gap-2 text-light-on-surface-variant">
+            <span className="material-symbols-outlined text-[34px] text-light-primary">groups</span>
+            <p className="text-body-md">
+              تعمل لجان الاختبار وتُعرض حركتها المباشرة فقط أثناء سريان اليوم القرآني.
+            </p>
+          </div>
+        ) : committees.length === 0 ? (
           <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-10 text-center text-light-on-surface-variant">
             لا توجد لجان نشطة حالياً.
           </div>
         ) : (
           <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {committees.map((c) => {
-              const cStudents = students.filter((s) => s.quranCommitteeId === c.id);
+              const cStudents = students.filter(
+                (s) => s.quranCommitteeId === c.id && s.committeeTransferStatus !== 'returning'
+              );
               const waiting = cStudents.filter(
                 (s) => !s.hasTested && s.id !== c.currentlyRecitingStudentId
               );
@@ -267,121 +560,327 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
             })}
           </section>
         )
-      ) : halaqat.length === 0 ? (
+      ) : isInsideQuranDay ? (
+        /* INSIDE QURAN DAY: Ranked Sahaba Halaqat & Inside-Day Students */
+        insideSahabaGroups.length === 0 ? (
+          <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-10 text-center flex flex-col items-center gap-2">
+            <span className="material-symbols-outlined text-[36px] text-warning">pending_actions</span>
+            <h3 className="font-headline text-title-md text-light-on-surface">
+              لم يبدأ توزيع الحلقات داخل اليوم القرآني بعد
+            </h3>
+            <p className="text-body-md text-light-on-surface-variant max-w-lg">
+              فور تشغيل التوزيع العادل من قسم «التوزيع»، ستظهر هنا حلقات اليوم القرآني وترتيبها وطلابها وحالة النقل لحظياً.
+            </p>
+          </div>
+        ) : (
+          <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {insideSahabaGroups.map((g, groupIdx) => {
+              const orderedStudents = [...g.remainingStudents, ...g.finishedStudents];
+              const isEmptyOrFinished = g.remainingStudents.length === 0;
+
+              return (
+                <article
+                  key={g.sahabaName}
+                  className={`bg-light-surface-container-lowest/95 rounded-md overflow-hidden flex flex-col border ${
+                    isEmptyOrFinished
+                      ? 'border-success/50 ring-1 ring-success/15'
+                      : 'border-light-outline-variant'
+                  }`}
+                >
+                  <div className="px-4 py-3.5 bg-light-surface-container-low border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-full bg-light-primary text-light-on-primary font-mono text-label-md font-bold flex items-center justify-center shrink-0 tabular-nums">
+                        #{groupIdx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="font-headline text-title-md text-light-primary truncate">
+                          حلقة {g.sahabaName}
+                        </h3>
+                        <span className="text-body-sm text-light-on-surface-variant block truncate">
+                          الشيخ: {g.teacherName}
+                          {g.teacherMosque ? ` • ${g.teacherMosque}` : ''}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded-sm bg-success-container text-on-success-container font-mono text-label-sm tabular-nums">
+                        الإنجاز: {g.completionRate}%
+                      </span>
+                      <span className="px-2 py-0.5 rounded-sm bg-info-container text-on-info-container font-mono text-label-sm tabular-nums">
+                        {g.remainingStudents.length} متبقٍ / {g.students.length}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-sm bg-light-surface-container-highest text-light-on-surface font-mono text-label-sm tabular-nums">
+                        {g.remainingJuz} ج متبقٍ
+                      </span>
+                      {g.avgScore !== null && (
+                        <span className="px-2 py-0.5 rounded-sm bg-warning-container text-on-warning-container font-mono text-label-sm tabular-nums">
+                          {g.avgScore}%
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {g.activeRecitingStudent && (
+                    <div className="mx-4 mt-3 px-3 py-2 rounded-sm bg-success-container/70 text-on-success-container border border-success/25 text-label-sm flex items-center gap-2">
+                      <span className="material-symbols-outlined text-[16px] animate-pulse shrink-0">
+                        menu_book
+                      </span>
+                      <span className="truncate">
+                        يسمّع الآن للطالب: <strong>{g.activeRecitingStudent.name}</strong>
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="p-4 flex flex-col gap-2">
+                    {orderedStudents.length === 0 ? (
+                      <div className="p-3 rounded-sm bg-success-container/40 border border-success/25 text-body-sm text-light-on-surface-variant">
+                        فرغت هذه الحلقة من الطلاب المتبقين — جاهزة لاستقبال طلاب جدد من باقي الحلقات.
+                      </div>
+                    ) : (
+                      orderedStudents.map((st, idx) => {
+                        const tr = activeTransferByStudent.get(st.id);
+                        const isReturning = st.committeeTransferStatus === 'returning';
+                        const isTransferring =
+                          isReturning ||
+                          st.committeeTransferStatus === 'transferring' ||
+                          tr?.status === 'transferring';
+                        const isFinished = isStudentFinishedInsideDay(st);
+                        const isCompletedTransfer =
+                          !isTransferring &&
+                          (tr?.status === 'completed' || (Boolean(tr) && st.lateDelivered));
+
+                        return (
+                          <div
+                            key={st.id}
+                            className={`p-3 rounded border flex flex-wrap items-center justify-between gap-2 ${
+                              isFinished
+                                ? 'bg-light-surface-container/55 border-light-outline-variant/60 opacity-85'
+                                : 'bg-light-surface-container-low/75 border-light-outline-variant'
+                            }`}
+                          >
+                            <div className="min-w-0 flex items-center gap-2 flex-1">
+                              <span
+                                className={`w-6 h-6 rounded-full font-mono text-label-sm flex items-center justify-center shrink-0 tabular-nums ${
+                                  isFinished
+                                    ? 'bg-success-container text-on-success-container'
+                                    : 'bg-light-primary/10 text-light-primary'
+                                }`}
+                              >
+                                {idx + 1}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <strong className="font-medium truncate text-light-on-surface">
+                                    {st.name}
+                                  </strong>
+                                  <span className="px-1.5 py-0.5 rounded bg-light-surface-container-lowest border border-light-outline-variant text-[11px] font-label text-light-primary">
+                                    {getStudentAmountLabel(st)}
+                                  </span>
+                                  {st.failedParts && st.failedParts.length > 0 && !st.hasTested && (
+                                    <span className="px-1.5 py-0.5 rounded bg-light-error-container text-light-on-error-container text-[11px] font-label">
+                                      مراجعة متعثر
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-body-sm text-light-on-surface-variant block">
+                                  {st.hasTested
+                                    ? `تم اختباره (${st.examScore ?? '—'}%)`
+                                    : isReturning
+                                      ? 'عائد من اللجنة لمراجعة المتعثر فيه'
+                                      : st.committeeTransferStatus === 'arrived'
+                                        ? `وصل إلى ${st.assignedCommittee || 'اللجنة'}`
+                                        : st.recitationStatus}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              {isTransferring ? (
+                                <>
+                                  <span className="px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm animate-pulse">
+                                    {isReturning ? 'جاري الإرجاع' : 'جاري النقل'}
+                                  </span>
+                                  {tr?.status === 'transferring' && (
+                                    <button
+                                      type="button"
+                                      disabled={submitting}
+                                      onClick={() => handleCompleteTransfer(tr.id, st.name)}
+                                      className="px-3 py-1.5 min-h-[38px] rounded-sm bg-success text-white font-label text-label-sm"
+                                    >
+                                      تم النقل
+                                    </button>
+                                  )}
+                                </>
+                              ) : isCompletedTransfer ? (
+                                <>
+                                  <span className="px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+                                    تم النقل
+                                  </span>
+                                  {!isFinished && (
+                                    <button
+                                      type="button"
+                                      disabled={insideSahabaGroups.length < 2}
+                                      onClick={() =>
+                                        openInsideTransferModal(st, g.sahabaName, g.teacherId)
+                                      }
+                                      className="px-3 py-1.5 min-h-[38px] rounded-sm border border-light-outline-variant text-light-primary font-label text-label-sm hover:bg-light-surface-container-lowest disabled:opacity-40"
+                                    >
+                                      نقل لحلقة أخرى
+                                    </button>
+                                  )}
+                                </>
+                              ) : !isFinished ? (
+                                <button
+                                  type="button"
+                                  disabled={insideSahabaGroups.length < 2}
+                                  onClick={() =>
+                                    openInsideTransferModal(st, g.sahabaName, g.teacherId)
+                                  }
+                                  className="px-3 py-1.5 min-h-[38px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm disabled:opacity-40"
+                                >
+                                  نقل لحلقة أخرى
+                                </button>
+                              ) : (
+                                <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
+                                  أنهى بالحلقة
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </section>
+        )
+      ) : /* OUTSIDE QURAN DAY: Original Mosque Halaqat */
+      outsideHalqaGroups.length === 0 ? (
         <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-10 text-center text-light-on-surface-variant">
           لا توجد حلقات مسجلة في المجمع.
         </div>
       ) : (
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {halaqat.map((h) => {
-            const hStudents = students.filter((s) => s.halqaId === h.id);
-            const scored = hStudents.filter((s) => s.examScore !== null && s.examScore !== undefined);
-            const perf =
-              scored.length > 0
-                ? `${(scored.reduce((a, b) => a + (b.examScore || 0), 0) / scored.length).toFixed(1)}%`
-                : '—';
-            const teacher = h.teacherId ? userById.get(h.teacherId) : null;
-            const mosque = mosqueById.get(h.mosqueId);
-
-            return (
-              <article
-                key={h.id}
-                className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md overflow-hidden flex flex-col"
-              >
-                <div className="px-4 py-3.5 bg-light-surface-container-low border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="font-headline text-title-md text-light-on-surface">{h.name}</h3>
-                    <span className="text-body-sm text-light-on-surface-variant">
+          {outsideHalqaGroups.map(({ halqa: h, mosque, teacher, students: hStudents, avgScore, approvedCount }, hIdx) => (
+            <article
+              key={h.id}
+              className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md overflow-hidden flex flex-col"
+            >
+              <div className="px-4 py-3.5 bg-light-surface-container-low border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-full bg-info-container text-on-info-container font-mono text-label-md font-bold flex items-center justify-center shrink-0 tabular-nums">
+                    #{hIdx + 1}
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="font-headline text-title-md text-light-on-surface truncate">
+                      {h.name}
+                    </h3>
+                    <span className="text-body-sm text-light-on-surface-variant block truncate">
                       {mosque?.name || '—'} • المعلم: {teacher?.name || 'غير معين'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-sm bg-success-container text-on-success-container font-mono text-label-md tabular-nums">
-                      الأداء: {perf}
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded-sm bg-info-container text-on-info-container font-mono text-label-md tabular-nums">
-                      {hStudents.length} طلاب
-                    </span>
-                  </div>
                 </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="px-2.5 py-0.5 rounded-sm bg-success-container text-on-success-container font-mono text-label-sm tabular-nums">
+                    المتوسط: {avgScore !== null ? `${avgScore}%` : '—'}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-sm bg-info-container text-on-info-container font-mono text-label-sm tabular-nums">
+                    {hStudents.length} طلاب ({approvedCount} معتمد)
+                  </span>
+                </div>
+              </div>
 
-                <div className="p-4 flex flex-col gap-2">
-                  {hStudents.length === 0 ? (
-                    <span className="text-body-sm text-light-on-surface-variant">
-                      لا يوجد طلاب في هذه الحلقة.
-                    </span>
-                  ) : (
-                    hStudents.map((st, idx) => {
-                      const tr = activeTransferByStudent.get(st.id);
-                      const isTransferring = tr?.status === 'transferring';
-                      const isCompleted = tr?.status === 'completed';
+              <div className="p-4 flex flex-col gap-2">
+                {hStudents.length === 0 ? (
+                  <span className="text-body-sm text-light-on-surface-variant">
+                    لا يوجد طلاب مسجلون في هذه الحلقة الأساسية.
+                  </span>
+                ) : (
+                  hStudents.map((st, idx) => {
+                    const tr = activeTransferByStudent.get(st.id);
+                    const isTransferring = tr?.status === 'transferring';
+                    const isCompleted = tr?.status === 'completed';
+                    const latestScore = st.outsideExamScore ?? st.examScore;
 
-                      return (
-                        <div
-                          key={st.id}
-                          className="p-3 rounded bg-light-surface-container-low/70 border border-light-outline-variant flex flex-wrap items-center justify-between gap-2"
-                        >
-                          <div className="min-w-0 flex items-center gap-2">
-                            <span className="w-6 h-6 rounded-full bg-light-primary/10 text-light-primary font-mono text-label-sm flex items-center justify-center shrink-0 tabular-nums">
-                              {idx + 1}
-                            </span>
-                            <div className="min-w-0">
+                    return (
+                      <div
+                        key={st.id}
+                        className="p-3 rounded bg-light-surface-container-low/70 border border-light-outline-variant flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 flex items-center gap-2 flex-1">
+                          <span className="w-6 h-6 rounded-full bg-light-primary/10 text-light-primary font-mono text-label-sm flex items-center justify-center shrink-0 tabular-nums">
+                            {idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <strong className="font-medium block truncate">{st.name}</strong>
-                              <span className="text-body-sm text-light-on-surface-variant">
-                                {st.recitationStatus}
-                                {tr?.toHalqaId
-                                  ? ` • إلى: ${halqaById.get(tr.toHalqaId)?.name || 'حلقة أخرى'}`
-                                  : ''}
+                              <span className="px-1.5 py-0.5 rounded bg-light-surface-container-lowest border border-light-outline-variant text-[11px] font-label text-light-primary">
+                                {getStudentAmountLabel(st)}
                               </span>
                             </div>
+                            <span className="text-body-sm text-light-on-surface-variant">
+                              {st.planApprovalStatus === 'approved'
+                                ? 'مرشح معتمد'
+                                : st.planApprovalStatus === 'pending'
+                                  ? 'بانتظار اعتماد المنسق'
+                                  : 'مرفوض الخطة'}
+                              {latestScore !== null && latestScore !== undefined
+                                ? ` • الدرجة: ${latestScore}%`
+                                : ''}
+                            </span>
                           </div>
+                        </div>
 
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            {isTransferring ? (
-                              <>
-                                <span className="px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
-                                  جاري النقل
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={submitting}
-                                  onClick={() => handleCompleteTransfer(tr.id, st.name)}
-                                  className="px-3 py-1.5 min-h-[38px] rounded-sm bg-success text-white font-label text-label-sm"
-                                >
-                                  تم النقل
-                                </button>
-                              </>
-                            ) : isCompleted ? (
-                              <>
-                                <span className="px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
-                                  تم النقل
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => openTransferModal(st, h)}
-                                  className="px-3 py-1.5 min-h-[38px] rounded-sm border border-light-outline-variant text-light-primary font-label text-label-sm hover:bg-light-surface-container-lowest"
-                                >
-                                  نقل لحلقة أخرى
-                                </button>
-                              </>
-                            ) : (
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {isTransferring ? (
+                            <>
+                              <span className="px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
+                                جاري النقل
+                              </span>
                               <button
                                 type="button"
-                                onClick={() => openTransferModal(st, h)}
-                                className="px-3 py-1.5 min-h-[38px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm"
+                                disabled={submitting}
+                                onClick={() => handleCompleteTransfer(tr.id, st.name)}
+                                className="px-3 py-1.5 min-h-[38px] rounded-sm bg-success text-white font-label text-label-sm"
+                              >
+                                تم النقل
+                              </button>
+                            </>
+                          ) : isCompleted ? (
+                            <>
+                              <span className="px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+                                تم النقل
+                              </span>
+                              <button
+                                type="button"
+                                disabled={halaqat.length < 2}
+                                onClick={() => openOutsideTransferModal(st, h)}
+                                className="px-3 py-1.5 min-h-[38px] rounded-sm border border-light-outline-variant text-light-primary font-label text-label-sm hover:bg-light-surface-container-lowest disabled:opacity-40"
                               >
                                 نقل لحلقة أخرى
                               </button>
-                            )}
-                          </div>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={halaqat.length < 2}
+                              onClick={() => openOutsideTransferModal(st, h)}
+                              className="px-3 py-1.5 min-h-[38px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm disabled:opacity-40"
+                            >
+                              نقل لحلقة أخرى
+                            </button>
+                          )}
                         </div>
-                      );
-                    })
-                  )}
-                </div>
-              </article>
-            );
-          })}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </article>
+          ))}
         </section>
       )}
 
@@ -396,7 +895,7 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
         }
         subtitle={
           transferTargetModal
-            ? `الحلقة الحالية: ${transferTargetModal.fromHalqa.name}`
+            ? `الحلقة الحالية: ${transferTargetModal.fromLabel}`
             : undefined
         }
         maxWidthClass="max-w-md"
@@ -411,7 +910,7 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
             </button>
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || !destKey}
               onClick={handleStartTransfer}
               className="px-4 py-2 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
             >
@@ -422,22 +921,36 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
       >
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1">
-            <span className="font-label text-label-md">الحلقة المنقول إليها</span>
+            <span className="font-label text-label-md">
+              {transferTargetModal?.mode === 'inside'
+                ? 'الحلقة المستهدفة داخل اليوم القرآني'
+                : 'الحلقة الأساسية المنقول إليها'}
+            </span>
             <AppSelect
-              value={destHalqaId}
-              onChange={setDestHalqaId}
+              value={destKey}
+              onChange={setDestKey}
               searchable
               placeholder="اختر الحلقة"
-              options={[
-                { value: '', label: 'حلقة / لجنة أخرى' },
-                ...halaqat
-                  .filter((h) => h.id !== transferTargetModal?.fromHalqa.id)
-                  .map((h) => ({
-                    value: h.id,
-                    label: h.name,
-                    subLabel: mosqueById.get(h.mosqueId)?.name || '',
-                  })),
-              ]}
+              options={
+                transferTargetModal?.mode === 'inside'
+                  ? insideSahabaGroups
+                      .filter(
+                        (g) =>
+                          g.teacherId && g.teacherId !== transferTargetModal.fromTeacherId
+                      )
+                      .map((g) => ({
+                        value: g.teacherId!,
+                        label: `حلقة ${g.sahabaName} — ${g.teacherName}`,
+                        subLabel: `${g.remainingStudents.length} متبقٍ • ${g.remainingJuz} جزء`,
+                      }))
+                  : halaqat
+                      .filter((h) => h.id !== transferTargetModal?.fromHalqaId)
+                      .map((h) => ({
+                        value: h.id,
+                        label: h.name,
+                        subLabel: mosqueById.get(h.mosqueId)?.name || '',
+                      }))
+              }
             />
           </div>
 
@@ -460,7 +973,7 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
           </div>
 
           <p className="text-body-sm text-light-on-surface-variant bg-info-container/40 p-3 rounded border border-light-outline-variant">
-            عند بدء النقل ستتحول الحالة إلى «جاري النقل»، وتصل مهمة فورية للإداري وإشعار للمعلم، وبمجرد تأكيد الإداري أو الضغط على «تم النقل» تكتمل العملية.
+            عند بدء النقل ستتحول الحالة إلى «جاري النقل»، وتصل مهمة فورية للإداري وإشعار للمعلم، وبمجرد تأكيد الإداري أو الضغط على «تم النقل» يظهر الطالب في قائمة التسميع عند المعلم فوراً.
           </p>
         </div>
       </ModalShell>
@@ -508,6 +1021,14 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
             const teacherUser = resolveDelayModal.teacherId
               ? userById.get(resolveDelayModal.teacherId)
               : null;
+            const destLabel =
+              (resolveDelayModal.toHalqaId &&
+                halqaById.get(resolveDelayModal.toHalqaId)?.name) ||
+              (teacherUser?.temporaryHalqaName
+                ? `حلقة ${teacherUser.temporaryHalqaName}`
+                : '') ||
+              student?.assignedCommittee ||
+              'حلقة / لجنة أخرى';
 
             const renderContactCard = (title: string, person: UserProfile | null | undefined) => (
               <div className="p-3.5 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
@@ -550,10 +1071,7 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
               <div className="flex flex-col gap-3">
                 <div className="p-3 rounded bg-light-error-container/60 text-light-on-error-container text-body-md">
                   الطالب: <strong>{student?.name || '—'}</strong> • الوجهة:{' '}
-                  <strong>
-                    {(resolveDelayModal.toHalqaId && halqaById.get(resolveDelayModal.toHalqaId)?.name) ||
-                      'حلقة / لجنة أخرى'}
-                  </strong>
+                  <strong>{destLabel}</strong>
                 </div>
                 {renderContactCard('الإداري المكلف بالنقل', adminUser)}
                 {renderContactCard('المعلم المختص بالحلقة', teacherUser)}

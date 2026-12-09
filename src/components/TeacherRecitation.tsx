@@ -207,6 +207,7 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
   const ayahRefs = useRef<Map<string, HTMLSpanElement>>(new Map());
   const lastTapRef = useRef<{ key: string; time: number } | null>(null);
   const prevQueueIdsRef = useRef<string[]>([]);
+  const hasInitializedQueueRef = useRef(false);
 
   // Clamp promptIndex when queue shrinks
   useEffect(() => {
@@ -217,11 +218,16 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
     }
   }, [queue.length, promptIndex]);
 
-  // If a student is newly transferred to this teacher while idle, highlight them for immediate start
+  // If a student is newly transferred to this teacher while idle (even if queue was 0), highlight them for immediate start
   useEffect(() => {
+    if (!hasInitializedQueueRef.current) {
+      hasInitializedQueueRef.current = true;
+      prevQueueIdsRef.current = queue.map((s) => s.id);
+      return;
+    }
     const prevIds = new Set(prevQueueIdsRef.current);
     const newlyAdded = queue.find((s) => !prevIds.has(s.id));
-    if (prevQueueIdsRef.current.length > 0 && newlyAdded && !activeStudentId) {
+    if (newlyAdded && !activeStudentId) {
       const idx = queue.findIndex((s) => s.id === newlyAdded.id);
       if (idx >= 0) {
         onShowToast({
