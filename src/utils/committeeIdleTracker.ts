@@ -243,6 +243,7 @@ export function evaluateComplexStumbles(input: {
   tasks: SupervisorTaskRecord[];
   schedule: QuranDayScheduleRecord | null;
   isLivePhase: boolean;
+  distributionConfirmed?: boolean;
   nowMs: number;
   commIdleTracker: Map<string, CommitteeIdleBaselineEntry>;
   halqaIdleTracker: Map<string, CommitteeIdleBaselineEntry>;
@@ -259,6 +260,15 @@ export function evaluateComplexStumbles(input: {
     halqaIdleTracker,
   } = input;
 
+  const isDistributionConfirmed =
+    input.distributionConfirmed ?? Boolean(schedule?.distributionConfirmed);
+  const canMonitorStumbles = isLivePhase && isDistributionConfirmed;
+
+  if (!canMonitorStumbles) {
+    commIdleTracker.clear();
+    halqaIdleTracker.clear();
+  }
+
   const userById = new Map(users.map((u) => [u.id, u]));
   const mosqueById = new Map(mosques.map((m) => [m.id, m]));
   const teachers = users.filter((u) => u.role === 'teacher');
@@ -272,6 +282,7 @@ export function evaluateComplexStumbles(input: {
     students,
     mosques,
     nowMs,
+    distributionConfirmed: canMonitorStumbles,
   });
 
   const activeTasksByHalqa = new Map<string, SupervisorTaskRecord>();
@@ -359,40 +370,51 @@ export function evaluateComplexStumbles(input: {
       }
     }
 
-    const halqaIdleEval = evaluateHalqaIdleState(
-      {
-        halqaKey: `halqa:${hName}`,
-        isActivelyWorking: isTeacherActive,
-        hasWaitingQueue: waitingStudents.length > 0,
-        lastActivityIso: getLatestHalqaActivityIso(bucket.students),
-        activitySignature: `${testedCount}:${bucket.students.length}`,
-      },
-      nowMs,
-      halqaIdleTracker
-    );
+    const halqaIdleEval = canMonitorStumbles
+      ? evaluateHalqaIdleState(
+          {
+            halqaKey: `halqa:${hName}`,
+            isActivelyWorking: isTeacherActive,
+            hasWaitingQueue: waitingStudents.length > 0,
+            lastActivityIso: getLatestHalqaActivityIso(bucket.students),
+            activitySignature: `${testedCount}:${bucket.students.length}`,
+          },
+          nowMs,
+          halqaIdleTracker
+        )
+      : {
+          isClosed: false,
+          isActivelyWorking: isTeacherActive,
+          isIdleWaiting: false,
+          idleSinceMs: 0,
+          elapsedIdleMs: 0,
+          remainingToAlertMs: COMMITTEE_IDLE_ALERT_MS,
+          isOverTwoMinutes: false,
+        };
 
-    if (isLivePhase && halqaIdleEval.isIdleWaiting && !halqaIdleEval.isOverTwoMinutes) {
+    if (canMonitorStumbles && halqaIdleEval.isIdleWaiting && !halqaIdleEval.isOverTwoMinutes) {
       trackCountdown(halqaIdleEval.remainingToAlertMs);
     }
 
-    const idleMinutes = halqaIdleEval.isIdleWaiting
-      ? Math.floor(halqaIdleEval.elapsedIdleMs / 60000)
-      : 0;
+    const idleMinutes =
+      canMonitorStumbles && halqaIdleEval.isIdleWaiting
+        ? Math.floor(halqaIdleEval.elapsedIdleMs / 60000)
+        : 0;
     const idleRemainingSeconds =
-      isLivePhase && halqaIdleEval.isIdleWaiting && !halqaIdleEval.isOverTwoMinutes
+      canMonitorStumbles && halqaIdleEval.isIdleWaiting && !halqaIdleEval.isOverTwoMinutes
         ? Math.ceil(halqaIdleEval.remainingToAlertMs / 1000)
         : null;
     const isIdleOverTwoMinutes =
-      isLivePhase && waitingStudents.length > 0 && halqaIdleEval.isOverTwoMinutes;
+      canMonitorStumbles && waitingStudents.length > 0 && halqaIdleEval.isOverTwoMinutes;
 
-    const paceStumbled = Boolean(paceAnalysis?.isStumbled);
+    const paceStumbled = canMonitorStumbles && Boolean(paceAnalysis?.isStumbled);
     const isStalled = paceStumbled || isIdleOverTwoMinutes;
     const pct =
       bucket.students.length > 0
         ? Math.round((testedCount / bucket.students.length) * 100)
         : 0;
 
-    let alertReason: string | null = paceAnalysis?.stumbleReason || null;
+    let alertReason: string | null = canMonitorStumbles ? paceAnalysis?.stumbleReason || null : null;
     if (isIdleOverTwoMinutes) {
       const stopNotice = `توقفت الحلقة عن التسميع مع وجود ${waitingStudents.length} طلاب في الانتظار لأكثر من دقيقتين (${Math.max(
         2,
@@ -420,11 +442,11 @@ export function evaluateComplexStumbles(input: {
       idleRemainingSeconds,
       isIdleOverTwoMinutes,
       isStalled,
-      isExcelling: Boolean(paceAnalysis?.isExcelling) && !isIdleOverTwoMinutes,
-      isActivelyWorking: isTeacherActive,
+      isExcelling: canMonitorStumbles && Boolean(paceAnalysis?.isExcelling) && !isIdleOverTwoMinutes,
+      isActivelyWorking: canMonitorStumbles && isTeacherActive,
       alertReason,
       waitingStudents,
-      activeTask: isStalled || !isTeacherActive ? activeTask : undefined,
+      activeTask: canMonitorStumbles && (isStalled || !isTeacherActive) ? activeTask : undefined,
       paceAnalysis,
     });
   }
@@ -446,15 +468,25 @@ export function evaluateComplexStumbles(input: {
         (s.committeeTransferStatus === 'arrived' || s.recitationStatus === 'سمّع كاملاً')
     );
 
-    const idleEval = evaluateCommitteeIdleState(
-      comm,
-      waiting.length > 0,
-      nowMs,
-      commIdleTracker
-    );
+    const idleEval = canMonitorStumbles
+      ? evaluateCommitteeIdleState(
+          comm,
+          waiting.length > 0,
+          nowMs,
+          commIdleTracker
+        )
+      : {
+          isClosed: comm.status === 'متوقفة' || comm.supervisorDecision === 'closed',
+          isActivelyWorking: false,
+          isIdleWaiting: false,
+          idleSinceMs: 0,
+          elapsedIdleMs: 0,
+          remainingToAlertMs: COMMITTEE_IDLE_ALERT_MS,
+          isOverTwoMinutes: false,
+        };
 
     if (
-      isLivePhase &&
+      canMonitorStumbles &&
       !idleEval.isClosed &&
       idleEval.isIdleWaiting &&
       !idleEval.isOverTwoMinutes
@@ -462,11 +494,12 @@ export function evaluateComplexStumbles(input: {
       trackCountdown(idleEval.remainingToAlertMs);
     }
 
-    const idleMins = idleEval.isIdleWaiting
-      ? Math.floor(idleEval.elapsedIdleMs / 60000)
-      : 0;
+    const idleMins =
+      canMonitorStumbles && idleEval.isIdleWaiting
+        ? Math.floor(idleEval.elapsedIdleMs / 60000)
+        : 0;
     const idleRemainingSeconds =
-      isLivePhase &&
+      canMonitorStumbles &&
       !idleEval.isClosed &&
       idleEval.isIdleWaiting &&
       !idleEval.isOverTwoMinutes
@@ -474,7 +507,7 @@ export function evaluateComplexStumbles(input: {
         : null;
     const isClosedComm = idleEval.isClosed;
     const isIdleOverTwoMinutes =
-      isLivePhase && !isClosedComm && idleEval.isOverTwoMinutes && waiting.length > 0;
+      canMonitorStumbles && !isClosedComm && idleEval.isOverTwoMinutes && waiting.length > 0;
     const progressPct =
       commStudents.length > 0 ? Math.round((tested / commStudents.length) * 100) : 0;
 
@@ -514,16 +547,16 @@ export function evaluateComplexStumbles(input: {
           .toFixed(1)
       ),
       progressPct,
-      idleMinutes: isClosedComm || idleEval.isActivelyWorking ? 0 : idleMins,
+      idleMinutes: !canMonitorStumbles || isClosedComm || idleEval.isActivelyWorking ? 0 : idleMins,
       idleRemainingSeconds,
       isIdleOverTwoMinutes,
       isStalled: isIdleOverTwoMinutes,
-      isActivelyWorking: !isClosedComm && idleEval.isActivelyWorking,
+      isActivelyWorking: canMonitorStumbles && !isClosedComm && idleEval.isActivelyWorking,
       isClosed: isClosedComm,
       alertReason,
       waitingStudents: waiting,
       activeTask:
-        isIdleOverTwoMinutes || !idleEval.isActivelyWorking
+        canMonitorStumbles && (isIdleOverTwoMinutes || !idleEval.isActivelyWorking)
           ? activeTasksByHalqa.get(comm.name)
           : undefined,
     });

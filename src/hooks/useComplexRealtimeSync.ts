@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import {
   ComplexTableSyncPayload,
   SyncTableName,
+  clearComplexLocalOperationalCaches,
   fetchComplexBusesOnly,
   fetchComplexCommitteesOnly,
   fetchComplexCriteriaOnly,
@@ -1098,6 +1099,37 @@ export function useComplexRealtimeSync({
           refreshTableByName('quran_day_archives');
         }
       )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'app_settings',
+          filter: `key=eq.quran_day_reset_epoch:${cid}`,
+        },
+        (payload) => {
+          const nextEpoch = (payload.new as { value?: string } | null)?.value;
+          clearComplexLocalOperationalCaches(cid, nextEpoch);
+          if (onRefreshAllRef.current) {
+            void onRefreshAllRef.current();
+          } else {
+            refreshTableByName('platform_users');
+            refreshTableByName('quran_day_schedules');
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'app_settings',
+          filter: `key=eq.complex_dist_confirmed:${cid}`,
+        },
+        () => {
+          refreshTableByName('quran_day_schedules');
+        }
+      )
       .subscribe((status) => {
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
           hadDisconnect = true;
@@ -1196,6 +1228,14 @@ export function useComplexRealtimeSync({
           }
           if (msg.table === 'evaluation_criteria') {
             applyCriterionUpsert(msg.record as EvaluationCriterionRecord);
+            return;
+          }
+        }
+
+        if (msg.label === 'day_reset') {
+          clearComplexLocalOperationalCaches(cid);
+          if (onRefreshAllRef.current) {
+            void onRefreshAllRef.current();
             return;
           }
         }

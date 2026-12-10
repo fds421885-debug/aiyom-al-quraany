@@ -195,9 +195,16 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     [displayUsers, currentUser]
   );
 
+  const isDistributionConfirmed = Boolean(displaySchedule?.distributionConfirmed);
+
   // Detect > 2 min idle committees with waiting queue AND auto-resolve alerts when committees/halaqat resume work
   useEffect(() => {
-    if (!complex?.id || phaseInfo.phase !== 'live' || activeArchive) return;
+    if (!complex?.id || phaseInfo.phase !== 'live' || activeArchive || !isDistributionConfirmed) {
+      commIdleTrackerRef.current.clear();
+      halqaIdleTrackerRef.current.clear();
+      idleAutoDispatchedRef.current.clear();
+      return;
+    }
 
     const normTarget = (val?: string | null) =>
       (val || '').trim().replace(/^حلقة\s+/, '').replace(/^لجنة\s+/, '').trim();
@@ -389,7 +396,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
       );
       return () => window.clearTimeout(timerId);
     }
-  }, [complex?.id, phaseInfo.phase, activeArchive, committees, users, tasks, nowMs, liveCurrentUser.id, setNowMs]);
+  }, [complex?.id, phaseInfo.phase, activeArchive, isDistributionConfirmed, committees, users, tasks, nowMs, liveCurrentUser.id, setNowMs]);
 
   // Strict Mosque Scoping for liveCurrentUser.mosqueId
   const adminMosque = useMemo(

@@ -186,6 +186,8 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
 
   const complexName = complex?.name || liveCurrentUser.assignedComplex || 'مجمعك القرآني';
 
+  const isDistributionConfirmed = Boolean(!activeArchive && schedule?.distributionConfirmed);
+
   const stumblesEval = useMemo(
     () =>
       evaluateComplexStumbles({
@@ -194,12 +196,13 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
         users,
         tasks,
         schedule,
-        isLivePhase: phaseInfo.phase === 'live',
+        isLivePhase: !activeArchive && phaseInfo.phase === 'live',
+        distributionConfirmed: isDistributionConfirmed,
         nowMs,
         commIdleTracker: commIdleTrackerRef.current,
         halqaIdleTracker: halqaIdleTrackerRef.current,
       }),
-    [mosques, committees, users, tasks, schedule, phaseInfo.phase, nowMs]
+    [mosques, committees, users, tasks, schedule, activeArchive, phaseInfo.phase, isDistributionConfirmed, nowMs]
   );
 
   const paceScanSummary = stumblesEval.scanSummary;
@@ -210,16 +213,23 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
   );
 
   useEffect(() => {
-    if (phaseInfo.phase !== 'live' || stumblesEval.minRemainingMs === null) return;
+    if (
+      activeArchive ||
+      phaseInfo.phase !== 'live' ||
+      !isDistributionConfirmed ||
+      stumblesEval.minRemainingMs === null
+    ) {
+      return;
+    }
     const timerId = window.setTimeout(
       () => setNowMs(Date.now()),
       Math.max(250, stumblesEval.minRemainingMs + 150)
     );
     return () => window.clearTimeout(timerId);
-  }, [phaseInfo.phase, stumblesEval.minRemainingMs, setNowMs]);
+  }, [activeArchive, phaseInfo.phase, isDistributionConfirmed, stumblesEval.minRemainingMs, setNowMs]);
 
   useEffect(() => {
-    if (phaseInfo.phase !== 'live') {
+    if (activeArchive || phaseInfo.phase !== 'live' || !isDistributionConfirmed) {
       lastNotifiedScanRef.current = 0;
       return;
     }
@@ -239,16 +249,16 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
         });
       }
     }
-  }, [phaseInfo.phase, paceScanSummary]);
+  }, [activeArchive, phaseInfo.phase, isDistributionConfirmed, paceScanSummary]);
 
   const delayedTransfersCount = useMemo(() => {
-    if (phaseInfo.phase !== 'live') return 0;
+    if (activeArchive || phaseInfo.phase !== 'live' || !isDistributionConfirmed) return 0;
     return transfers.filter(
       (t) =>
         t.status === 'transferring' &&
         nowMs - new Date(t.requestedAt).getTime() > 3 * 60 * 1000
     ).length;
-  }, [transfers, nowMs, phaseInfo.phase]);
+  }, [transfers, nowMs, activeArchive, phaseInfo.phase, isDistributionConfirmed]);
 
   const statusBadge = (
     <span className={`px-3 py-1 rounded-full font-label text-label-md shrink-0 whitespace-nowrap ${phaseInfo.badgeClass}`}>

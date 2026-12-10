@@ -681,7 +681,8 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
       complexId,
       startNow.toISOString(),
       endLater.toISOString(),
-      hostMosqueId || schedule?.hostMosqueId || null
+      hostMosqueId || schedule?.hostMosqueId || null,
+      { forceFreshDay: true }
     );
     setSubmitting(false);
 

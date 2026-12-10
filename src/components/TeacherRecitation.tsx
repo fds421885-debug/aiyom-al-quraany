@@ -259,10 +259,69 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
     prevQueueIdsRef.current = queue.map((s) => s.id);
   }, [queue, activeStudentId, onShowToast]);
 
+  // Sync local telemetry mirror when remote telemetry resets or updates to a newer state
+  useEffect(() => {
+    setLiveTelemetryByStudent((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      const presentIds = new Set(dayStudents.map((s) => s.id));
+
+      for (const id of Object.keys(next)) {
+        if (!presentIds.has(id)) {
+          delete next[id];
+          delete sessionInitialPagesCountRef.current[id];
+          changed = true;
+        }
+      }
+
+      for (const stu of dayStudents) {
+        const remoteTel = stu.recitationTelemetry;
+        const localTel = next[stu.id];
+        if (!remoteTel) {
+          if (localTel) {
+            delete next[stu.id];
+            delete sessionInitialPagesCountRef.current[stu.id];
+            changed = true;
+          }
+          continue;
+        }
+        const isRemoteZeroReset =
+          remoteTel.totalDurationSeconds === 0 &&
+          remoteTel.totalPagesRecited === 0 &&
+          remoteTel.avgMinutesPerPage === null &&
+          !remoteTel.activeSessionStartedAt &&
+          (remoteTel.sessions?.length || 0) === 0;
+        const remoteTime = new Date(remoteTel.updatedAt).getTime();
+        const localTime = localTel ? new Date(localTel.updatedAt).getTime() : 0;
+
+        if (isRemoteZeroReset && localTel && remoteTime >= localTime) {
+          delete next[stu.id];
+          delete sessionInitialPagesCountRef.current[stu.id];
+          changed = true;
+        } else if (!localTel || remoteTime > localTime) {
+          next[stu.id] = remoteTel;
+          changed = true;
+        }
+      }
+
+      return changed ? next : prev;
+    });
+  }, [dayStudents]);
+
   const activeStudent = useMemo(
     () => (activeStudentId ? queue.find((s) => s.id === activeStudentId) || null : null),
     [queue, activeStudentId]
   );
+
+  // If currently active student was transferred to another Sheikh or reset, close Mushaf state cleanly
+  useEffect(() => {
+    if (activeStudentId && !queue.some((s) => s.id === activeStudentId)) {
+      delete sessionInitialPagesCountRef.current[activeStudentId];
+      setActiveStudentId(null);
+      setStopMark(null);
+      setPageAyahs([]);
+    }
+  }, [activeStudentId, queue]);
 
   const activeBounds = useMemo(
     () => (activeStudent ? resolveStudentBounds(activeStudent) : null),

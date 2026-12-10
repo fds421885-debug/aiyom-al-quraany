@@ -57,6 +57,8 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
   const halqaIdleTrackerRef = useRef<Map<string, CommitteeIdleBaselineEntry>>(new Map());
   const effectiveNowMs = Math.max(nowMs, localClockNowMs);
 
+  const isDistributionConfirmed = Boolean(schedule?.distributionConfirmed);
+
   const stumblesEval = useMemo(
     () =>
       evaluateComplexStumbles({
@@ -66,23 +68,24 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
         tasks,
         schedule,
         isLivePhase: phaseInfo.phase === 'live',
+        distributionConfirmed: isDistributionConfirmed,
         nowMs: effectiveNowMs,
         commIdleTracker: commIdleTrackerRef.current,
         halqaIdleTracker: halqaIdleTrackerRef.current,
       }),
-    [mosques, committees, users, tasks, schedule, phaseInfo.phase, effectiveNowMs]
+    [mosques, committees, users, tasks, schedule, phaseInfo.phase, isDistributionConfirmed, effectiveNowMs]
   );
 
   const { rows: stumbleRows, stalledRows, scanSummary, minRemainingMs } = stumblesEval;
 
   useEffect(() => {
-    if (phaseInfo.phase !== 'live' || minRemainingMs === null) return;
+    if (phaseInfo.phase !== 'live' || !isDistributionConfirmed || minRemainingMs === null) return;
     const timerId = window.setTimeout(
       () => setLocalClockNowMs(Date.now()),
       Math.max(250, minRemainingMs + 150)
     );
     return () => window.clearTimeout(timerId);
-  }, [phaseInfo.phase, minRemainingMs]);
+  }, [phaseInfo.phase, isDistributionConfirmed, minRemainingMs]);
 
   const openDispatch = (row: HalqaStumbleRow) => {
     const nextWaiting = row.waitingStudents[0];
@@ -183,7 +186,9 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
                 </span>
               </div>
               <span className="text-body-sm text-light-on-surface-variant block">
-                {stalledTotal > 0
+                {phaseInfo.phase === 'live' && !isDistributionConfirmed
+                  ? 'رصد التعثرات وتوقف الحلقات متوقف مؤقتاً — بانتظار اعتماد التوزيع من قسم التوزيع.'
+                  : stalledTotal > 0
                   ? 'يصدر الإشعار بعد مرور دقيقتين متواصلتين من التوقف مع وجود طلاب في الانتظار أو عند بطء متوسط الوجه.'
                   : 'لا توجد إشعارات تعثر أو توقف تتجاوز دقيقتين حالياً — جميع الحلقات واللجان منتظمة.'}
               </span>
@@ -301,7 +306,9 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
             </span>
             <strong className="font-headline text-title-md text-light-on-surface">
               {phaseInfo.phase === 'live'
-                ? scanSummary.isQuarterHourActive
+                ? !isDistributionConfirmed
+                  ? 'بانتظار اعتماد التوزيع'
+                  : scanSummary.isQuarterHourActive
                   ? `الربع ساعة مفعّل (د${scanSummary.elapsedMinutes})`
                   : scanSummary.isFiveMinCheckActive
                   ? `فحص د${scanSummary.lastScanAtMinute} • القادم بعد ${scanSummary.nextScanInMinutes} د`

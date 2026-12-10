@@ -2187,6 +2187,8 @@ export async function fetchComplexWorkspaceSnapshot(
     transfersRes,
     activeArchiveId,
     archivesRes,
+    resetEpochSettingRes,
+    distConfirmedSettingRes,
   ] = await Promise.all([
     supabase.from('complexes').select('*').eq('id', complexId).maybeSingle<DbComplexRow>(),
     supabase.from('mosques').select('*').eq('complex_id', complexId).order('created_at', { ascending: true }),
@@ -2226,7 +2228,7 @@ export async function fetchComplexWorkspaceSnapshot(
       .from('evaluation_criteria')
       .select('*')
       .eq('complex_id', complexId)
-      .order('created_at', { ascending: true }),
+      .order('sort_order', { ascending: true }),
     supabase
       .from('student_transfers')
       .select('*')
@@ -2234,6 +2236,16 @@ export async function fetchComplexWorkspaceSnapshot(
       .order('requested_at', { ascending: false }),
     fetchGlobalActiveArchiveId(complexId),
     fetchQuranDayArchives(complexId),
+    supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', `quran_day_reset_epoch:${complexId}`)
+      .maybeSingle<{ value: string }>(),
+    supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', `complex_dist_confirmed:${complexId}`)
+      .maybeSingle<{ value: string }>(),
   ]);
 
   const coreSchemaErr =
@@ -2263,6 +2275,19 @@ export async function fetchComplexWorkspaceSnapshot(
     return { error: formatDbError(firstFatal, 'تعذر تحميل بيانات المجمع.') };
   }
 
+  const serverResetEpoch = resetEpochSettingRes.data?.value || null;
+  const resetEpochMs = serverResetEpoch ? new Date(serverResetEpoch).getTime() : 0;
+  if (serverResetEpoch) {
+    try {
+      const localEpoch = localStorage.getItem(`qd_reset_epoch_${complexId}`);
+      if (localEpoch !== serverResetEpoch) {
+        clearComplexLocalOperationalCaches(complexId, serverResetEpoch);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   const mosques = ((mosquesRes.data || []) as DbMosqueRow[]).map(mapDbMosque);
 
   const halaqat = ((halaqatRes.data || []) as DbHalqaRow[]).map((h) => ({
@@ -2279,14 +2304,54 @@ export async function fetchComplexWorkspaceSnapshot(
   const rawUsers = ((usersRes.data || []) as DbUserRow[]).map(mapDbUser);
   const telemetryMap = await fetchComplexRecitationTelemetryMap(complexId);
   const users = rawUsers.map((u) => {
+    const rawUserTel =
+      u.recitationTelemetry &&
+      (!Number.isFinite(resetEpochMs) ||
+        resetEpochMs <= 0 ||
+        new Date(u.recitationTelemetry.updatedAt).getTime() >= resetEpochMs)
+        ? u.recitationTelemetry
+        : undefined;
     const mirror = telemetryMap[u.id];
-    if (!mirror) return u;
-    if (!u.recitationTelemetry || new Date(mirror.updatedAt).getTime() >= new Date(u.recitationTelemetry.updatedAt).getTime()) {
+    if (!mirror) {
+      return rawUserTel === u.recitationTelemetry
+        ? u
+        : { ...u, recitationTelemetry: rawUserTel };
+    }
+    if (
+      !rawUserTel ||
+      new Date(mirror.updatedAt).getTime() >= new Date(rawUserTel.updatedAt).getTime()
+    ) {
       return { ...u, recitationTelemetry: mirror };
     }
-    return u;
+    return { ...u, recitationTelemetry: rawUserTel };
   });
   const cRow = complexRes.data;
+
+  const distFromSetting =
+    distConfirmedSettingRes.data?.value === '1'
+      ? true
+      : distConfirmedSettingRes.data?.value === '0'
+        ? false
+        : null;
+  const resolvedDistConfirmed =
+    !scheduleRes.error && scheduleRes.data
+      ? typeof scheduleRes.data.distribution_confirmed === 'boolean'
+        ? scheduleRes.data.distribution_confirmed
+        : distFromSetting !== null
+          ? distFromSetting
+          : getSavedDistributionConfirmed(complexId)
+      : false;
+
+  if (!scheduleRes.error && scheduleRes.data) {
+    try {
+      localStorage.setItem(
+        `qd_dist_confirmed_${complexId}`,
+        resolvedDistConfirmed ? '1' : '0'
+      );
+    } catch {
+      // ignore
+    }
+  }
 
   const schedule: QuranDayScheduleRecord | null =
     !scheduleRes.error && scheduleRes.data
@@ -2299,10 +2364,7 @@ export async function fetchComplexWorkspaceSnapshot(
             Number.isFinite(scheduleRes.data.passing_percentage)
               ? scheduleRes.data.passing_percentage
               : 50,
-          distributionConfirmed:
-            typeof scheduleRes.data.distribution_confirmed === 'boolean'
-              ? scheduleRes.data.distribution_confirmed
-              : getSavedDistributionConfirmed(complexId),
+          distributionConfirmed: resolvedDistConfirmed,
           startsAt: scheduleRes.data.starts_at,
           endsAt: scheduleRes.data.ends_at,
           updatedAt: scheduleRes.data.updated_at,
@@ -2492,22 +2554,45 @@ export async function fetchComplexUsersOnly(
   complexId: string
 ): Promise<ServiceResult<UserProfile[]>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
-  const { data, error } = await supabase
-    .from('platform_users')
-    .select('*')
-    .eq('complex_id', complexId)
-    .eq('is_trial', false)
-    .order('created_at', { ascending: true });
+  const [{ data, error }, resetEpochRes] = await Promise.all([
+    supabase
+      .from('platform_users')
+      .select('*')
+      .eq('complex_id', complexId)
+      .eq('is_trial', false)
+      .order('created_at', { ascending: true }),
+    supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', `quran_day_reset_epoch:${complexId}`)
+      .maybeSingle<{ value: string }>(),
+  ]);
   if (error) return { error: formatDbError(error, 'تعذر تحديث قائمة المستخدمين.') };
+  const resetEpoch = resetEpochRes.data?.value || null;
+  const resetMs = resetEpoch ? new Date(resetEpoch).getTime() : 0;
   const rawUsers = ((data || []) as DbUserRow[]).map(mapDbUser);
   const telemetryMap = await fetchComplexRecitationTelemetryMap(complexId);
   const users = rawUsers.map((u) => {
+    const rawUserTel =
+      u.recitationTelemetry &&
+      (!Number.isFinite(resetMs) ||
+        resetMs <= 0 ||
+        new Date(u.recitationTelemetry.updatedAt).getTime() >= resetMs)
+        ? u.recitationTelemetry
+        : undefined;
     const mirror = telemetryMap[u.id];
-    if (!mirror) return u;
-    if (!u.recitationTelemetry || new Date(mirror.updatedAt).getTime() >= new Date(u.recitationTelemetry.updatedAt).getTime()) {
+    if (!mirror) {
+      return rawUserTel === u.recitationTelemetry
+        ? u
+        : { ...u, recitationTelemetry: rawUserTel };
+    }
+    if (
+      !rawUserTel ||
+      new Date(mirror.updatedAt).getTime() >= new Date(rawUserTel.updatedAt).getTime()
+    ) {
       return { ...u, recitationTelemetry: mirror };
     }
-    return u;
+    return { ...u, recitationTelemetry: rawUserTel };
   });
   return { data: users };
 }
@@ -3346,10 +3431,38 @@ export async function archiveCurrentQuranDay(
   return { data: archiveRecord };
 }
 
+export function clearComplexLocalOperationalCaches(
+  complexId: string,
+  resetEpoch?: string
+): void {
+  try {
+    localStorage.setItem(`qd_dist_confirmed_${complexId}`, '0');
+    localStorage.removeItem(`qd_telemetry_${complexId}`);
+    if (resetEpoch) {
+      localStorage.setItem(`qd_reset_epoch_${complexId}`, resetEpoch);
+    }
+    const stopKeys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('qd_stop_')) {
+        stopKeys.push(k);
+      }
+    }
+    for (const k of stopKeys) {
+      localStorage.removeItem(k);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export async function resetQuranDayOperationalState(
   complexId: string
 ): Promise<ServiceResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const resetEpoch = new Date().toISOString();
+
+  await setGlobalActiveQuranDayArchive(complexId, null, { broadcast: false });
 
   const { data: userRows } = await supabase
     .from('platform_users')
@@ -3367,12 +3480,10 @@ export async function resetQuranDayOperationalState(
     trip_approved?: boolean | null;
   }>;
 
-  const studentIds: string[] = [];
   const staffIds: string[] = [];
 
   for (const u of usersList) {
     if (u.role === 'student') {
-      studentIds.push(u.id);
       const prevScore = parseNumericScore(u.exam_score);
       const prevOutside = parseNumericScore(u.outside_exam_score);
       const savedOutside = prevScore !== null ? prevScore : prevOutside;
@@ -3434,8 +3545,18 @@ export async function resetQuranDayOperationalState(
             exam_score: null,
             exam_questions: [],
             exam_mistakes: [],
+            temporary_halqa_name: null,
+            temporary_teacher_id: null,
             assigned_committee: null,
             quran_committee_id: null,
+            late_delivered: false,
+            delivery_verified_at: null,
+            returned_at: null,
+            trip_status: 'بانتظار الانطلاق',
+            transport_assignment: 'unassigned',
+            recitation_stop_surah: null,
+            recitation_stop_ayah: null,
+            recitation_stop_page: null,
           })
           .eq('id', u.id);
       }
@@ -3456,11 +3577,16 @@ export async function resetQuranDayOperationalState(
       .update({
         attendance_status: 'غائب',
         temporary_halqa_name: null,
+        temporary_teacher_id: null,
         active_reciting_student_id: null,
         active_reciting_surah: '',
         active_reciting_page: null,
         quran_committee_id: null,
         assigned_committee: null,
+        committee_transfer_status: 'idle',
+        late_delivered: false,
+        delivery_verified_at: null,
+        recitation_telemetry: null,
       })
       .in('id', staffIds);
 
@@ -3469,11 +3595,23 @@ export async function resetQuranDayOperationalState(
         .from('platform_users')
         .update({
           attendance_status: 'غائب',
+          temporary_halqa_name: null,
           quran_committee_id: null,
           assigned_committee: null,
         })
         .in('id', staffIds);
     }
+  }
+
+  const schedResetRes = await supabase
+    .from('quran_day_schedules')
+    .update({ distribution_confirmed: false, updated_at: resetEpoch })
+    .eq('complex_id', complexId);
+  if (schedResetRes.error && isSchemaError(schedResetRes.error)) {
+    await supabase
+      .from('quran_day_schedules')
+      .update({ updated_at: resetEpoch })
+      .eq('complex_id', complexId);
   }
 
   await Promise.all([
@@ -3497,21 +3635,29 @@ export async function resetQuranDayOperationalState(
     supabase.from('admin_incidents').delete().eq('complex_id', complexId),
     supabase.from('student_transfers').delete().eq('complex_id', complexId),
     supabase
-      .from('quran_day_schedules')
-      .update({ distribution_confirmed: false })
-      .eq('complex_id', complexId),
-    supabase
       .from('app_settings')
       .delete()
       .eq('key', `complex_recitation_telemetry:${complexId}`),
+    supabase.from('app_settings').upsert(
+      [
+        {
+          key: `quran_day_reset_epoch:${complexId}`,
+          value: resetEpoch,
+          description: `Last full Quran Day reset timestamp for complex ${complexId}`,
+          updated_at: resetEpoch,
+        },
+        {
+          key: `complex_dist_confirmed:${complexId}`,
+          value: '0',
+          description: `Distribution confirmed state for complex ${complexId}`,
+          updated_at: resetEpoch,
+        },
+      ],
+      { onConflict: 'key' }
+    ),
   ]);
 
-  try {
-    localStorage.setItem(`qd_dist_confirmed_${complexId}`, '0');
-    localStorage.removeItem(`qd_telemetry_${complexId}`);
-  } catch {
-    // ignore
-  }
+  clearComplexLocalOperationalCaches(complexId, resetEpoch);
 
   broadcastComplexTableEvent(complexId, 'platform_users', 'refresh');
   broadcastComplexTableEvent(complexId, 'mosques', 'refresh');
@@ -3520,7 +3666,10 @@ export async function resetQuranDayOperationalState(
   broadcastComplexTableEvent(complexId, 'supervisor_tasks', 'refresh');
   broadcastComplexTableEvent(complexId, 'admin_incidents', 'refresh');
   broadcastComplexTableEvent(complexId, 'student_transfers', 'refresh');
-  broadcastComplexTableEvent(complexId, 'quran_day_schedules', 'refresh');
+  broadcastComplexTableEvent(complexId, 'quran_day_schedules', 'refresh', {
+    label: 'day_reset',
+  });
+  broadcastComplexTableEvent(complexId, 'quran_day_archives', 'refresh');
 
   return {};
 }
@@ -3530,26 +3679,67 @@ async function hasEndedDayOperationalLeftover(
   hasLatestArchive: boolean
 ): Promise<boolean> {
   if (!supabase) return false;
-  const [commRes, usersRes] = await Promise.all([
-    supabase
-      .from('quran_committees')
-      .select('id', { count: 'exact', head: true })
-      .eq('complex_id', complexId),
-    supabase
-      .from('platform_users')
-      .select('role, has_tested, exam_score, attendance_status, temporary_halqa_name, quran_committee_id')
-      .eq('complex_id', complexId)
-      .eq('is_trial', false),
-  ]);
+  const [commRes, tasksRes, transfersRes, incidentsRes, finalizedMosqueRes, usersRes, telSettingRes] =
+    await Promise.all([
+      supabase
+        .from('quran_committees')
+        .select('id', { count: 'exact', head: true })
+        .eq('complex_id', complexId),
+      supabase
+        .from('supervisor_tasks')
+        .select('id', { count: 'exact', head: true })
+        .eq('complex_id', complexId),
+      supabase
+        .from('student_transfers')
+        .select('id', { count: 'exact', head: true })
+        .eq('complex_id', complexId),
+      supabase
+        .from('admin_incidents')
+        .select('id', { count: 'exact', head: true })
+        .eq('complex_id', complexId),
+      supabase
+        .from('mosques')
+        .select('id', { count: 'exact', head: true })
+        .eq('complex_id', complexId)
+        .eq('attendance_finalized', true),
+      supabase
+        .from('platform_users')
+        .select(
+          'role, has_tested, exam_score, attendance_status, recitation_status, temporary_halqa_name, temporary_teacher_id, quran_committee_id, active_reciting_student_id'
+        )
+        .eq('complex_id', complexId)
+        .eq('is_trial', false),
+      supabase
+        .from('app_settings')
+        .select('value')
+        .eq('key', `complex_recitation_telemetry:${complexId}`)
+        .maybeSingle<{ value: string }>(),
+    ]);
 
-  if ((commRes.count || 0) > 0) return true;
+  if (
+    (commRes.count || 0) > 0 ||
+    (tasksRes.count || 0) > 0 ||
+    (transfersRes.count || 0) > 0 ||
+    (incidentsRes.count || 0) > 0 ||
+    (finalizedMosqueRes.count || 0) > 0
+  ) {
+    return true;
+  }
+
+  if (telSettingRes.data?.value && telSettingRes.data.value !== '{}') {
+    return true;
+  }
+
   const list = (usersRes.data || []) as Array<{
     role: UserRole;
     has_tested?: boolean | null;
     exam_score?: number | string | null;
     attendance_status?: string | null;
+    recitation_status?: string | null;
     temporary_halqa_name?: string | null;
+    temporary_teacher_id?: string | null;
     quran_committee_id?: string | null;
+    active_reciting_student_id?: string | null;
   }>;
 
   const hasExecutionTraces = list.some(
@@ -3557,7 +3747,10 @@ async function hasEndedDayOperationalLeftover(
       Boolean(u.has_tested) ||
       (u.exam_score !== null && u.exam_score !== undefined) ||
       Boolean(u.temporary_halqa_name) ||
-      Boolean(u.quran_committee_id)
+      Boolean(u.temporary_teacher_id) ||
+      Boolean(u.quran_committee_id) ||
+      Boolean(u.active_reciting_student_id) ||
+      (Boolean(u.recitation_status) && u.recitation_status !== 'لم يبدأ')
   );
   if (hasExecutionTraces) return true;
 
@@ -3571,7 +3764,8 @@ export async function upsertQuranDaySchedule(
   complexId: string,
   startsAtIso: string,
   endsAtIso: string,
-  hostMosqueId?: string | null
+  hostMosqueId?: string | null,
+  options?: { forceFreshDay?: boolean }
 ): Promise<ServiceResult<QuranDayScheduleRecord> & { startedFreshDay?: boolean }> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
@@ -3591,9 +3785,28 @@ export async function upsertQuranDaySchedule(
   const previousWasEnded = Boolean(
     existingSchedule && new Date(existingSchedule.ends_at).getTime() <= nowMs
   );
+  const previousWasStarted = Boolean(
+    existingSchedule && new Date(existingSchedule.starts_at).getTime() <= nowMs
+  );
+  const shiftingStartedToFuture = previousWasStarted && startMs > nowMs + 60_000;
   let startedFreshDay = false;
 
-  if (endMs > nowMs) {
+  if (options?.forceFreshDay && endMs > nowMs) {
+    if (existingSchedule) {
+      await archiveCurrentQuranDay(complexId, {
+        startsAt: existingSchedule.starts_at,
+        endsAt: existingSchedule.ends_at,
+        hostMosqueId: existingSchedule.host_mosque_id ?? null,
+      });
+    } else {
+      const hasLeftover = await hasEndedDayOperationalLeftover(complexId, false);
+      if (hasLeftover) {
+        await archiveCurrentQuranDay(complexId);
+      }
+    }
+    await resetQuranDayOperationalState(complexId);
+    startedFreshDay = true;
+  } else if (endMs > nowMs) {
     if (previousWasEnded && existingSchedule) {
       await archiveCurrentQuranDay(complexId, {
         startsAt: existingSchedule.starts_at,
@@ -3602,6 +3815,17 @@ export async function upsertQuranDaySchedule(
       });
       await resetQuranDayOperationalState(complexId);
       startedFreshDay = true;
+    } else if (shiftingStartedToFuture && existingSchedule) {
+      const hasLeftover = await hasEndedDayOperationalLeftover(complexId, false);
+      if (hasLeftover) {
+        await archiveCurrentQuranDay(complexId, {
+          startsAt: existingSchedule.starts_at,
+          endsAt: existingSchedule.ends_at,
+          hostMosqueId: existingSchedule.host_mosque_id ?? null,
+        });
+        await resetQuranDayOperationalState(complexId);
+        startedFreshDay = true;
+      }
     } else if (!existingSchedule) {
       const archRes = await fetchQuranDayArchives(complexId);
       const latestArchive = (archRes.data || [])[0] || null;
@@ -3636,7 +3860,7 @@ export async function upsertQuranDaySchedule(
     ends_at: endsAtIso,
     updated_at: nowIso,
   };
-  if (startedFreshDay) {
+  if (startedFreshDay || !existingSchedule) {
     upsertPayload.distribution_confirmed = false;
   }
 
@@ -3670,7 +3894,14 @@ export async function upsertQuranDaySchedule(
     };
   }
 
+  if (startedFreshDay || !existingSchedule) {
+    await setQuranDayDistributionConfirmed(complexId, false);
+  }
+
   const mapped = mapDbSchedule(res.data);
+  if (startedFreshDay || !existingSchedule) {
+    mapped.distributionConfirmed = false;
+  }
   broadcastComplexTableEvent(mapped.complexId, 'quran_day_schedules', 'upsert', {
     id: mapped.id,
     record: mapped,
@@ -4019,6 +4250,108 @@ export async function resolveOpenIdleTasksForTargets(
   }
 }
 
+function normalizeArabicHalqaLabel(val?: string | null): string {
+  return (val || '')
+    .trim()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/^(?:حلقة|لجنة)\s+/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractSheikhHint(text?: string | null): string {
+  if (!text) return '';
+  const match = text.match(/(?:الشيخ|المعلم)\s+([^\)\n«»—]+)/);
+  return match?.[1] ? normalizeArabicHalqaLabel(match[1]) : '';
+}
+
+function extractDestHalqaHint(text?: string | null): string {
+  if (!text) return '';
+  const match = text.match(/إلى\s+«?((?:حلقة|لجنة)\s+[^»\n\(]+)/);
+  return match?.[1] ? match[1].trim() : '';
+}
+
+export async function resetStudentPaceTelemetryAndClearStumble(input: {
+  complexId: string;
+  studentId: string;
+  stopPage?: number | null;
+}): Promise<void> {
+  if (!supabase || !input.complexId || !input.studentId) return;
+  const nowIso = new Date().toISOString();
+
+  // 1. Clear any teacher currently marked as actively reciting with this student
+  const { data: activeTeachers } = await supabase
+    .from('platform_users')
+    .select('id')
+    .eq('complex_id', input.complexId)
+    .eq('active_reciting_student_id', input.studentId);
+
+  if (activeTeachers && activeTeachers.length > 0) {
+    const tIds = (activeTeachers as Array<{ id: string }>).map((t) => t.id);
+    const { data: clearedTeachers } = await supabase
+      .from('platform_users')
+      .update({
+        active_reciting_student_id: null,
+        active_reciting_surah: null,
+        active_reciting_page: null,
+      })
+      .in('id', tIds)
+      .select('*');
+
+    for (const tRow of (clearedTeachers || []) as DbUserRow[]) {
+      const mappedT = mapDbUser(tRow);
+      broadcastComplexTableEvent(mappedT.complexId, 'platform_users', 'upsert', {
+        id: mappedT.id,
+        record: mappedT,
+      });
+    }
+  }
+
+  // 2. Reset the face/page pace timer & telemetry back to 0 so the next Sheikh starts fresh
+  const zeroTelemetry: StudentRecitationTelemetry = {
+    furthestPage:
+      typeof input.stopPage === 'number' && Number.isFinite(input.stopPage)
+        ? input.stopPage
+        : null,
+    visitedForwardPages: [],
+    totalPagesRecited: 0,
+    totalDurationSeconds: 0,
+    activeSessionStartedAt: null,
+    activeSessionStartPage: null,
+    lastSessionDurationSeconds: null,
+    lastSessionPagesCount: null,
+    lastSessionEndedAt: null,
+    avgMinutesPerPage: null,
+    sessions: [],
+    updatedAt: nowIso,
+  };
+
+  await updateStudentRecitationTelemetry({
+    complexId: input.complexId,
+    studentId: input.studentId,
+    telemetry: zeroTelemetry,
+  });
+
+  // 3. Close any open stumble/idle tasks previously raised for this student
+  const { data: openIdleStuTasks } = await supabase
+    .from('supervisor_tasks')
+    .update({ status: 'done', completed_at: nowIso })
+    .eq('complex_id', input.complexId)
+    .eq('target_student_id', input.studentId)
+    .eq('task_type', 'idle_sheikh')
+    .neq('status', 'done')
+    .select('*');
+
+  for (const tRow of (openIdleStuTasks || []) as DbTaskRow[]) {
+    const mappedT = mapDbTask(tRow);
+    broadcastComplexTaskEvent(mappedT.complexId, 'upsert', { task: mappedT });
+  }
+}
+
 async function ensureStudentDeliveredToDestinationHalqa(input: {
   complexId: string;
   studentId: string;
@@ -4026,6 +4359,7 @@ async function ensureStudentDeliveredToDestinationHalqa(input: {
   toHalqaId?: string | null;
   targetTeacherId?: string | null;
   taskTitle?: string | null;
+  taskDescription?: string | null;
   updatePermanentHalqa?: boolean;
   excludeTaskId?: string | null;
   nowIso?: string;
@@ -4046,84 +4380,135 @@ async function ensureStudentDeliveredToDestinationHalqa(input: {
     };
   }
 
-  const cleanTargetName = (input.targetHalqaName || '')
-    .trim()
-    .replace(/^حلقة\s+/, '')
+  const rawTargetText =
+    (input.targetHalqaName || '').trim() ||
+    extractDestHalqaHint(input.taskDescription || input.taskTitle);
+  const strippedTarget = rawTargetText.replace(/\([^)]*\)/g, '').trim();
+  const cleanTargetName = strippedTarget
+    .replace(/^(?:حلقة|لجنة)\s+/, '')
     .trim();
+  const normTargetName = normalizeArabicHalqaLabel(cleanTargetName);
+  const sheikhHintNorm =
+    extractSheikhHint(input.targetHalqaName) ||
+    extractSheikhHint(input.taskDescription) ||
+    extractSheikhHint(input.taskTitle);
 
-  // Resolve target permanent halqa if specified
-  let targetHalqaRow: { id: string; mosque_id: string; name: string; teacher_id: string | null } | null = null;
-  if (input.toHalqaId) {
-    const { data: hRow } = await supabase
+  const [{ data: complexHalaqat }, { data: complexTeachers }] = await Promise.all([
+    supabase
       .from('halaqat')
       .select('id, mosque_id, name, teacher_id')
-      .eq('id', input.toHalqaId)
-      .maybeSingle<{ id: string; mosque_id: string; name: string; teacher_id: string | null }>();
-    if (hRow) targetHalqaRow = hRow;
+      .eq('complex_id', input.complexId),
+    supabase
+      .from('platform_users')
+      .select('id, name, temporary_halqa_name, halqa_id')
+      .eq('complex_id', input.complexId)
+      .eq('role', 'teacher')
+      .eq('is_active', true),
+  ]);
+
+  const halaqatList = (complexHalaqat || []) as Array<{
+    id: string;
+    mosque_id: string;
+    name: string;
+    teacher_id: string | null;
+  }>;
+  const teachersList = (complexTeachers || []) as Array<{
+    id: string;
+    name: string;
+    temporary_halqa_name: string | null;
+    halqa_id: string | null;
+  }>;
+
+  // Resolve target permanent halqa if specified by ID or name
+  let targetHalqaRow: { id: string; mosque_id: string; name: string; teacher_id: string | null } | null = null;
+  if (input.toHalqaId) {
+    targetHalqaRow = halaqatList.find((h) => h.id === input.toHalqaId) || null;
+    if (!targetHalqaRow) {
+      const { data: hRow } = await supabase
+        .from('halaqat')
+        .select('id, mosque_id, name, teacher_id')
+        .eq('id', input.toHalqaId)
+        .maybeSingle<{ id: string; mosque_id: string; name: string; teacher_id: string | null }>();
+      if (hRow) targetHalqaRow = hRow;
+    }
+  }
+  if (!targetHalqaRow && normTargetName) {
+    targetHalqaRow =
+      halaqatList.find((h) => normalizeArabicHalqaLabel(h.name) === normTargetName) || null;
   }
 
-  // Resolve destination teacher and Sahaba halqa name from every reliable source
+  // Resolve destination teacher from explicit targetTeacherId, target halqa, normalized Sahaba name, or sheikh name hint
   let resolvedTeacherId: string | null =
     input.targetTeacherId || targetHalqaRow?.teacher_id || null;
   let resolvedTempHalqaName: string | null = cleanTargetName || null;
 
-  if (!resolvedTeacherId && cleanTargetName) {
-    const { data: teacherByTemp } = await supabase
-      .from('platform_users')
-      .select('id, temporary_halqa_name')
-      .eq('complex_id', input.complexId)
-      .eq('role', 'teacher')
-      .eq('is_active', true)
-      .eq('temporary_halqa_name', cleanTargetName)
-      .limit(1)
-      .maybeSingle<{ id: string; temporary_halqa_name: string | null }>();
+  if (!resolvedTeacherId && normTargetName) {
+    const teacherByTemp =
+      teachersList.find(
+        (t) =>
+          t.temporary_halqa_name &&
+          normalizeArabicHalqaLabel(t.temporary_halqa_name) === normTargetName
+      ) || null;
     if (teacherByTemp) {
       resolvedTeacherId = teacherByTemp.id;
       resolvedTempHalqaName = teacherByTemp.temporary_halqa_name || cleanTargetName;
-    } else {
-      const { data: halqaByName } = await supabase
-        .from('halaqat')
-        .select('id, mosque_id, name, teacher_id')
-        .eq('complex_id', input.complexId)
-        .eq('name', cleanTargetName)
-        .limit(1)
-        .maybeSingle<{ id: string; mosque_id: string; name: string; teacher_id: string | null }>();
-      if (halqaByName) {
-        if (!targetHalqaRow) targetHalqaRow = halqaByName;
-        if (halqaByName.teacher_id) resolvedTeacherId = halqaByName.teacher_id;
+    }
+  }
+
+  if (!resolvedTeacherId && sheikhHintNorm) {
+    const teacherByName =
+      teachersList.find((t) => {
+        const tn = normalizeArabicHalqaLabel(t.name);
+        return tn === sheikhHintNorm || tn.includes(sheikhHintNorm) || sheikhHintNorm.includes(tn);
+      }) || null;
+    if (teacherByName) {
+      resolvedTeacherId = teacherByName.id;
+      if (teacherByName.temporary_halqa_name && !cleanTargetName) {
+        resolvedTempHalqaName = teacherByName.temporary_halqa_name;
       }
     }
   }
 
-  if (!resolvedTeacherId && currentStuRow.temporary_teacher_id) {
+  const hasExplicitDestination = Boolean(
+    input.targetTeacherId || input.toHalqaId || targetHalqaRow || normTargetName || sheikhHintNorm
+  );
+
+  // Only fall back to existing student halqa/teacher when NO explicit destination was given (e.g. failed return or delivery verification)
+  if (!resolvedTeacherId && !hasExplicitDestination && currentStuRow.temporary_teacher_id) {
     resolvedTeacherId = currentStuRow.temporary_teacher_id;
   }
 
-  if (!resolvedTeacherId && currentStuRow.halqa_id) {
-    const { data: origHalqa } = await supabase
-      .from('halaqat')
-      .select('teacher_id, name')
-      .eq('id', currentStuRow.halqa_id)
-      .maybeSingle<{ teacher_id: string | null; name: string }>();
+  if (!resolvedTeacherId && !hasExplicitDestination && currentStuRow.halqa_id) {
+    const origHalqa = halaqatList.find((h) => h.id === currentStuRow.halqa_id);
     if (origHalqa?.teacher_id) {
       resolvedTeacherId = origHalqa.teacher_id;
     }
   }
 
   if (resolvedTeacherId) {
-    const { data: teacherRow } = await supabase
-      .from('platform_users')
-      .select('id, temporary_halqa_name, halqa_id')
-      .eq('id', resolvedTeacherId)
-      .maybeSingle<{ id: string; temporary_halqa_name: string | null; halqa_id: string | null }>();
+    const teacherRow =
+      teachersList.find((t) => t.id === resolvedTeacherId) ||
+      (
+        await supabase
+          .from('platform_users')
+          .select('id, name, temporary_halqa_name, halqa_id')
+          .eq('id', resolvedTeacherId)
+          .maybeSingle<{ id: string; name: string; temporary_halqa_name: string | null; halqa_id: string | null }>()
+      ).data ||
+      null;
 
     if (teacherRow?.temporary_halqa_name) {
-      resolvedTempHalqaName = teacherRow.temporary_halqa_name;
+      if (
+        !normTargetName ||
+        normalizeArabicHalqaLabel(teacherRow.temporary_halqa_name) === normTargetName
+      ) {
+        resolvedTempHalqaName = teacherRow.temporary_halqa_name;
+      }
     } else if (teacherRow && !teacherRow.temporary_halqa_name) {
       const anchorName =
         resolvedTempHalqaName ||
-        currentStuRow.temporary_halqa_name ||
         targetHalqaRow?.name ||
+        (!hasExplicitDestination ? currentStuRow.temporary_halqa_name : null) ||
         null;
       if (anchorName) {
         resolvedTempHalqaName = anchorName;
@@ -4145,7 +4530,8 @@ async function ensureStudentDeliveredToDestinationHalqa(input: {
   }
 
   if (!resolvedTempHalqaName) {
-    resolvedTempHalqaName = currentStuRow.temporary_halqa_name || targetHalqaRow?.name || null;
+    resolvedTempHalqaName =
+      cleanTargetName || targetHalqaRow?.name || currentStuRow.temporary_halqa_name || null;
   }
 
   const titleText = (input.taskTitle || '').trim();
@@ -4154,15 +4540,32 @@ async function ensureStudentDeliveredToDestinationHalqa(input: {
     currentStuRow.committee_transfer_status === 'returning' ||
     (Array.isArray(currentStuRow.failed_parts) && currentStuRow.failed_parts.length > 0);
   const isTransferIntoHalqa =
-    Boolean(input.targetTeacherId || input.toHalqaId || cleanTargetName) ||
+    Boolean(input.targetTeacherId || input.toHalqaId || cleanTargetName || targetHalqaRow) ||
     currentStuRow.committee_transfer_status === 'transferring' ||
     currentStuRow.committee_transfer_status === 'arrived';
+
+  const isPermanentHalqaTarget = Boolean(
+    targetHalqaRow &&
+      (input.updatePermanentHalqa ||
+        !SAHABA_HALQA_NAMES.some(
+          (n) => normalizeArabicHalqaLabel(n) === normalizeArabicHalqaLabel(targetHalqaRow!.name)
+        ))
+  );
 
   const shouldResetFinishedFlags =
     isFailedReturn ||
     isTransferIntoHalqa ||
     Boolean(currentStuRow.has_tested) ||
     currentStuRow.recitation_status === 'سمّع كاملاً';
+
+  const teacherChanged = Boolean(
+    resolvedTeacherId &&
+      currentStuRow.temporary_teacher_id &&
+      resolvedTeacherId !== currentStuRow.temporary_teacher_id
+  );
+  const wasInTransferOrReturning =
+    currentStuRow.committee_transfer_status === 'transferring' ||
+    currentStuRow.committee_transfer_status === 'returning';
 
   const stuPatch: Record<string, unknown> = {
     committee_transfer_status: 'idle',
@@ -4183,7 +4586,7 @@ async function ensureStudentDeliveredToDestinationHalqa(input: {
   if (resolvedTempHalqaName) {
     stuPatch.temporary_halqa_name = resolvedTempHalqaName;
   }
-  if (input.updatePermanentHalqa && targetHalqaRow) {
+  if (isPermanentHalqaTarget && targetHalqaRow) {
     stuPatch.halqa_id = targetHalqaRow.id;
     stuPatch.mosque_id = targetHalqaRow.mosque_id;
     stuPatch.halqa_name = targetHalqaRow.name;
@@ -4220,7 +4623,7 @@ async function ensureStudentDeliveredToDestinationHalqa(input: {
     }
     if (resolvedTeacherId) fallbackPatch.temporary_teacher_id = resolvedTeacherId;
     if (resolvedTempHalqaName) fallbackPatch.temporary_halqa_name = resolvedTempHalqaName;
-    if (input.updatePermanentHalqa && targetHalqaRow) {
+    if (isPermanentHalqaTarget && targetHalqaRow) {
       fallbackPatch.halqa_id = targetHalqaRow.id;
       fallbackPatch.mosque_id = targetHalqaRow.mosque_id;
       fallbackPatch.halqa_name = targetHalqaRow.name;
@@ -4239,19 +4642,24 @@ async function ensureStudentDeliveredToDestinationHalqa(input: {
       .maybeSingle<DbUserRow>();
   }
 
-  if (stuRes.error) {
+  if (stuRes.error || !stuRes.data) {
     return {
       error: formatDbError(stuRes.error, 'تعذر تحديث بيانات الطالب عند النقل.'),
       schemaMissing: isSchemaError(stuRes.error),
     };
   }
 
-  let mappedUser: UserProfile | undefined;
-  if (stuRes.data) {
-    mappedUser = mapDbUser(stuRes.data);
-    broadcastComplexTableEvent(mappedUser.complexId, 'platform_users', 'upsert', {
-      id: mappedUser.id,
-      record: mappedUser,
+  const mappedUser = mapDbUser(stuRes.data);
+  broadcastComplexTableEvent(mappedUser.complexId, 'platform_users', 'upsert', {
+    id: mappedUser.id,
+    record: mappedUser,
+  });
+
+  if (teacherChanged || isFailedReturn || wasInTransferOrReturning) {
+    await resetStudentPaceTelemetryAndClearStumble({
+      complexId: input.complexId,
+      studentId: input.studentId,
+      stopPage: currentStuRow.recitation_stop_page ?? null,
     });
   }
 
@@ -4310,6 +4718,19 @@ export async function updateSupervisorTask(
 ): Promise<ServiceResult<SupervisorTaskRecord>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
+  const { data: existingTask, error: fetchTaskErr } = await supabase
+    .from('supervisor_tasks')
+    .select('*')
+    .eq('id', taskId)
+    .maybeSingle<DbTaskRow>();
+
+  if (fetchTaskErr || !existingTask) {
+    return {
+      error: formatDbError(fetchTaskErr, 'تعذر العثور على المهمة.'),
+      schemaMissing: isSchemaError(fetchTaskErr),
+    };
+  }
+
   const patch: Record<string, unknown> = {};
   const nowIso = new Date().toISOString();
   if (input.title !== undefined) {
@@ -4328,20 +4749,7 @@ export async function updateSupervisorTask(
     }
   }
 
-  const { data, error } = await supabase
-    .from('supervisor_tasks')
-    .update(patch)
-    .eq('id', taskId)
-    .select('*')
-    .single<DbTaskRow>();
-
-  if (error || !data) {
-    return {
-      error: formatDbError(error, 'تعذر تحديث المهمة.'),
-      schemaMissing: isSchemaError(error),
-    };
-  }
-
+  // Execute student delivery / arrival BEFORE closing the task so UI & DB never end up with a 'done' task whose student wasn't moved!
   if (input.status === 'done') {
     const { data: linkedByTask } = await supabase
       .from('student_transfers')
@@ -4350,38 +4758,19 @@ export async function updateSupervisorTask(
       .order('requested_at', { ascending: false });
 
     let linkedTransfers = (linkedByTask || []) as DbTransferRow[];
-    if (linkedTransfers.length === 0 && data.target_student_id) {
+    if (linkedTransfers.length === 0 && existingTask.target_student_id) {
       const { data: linkedByStu } = await supabase
         .from('student_transfers')
         .select('*')
-        .eq('student_id', data.target_student_id)
+        .eq('student_id', existingTask.target_student_id)
         .eq('status', 'transferring')
         .order('requested_at', { ascending: false });
       linkedTransfers = (linkedByStu || []) as DbTransferRow[];
     }
 
-    const activeTransferIds = linkedTransfers
-      .filter((tr) => tr.status === 'transferring')
-      .map((tr) => tr.id);
-
-    if (activeTransferIds.length > 0) {
-      const { data: completedRows } = await supabase
-        .from('student_transfers')
-        .update({ status: 'completed', completed_at: nowIso })
-        .in('id', activeTransferIds)
-        .select('*');
-
-      for (const tr of (completedRows || []) as DbTransferRow[]) {
-        const mappedTr = mapDbTransfer(tr);
-        broadcastComplexTableEvent(mappedTr.complexId, 'student_transfers', 'upsert', {
-          id: mappedTr.id,
-          record: mappedTr,
-        });
-      }
-    }
-
     const primaryTransfer = linkedTransfers[0];
-    const targetStudentId = data.target_student_id || primaryTransfer?.student_id || null;
+    const targetStudentId =
+      existingTask.target_student_id || primaryTransfer?.student_id || null;
 
     if (targetStudentId) {
       const { data: currentStuRow } = await supabase
@@ -4390,14 +4779,15 @@ export async function updateSupervisorTask(
         .eq('id', targetStudentId)
         .maybeSingle<DbUserRow>();
 
-      const destText = (data.target_halqa_name || '').trim();
-      const titleText = (data.title || '').trim();
+      const destText = (existingTask.target_halqa_name || '').trim();
+      const titleText = (existingTask.title || '').trim();
       const isReturnToHalqa =
         titleText.includes('إرجاع') ||
         titleText.includes('بين الحلقات') ||
         titleText.includes('المعلم المتأخر') ||
         titleText.includes('لتعويض حلقة') ||
         titleText.includes('نقل الطالب:') ||
+        titleText.includes('نقل طالب متعثر') ||
         destText.startsWith('حلقة ') ||
         Boolean(primaryTransfer?.to_halqa_id) ||
         currentStuRow?.committee_transfer_status === 'returning';
@@ -4432,31 +4822,86 @@ export async function updateSupervisorTask(
             .maybeSingle<DbUserRow>();
         }
 
-        if (stuRes.data) {
-          const mappedStu = mapDbUser(stuRes.data);
-          broadcastComplexTableEvent(mappedStu.complexId, 'platform_users', 'upsert', {
-            id: mappedStu.id,
-            record: mappedStu,
-          });
+        if (stuRes.error || !stuRes.data) {
+          return {
+            error: formatDbError(stuRes.error, 'تعذر تأكيد وصول الطالب للجنة الاختبار.'),
+            schemaMissing: isSchemaError(stuRes.error),
+          };
+        }
 
-          if (mappedStu.quranCommitteeId) {
-            await touchCommitteeLastActivity(mappedStu.quranCommitteeId, nowIso);
-          }
+        const mappedStu = mapDbUser(stuRes.data);
+        broadcastComplexTableEvent(mappedStu.complexId, 'platform_users', 'upsert', {
+          id: mappedStu.id,
+          record: mappedStu,
+        });
+
+        if (mappedStu.quranCommitteeId) {
+          await touchCommitteeLastActivity(mappedStu.quranCommitteeId, nowIso);
         }
       } else {
-        await ensureStudentDeliveredToDestinationHalqa({
-          complexId: data.complex_id,
+        // Notice: sendStudentToCommitteeExam stores source teacher_id on student_transfers;
+        // do NOT treat a stray committee-exam transfer row as the destination teacher when returning to a named halqa
+        const safeTargetTeacherId =
+          primaryTransfer?.teacher_id &&
+          !(titleText.includes('إرجاع') && currentStuRow?.committee_transfer_status === 'arrived')
+            ? primaryTransfer.teacher_id
+            : null;
+
+        const deliveryRes = await ensureStudentDeliveredToDestinationHalqa({
+          complexId: existingTask.complex_id,
           studentId: targetStudentId,
-          targetHalqaName: data.target_halqa_name || null,
+          targetHalqaName: existingTask.target_halqa_name || null,
           toHalqaId: primaryTransfer?.to_halqa_id || null,
-          targetTeacherId: primaryTransfer?.teacher_id || null,
-          taskTitle: data.title,
+          targetTeacherId: safeTargetTeacherId,
+          taskTitle: existingTask.title,
+          taskDescription: existingTask.description,
           updatePermanentHalqa: Boolean(primaryTransfer?.to_halqa_id),
           excludeTaskId: taskId,
           nowIso,
         });
+
+        if (deliveryRes.error) {
+          return {
+            error: deliveryRes.error,
+            schemaMissing: deliveryRes.schemaMissing,
+          };
+        }
+      }
+
+      const activeTransferIds = linkedTransfers
+        .filter((tr) => tr.status === 'transferring')
+        .map((tr) => tr.id);
+
+      if (activeTransferIds.length > 0) {
+        const { data: completedRows } = await supabase
+          .from('student_transfers')
+          .update({ status: 'completed', completed_at: nowIso })
+          .in('id', activeTransferIds)
+          .select('*');
+
+        for (const tr of (completedRows || []) as DbTransferRow[]) {
+          const mappedTr = mapDbTransfer(tr);
+          broadcastComplexTableEvent(mappedTr.complexId, 'student_transfers', 'upsert', {
+            id: mappedTr.id,
+            record: mappedTr,
+          });
+        }
       }
     }
+  }
+
+  const { data, error } = await supabase
+    .from('supervisor_tasks')
+    .update(patch)
+    .eq('id', taskId)
+    .select('*')
+    .single<DbTaskRow>();
+
+  if (error || !data) {
+    return {
+      error: formatDbError(error, 'تعذر تحديث المهمة.'),
+      schemaMissing: isSchemaError(error),
+    };
   }
 
   const mapped = mapDbTask(data);
@@ -4964,7 +5409,7 @@ export async function initiateStudentHalqaTransfer(input: {
     : input.toHalqaName || 'حلقة / لجنة أخرى';
   const sourceLabel = input.fromHalqaName || 'الحلقة الحالية';
 
-  if (input.insideQuranDay || resolvedDestTeacherId || resolvedTempHalqaName) {
+  if (input.insideQuranDay || resolvedDestTeacherId || resolvedTempHalqaName || input.toHalqaId) {
     const stuPrePatch: Record<string, unknown> = {
       committee_transfer_status: 'transferring',
       late_delivered: false,
@@ -5005,6 +5450,12 @@ export async function initiateStudentHalqaTransfer(input: {
         record: mappedStu,
       });
     }
+
+    await resetStudentPaceTelemetryAndClearStumble({
+      complexId: input.complexId,
+      studentId: input.studentId,
+      stopPage: stuUpd.data?.recitation_stop_page ?? null,
+    });
   }
 
   let createdTaskId: string | null = null;
@@ -6023,6 +6474,12 @@ export async function transferStudentBetweenSahabaHalaqat(input: {
     });
   }
 
+  await resetStudentPaceTelemetryAndClearStumble({
+    complexId: input.complexId,
+    studentId: input.student.id,
+    stopPage: input.student.recitationStopPage ?? null,
+  });
+
   const { data: taskRow } = await supabase
     .from('supervisor_tasks')
     .insert({
@@ -6218,6 +6675,12 @@ export async function assignStudentsToNewlyArrivedTeacher(input: {
       broadcastComplexTableEvent(mapped.complexId, 'platform_users', 'upsert', {
         id: mapped.id,
         record: mapped,
+      });
+
+      await resetStudentPaceTelemetryAndClearStumble({
+        complexId: input.complexId,
+        studentId: pickedThisRound.id,
+        stopPage: pickedThisRound.recitationStopPage ?? null,
       });
 
       const { data: taskRow } = await supabase
@@ -7739,21 +8202,36 @@ export async function setQuranDayDistributionConfirmed(
     // ignore storage errors
   }
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
-  const { data: updatedSched, error } = await supabase
-    .from('quran_day_schedules')
-    .update({
-      distribution_confirmed: confirmed,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('complex_id', complexId)
-    .select('*')
-    .maybeSingle<DbScheduleRow>();
+  const nowIso = new Date().toISOString();
+  const [schedUpdateRes] = await Promise.all([
+    supabase
+      .from('quran_day_schedules')
+      .update({
+        distribution_confirmed: confirmed,
+        updated_at: nowIso,
+      })
+      .eq('complex_id', complexId)
+      .select('*')
+      .maybeSingle<DbScheduleRow>(),
+    supabase.from('app_settings').upsert(
+      {
+        key: `complex_dist_confirmed:${complexId}`,
+        value: confirmed ? '1' : '0',
+        description: `Distribution confirmed state for complex ${complexId}`,
+        updated_at: nowIso,
+      },
+      { onConflict: 'key' }
+    ),
+  ]);
+
+  const { data: updatedSched, error } = schedUpdateRes;
 
   if (error && !isSchemaError(error)) {
     return { error: formatDbError(error, 'تعذر تحديث حالة تأكيد التوزيع.') };
   }
   if (updatedSched) {
     const mapped = mapDbSchedule(updatedSched);
+    mapped.distributionConfirmed = confirmed;
     broadcastComplexTableEvent(mapped.complexId, 'quran_day_schedules', 'upsert', {
       id: mapped.id,
       record: mapped,
@@ -8095,6 +8573,51 @@ async function fetchComplexRecitationTelemetryMap(
   complexId: string
 ): Promise<Record<string, StudentRecitationTelemetry>> {
   const result: Record<string, StudentRecitationTelemetry> = {};
+  let resetMs = 0;
+
+  if (supabase) {
+    try {
+      const { data: settingsRows } = await supabase
+        .from('app_settings')
+        .select('key, value')
+        .in('key', [
+          `complex_recitation_telemetry:${complexId}`,
+          `quran_day_reset_epoch:${complexId}`,
+        ]);
+
+      const epochRow = (settingsRows || []).find(
+        (r) => r.key === `quran_day_reset_epoch:${complexId}`
+      );
+      if (epochRow?.value) {
+        resetMs = new Date(epochRow.value).getTime() || 0;
+        try {
+          const localEpoch = localStorage.getItem(`qd_reset_epoch_${complexId}`);
+          if (localEpoch !== epochRow.value) {
+            clearComplexLocalOperationalCaches(complexId, epochRow.value);
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      const telRow = (settingsRows || []).find(
+        (r) => r.key === `complex_recitation_telemetry:${complexId}`
+      );
+      if (telRow?.value) {
+        const parsedDb = JSON.parse(telRow.value) as Record<string, unknown>;
+        if (parsedDb && typeof parsedDb === 'object') {
+          for (const [sid, val] of Object.entries(parsedDb)) {
+            const parsed = parseRecitationTelemetry(val);
+            if (!parsed) continue;
+            if (resetMs > 0 && new Date(parsed.updatedAt).getTime() < resetMs) continue;
+            result[sid] = parsed;
+          }
+        }
+      }
+    } catch {
+      // ignore app_settings fallback failures
+    }
+  }
 
   try {
     const rawLocal = localStorage.getItem(`qd_telemetry_${complexId}`);
@@ -8103,27 +8626,8 @@ async function fetchComplexRecitationTelemetryMap(
       if (parsedLocal && typeof parsedLocal === 'object') {
         for (const [sid, val] of Object.entries(parsedLocal)) {
           const parsed = parseRecitationTelemetry(val);
-          if (parsed) result[sid] = parsed;
-        }
-      }
-    }
-  } catch {
-    // ignore local parse issues
-  }
-
-  if (!supabase) return result;
-  try {
-    const { data } = await supabase
-      .from('app_settings')
-      .select('value')
-      .eq('key', `complex_recitation_telemetry:${complexId}`)
-      .maybeSingle<{ value: string }>();
-    if (data?.value) {
-      const parsedDb = JSON.parse(data.value) as Record<string, unknown>;
-      if (parsedDb && typeof parsedDb === 'object') {
-        for (const [sid, val] of Object.entries(parsedDb)) {
-          const parsed = parseRecitationTelemetry(val);
           if (!parsed) continue;
+          if (resetMs > 0 && new Date(parsed.updatedAt).getTime() < resetMs) continue;
           const prev = result[sid];
           if (
             !prev ||
@@ -8135,7 +8639,7 @@ async function fetchComplexRecitationTelemetryMap(
       }
     }
   } catch {
-    // ignore app_settings fallback failures
+    // ignore local parse issues
   }
 
   return result;
@@ -8497,6 +9001,12 @@ export async function sendStudentToCommitteeExam(input: {
           broadcastComplexTableEvent(mappedComp.complexId, 'platform_users', 'upsert', {
             id: mappedComp.id,
             record: mappedComp,
+          });
+
+          await resetStudentPaceTelemetryAndClearStumble({
+            complexId: input.complexId,
+            studentId: picked.id,
+            stopPage: picked.recitationStopPage ?? null,
           });
 
           const { data: compTask } = await supabase

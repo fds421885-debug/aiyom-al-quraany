@@ -154,19 +154,26 @@ export function analyzeQuranDayHalaqatPace(input: {
   students: UserProfile[];
   mosques: MosqueRecord[];
   nowMs: number;
+  distributionConfirmed?: boolean;
 }): QuranDayScanSummary {
   const { schedule, teachers, students, mosques, nowMs } = input;
+  const isDistributionConfirmed =
+    input.distributionConfirmed ?? Boolean(schedule?.distributionConfirmed);
   const mosqueById = new Map(mosques.map((m) => [m.id, m]));
   const teacherById = new Map(teachers.map((t) => [t.id, t]));
 
   const startMs = schedule ? new Date(schedule.startsAt).getTime() : nowMs;
   const elapsedMs = Math.max(0, nowMs - (Number.isFinite(startMs) ? startMs : nowMs));
-  const elapsedMinutes = Math.floor(elapsedMs / 60000);
-  const latestScanIndex = Math.floor(elapsedMinutes / SCAN_INTERVAL_MINUTES);
+  const elapsedMinutes = isDistributionConfirmed ? Math.floor(elapsedMs / 60000) : 0;
+  const latestScanIndex = isDistributionConfirmed
+    ? Math.floor(elapsedMinutes / SCAN_INTERVAL_MINUTES)
+    : 0;
   const lastScanAtMinute = latestScanIndex * SCAN_INTERVAL_MINUTES;
   const nextScanInMinutes = SCAN_INTERVAL_MINUTES - (elapsedMinutes % SCAN_INTERVAL_MINUTES);
-  const isFiveMinCheckActive = elapsedMinutes >= SCAN_INTERVAL_MINUTES;
-  const isQuarterHourActive = elapsedMinutes >= QUARTER_HOUR_MINUTES;
+  const isFiveMinCheckActive =
+    isDistributionConfirmed && elapsedMinutes >= SCAN_INTERVAL_MINUTES;
+  const isQuarterHourActive =
+    isDistributionConfirmed && elapsedMinutes >= QUARTER_HOUR_MINUTES;
 
   // Group inside-day students by Sahaba halqa
   const buckets = new Map<
@@ -238,10 +245,19 @@ export function analyzeQuranDayHalaqatPace(input: {
       if (isFinished) finishedCount += 1;
       else if (stu.committeeTransferStatus !== 'returning') remainingCount += 1;
 
-      const metric = computeStudentPaceMetrics(stu, t, nowMs);
+      const rawMetric = computeStudentPaceMetrics(stu, t, nowMs);
+      const metric: StudentPaceMetrics = isDistributionConfirmed
+        ? rawMetric
+        : {
+            ...rawMetric,
+            isCurrentlyReciting: false,
+            paceStatus: 'idle',
+          };
       studentMetricsById.set(stu.id, metric);
-      totalPagesRecited += metric.totalPagesRecited;
-      totalDurationSeconds += metric.totalDurationSeconds;
+      if (isDistributionConfirmed) {
+        totalPagesRecited += metric.totalPagesRecited;
+        totalDurationSeconds += metric.totalDurationSeconds;
+      }
 
       if (metric.paceStatus === 'good') fastStudentsCount += 1;
       if (metric.paceStatus === 'stumbled') stumbledStudentsCount += 1;
@@ -253,21 +269,27 @@ export function analyzeQuranDayHalaqatPace(input: {
     }
 
     let halqaAvgMinutesPerPage: number | null = null;
-    if (totalPagesRecited > 0 && totalDurationSeconds > 0) {
-      halqaAvgMinutesPerPage = Number((totalDurationSeconds / 60 / totalPagesRecited).toFixed(2));
-    } else if (totalDurationSeconds >= 120 && totalPagesRecited === 0) {
-      halqaAvgMinutesPerPage = Number((totalDurationSeconds / 60).toFixed(2));
+    if (isDistributionConfirmed) {
+      if (totalPagesRecited > 0 && totalDurationSeconds > 0) {
+        halqaAvgMinutesPerPage = Number((totalDurationSeconds / 60 / totalPagesRecited).toFixed(2));
+      } else if (totalDurationSeconds >= 120 && totalPagesRecited === 0) {
+        halqaAvgMinutesPerPage = Number((totalDurationSeconds / 60).toFixed(2));
+      }
     }
 
     const isExcelling =
+      isDistributionConfirmed &&
       halqaAvgMinutesPerPage !== null &&
       halqaAvgMinutesPerPage <= PACE_THRESHOLD_MINUTES_PER_PAGE &&
       totalPagesRecited >= 1;
 
     const hasObservedPaceIssue =
-      halqaAvgMinutesPerPage !== null && halqaAvgMinutesPerPage > PACE_THRESHOLD_MINUTES_PER_PAGE;
+      isDistributionConfirmed &&
+      halqaAvgMinutesPerPage !== null &&
+      halqaAvgMinutesPerPage > PACE_THRESHOLD_MINUTES_PER_PAGE;
 
     const isSlowPaceStumble =
+      isDistributionConfirmed &&
       remainingCount > 0 &&
       !isExcelling &&
       hasObservedPaceIssue &&

@@ -135,6 +135,7 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
   const students = useMemo(() => users.filter((u) => u.role === 'student'), [users]);
   const teachers = useMemo(() => users.filter((u) => u.role === 'teacher'), [users]);
   const teacherById = useMemo(() => new Map(teachers.map((t) => [t.id, t])), [teachers]);
+  const isDistributionConfirmed = Boolean(isArchiveMode || schedule?.distributionConfirmed);
   const paceSummary = useMemo(
     () =>
       analyzeQuranDayHalaqatPace({
@@ -143,8 +144,9 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
         students,
         mosques,
         nowMs,
+        distributionConfirmed: isDistributionConfirmed,
       }),
-    [schedule, teachers, students, mosques, nowMs]
+    [schedule, teachers, students, mosques, nowMs, isDistributionConfirmed]
   );
   const adminStaffUsers = useMemo(
     () =>
@@ -167,13 +169,13 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
   }, [transfers]);
 
   const delayedTransfers = useMemo(() => {
-    if (!isInsideQuranDay || isArchiveMode) return [];
+    if (!isInsideQuranDay || isArchiveMode || !schedule?.distributionConfirmed) return [];
     return transfers.filter((tr) => {
       if (tr.status !== 'transferring') return false;
       const elapsed = nowMs - new Date(tr.requestedAt).getTime();
       return elapsed > DELAY_THRESHOLD_MS;
     });
-  }, [transfers, nowMs, isInsideQuranDay, isArchiveMode]);
+  }, [transfers, nowMs, isInsideQuranDay, isArchiveMode, schedule?.distributionConfirmed]);
 
   // Inside Quran Day Sahaba Halaqat (sorted & ranked with full student turn order)
   const insideSahabaGroups = useMemo(() => {
