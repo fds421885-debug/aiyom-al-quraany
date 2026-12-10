@@ -13,6 +13,7 @@ import {
   HalqaRecord,
   MosqueRecord,
   QuranCommitteeRecord,
+  QuranDayArchiveRecord,
   QuranDayScheduleRecord,
   StudentTransferRecord,
   SupervisorTaskRecord,
@@ -26,6 +27,7 @@ import { AdminSupLayout } from './AdminSupLayout';
 import { AdminSupTasks } from './AdminSupTasks';
 import { ComplexAttendance } from './ComplexAttendance';
 import { ComplexDashboard } from './ComplexDashboard';
+import { RestoredArchiveBanner } from './ComplexQuranDay';
 import { ComplexReports, ReportKind } from './ComplexReports';
 import { ComplexTransport } from './ComplexTransport';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
@@ -54,6 +56,8 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   const [tasks, setTasks] = useState<SupervisorTaskRecord[]>([]);
   const [incidents, setIncidents] = useState<AdminIncidentRecord[]>([]);
   const [transfers, setTransfers] = useState<StudentTransferRecord[]>([]);
+  const [activeArchive, setActiveArchive] = useState<QuranDayArchiveRecord | null>(null);
+  const [latestArchive, setLatestArchive] = useState<QuranDayArchiveRecord | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [schemaMissing, setSchemaMissing] = useState(false);
@@ -69,6 +73,8 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
     schedule,
+    activeArchive,
+    latestArchive,
     triggerSync,
     completeSync,
   });
@@ -109,9 +115,11 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
       setTasks(snap.data.tasks);
       setIncidents(snap.data.incidents);
       setTransfers(snap.data.transfers || []);
+      setActiveArchive(snap.data.activeArchive || null);
+      setLatestArchive(snap.data.latestArchive || null);
       setNowMs(Date.now());
     }
-  }, [currentUser]);
+  }, [currentUser, setNowMs]);
 
   useEffect(() => {
     loadWorkspace();
@@ -132,15 +140,21 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
     setTasks,
     setIncidents,
     setTransfers,
-    refreshKey: activeTab,
+    refreshKey: `${activeTab}:${activeArchive?.id || ''}`,
+    onArchiveChange: loadWorkspace,
     onRefreshAll: loadWorkspace,
     triggerSync,
     completeSync,
   });
 
+  const displayMosques = activeArchive ? activeArchive.mosques : mosques;
+  const displayHalaqat = activeArchive ? activeArchive.halaqat : halaqat;
+  const displayCommittees = activeArchive ? activeArchive.committees : committees;
+  const displayUsers = activeArchive ? activeArchive.users : users;
+
   const liveCurrentUser = useMemo(
-    () => users.find((u) => u.id === currentUser.id) || currentUser,
-    [users, currentUser]
+    () => displayUsers.find((u) => u.id === currentUser.id) || currentUser,
+    [displayUsers, currentUser]
   );
 
   const handleNavigateTab = (tab: AdminSupTab) => {
@@ -192,7 +206,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   } else if (activeTab === 'attendance') {
     pageTitle = 'التحضير — الطلاب والمعلمون والإداريون';
     pageSubtitle = 'تحضير الطلاب والمعلمين والإداريين في المجمع';
-    headerAction = (
+    headerAction = activeArchive ? undefined : (
       <button
         type="button"
         onClick={() => setAttendanceSaveTrigger((n) => n + 1)}
@@ -207,7 +221,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   } else if (activeTab === 'incidents') {
     pageTitle = 'البلاغات — التنبيهات التلقائية والبلاغات الميدانية';
     pageSubtitle = 'تأخر تعبئة الباصات أو الوصول، المهام غير المستلمة، ومعالجة المشكلات الميدانية';
-    headerAction = (
+    headerAction = activeArchive ? undefined : (
       <button
         type="button"
         onClick={() => setCreateIncidentModalOpen(true)}
@@ -284,18 +298,21 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
       ) : (
         <AnimatePresence mode="wait">
           <motion.div
-            key={activeTab}
+            key={`${activeArchive?.id || 'live'}-${activeTab}`}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18, ease: 'easeOut' }}
+            className="flex flex-col gap-4"
           >
+            <RestoredArchiveBanner archive={activeArchive} />
+
             {activeTab === 'home' && (
               <ComplexDashboard
                 complexId={complex.id}
-                mosques={mosques}
-                committees={committees}
-                users={users}
+                mosques={displayMosques}
+                committees={displayCommittees}
+                users={displayUsers}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}
               />
@@ -303,9 +320,9 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
 
             {activeTab === 'admins' && (
               <AdminSupAdmins
-                mosques={mosques}
-                users={users}
-                tasks={tasks}
+                mosques={displayMosques}
+                users={displayUsers}
+                tasks={activeArchive ? [] : tasks}
                 phaseInfo={phaseInfo}
                 nowMs={nowMs}
                 onShowToast={setToast}
@@ -316,10 +333,10 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
               <ComplexTransport
                 complexId={complex.id}
                 complexName={complex.name}
-                mosques={mosques}
-                buses={buses}
-                users={users}
-                schedule={schedule}
+                mosques={displayMosques}
+                buses={activeArchive ? [] : buses}
+                users={displayUsers}
+                schedule={activeArchive ? null : schedule}
                 allowCreate={false}
                 addModalOpen={false}
                 onOpenAddModal={() => {}}
@@ -331,12 +348,12 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
 
             {activeTab === 'attendance' && (
               <ComplexAttendance
-                mosques={mosques}
-                halaqat={halaqat}
-                users={users}
+                mosques={displayMosques}
+                halaqat={displayHalaqat}
+                users={displayUsers}
                 saveTrigger={attendanceSaveTrigger}
                 restrictSupervisorsToAdminsOnly={true}
-                allowUnnominateStudents={true}
+                allowUnnominateStudents={!activeArchive}
                 complexId={complex.id}
                 recordedByName={liveCurrentUser.name}
                 onPendingCountChange={setAttendancePendingCount}
@@ -348,12 +365,12 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
             {activeTab === 'incidents' && (
               <AdminSupIncidents
                 complexId={complex.id}
-                mosques={mosques}
-                buses={buses}
-                users={users}
-                tasks={tasks}
-                schedule={schedule}
-                incidents={incidents}
+                mosques={displayMosques}
+                buses={activeArchive ? [] : buses}
+                users={displayUsers}
+                tasks={activeArchive ? [] : tasks}
+                schedule={activeArchive ? null : schedule}
+                incidents={activeArchive ? [] : incidents}
                 nowMs={nowMs}
                 createModalOpen={createIncidentModalOpen}
                 onOpenCreateModal={() => setCreateIncidentModalOpen(true)}
@@ -367,9 +384,9 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
               <AdminSupTasks
                 complexId={complex.id}
                 currentUserId={liveCurrentUser.id}
-                mosques={mosques}
-                users={users}
-                tasks={tasks}
+                mosques={displayMosques}
+                users={displayUsers}
+                tasks={activeArchive ? [] : tasks}
                 nowMs={nowMs}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}
@@ -380,9 +397,9 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
               <ScopedAccountsManager
                 complexId={complex.id}
                 complexName={complex.name}
-                mosques={mosques}
-                halaqat={halaqat}
-                users={users}
+                mosques={displayMosques}
+                halaqat={displayHalaqat}
+                users={displayUsers}
                 currentUserId={liveCurrentUser.id}
                 allowedRoles={['student', 'teacher', 'admin_staff', 'edu_coordinator']}
                 nowMs={nowMs}
@@ -393,11 +410,13 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
 
             {activeTab === 'reports' && (
               <ComplexReports
-                complexName={complex.name}
-                mosques={mosques}
-                halaqat={halaqat}
-                committees={committees}
-                users={users}
+                complexName={
+                  activeArchive ? `${complex.name} — ${activeArchive.title}` : complex.name
+                }
+                mosques={displayMosques}
+                halaqat={displayHalaqat}
+                committees={displayCommittees}
+                users={displayUsers}
                 pdfTrigger={reportPdfTrigger}
                 excelTrigger={reportExcelTrigger}
                 onReportKindChange={setReportKind}

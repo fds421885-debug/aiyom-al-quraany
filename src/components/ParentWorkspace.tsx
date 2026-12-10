@@ -12,11 +12,13 @@ import {
 import {
   MosqueRecord,
   QuranCommitteeRecord,
+  QuranDayArchiveRecord,
   QuranDayScheduleRecord,
   TransportBusRecord,
   UserProfile,
 } from '../types';
 import { BrandLogo, LivingBackground } from './BrandLogo';
+import { RestoredArchiveBanner } from './ComplexQuranDay';
 import { LiveTripNavigationCard } from './GoogleMapsWidgets';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
@@ -38,6 +40,8 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
   const [buses, setBuses] = useState<TransportBusRecord[]>([]);
   const [committees, setCommittees] = useState<QuranCommitteeRecord[]>([]);
   const [schedule, setSchedule] = useState<QuranDayScheduleRecord | null>(null);
+  const [activeArchive, setActiveArchive] = useState<QuranDayArchiveRecord | null>(null);
+  const [latestArchive, setLatestArchive] = useState<QuranDayArchiveRecord | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -51,6 +55,8 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { phaseInfo } = useLiveQuranDayClock({
     schedule,
+    activeArchive,
+    latestArchive,
     triggerSync,
     completeSync,
   });
@@ -70,6 +76,8 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
       setBuses(snap.data.buses);
       setCommittees(snap.data.committees);
       setSchedule(snap.data.schedule);
+      setActiveArchive(snap.data.activeArchive || null);
+      setLatestArchive(snap.data.latestArchive || null);
     }
   }, [currentUser]);
 
@@ -92,18 +100,24 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
     setBuses,
     setCommittees,
     setSchedule,
+    onArchiveChange: loadData,
     onRefreshAll: loadData,
     triggerSync,
     completeSync,
   });
 
-  const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
-  const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
+  const displayMosques = activeArchive ? activeArchive.mosques : mosques;
+  const displayUsers = activeArchive ? activeArchive.users : users;
+  const displayCommittees = activeArchive ? activeArchive.committees : committees;
+  const displayBuses = activeArchive ? [] : buses;
+
+  const userById = useMemo(() => new Map(displayUsers.map((u) => [u.id, u])), [displayUsers]);
+  const mosqueById = useMemo(() => new Map(displayMosques.map((m) => [m.id, m])), [displayMosques]);
 
   const children = useMemo(() => {
     const normalizePhone = (p?: string) => (p || '').replace(/\D/g, '').slice(-9);
     const parentPhoneTail = normalizePhone(currentUser.phone);
-    return users.filter((u) => {
+    return displayUsers.filter((u) => {
       if (u.role !== 'student') return false;
       if (currentUser.nationalId && u.parentNationalId?.trim() === currentUser.nationalId.trim()) {
         return true;
@@ -113,7 +127,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
       }
       return false;
     });
-  }, [users, currentUser.nationalId, currentUser.phone]);
+  }, [displayUsers, currentUser.nationalId, currentUser.phone]);
 
   const isChildNominated = (c: UserProfile) =>
     c.planApprovalStatus === 'approved' && c.tripApproved !== false && !c.returnedAt;
@@ -140,9 +154,9 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
   const resolveChildTripDetails = useCallback(
     (c: UserProfile) => {
       const bus =
-        buses.find((b) => b.passengerIds.includes(c.id)) ||
+        displayBuses.find((b) => b.passengerIds.includes(c.id)) ||
         (c.transportAssignment === 'bus' && c.mosqueId
-          ? buses.find((b) => b.mosqueId === c.mosqueId) || null
+          ? displayBuses.find((b) => b.mosqueId === c.mosqueId) || null
           : null);
       const companionUser = c.companionUserId ? userById.get(c.companionUserId) || null : null;
       const isBus = c.transportAssignment === 'bus' || Boolean(bus && c.transportAssignment !== 'parent');
@@ -220,7 +234,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
         sameTripSiblings: [c],
       };
     },
-    [buses, userById, mosqueById, children]
+    [displayBuses, userById, mosqueById, children]
   );
 
   const inTransitMosqueChildren = useMemo(
@@ -255,12 +269,15 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
   }, [anySelfInTransit]);
 
   const hostMosque = useMemo(() => {
-    if (schedule?.hostMosqueId) {
-      const m = mosqueById.get(schedule.hostMosqueId);
+    const targetHostId = activeArchive
+      ? activeArchive.hostMosqueId
+      : schedule?.hostMosqueId;
+    if (targetHostId) {
+      const m = mosqueById.get(targetHostId);
       if (m) return m;
     }
-    return mosques.find((m) => m.mosqueType === 'مسجد رئيسي') || mosques[0] || null;
-  }, [schedule, mosques, mosqueById]);
+    return displayMosques.find((m) => m.mosqueType === 'مسجد رئيسي') || displayMosques[0] || null;
+  }, [activeArchive, schedule, displayMosques, mosqueById]);
 
   const originMosque = useMemo(() => {
     const firstId = selfDeliveryChildren[0]?.mosqueId || currentUser.mosqueId;
@@ -310,7 +327,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
     }
 
     // 2. Currently testing inside a committee
-    const activeCommittee = committees.find(
+    const activeCommittee = displayCommittees.find(
       (cm) =>
         cm.currentlyRecitingStudentId === c.id ||
         (cm.liveSession && !cm.liveSession.finished && cm.liveSession.studentId === c.id)
@@ -340,7 +357,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
     }
 
     // 4. Actively reciting with a teacher right now
-    const recitingTeacher = users.find(
+    const recitingTeacher = displayUsers.find(
       (u) => u.role === 'teacher' && u.activeRecitingStudentId === c.id
     );
     const halqaLabel = c.temporaryHalqaName ? `حلقة ${c.temporaryHalqaName}` : 'الحلقة';
@@ -404,7 +421,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
       return { label: `التوصيل معك (${currentUser.name})`, phone: '' };
     }
     if (c.transportAssignment === 'bus') {
-      const bus = buses.find((b) => b.passengerIds.includes(c.id));
+      const bus = displayBuses.find((b) => b.passengerIds.includes(c.id));
       if (bus) {
         return {
           label: `${bus.name}${bus.driverName ? ` (${bus.driverName})` : ''}`,
@@ -429,7 +446,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
   };
 
   const handleChooseTransport = async (child: UserProfile, mode: 'parent' | 'mosque') => {
-    if (!complexId) return;
+    if (!complexId || activeArchive) return;
     setBusyId(child.id);
     const res = await setParentChildTransportChoice({
       complexId,
@@ -453,7 +470,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
   };
 
   const handleSelfTripProgress = async (nextStatus: 'في الطريق' | 'وصل للمقر') => {
-    if (selfDeliveryChildren.length === 0) return;
+    if (selfDeliveryChildren.length === 0 || activeArchive) return;
     setTripBusy(true);
     const res = await updateStudentTripProgress({
       studentIds: selfDeliveryChildren.map((c) => c.id),
@@ -546,21 +563,25 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
 
         {loading ? (
           <SectionSkeleton cardsCount={2} rowsCount={3} />
-        ) : children.length === 0 ? (
-          <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-10 text-center flex flex-col items-center gap-2">
-            <span className="material-symbols-outlined text-[42px] text-light-outline">
-              family_restroom
-            </span>
-            <h2 className="font-headline text-title-md text-light-on-surface">
-              لا يوجد أبناء مرتبطون بحسابك حالياً
-            </h2>
-            <p className="text-body-sm text-light-on-surface-variant max-w-md">
-              يرجى التواصل مع إداري المسجد أو مدير المجمع لربط أبنائك برقم هويتك الوطنية أو رقم جوالك.
-            </p>
-          </section>
         ) : (
-          <>
-            {/* Live Active Trip Banner when any child is currently on the way with bus or staff escort */}
+          <div className="flex flex-col gap-5">
+            <RestoredArchiveBanner archive={activeArchive} />
+
+            {children.length === 0 ? (
+              <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-10 text-center flex flex-col items-center gap-2">
+                <span className="material-symbols-outlined text-[42px] text-light-outline">
+                  family_restroom
+                </span>
+                <h2 className="font-headline text-title-md text-light-on-surface">
+                  لا يوجد أبناء مرتبطون بحسابك حالياً
+                </h2>
+                <p className="text-body-sm text-light-on-surface-variant max-w-md">
+                  يرجى التواصل مع إداري المسجد أو مدير المجمع لربط أبنائك برقم هويتك الوطنية أو رقم جوالك.
+                </p>
+              </section>
+            ) : (
+              <>
+                {/* Live Active Trip Banner when any child is currently on the way with bus or staff escort */}
             <AnimatePresence>
               {inTransitMosqueChildren.length > 0 && (
                 <motion.section
@@ -710,56 +731,58 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                           )}
                         </div>
 
-                        <div className="flex flex-wrap gap-2 w-full sm:w-auto">
-                          {!isSelf && (() => {
-                            const tripInfo = resolveChildTripDetails(child);
-                            const isMoving = tripInfo.status === 'في الطريق';
-                            return (
-                              <button
-                                type="button"
-                                onClick={() => setTrackedTripChildId(child.id)}
-                                className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-sm font-label text-label-md transition-colors ${
-                                  isMoving
-                                    ? 'bg-success text-white hover:opacity-95'
-                                    : 'bg-info-container text-on-info-container border border-light-primary/25 hover:opacity-90'
-                                }`}
-                              >
-                                {isMoving ? (
-                                  <span className="w-2 h-2 rounded-full bg-white animate-pulse shrink-0" />
-                                ) : (
-                                  <span className="material-symbols-outlined text-[16px]">
-                                    {tripInfo.mode === 'bus' ? 'directions_bus' : 'route'}
-                                  </span>
-                                )}
-                                <span>{isMoving ? 'تتبع الرحلة مباشرة' : 'تتبع الرحلة'}</span>
-                              </button>
-                            );
-                          })()}
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleChooseTransport(child, 'mosque')}
-                            className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-sm font-label text-label-md transition-colors disabled:opacity-50 ${
-                              !isSelf
-                                ? 'bg-light-primary text-light-on-primary'
-                                : 'bg-light-surface-container-low border border-light-outline-variant text-light-on-surface hover:border-light-primary'
-                            }`}
-                          >
-                            إيصاله عبر الجامع
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleChooseTransport(child, 'parent')}
-                            className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-sm font-label text-label-md transition-colors disabled:opacity-50 ${
-                              isSelf
-                                ? 'bg-light-primary text-light-on-primary'
-                                : 'bg-light-surface-container-low border border-light-outline-variant text-light-on-surface hover:border-light-primary'
-                            }`}
-                          >
-                            توصيلهم بنفسي
-                          </button>
-                        </div>
+                        {!activeArchive && (
+                          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+                            {!isSelf && (() => {
+                              const tripInfo = resolveChildTripDetails(child);
+                              const isMoving = tripInfo.status === 'في الطريق';
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => setTrackedTripChildId(child.id)}
+                                  className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-sm font-label text-label-md transition-colors ${
+                                    isMoving
+                                      ? 'bg-success text-white hover:opacity-95'
+                                      : 'bg-info-container text-on-info-container border border-light-primary/25 hover:opacity-90'
+                                  }`}
+                                >
+                                  {isMoving ? (
+                                    <span className="w-2 h-2 rounded-full bg-white animate-pulse shrink-0" />
+                                  ) : (
+                                    <span className="material-symbols-outlined text-[16px]">
+                                      {tripInfo.mode === 'bus' ? 'directions_bus' : 'route'}
+                                    </span>
+                                  )}
+                                  <span>{isMoving ? 'تتبع الرحلة مباشرة' : 'تتبع الرحلة'}</span>
+                                </button>
+                              );
+                            })()}
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleChooseTransport(child, 'mosque')}
+                              className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-sm font-label text-label-md transition-colors disabled:opacity-50 ${
+                                !isSelf
+                                  ? 'bg-light-primary text-light-on-primary'
+                                  : 'bg-light-surface-container-low border border-light-outline-variant text-light-on-surface hover:border-light-primary'
+                              }`}
+                            >
+                              إيصاله عبر الجامع
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleChooseTransport(child, 'parent')}
+                              className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-sm font-label text-label-md transition-colors disabled:opacity-50 ${
+                                isSelf
+                                  ? 'bg-light-primary text-light-on-primary'
+                                  : 'bg-light-surface-container-low border border-light-outline-variant text-light-on-surface hover:border-light-primary'
+                              }`}
+                            >
+                              توصيلهم بنفسي
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -778,7 +801,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
 
             {/* Self-Delivery Trip Card (Shown automatically when parent picks self-delivery for any child) */}
             <AnimatePresence>
-              {selfDeliveryChildren.length > 0 && (
+              {!activeArchive && selfDeliveryChildren.length > 0 && (
                 <motion.section
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -865,7 +888,9 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                 </motion.section>
               )}
             </AnimatePresence>
-          </>
+              </>
+            )}
+          </div>
         )}
       </main>
 

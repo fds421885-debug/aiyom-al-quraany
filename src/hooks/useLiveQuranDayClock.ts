@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { computeQuranDayPhase, QuranDayPhase } from '../components/ComplexQuranDay';
-import { QuranDayScheduleRecord } from '../types';
+import { QuranDayArchiveRecord, QuranDayScheduleRecord } from '../types';
 
 export interface UseLiveQuranDayClockOptions {
   schedule: QuranDayScheduleRecord | null;
+  activeArchive?: QuranDayArchiveRecord | null;
+  latestArchive?: QuranDayArchiveRecord | null;
   forceFastTick?: boolean;
   triggerSync?: (title?: string, subtitle?: string) => void;
   completeSync?: (doneTitle?: string, doneSubtitle?: string) => void;
@@ -12,12 +14,14 @@ export interface UseLiveQuranDayClockOptions {
 
 /**
  * Purely client-side adaptive clock for Quran Day countdowns & automatic phase transitions.
- * - Uses 15s intervals normally, and automatically switches to 1000ms (1s) inside the final 65 seconds
+ * - Uses 10s intervals normally, and automatically switches to 1000ms (1s) inside the final 65 seconds
  *   before start or end so the 60 -> 0 second countdown ticks smoothly with zero DB polling.
  * - Triggers the live sync indicator toast the instant the schedule crosses into 'live' or 'ended'.
  */
 export function useLiveQuranDayClock({
   schedule,
+  activeArchive = null,
+  latestArchive = null,
   forceFastTick = false,
   triggerSync,
   completeSync,
@@ -33,7 +37,10 @@ export function useLiveQuranDayClock({
   completeSyncRef.current = completeSync;
   onAutoTransitionRef.current = onAutoTransition;
 
-  const phaseInfo = computeQuranDayPhase(schedule, nowMs);
+  const phaseInfo = computeQuranDayPhase(schedule, nowMs, {
+    activeArchive,
+    latestArchive,
+  });
 
   const startMs = schedule ? new Date(schedule.startsAt).getTime() : null;
   const endMs = schedule ? new Date(schedule.endsAt).getTime() : null;

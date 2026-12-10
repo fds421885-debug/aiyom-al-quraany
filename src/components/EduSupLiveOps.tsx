@@ -34,6 +34,7 @@ interface EduSupLiveOpsProps {
   users: UserProfile[];
   transfers: StudentTransferRecord[];
   schedule?: QuranDayScheduleRecord | null;
+  isArchiveMode?: boolean;
   focusedSahabaName?: string | null;
   onClearFocusHalqa?: () => void;
   phaseInfo: QuranDayPhaseInfo;
@@ -83,6 +84,7 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
   users,
   transfers,
   schedule = null,
+  isArchiveMode = false,
   focusedSahabaName = null,
   onClearFocusHalqa,
   phaseInfo,
@@ -90,7 +92,13 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
   onRefresh,
   onShowToast,
 }) => {
-  const isInsideQuranDay = phaseInfo.phase === 'live';
+  const hasQuranDayTraces =
+    committees.length > 0 ||
+    users.some((u) => Boolean(u.temporaryHalqaName || u.temporaryTeacherId));
+  const isInsideQuranDay =
+    phaseInfo.phase === 'live' ||
+    Boolean(isArchiveMode) ||
+    ((phaseInfo.phase === 'ended' || phaseInfo.phase === 'none') && hasQuranDayTraces);
 
   const [subTab, setSubTab] = useState<'committees' | 'halaqat'>('halaqat');
   const [insideSortMode, setInsideSortMode] = useState<'progress' | 'remaining'>('progress');
@@ -158,13 +166,13 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
   }, [transfers]);
 
   const delayedTransfers = useMemo(() => {
-    if (!isInsideQuranDay) return [];
+    if (!isInsideQuranDay || isArchiveMode) return [];
     return transfers.filter((tr) => {
       if (tr.status !== 'transferring') return false;
       const elapsed = nowMs - new Date(tr.requestedAt).getTime();
       return elapsed > DELAY_THRESHOLD_MS;
     });
-  }, [transfers, nowMs, isInsideQuranDay]);
+  }, [transfers, nowMs, isInsideQuranDay, isArchiveMode]);
 
   // Inside Quran Day Sahaba Halaqat (sorted & ranked with full student turn order)
   const insideSahabaGroups = useMemo(() => {
@@ -928,7 +936,7 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                                   <span className="px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm animate-pulse">
                                     {isReturning ? 'جاري الإرجاع' : 'جاري النقل'}
                                   </span>
-                                  {tr?.status === 'transferring' && (
+                                  {!isArchiveMode && tr?.status === 'transferring' && (
                                     <button
                                       type="button"
                                       disabled={submitting}
@@ -944,7 +952,7 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                                   <span className="px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
                                     تم النقل
                                   </span>
-                                  {!isFinished && (
+                                  {!isArchiveMode && !isFinished && (
                                     <button
                                       type="button"
                                       disabled={insideSahabaGroups.length < 2}
@@ -958,16 +966,18 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                                   )}
                                 </>
                               ) : !isFinished ? (
-                                <button
-                                  type="button"
-                                  disabled={insideSahabaGroups.length < 2}
-                                  onClick={() =>
-                                    openInsideTransferModal(st, g.sahabaName, g.teacherId)
-                                  }
-                                  className="px-3 py-1.5 min-h-[38px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm disabled:opacity-40"
-                                >
-                                  نقل لحلقة أخرى
-                                </button>
+                                !isArchiveMode ? (
+                                  <button
+                                    type="button"
+                                    disabled={insideSahabaGroups.length < 2}
+                                    onClick={() =>
+                                      openInsideTransferModal(st, g.sahabaName, g.teacherId)
+                                    }
+                                    className="px-3 py-1.5 min-h-[38px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm disabled:opacity-40"
+                                  >
+                                    نقل لحلقة أخرى
+                                  </button>
+                                ) : null
                               ) : (
                                 <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
                                   أنهى بالحلقة
@@ -1076,46 +1086,48 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          {isTransferring ? (
-                            <>
-                              <span className="px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
-                                جاري النقل
-                              </span>
-                              <button
-                                type="button"
-                                disabled={submitting}
-                                onClick={() => handleCompleteTransfer(tr.id, st.name)}
-                                className="px-3 py-1.5 min-h-[38px] rounded-sm bg-success text-white font-label text-label-sm"
-                              >
-                                تم النقل
-                              </button>
-                            </>
-                          ) : isCompleted ? (
-                            <>
-                              <span className="px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
-                                تم النقل
-                              </span>
+                        {!isArchiveMode && (
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {isTransferring ? (
+                              <>
+                                <span className="px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
+                                  جاري النقل
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={submitting}
+                                  onClick={() => handleCompleteTransfer(tr.id, st.name)}
+                                  className="px-3 py-1.5 min-h-[38px] rounded-sm bg-success text-white font-label text-label-sm"
+                                >
+                                  تم النقل
+                                </button>
+                              </>
+                            ) : isCompleted ? (
+                              <>
+                                <span className="px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+                                  تم النقل
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={halaqat.length < 2}
+                                  onClick={() => openOutsideTransferModal(st, h)}
+                                  className="px-3 py-1.5 min-h-[38px] rounded-sm border border-light-outline-variant text-light-primary font-label text-label-sm hover:bg-light-surface-container-lowest disabled:opacity-40"
+                                >
+                                  نقل لحلقة أخرى
+                                </button>
+                              </>
+                            ) : (
                               <button
                                 type="button"
                                 disabled={halaqat.length < 2}
                                 onClick={() => openOutsideTransferModal(st, h)}
-                                className="px-3 py-1.5 min-h-[38px] rounded-sm border border-light-outline-variant text-light-primary font-label text-label-sm hover:bg-light-surface-container-lowest disabled:opacity-40"
+                                className="px-3 py-1.5 min-h-[38px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm disabled:opacity-40"
                               >
                                 نقل لحلقة أخرى
                               </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={halaqat.length < 2}
-                              onClick={() => openOutsideTransferModal(st, h)}
-                              className="px-3 py-1.5 min-h-[38px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm disabled:opacity-40"
-                            >
-                              نقل لحلقة أخرى
-                            </button>
-                          )}
-                        </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })

@@ -10,11 +10,13 @@ import {
   ComplexRecord,
   HalqaRecord,
   MosqueRecord,
+  QuranDayArchiveRecord,
   QuranDayScheduleRecord,
   TeacherTab,
   UserProfile,
 } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { RestoredArchiveBanner } from './ComplexQuranDay';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { TeacherDashboard } from './TeacherDashboard';
@@ -38,6 +40,8 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
   const [halaqat, setHalaqat] = useState<HalqaRecord[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [schedule, setSchedule] = useState<QuranDayScheduleRecord | null>(null);
+  const [activeArchive, setActiveArchive] = useState<QuranDayArchiveRecord | null>(null);
+  const [latestArchive, setLatestArchive] = useState<QuranDayArchiveRecord | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -46,6 +50,8 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { setNowMs, phaseInfo } = useLiveQuranDayClock({
     schedule,
+    activeArchive,
+    latestArchive,
     triggerSync,
     completeSync,
   });
@@ -78,9 +84,11 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
       setHalaqat(snap.data.halaqat);
       setUsers(snap.data.users);
       setSchedule(snap.data.schedule);
+      setActiveArchive(snap.data.activeArchive || null);
+      setLatestArchive(snap.data.latestArchive || null);
       setNowMs(Date.now());
     }
-  }, [currentUser]);
+  }, [currentUser, setNowMs]);
 
   useEffect(() => {
     loadWorkspace();
@@ -102,32 +110,42 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
     setHalaqat,
     setUsers,
     setSchedule,
-    refreshKey: activeTab,
+    refreshKey: `${activeTab}:${activeArchive?.id || ''}`,
+    onArchiveChange: loadWorkspace,
     onRefreshAll: loadWorkspace,
     triggerSync,
     completeSync,
   });
 
+  const displayMosques = activeArchive ? activeArchive.mosques : mosques;
+  const displayHalaqat = activeArchive ? activeArchive.halaqat : halaqat;
+  const displayUsers = activeArchive ? activeArchive.users : users;
+
   const liveTeacher = useMemo(
-    () => users.find((u) => u.id === currentUser.id) || currentUser,
-    [users, currentUser]
+    () =>
+      displayUsers.find(
+        (u) =>
+          u.id === currentUser.id ||
+          (currentUser.nationalId && u.nationalId === currentUser.nationalId)
+      ) || currentUser,
+    [displayUsers, currentUser]
   );
 
   const teacherMosque = useMemo(
-    () => mosques.find((m) => m.id === liveTeacher.mosqueId) || mosques[0] || null,
-    [mosques, liveTeacher.mosqueId]
+    () => displayMosques.find((m) => m.id === liveTeacher.mosqueId) || displayMosques[0] || null,
+    [displayMosques, liveTeacher.mosqueId]
   );
 
   const originalHalqa = useMemo(
     () =>
-      halaqat.find((h) => h.teacherId === liveTeacher.id) ||
-      halaqat.find((h) => liveTeacher.halqaId && h.id === liveTeacher.halqaId) ||
+      displayHalaqat.find((h) => h.teacherId === liveTeacher.id) ||
+      displayHalaqat.find((h) => liveTeacher.halqaId && h.id === liveTeacher.halqaId) ||
       null,
-    [halaqat, liveTeacher.id, liveTeacher.halqaId]
+    [displayHalaqat, liveTeacher.id, liveTeacher.halqaId]
   );
 
   const originalStudents = useMemo(() => {
-    const allStudents = users.filter((u) => u.role === 'student');
+    const allStudents = displayUsers.filter((u) => u.role === 'student');
     if (originalHalqa) {
       return allStudents.filter((s) => s.halqaId === originalHalqa.id);
     }
@@ -135,11 +153,11 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
       return allStudents.filter((s) => s.halqaId === liveTeacher.halqaId);
     }
     return [];
-  }, [users, originalHalqa, liveTeacher.halqaId]);
+  }, [displayUsers, originalHalqa, liveTeacher.halqaId]);
 
   const dayStudents = useMemo(
     () =>
-      users.filter(
+      displayUsers.filter(
         (u) =>
           u.role === 'student' &&
           !u.returnedAt &&
@@ -148,7 +166,7 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
               Boolean(liveTeacher.temporaryHalqaName) &&
               u.temporaryHalqaName === liveTeacher.temporaryHalqaName))
       ),
-    [users, liveTeacher.id, liveTeacher.temporaryHalqaName]
+    [displayUsers, liveTeacher.id, liveTeacher.temporaryHalqaName]
   );
 
 
@@ -214,9 +232,9 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
     [dayStudents]
   );
 
-  // Inside Quran Day only when: schedule is live AND teacher attended AND hasn't finished all assigned day students
+  // Inside Quran Day only when: schedule is live AND not reviewing restored archive AND teacher attended AND hasn't finished all assigned day students
   const isInsideQuranDay =
-    phaseInfo.phase === 'live' && teacherAttended && !allDayStudentsFinished;
+    !activeArchive && phaseInfo.phase === 'live' && teacherAttended && !allDayStudentsFinished;
 
   const distributionConfirmed = Boolean(schedule?.distributionConfirmed);
 
@@ -256,7 +274,7 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
   if (activeTab === 'students') {
     pageTitle = originalHalqa ? `طلاب ${originalHalqa.name}` : 'طلاب الحلقة';
     pageSubtitle = 'اضغط على أي طالب لعرض كامل إحصائياته واختباراته، أو عدّل بياناته';
-    headerAction = (
+    headerAction = activeArchive ? undefined : (
       <button
         type="button"
         onClick={() => setAddStudentModalOpen(true)}
@@ -309,12 +327,14 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
       ) : (
         <AnimatePresence mode="wait">
           <motion.div
-            key={`${isInsideQuranDay ? 'in' : 'out'}-${activeTab}`}
+            key={`${activeArchive?.id || 'live'}-${isInsideQuranDay ? 'in' : 'out'}-${activeTab}`}
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.18, ease: 'easeOut' }}
+            className="flex flex-col gap-4"
           >
+            <RestoredArchiveBanner archive={activeArchive} />
             {activeTab === 'home' && (
               <TeacherDashboard
                 currentUser={liveTeacher}

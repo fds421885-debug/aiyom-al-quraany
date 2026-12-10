@@ -36,6 +36,7 @@ interface EduCoordCommitteeProps {
   criteria: EvaluationCriterionRecord[];
   schedule: QuranDayScheduleRecord | null;
   nowMs: number;
+  readOnlyArchive?: boolean;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
 }
@@ -65,6 +66,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
   criteria,
   schedule,
   nowMs,
+  readOnlyArchive = false,
   onRefresh,
   onShowToast,
 }) => {
@@ -334,6 +336,13 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
 
   const handleStartOrJoinExam = async (student: UserProfile) => {
     if (!committee) return;
+    if (readOnlyArchive) {
+      onShowToast({
+        type: 'warning',
+        text: 'وضع استعراض الأرشيف للقراءة فقط — لا يمكن تعديل الاختبارات المؤرشفة.',
+      });
+      return;
+    }
     if (isSoloMode && soloOwnMosqueId && student.mosqueId === soloOwnMosqueId) {
       onShowToast({
         type: 'error',
@@ -456,7 +465,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
   };
 
   const handleSwitchMode = async (newMode: 'juz' | 'pages') => {
-    if (!committee || !session || session.finished || isObservingPartnerMidSolo) return;
+    if (readOnlyArchive || !committee || !session || session.finished || isObservingPartnerMidSolo) return;
     const student = userById.get(session.studentId);
     const rawPlan = parseTrackUnits(student?.track, newMode, {
       planStartSurah: student?.planStartSurah,
@@ -493,7 +502,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
   };
 
   const handlePickSuggestion = async (sug: QuranQuestionSuggestion) => {
-    if (!committee || !session || !isActiveAsker) return;
+    if (readOnlyArchive || !committee || !session || !isActiveAsker) return;
     const passage = sug.buildPassage(adaptiveInfo.targetChars);
     const updated: CommitteeLiveSession = {
       ...session,
@@ -511,7 +520,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
   };
 
   const handleToggleWordError = async (wIdx: number) => {
-    if (!committee || !session || !isActiveAsker || !session.selectedPassage) return;
+    if (readOnlyArchive || !committee || !session || !isActiveAsker || !session.selectedPassage) return;
     const exists = session.errorWordIndices.includes(wIdx);
     const nextErrs = exists
       ? session.errorWordIndices.filter((i) => i !== wIdx)
@@ -535,7 +544,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
   };
 
   const handleConfirmQuestion = async () => {
-    if (!committee || !session || !activeUnit) return;
+    if (readOnlyArchive || !committee || !session || !activeUnit) return;
     if (!session.selectedPassage) {
       onShowToast({ type: 'error', text: 'يرجى اختيار أحد المقترحات الستة للسؤال أولاً.' });
       return;
@@ -749,7 +758,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
   };
 
   const handleCloseFinishedSession = async () => {
-    if (!committee) return;
+    if (readOnlyArchive || !committee) return;
     setBusy(true);
     await updateCommitteeLiveSession(committee.id, null, {
       currentlyRecitingStudentId: null,
@@ -776,6 +785,12 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
 
   return (
     <div className="flex flex-col gap-5">
+      {readOnlyArchive && (
+        <div className="rounded-md bg-info-container/60 border border-light-primary/25 px-4 py-2.5 text-body-sm text-on-info-container flex items-center gap-2">
+          <span className="material-symbols-outlined text-[18px]">visibility</span>
+          <span>بيانات اللجنة المعروضة تعود ليوم قرآني مؤرشف (للقراءة والمتابعة فقط).</span>
+        </div>
+      )}
       {/* Closed Committee Notice */}
       {isClosed && (
         <section className="bg-light-error-container border border-light-error/30 rounded-md p-5 flex flex-col gap-2 text-light-on-error-container">
@@ -962,7 +977,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
                       <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">
                         وصل الطالب
                       </span>
-                      {!isSuspended && !isClosed && !isObservingPartnerMidSolo && (
+                      {!readOnlyArchive && !isSuspended && !isClosed && !isObservingPartnerMidSolo && (
                         <button
                           type="button"
                           disabled={busy || lockedByOther}

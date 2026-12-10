@@ -9,10 +9,12 @@ import {
 import {
   HalqaRecord,
   MosqueRecord,
+  QuranDayArchiveRecord,
   QuranDayScheduleRecord,
   UserProfile,
 } from '../types';
 import { BrandLogo, LivingBackground } from './BrandLogo';
+import { RestoredArchiveBanner } from './ComplexQuranDay';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
@@ -31,10 +33,14 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
   const [halaqat, setHalaqat] = useState<HalqaRecord[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [schedule, setSchedule] = useState<QuranDayScheduleRecord | null>(null);
+  const [activeArchive, setActiveArchive] = useState<QuranDayArchiveRecord | null>(null);
+  const [latestArchive, setLatestArchive] = useState<QuranDayArchiveRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { phaseInfo } = useLiveQuranDayClock({
     schedule,
+    activeArchive,
+    latestArchive,
     triggerSync,
     completeSync,
   });
@@ -53,6 +59,8 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
       setHalaqat(snap.data.halaqat);
       setUsers(snap.data.users);
       setSchedule(snap.data.schedule);
+      setActiveArchive(snap.data.activeArchive || null);
+      setLatestArchive(snap.data.latestArchive || null);
     }
   }, [currentUser]);
 
@@ -68,24 +76,34 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
     setHalaqat,
     setUsers,
     setSchedule,
+    onArchiveChange: loadData,
     onRefreshAll: loadData,
     triggerSync,
     completeSync,
   });
 
+  const displayMosques = activeArchive ? activeArchive.mosques : mosques;
+  const displayHalaqat = activeArchive ? activeArchive.halaqat : halaqat;
+  const displayUsers = activeArchive ? activeArchive.users : users;
+
   const liveStudent = useMemo(
-    () => users.find((u) => u.id === currentUser.id) || currentUser,
-    [users, currentUser]
+    () =>
+      displayUsers.find(
+        (u) =>
+          u.id === currentUser.id ||
+          (currentUser.nationalId && u.nationalId === currentUser.nationalId)
+      ) || currentUser,
+    [displayUsers, currentUser]
   );
 
   const studentMosque = useMemo(
-    () => mosques.find((m) => m.id === liveStudent.mosqueId) || null,
-    [mosques, liveStudent.mosqueId]
+    () => displayMosques.find((m) => m.id === liveStudent.mosqueId) || null,
+    [displayMosques, liveStudent.mosqueId]
   );
 
   const studentHalqa = useMemo(
-    () => halaqat.find((h) => h.id === liveStudent.halqaId) || null,
-    [halaqat, liveStudent.halqaId]
+    () => displayHalaqat.find((h) => h.id === liveStudent.halqaId) || null,
+    [displayHalaqat, liveStudent.halqaId]
   );
 
   const isNominated =
@@ -151,6 +169,8 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
           <SectionSkeleton cardsCount={3} rowsCount={3} />
         ) : (
           <>
+            <RestoredArchiveBanner archive={activeArchive} />
+
             {/* Nomination Status Card */}
             <motion.section
               initial={{ opacity: 0, y: 10 }}

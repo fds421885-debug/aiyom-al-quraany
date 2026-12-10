@@ -1086,6 +1086,18 @@ export function useComplexRealtimeSync({
           refreshTableByName('quran_day_archives');
         }
       )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'app_settings',
+          filter: `key=eq.quran_day_active_archive:${cid}`,
+        },
+        () => {
+          refreshTableByName('quran_day_archives');
+        }
+      )
       .subscribe((status) => {
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
           hadDisconnect = true;

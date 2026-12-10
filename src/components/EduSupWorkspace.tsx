@@ -17,6 +17,7 @@ import {
   HalqaRecord,
   MosqueRecord,
   QuranCommitteeRecord,
+  QuranDayArchiveRecord,
   QuranDayScheduleRecord,
   StudentTransferRecord,
   SupervisorTaskRecord,
@@ -25,6 +26,7 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { ComplexAttendance } from './ComplexAttendance';
 import { ComplexDashboard } from './ComplexDashboard';
+import { RestoredArchiveBanner } from './ComplexQuranDay';
 import { ComplexReports, ReportKind } from './ComplexReports';
 import { EduSupAllocation } from './EduSupAllocation';
 import { EduSupApprovedResults } from './EduSupApprovedResults';
@@ -61,6 +63,8 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
   const [criteria, setCriteria] = useState<EvaluationCriterionRecord[]>([]);
   const [transfers, setTransfers] = useState<StudentTransferRecord[]>([]);
   const [tasks, setTasks] = useState<SupervisorTaskRecord[]>([]);
+  const [activeArchive, setActiveArchive] = useState<QuranDayArchiveRecord | null>(null);
+  const [latestArchive, setLatestArchive] = useState<QuranDayArchiveRecord | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [schemaMissing, setSchemaMissing] = useState(false);
@@ -68,6 +72,8 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
     schedule,
+    activeArchive,
+    latestArchive,
     triggerSync,
     completeSync,
   });
@@ -119,9 +125,11 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
       setCriteria(snap.data.criteria);
       setTransfers(snap.data.transfers);
       setTasks(snap.data.tasks);
+      setActiveArchive(snap.data.activeArchive || null);
+      setLatestArchive(snap.data.latestArchive || null);
       setNowMs(Date.now());
     }
-  }, [currentUser]);
+  }, [currentUser, setNowMs]);
 
   useEffect(() => {
     loadWorkspace();
@@ -140,15 +148,21 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
     setCriteria,
     setTasks,
     setTransfers,
-    refreshKey: activeTab,
+    refreshKey: `${activeTab}:${activeArchive?.id || ''}`,
+    onArchiveChange: loadWorkspace,
     onRefreshAll: loadWorkspace,
     triggerSync,
     completeSync,
   });
 
+  const displayMosques = activeArchive ? activeArchive.mosques : mosques;
+  const displayHalaqat = activeArchive ? activeArchive.halaqat : halaqat;
+  const displayCommittees = activeArchive ? activeArchive.committees : committees;
+  const displayUsers = activeArchive ? activeArchive.users : users;
+
   const liveCurrentUser = useMemo(
-    () => users.find((u) => u.id === currentUser.id) || currentUser,
-    [users, currentUser]
+    () => displayUsers.find((u) => u.id === currentUser.id) || currentUser,
+    [displayUsers, currentUser]
   );
 
   const handleNavigateTab = (tab: EduSupTab) => {
@@ -253,7 +267,7 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
   } else if (activeTab === 'attendance') {
     pageTitle = 'التحضير — الطلاب والمعلمون والمنسقون التعليميون';
     pageSubtitle = 'تحضير الطلاب والمعلمين والمنسقين التعليميين في المجمع واستبعاد غير المشاركين';
-    headerAction = (
+    headerAction = activeArchive ? undefined : (
       <button
         type="button"
         onClick={() => setAttendanceSaveTrigger((n) => n + 1)}
@@ -276,7 +290,7 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
   } else if (activeTab === 'criteria') {
     pageTitle = 'معايير التقييم — إدارة بنود التحكيم';
     pageSubtitle = 'إضافة وتعديل معايير التقييم بالأرقام أو النجوم للجان اليوم القرآني';
-    headerAction = (
+    headerAction = activeArchive ? undefined : (
       <button
         type="button"
         onClick={() => setCreateCriterionModalOpen(true)}
@@ -426,18 +440,21 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
       ) : (
         <AnimatePresence mode="wait">
           <motion.div
-            key={activeTab}
+            key={`${activeArchive?.id || 'live'}-${activeTab}`}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18, ease: 'easeOut' }}
+            className="flex flex-col gap-4"
           >
+            <RestoredArchiveBanner archive={activeArchive} />
+
             {activeTab === 'home' && (
               <ComplexDashboard
                 complexId={complex.id}
-                mosques={mosques}
-                committees={committees}
-                users={users}
+                mosques={displayMosques}
+                committees={displayCommittees}
+                users={displayUsers}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}
               />
@@ -447,9 +464,9 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
               <EduSupCommittees
                 complexId={complex.id}
                 currentUserId={currentUser.id}
-                mosques={mosques}
-                committees={committees}
-                users={users}
+                mosques={displayMosques}
+                committees={displayCommittees}
+                users={displayUsers}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}
               />
@@ -457,12 +474,12 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
 
             {activeTab === 'attendance' && (
               <ComplexAttendance
-                mosques={mosques}
-                halaqat={halaqat}
-                users={users}
+                mosques={displayMosques}
+                halaqat={displayHalaqat}
+                users={displayUsers}
                 saveTrigger={attendanceSaveTrigger}
                 restrictSupervisorsToCoordinatorsOnly={true}
-                allowUnnominateStudents={true}
+                allowUnnominateStudents={!activeArchive}
                 complexId={complex.id}
                 recordedByName={liveCurrentUser.name}
                 onPendingCountChange={setAttendancePendingCount}
@@ -473,10 +490,10 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
 
             {activeTab === 'approved_results' && (
               <EduSupApprovedResults
-                mosques={mosques}
-                halaqat={halaqat}
-                committees={committees}
-                users={users}
+                mosques={displayMosques}
+                halaqat={displayHalaqat}
+                committees={displayCommittees}
+                users={displayUsers}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}
               />
@@ -498,11 +515,11 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
               <EduSupStumbles
                 complexId={complex.id}
                 currentUserId={currentUser.id}
-                mosques={mosques}
-                committees={committees}
-                users={users}
-                tasks={tasks}
-                schedule={schedule}
+                mosques={displayMosques}
+                committees={displayCommittees}
+                users={displayUsers}
+                tasks={activeArchive ? [] : tasks}
+                schedule={activeArchive ? null : schedule}
                 phaseInfo={phaseInfo}
                 nowMs={nowMs}
                 onGoToHalqa={handleGoToLiveHalqa}
@@ -513,35 +530,35 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
 
             {activeTab === 'members_perf' && (
               <EduSupMembersPerf
-                mosques={mosques}
-                halaqat={halaqat}
-                committees={committees}
-                users={users}
+                mosques={displayMosques}
+                halaqat={displayHalaqat}
+                committees={displayCommittees}
+                users={displayUsers}
               />
             )}
 
             {activeTab === 'teachers' && (
               <EduSupTeachers
-                mosques={mosques}
-                halaqat={halaqat}
-                committees={committees}
-                users={users}
+                mosques={displayMosques}
+                halaqat={displayHalaqat}
+                committees={displayCommittees}
+                users={displayUsers}
               />
             )}
 
             {activeTab === 'mosques' && (
-              <EduSupMosques mosques={mosques} halaqat={halaqat} users={users} />
+              <EduSupMosques mosques={displayMosques} halaqat={displayHalaqat} users={displayUsers} />
             )}
 
             {activeTab === 'allocation' && (
               <EduSupAllocation
                 complexId={complex.id}
                 currentUserId={liveCurrentUser.id}
-                mosques={mosques}
-                committees={committees}
-                users={users}
-                schedule={schedule}
-                transfers={transfers}
+                mosques={displayMosques}
+                committees={displayCommittees}
+                users={displayUsers}
+                schedule={activeArchive ? null : schedule}
+                transfers={activeArchive ? [] : transfers}
                 phaseInfo={phaseInfo}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}
@@ -552,12 +569,13 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
               <EduSupLiveOps
                 complexId={complex.id}
                 currentUserId={currentUser.id}
-                mosques={mosques}
-                halaqat={halaqat}
-                committees={committees}
-                users={users}
-                transfers={transfers}
-                schedule={schedule}
+                mosques={displayMosques}
+                halaqat={displayHalaqat}
+                committees={displayCommittees}
+                users={displayUsers}
+                transfers={activeArchive ? [] : transfers}
+                schedule={activeArchive ? null : schedule}
+                isArchiveMode={Boolean(activeArchive)}
                 focusedSahabaName={focusedLiveHalqa}
                 onClearFocusHalqa={() => setFocusedLiveHalqa(null)}
                 phaseInfo={phaseInfo}
@@ -571,9 +589,9 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
               <ScopedAccountsManager
                 complexId={complex.id}
                 complexName={complex.name}
-                mosques={mosques}
-                halaqat={halaqat}
-                users={users}
+                mosques={displayMosques}
+                halaqat={displayHalaqat}
+                users={displayUsers}
                 currentUserId={currentUser.id}
                 allowedRoles={['student', 'teacher', 'admin_staff', 'edu_coordinator']}
                 onRefresh={loadWorkspace}
@@ -583,11 +601,13 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
 
             {activeTab === 'reports' && (
               <ComplexReports
-                complexName={complex.name}
-                mosques={mosques}
-                halaqat={halaqat}
-                committees={committees}
-                users={users}
+                complexName={
+                  activeArchive ? `${complex.name} — ${activeArchive.title}` : complex.name
+                }
+                mosques={displayMosques}
+                halaqat={displayHalaqat}
+                committees={displayCommittees}
+                users={displayUsers}
                 pdfTrigger={reportPdfTrigger}
                 excelTrigger={reportExcelTrigger}
                 onReportKindChange={setReportKind}

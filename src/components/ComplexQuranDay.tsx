@@ -21,13 +21,63 @@ export interface QuranDayPhaseInfo {
   pillText: string;
   isLastMinute?: boolean;
   secondsRemaining?: number;
+  isRestoredArchive?: boolean;
+}
+
+export function formatQuranDayBadgeDate(iso?: string | null): string {
+  if (!iso) return '';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '';
+  return new Intl.DateTimeFormat('ar-SA', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(dt);
 }
 
 export function computeQuranDayPhase(
   schedule: QuranDayScheduleRecord | null,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  options?: {
+    activeArchive?: QuranDayArchiveRecord | null;
+    latestArchive?: QuranDayArchiveRecord | null;
+  }
 ): QuranDayPhaseInfo {
+  const activeArchive = options?.activeArchive || null;
+  const latestArchive = options?.latestArchive || null;
+
+  if (activeArchive) {
+    const archDate = formatQuranDayBadgeDate(activeArchive.startsAt);
+    const badgeText = archDate
+      ? `يوم قرآني بتاريخ ${archDate}`
+      : activeArchive.title;
+    return {
+      phase: 'ended',
+      badgeText,
+      badgeClass: 'bg-info-container text-on-info-container',
+      cardTitle: `بيانات مُسترجعة للجميع — ${activeArchive.title}`,
+      cardDesc: archDate
+        ? `تظهر الآن بيانات اليوم القرآني بتاريخ ${archDate} في جميع واجهات المنصة حتى العودة لبيانات آخر يوم أو بدء يوم جديد.`
+        : 'تظهر الآن بيانات اليوم القرآني المُسترجع في جميع واجهات المنصة.',
+      pillText: archDate ? `بتاريخ ${archDate}` : 'مُسترجع',
+      isRestoredArchive: true,
+    };
+  }
+
   if (!schedule) {
+    if (latestArchive) {
+      const lastDate = formatQuranDayBadgeDate(latestArchive.startsAt);
+      return {
+        phase: 'none',
+        badgeText: lastDate ? `يوم قرآني بتاريخ ${lastDate}` : 'لم يتم تعيين يوم قرآني بعد',
+        badgeClass: 'bg-info-container text-on-info-container',
+        cardTitle: lastDate ? `آخر يوم قرآني بتاريخ ${lastDate}` : 'لم يتم تعيين يوم قرآني بعد',
+        cardDesc:
+          'تبقى بيانات آخر يوم قرآني محفوظة ومعروضة للجميع حتى يتم إدراج موعد ليوم قرآني جديد.',
+        pillText: lastDate ? `بتاريخ ${lastDate}` : 'محفوظ',
+      };
+    }
+
     return {
       phase: 'none',
       badgeText: 'لم يتم تعيين يوم قرآني بعد',
@@ -97,13 +147,16 @@ export function computeQuranDayPhase(
     };
   }
 
+  const dayDate = formatQuranDayBadgeDate(schedule.startsAt);
   return {
     phase: 'ended',
-    badgeText: 'انتهى اليوم القرآني',
+    badgeText: dayDate ? `يوم قرآني بتاريخ ${dayDate}` : 'انتهى اليوم القرآني',
     badgeClass: 'bg-info-container text-on-info-container',
-    cardTitle: 'انتهى وقت اليوم القرآني المحدد',
-    cardDesc: `انتهى في ${endLabel}. يمكنك إدراج موعد جديد في أي وقت قادم.`,
-    pillText: 'منتهٍ',
+    cardTitle: dayDate
+      ? `يوم قرآني بتاريخ ${dayDate} (منتهٍ ومحفوظ)`
+      : 'انتهى وقت اليوم القرآني المحدد',
+    cardDesc: `انتهى في ${endLabel}. تبقى جميع بيانات ونتائج هذا اليوم محفوظة ومعروضة للجميع حتى إدراج يوم قرآني جديد.`,
+    pillText: dayDate ? `بتاريخ ${dayDate}` : 'منتهٍ',
   };
 }
 
@@ -536,7 +589,8 @@ interface ComplexQuranDayProps {
   phaseInfo: QuranDayPhaseInfo;
   archives?: QuranDayArchiveRecord[];
   selectedArchiveId?: string | null;
-  onSelectArchive?: (archiveId: string | null) => void;
+  archiveSwitching?: boolean;
+  onSelectArchive?: (archiveId: string | null) => void | Promise<void>;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
 }
@@ -548,6 +602,7 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
   phaseInfo,
   archives = [],
   selectedArchiveId = null,
+  archiveSwitching = false,
   onSelectArchive,
   onRefresh,
   onShowToast,
@@ -714,14 +769,15 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
           )}
         </div>
 
-        {phaseInfo.phase === 'ended' && (
+        {(phaseInfo.phase === 'ended' || (!schedule && archives.length > 0)) &&
+          !phaseInfo.isRestoredArchive && (
           <div className="p-3.5 rounded-sm bg-info-container/45 border border-light-primary/25 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-2 min-w-0 flex-1">
               <span className="material-symbols-outlined text-[20px] text-light-primary shrink-0 mt-0.5">
                 restart_alt
               </span>
               <div className="text-body-sm text-light-on-surface">
-                <strong>بدء يوم قرآني جديد:</strong> عند تحديد موعد جديد والضغط على «أدرج اليوم القرآني» أو «بدء يوم جديد الآن»، سيتم تصفير الحضور والتوزيع واللجان والدرجات تلقائياً لبدء الحساب من جديد ليوم ثانٍ مع بقاء اليوم السابق محفوظاً في الأرشيف أدناه.
+                <strong>بدء يوم قرآني جديد:</strong> تبقى بيانات اليوم الأخير ظاهرة حالياً للجميع. عند تحديد موعد جديد والضغط على «أدرج اليوم القرآني» أو «بدء يوم جديد الآن»، سيتم تصفير السجلات تلقائياً لتسجيل اليوم الجديد مع حفظ اليوم السابق في الأرشيف أدناه.
               </div>
             </div>
             <button
@@ -828,7 +884,9 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
         </div>
 
         {/* Live / Active Day Quick Controls: Extend or End Immediately */}
-        {schedule && (phaseInfo.phase === 'live' || phaseInfo.phase === 'ended') && (
+        {!phaseInfo.isRestoredArchive &&
+          schedule &&
+          (phaseInfo.phase === 'live' || phaseInfo.phase === 'ended') && (
           <div className="pt-4 border-t border-light-outline-variant flex flex-col gap-3">
             <span className="font-label text-label-md text-light-on-surface">
               إدارة اليوم القرآني الجاري (تمديد الوقت أو الإنهاء الفوري)
@@ -904,7 +962,7 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
               الأيام القرآنية السابقة (الأرشيف)
             </h3>
             <p className="text-body-sm text-light-on-surface-variant">
-              يمكنك الرجوع لاستعراض نتائج وحضور ولجان وتقارير أي يوم قرآني سابق دون التأثير على اليوم الجديد
+              يمكنك إرجاع بيانات أي يوم قرآني سابق لتظهر عند جميع مستخدمي المجمع (المشرفين والمعلمين والطلاب وأولياء الأمور) دون حذف بيانات آخر يوم
             </p>
           </div>
           <span className="px-3 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-label text-label-sm tabular-nums">
@@ -944,7 +1002,7 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
                         </h4>
                         {isSelected && (
                           <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-[11px] font-semibold">
-                            قيد الاستعراض الآن
+                            مفعّل ومُسترجع عند الجميع الآن
                           </span>
                         )}
                       </div>
@@ -957,8 +1015,9 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
                     {onSelectArchive && (
                       <button
                         type="button"
+                        disabled={archiveSwitching}
                         onClick={() => onSelectArchive(isSelected ? null : arch.id)}
-                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm font-label text-label-sm shrink-0 ${
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm font-label text-label-sm shrink-0 disabled:opacity-60 ${
                           isSelected
                             ? 'border border-light-primary bg-light-surface-container-lowest text-light-primary hover:bg-light-surface-container'
                             : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container'
@@ -967,7 +1026,11 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
                         <span className="material-symbols-outlined text-[17px]">
                           {isSelected ? 'today' : 'history'}
                         </span>
-                        <span>{isSelected ? 'العودة لليوم الحالي' : 'الرجوع لاستعراض هذا اليوم'}</span>
+                        <span>
+                          {isSelected
+                            ? 'العودة لبيانات آخر يوم عند الجميع'
+                            : 'إرجاع بيانات هذا اليوم عند الجميع'}
+                        </span>
                       </button>
                     )}
                   </div>
@@ -1002,12 +1065,42 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
       <ConfirmModal
         open={confirmEndOpen}
         title="إنهاء اليوم القرآني الآن؟"
-        description="سيتم إنهاء اليوم القرآني الجاري وأرشفته في سجل الأيام السابقة مع إعادة واجهات المعلمين إلى الوضع العادي. وعند إدراج موعد ليوم جديد سيبدأ الحساب والتصفير تلقائياً."
+        description="سيتم إنهاء اليوم القرآني الجاري وأرشفته في سجل الأيام السابقة مع بقاء جميع بيانات ونتائج هذا اليوم ظاهرة للجميع حتى تعيين يوم قرآني جديد."
         confirmLabel="نعم، إنهاء وأرشفة اليوم"
         isBusy={submitting}
         onCancel={() => setConfirmEndOpen(false)}
         onConfirm={handleEndNow}
       />
+    </div>
+  );
+};
+
+export const RestoredArchiveBanner: React.FC<{ archive: QuranDayArchiveRecord | null }> = ({
+  archive,
+}) => {
+  if (!archive) return null;
+  const archDate = formatQuranDayBadgeDate(archive.startsAt);
+  return (
+    <div
+      role="status"
+      className="rounded-md border border-light-primary/35 bg-info-container/45 text-on-info-container px-4 py-3 flex flex-wrap items-center justify-between gap-2.5"
+    >
+      <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+        <span className="material-symbols-outlined text-[20px] text-light-primary shrink-0">
+          history
+        </span>
+        <div className="text-body-sm">
+          <strong>استعراض يوم قرآني مُسترجع:</strong>{' '}
+          <span>
+            تظهر الآن بيانات{' '}
+            {archDate ? `يوم قرآني بتاريخ ${archDate}` : archive.title} (
+            {archive.title}) بناءً على إرجاع مدير المجمع — للعرض والقراءة فقط.
+          </span>
+        </div>
+      </div>
+      <span className="px-2.5 py-0.5 rounded-full bg-light-primary text-light-on-primary font-label text-[11px] shrink-0">
+        وضع الاستعراض
+      </span>
     </div>
   );
 };

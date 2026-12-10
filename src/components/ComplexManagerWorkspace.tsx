@@ -6,6 +6,7 @@ import {
   fetchComplexWorkspaceSnapshot,
   fetchQuranDayArchives,
   resolveManagerComplex,
+  setGlobalActiveQuranDayArchive,
 } from '../services/platformService';
 import {
   ComplexManagerTab,
@@ -28,7 +29,7 @@ import { ComplexHalaqat } from './ComplexHalaqat';
 import { ComplexLayout } from './ComplexLayout';
 import { ComplexMosqueDetail } from './ComplexMosqueDetail';
 import { ComplexMosques } from './ComplexMosques';
-import { ComplexQuranDay, computeQuranDayPhase } from './ComplexQuranDay';
+import { ComplexQuranDay } from './ComplexQuranDay';
 import { ComplexReports, ReportKind } from './ComplexReports';
 import { ComplexResults } from './ComplexResults';
 import { ComplexStaff } from './ComplexStaff';
@@ -60,13 +61,24 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
   const [buses, setBuses] = useState<TransportBusRecord[]>([]);
   const [archives, setArchives] = useState<QuranDayArchiveRecord[]>([]);
   const [selectedArchiveId, setSelectedArchiveId] = useState<string | null>(null);
+  const [latestArchive, setLatestArchive] = useState<QuranDayArchiveRecord | null>(null);
+  const [archiveSwitching, setArchiveSwitching] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [schemaMissing, setSchemaMissing] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
+  const activeArchive = useMemo(
+    () =>
+      selectedArchiveId
+        ? archives.find((a) => a.id === selectedArchiveId) || null
+        : null,
+    [archives, selectedArchiveId]
+  );
   const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
     schedule,
+    activeArchive,
+    latestArchive,
     triggerSync,
     completeSync,
   });
@@ -121,8 +133,12 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
 
     const loadedArchives = archRes.data || [];
     setArchives(loadedArchives);
-    setSelectedArchiveId((prev) =>
-      prev && loadedArchives.some((a) => a.id === prev) ? prev : null
+    const globalArchId = snap.data?.activeArchiveId ?? null;
+    setLatestArchive(snap.data?.latestArchive ?? loadedArchives[0] ?? null);
+    setSelectedArchiveId(
+      globalArchId && loadedArchives.some((a) => a.id === globalArchId)
+        ? globalArchId
+        : null
     );
   }, [currentUser, setNowMs]);
 
@@ -153,14 +169,6 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
     [users, currentUser]
   );
 
-  const activeArchive = useMemo(
-    () =>
-      selectedArchiveId
-        ? archives.find((a) => a.id === selectedArchiveId) || null
-        : null,
-    [archives, selectedArchiveId]
-  );
-
   const displayMosques = activeArchive ? activeArchive.mosques : mosques;
   const displayHalaqat = activeArchive ? activeArchive.halaqat : halaqat;
   const displayCommittees = activeArchive ? activeArchive.committees : committees;
@@ -188,37 +196,49 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
     window.setTimeout(() => setTabSwitching(false), 180);
   };
 
-  const handleSelectArchive = (archiveId: string | null) => {
+  const handleSelectArchive = async (archiveId: string | null) => {
+    if (!complex) return;
+    setArchiveSwitching(true);
     setSelectedArchiveId(archiveId);
     setSelectedMosqueId(null);
+    const res = await setGlobalActiveQuranDayArchive(complex.id, archiveId);
+    setArchiveSwitching(false);
+    if (res.error) {
+      setToast({ type: 'error', text: res.error });
+      await loadWorkspace();
+      return;
+    }
     if (archiveId) {
       const target = archives.find((a) => a.id === archiveId);
       setToast({
         type: 'success',
         text: target
-          ? `تستعرض الآن بيانات ${target.title} (وضع أرشيفي للقراءة فقط).`
-          : 'تم التحويل إلى وضع الأرشيف.',
+          ? `تم إرجاع بيانات «${target.title}» عند جميع المستخدمين في المجمع.`
+          : 'تم تفعيل بيانات اليوم السابق عند الجميع.',
       });
     } else {
       setToast({
         type: 'success',
-        text: 'تمت العودة إلى اليوم القرآني الحالي.',
+        text: 'تمت العودة إلى بيانات آخر يوم قرآني لدى جميع المستخدمين.',
       });
     }
   };
 
+  const hasInsideDayData =
+    Boolean(activeArchive) ||
+    phaseInfo.phase === 'live' ||
+    displayCommittees.length > 0 ||
+    displayUsers.some((u) => Boolean(u.temporaryHalqaName || u.temporaryTeacherId));
   const autoMode: QuranDayMode = activeArchive
     ? 'inside'
     : phaseInfo.phase === 'live'
       ? 'inside'
-      : 'outside';
+      : (phaseInfo.phase === 'ended' || Boolean(latestArchive)) && hasInsideDayData
+        ? 'inside'
+        : 'outside';
   const complexName = complex?.name || liveCurrentUser.assignedComplex || 'مجمعك القرآني';
 
-  const statusBadge = activeArchive ? (
-    <span className="px-3 py-1 rounded-full font-label text-label-md shrink-0 whitespace-nowrap bg-info-container text-on-info-container">
-      أرشيف: اليوم {activeArchive.dayNumber}
-    </span>
-  ) : (
+  const statusBadge = (
     <span className={`px-3 py-1 rounded-full font-label text-label-md shrink-0 whitespace-nowrap ${phaseInfo.badgeClass}`}>
       {phaseInfo.badgeText}
     </span>
@@ -421,12 +441,13 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <select
-                  aria-label="الرجوع ليوم قرآني سابق"
+                  aria-label="إرجاع بيانات يوم قرآني سابق عند الجميع"
+                  disabled={archiveSwitching}
                   value={selectedArchiveId || ''}
-                  onChange={(e) => handleSelectArchive(e.target.value || null)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-label text-label-sm text-light-on-surface focus:outline-none focus:border-light-primary"
+                  onChange={(e) => void handleSelectArchive(e.target.value || null)}
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-label text-label-sm text-light-on-surface focus:outline-none focus:border-light-primary disabled:opacity-60"
                 >
-                  <option value="">اليوم القرآني الحالي (المباشر)</option>
+                  <option value="">بيانات آخر يوم قرآني (الحالي عند الجميع)</option>
                   {archives.map((arch) => (
                     <option key={arch.id} value={arch.id}>
                       اليوم {arch.dayNumber}: {arch.title} ({arch.summary.presentStudents}/
@@ -437,11 +458,12 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
                 {activeArchive && (
                   <button
                     type="button"
-                    onClick={() => handleSelectArchive(null)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container"
+                    disabled={archiveSwitching}
+                    onClick={() => void handleSelectArchive(null)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container disabled:opacity-60"
                   >
                     <span className="material-symbols-outlined text-[16px]">today</span>
-                    <span>العودة لليوم الحالي</span>
+                    <span>العودة لبيانات آخر يوم عند الجميع</span>
                   </button>
                 )}
               </div>
@@ -475,6 +497,7 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
                   phaseInfo={phaseInfo}
                   archives={archives}
                   selectedArchiveId={selectedArchiveId}
+                  archiveSwitching={archiveSwitching}
                   onSelectArchive={handleSelectArchive}
                   onRefresh={loadWorkspace}
                   onShowToast={setToast}

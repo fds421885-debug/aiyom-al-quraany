@@ -2106,6 +2106,9 @@ export interface ComplexWorkspaceSnapshot {
   incidents: AdminIncidentRecord[];
   criteria: EvaluationCriterionRecord[];
   transfers: StudentTransferRecord[];
+  activeArchiveId?: string | null;
+  activeArchive?: QuranDayArchiveRecord | null;
+  latestArchive?: QuranDayArchiveRecord | null;
 }
 
 export async function resolveManagerComplex(user: UserProfile): Promise<ServiceResult<ComplexRecord | null>> {
@@ -2182,6 +2185,8 @@ export async function fetchComplexWorkspaceSnapshot(
     incidentsRes,
     criteriaRes,
     transfersRes,
+    activeArchiveId,
+    archivesRes,
   ] = await Promise.all([
     supabase.from('complexes').select('*').eq('id', complexId).maybeSingle<DbComplexRow>(),
     supabase.from('mosques').select('*').eq('complex_id', complexId).order('created_at', { ascending: true }),
@@ -2227,6 +2232,8 @@ export async function fetchComplexWorkspaceSnapshot(
       .select('*')
       .eq('complex_id', complexId)
       .order('requested_at', { ascending: false }),
+    fetchGlobalActiveArchiveId(complexId),
+    fetchQuranDayArchives(complexId),
   ]);
 
   const coreSchemaErr =
@@ -2322,6 +2329,12 @@ export async function fetchComplexWorkspaceSnapshot(
     ? ((transfersRes.data || []) as DbTransferRow[]).map(mapDbTransfer)
     : [];
 
+  const loadedArchives = archivesRes.data || [];
+  const latestArchive = loadedArchives[0] || null;
+  const activeArchive = activeArchiveId
+    ? loadedArchives.find((a) => a.id === activeArchiveId) || null
+    : null;
+
   return {
     schemaMissing: optionalSchemaMissing,
     data: {
@@ -2350,6 +2363,9 @@ export async function fetchComplexWorkspaceSnapshot(
       incidents,
       criteria,
       transfers,
+      activeArchiveId: activeArchive ? activeArchive.id : null,
+      activeArchive,
+      latestArchive,
     },
   };
 }
@@ -2966,6 +2982,99 @@ function writeLocalArchives(complexId: string, archives: QuranDayArchiveRecord[]
   }
 }
 
+function getGlobalActiveArchiveKey(complexId: string): string {
+  return `quran_day_active_archive:${complexId}`;
+}
+
+function readLocalActiveArchiveId(complexId: string): string | null {
+  try {
+    const val = localStorage.getItem(getGlobalActiveArchiveKey(complexId));
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalActiveArchiveId(complexId: string, archiveId: string | null): void {
+  try {
+    if (archiveId) {
+      localStorage.setItem(getGlobalActiveArchiveKey(complexId), archiveId);
+    } else {
+      localStorage.removeItem(getGlobalActiveArchiveKey(complexId));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export async function fetchGlobalActiveArchiveId(complexId: string): Promise<string | null> {
+  if (!supabase) return readLocalActiveArchiveId(complexId);
+  try {
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', getGlobalActiveArchiveKey(complexId))
+      .maybeSingle<{ value: string }>();
+    if (error) {
+      return readLocalActiveArchiveId(complexId);
+    }
+    const val = data?.value?.trim() || null;
+    writeLocalActiveArchiveId(complexId, val);
+    return val;
+  } catch {
+    return readLocalActiveArchiveId(complexId);
+  }
+}
+
+export async function setGlobalActiveQuranDayArchive(
+  complexId: string,
+  archiveId: string | null,
+  options?: { broadcast?: boolean }
+): Promise<ServiceResult> {
+  const cleanId = archiveId && archiveId.trim() ? archiveId.trim() : null;
+  writeLocalActiveArchiveId(complexId, cleanId);
+
+  if (supabase) {
+    const settingKey = getGlobalActiveArchiveKey(complexId);
+    if (cleanId) {
+      const { error } = await supabase.from('app_settings').upsert(
+        {
+          key: settingKey,
+          value: cleanId,
+          description: `الأرشيف المُسترجع للجميع في المجمع ${complexId}`,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'key' }
+      );
+      if (error && !isSchemaError(error)) {
+        return { error: formatDbError(error, 'تعذر تفعيل بيانات اليوم المحدد لدى الجميع.') };
+      }
+    } else {
+      const { error } = await supabase
+        .from('app_settings')
+        .delete()
+        .eq('key', settingKey);
+      if (error && !isSchemaError(error)) {
+        await supabase.from('app_settings').upsert(
+          {
+            key: settingKey,
+            value: '',
+            description: `الأرشيف المُسترجع للجميع في المجمع ${complexId}`,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'key' }
+        );
+      }
+    }
+  }
+
+  if (options?.broadcast !== false) {
+    broadcastComplexTableEvent(complexId, 'quran_day_archives', 'refresh');
+    broadcastComplexTableEvent(complexId, 'quran_day_schedules', 'refresh');
+  }
+  return {};
+}
+
 function mapDbArchive(row: DbArchiveRow): QuranDayArchiveRecord {
   const snap =
     row.snapshot && typeof row.snapshot === 'object'
@@ -3416,6 +3525,48 @@ export async function resetQuranDayOperationalState(
   return {};
 }
 
+async function hasEndedDayOperationalLeftover(
+  complexId: string,
+  hasLatestArchive: boolean
+): Promise<boolean> {
+  if (!supabase) return false;
+  const [commRes, usersRes] = await Promise.all([
+    supabase
+      .from('quran_committees')
+      .select('id', { count: 'exact', head: true })
+      .eq('complex_id', complexId),
+    supabase
+      .from('platform_users')
+      .select('role, has_tested, exam_score, attendance_status, temporary_halqa_name, quran_committee_id')
+      .eq('complex_id', complexId)
+      .eq('is_trial', false),
+  ]);
+
+  if ((commRes.count || 0) > 0) return true;
+  const list = (usersRes.data || []) as Array<{
+    role: UserRole;
+    has_tested?: boolean | null;
+    exam_score?: number | string | null;
+    attendance_status?: string | null;
+    temporary_halqa_name?: string | null;
+    quran_committee_id?: string | null;
+  }>;
+
+  const hasExecutionTraces = list.some(
+    (u) =>
+      Boolean(u.has_tested) ||
+      (u.exam_score !== null && u.exam_score !== undefined) ||
+      Boolean(u.temporary_halqa_name) ||
+      Boolean(u.quran_committee_id)
+  );
+  if (hasExecutionTraces) return true;
+
+  if (hasLatestArchive) {
+    return list.some((u) => Boolean(u.attendance_status && u.attendance_status !== 'غائب'));
+  }
+  return false;
+}
+
 export async function upsertQuranDaySchedule(
   complexId: string,
   startsAtIso: string,
@@ -3442,14 +3593,39 @@ export async function upsertQuranDaySchedule(
   );
   let startedFreshDay = false;
 
-  if (previousWasEnded && endMs > nowMs && existingSchedule) {
-    await archiveCurrentQuranDay(complexId, {
-      startsAt: existingSchedule.starts_at,
-      endsAt: existingSchedule.ends_at,
-      hostMosqueId: existingSchedule.host_mosque_id ?? null,
-    });
-    await resetQuranDayOperationalState(complexId);
-    startedFreshDay = true;
+  if (endMs > nowMs) {
+    if (previousWasEnded && existingSchedule) {
+      await archiveCurrentQuranDay(complexId, {
+        startsAt: existingSchedule.starts_at,
+        endsAt: existingSchedule.ends_at,
+        hostMosqueId: existingSchedule.host_mosque_id ?? null,
+      });
+      await resetQuranDayOperationalState(complexId);
+      startedFreshDay = true;
+    } else if (!existingSchedule) {
+      const archRes = await fetchQuranDayArchives(complexId);
+      const latestArchive = (archRes.data || [])[0] || null;
+      const hasLeftover = await hasEndedDayOperationalLeftover(
+        complexId,
+        Boolean(latestArchive)
+      );
+      if (hasLeftover) {
+        if (latestArchive) {
+          await archiveCurrentQuranDay(complexId, {
+            startsAt: latestArchive.startsAt,
+            endsAt: latestArchive.endsAt,
+            hostMosqueId: latestArchive.hostMosqueId ?? null,
+          });
+        } else {
+          await archiveCurrentQuranDay(complexId);
+        }
+        await resetQuranDayOperationalState(complexId);
+        startedFreshDay = true;
+      }
+    }
+
+    // Any newly scheduled live/upcoming day switches everyone out of archived review mode
+    await setGlobalActiveQuranDayArchive(complexId, null, { broadcast: false });
   }
 
   const nowIso = new Date().toISOString();
@@ -3499,6 +3675,9 @@ export async function upsertQuranDaySchedule(
     id: mapped.id,
     record: mapped,
   });
+  if (startedFreshDay || endMs > nowMs) {
+    broadcastComplexTableEvent(mapped.complexId, 'quran_day_archives', 'refresh');
+  }
 
   return { data: mapped, startedFreshDay };
 }
@@ -3512,13 +3691,13 @@ export async function clearQuranDaySchedule(complexId: string): Promise<ServiceR
     .eq('complex_id', complexId)
     .maybeSingle<DbScheduleRow>();
 
+  // Preserve all operational data from the last ended Quran Day; only archive it safely
   if (existingSchedule && new Date(existingSchedule.ends_at).getTime() <= Date.now()) {
     await archiveCurrentQuranDay(complexId, {
       startsAt: existingSchedule.starts_at,
       endsAt: existingSchedule.ends_at,
       hostMosqueId: existingSchedule.host_mosque_id ?? null,
     });
-    await resetQuranDayOperationalState(complexId);
   }
 
   const { error } = await supabase
@@ -3532,6 +3711,7 @@ export async function clearQuranDaySchedule(complexId: string): Promise<ServiceR
     };
   }
   broadcastComplexTableEvent(complexId, 'quran_day_schedules', 'delete', { id: complexId });
+  broadcastComplexTableEvent(complexId, 'quran_day_archives', 'refresh');
   return {};
 }
 
@@ -7590,56 +7770,34 @@ export async function endQuranDayNow(
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const nowMinusSec = new Date(Date.now() - 1000).toISOString();
 
-  // Archive the current day snapshot before closing the schedule
+  // Archive the current day snapshot before closing the schedule (keep all operational data intact)
   const archiveRes = await archiveCurrentQuranDay(complexId, {
     endsAt: nowMinusSec,
   });
+
+  await setGlobalActiveQuranDayArchive(complexId, null, { broadcast: false });
 
   const { data: updatedSched, error } = await supabase
     .from('quran_day_schedules')
     .update({
       ends_at: nowMinusSec,
-      distribution_confirmed: false,
       updated_at: new Date().toISOString(),
     })
     .eq('complex_id', complexId)
     .select('*')
     .maybeSingle<DbScheduleRow>();
 
-  if (error && isSchemaError(error)) {
-    const fallback = await supabase
-      .from('quran_day_schedules')
-      .update({
-        ends_at: nowMinusSec,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('complex_id', complexId)
-      .select('*')
-      .maybeSingle<DbScheduleRow>();
-    if (fallback.error) {
-      return { error: formatDbError(fallback.error, 'تعذر إنهاء اليوم القرآني.') };
-    }
-    if (fallback.data) {
-      const mapped = mapDbSchedule(fallback.data);
-      broadcastComplexTableEvent(mapped.complexId, 'quran_day_schedules', 'upsert', {
-        id: mapped.id,
-        record: mapped,
-      });
-    }
-  } else if (error) {
+  if (error) {
     return { error: formatDbError(error, 'تعذر إنهاء اليوم القرآني.') };
-  } else if (updatedSched) {
+  }
+  if (updatedSched) {
     const mapped = mapDbSchedule(updatedSched);
     broadcastComplexTableEvent(mapped.complexId, 'quran_day_schedules', 'upsert', {
       id: mapped.id,
       record: mapped,
     });
   }
-  try {
-    localStorage.setItem(`qd_dist_confirmed_${complexId}`, '0');
-  } catch {
-    // ignore
-  }
+  broadcastComplexTableEvent(complexId, 'quran_day_archives', 'refresh');
   return { data: archiveRes.data ?? null };
 }
 

@@ -13,10 +13,12 @@ import {
   HalqaRecord,
   MosqueRecord,
   QuranCommitteeRecord,
+  QuranDayArchiveRecord,
   QuranDayScheduleRecord,
   UserProfile,
 } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { RestoredArchiveBanner } from './ComplexQuranDay';
 import { EduCoordApprovals } from './EduCoordApprovals';
 import { EduCoordCommittee } from './EduCoordCommittee';
 import { EduCoordDashboard } from './EduCoordDashboard';
@@ -43,6 +45,8 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [criteria, setCriteria] = useState<EvaluationCriterionRecord[]>([]);
   const [schedule, setSchedule] = useState<QuranDayScheduleRecord | null>(null);
+  const [activeArchive, setActiveArchive] = useState<QuranDayArchiveRecord | null>(null);
+  const [latestArchive, setLatestArchive] = useState<QuranDayArchiveRecord | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -51,7 +55,9 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
     schedule,
-    forceFastTick: activeTab === 'committee',
+    activeArchive,
+    latestArchive,
+    forceFastTick: activeTab === 'committee' && !activeArchive,
     triggerSync,
     completeSync,
   });
@@ -86,9 +92,11 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
       setUsers(snap.data.users);
       setCriteria(snap.data.criteria);
       setSchedule(snap.data.schedule);
+      setActiveArchive(snap.data.activeArchive || null);
+      setLatestArchive(snap.data.latestArchive || null);
       setNowMs(Date.now());
     }
-  }, [currentUser]);
+  }, [currentUser, setNowMs]);
 
   useEffect(() => {
     loadWorkspace();
@@ -105,50 +113,61 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
     setUsers,
     setCriteria,
     setSchedule,
-    refreshKey: activeTab,
+    refreshKey: `${activeTab}:${activeArchive?.id || ''}`,
+    onArchiveChange: loadWorkspace,
     onRefreshAll: loadWorkspace,
     triggerSync,
     completeSync,
   });
 
+  const displayMosques = activeArchive ? activeArchive.mosques : mosques;
+  const displayHalaqat = activeArchive ? activeArchive.halaqat : halaqat;
+  const displayCommittees = activeArchive ? activeArchive.committees : committees;
+  const displayUsers = activeArchive ? activeArchive.users : users;
+
   const liveCurrentUser = useMemo(
-    () => users.find((u) => u.id === currentUser.id) || currentUser,
-    [users, currentUser]
+    () =>
+      displayUsers.find(
+        (u) =>
+          u.id === currentUser.id ||
+          (currentUser.nationalId && u.nationalId === currentUser.nationalId)
+      ) || currentUser,
+    [displayUsers, currentUser]
   );
 
   const coordMosque = useMemo(
     () =>
-      mosques.find((m) => m.id === liveCurrentUser.mosqueId) ||
-      mosques[0] ||
+      displayMosques.find((m) => m.id === liveCurrentUser.mosqueId) ||
+      displayMosques[0] ||
       null,
-    [mosques, liveCurrentUser.mosqueId]
+    [displayMosques, liveCurrentUser.mosqueId]
   );
 
   const mosqueUsers = useMemo(
-    () => (coordMosque ? users.filter((u) => u.mosqueId === coordMosque.id) : []),
-    [users, coordMosque]
+    () => (coordMosque ? displayUsers.filter((u) => u.mosqueId === coordMosque.id) : []),
+    [displayUsers, coordMosque]
   );
 
   const mosqueHalaqat = useMemo(
-    () => (coordMosque ? halaqat.filter((h) => h.mosqueId === coordMosque.id) : []),
-    [halaqat, coordMosque]
+    () => (coordMosque ? displayHalaqat.filter((h) => h.mosqueId === coordMosque.id) : []),
+    [displayHalaqat, coordMosque]
   );
 
   const myCommittee = useMemo(() => {
     return (
-      committees.find(
+      displayCommittees.find(
         (c) =>
           (c.memberIds || []).includes(liveCurrentUser.id) ||
           c.leadTeacherId === liveCurrentUser.id ||
           c.id === liveCurrentUser.quranCommitteeId
       ) || null
     );
-  }, [committees, liveCurrentUser.id, liveCurrentUser.quranCommitteeId]);
+  }, [displayCommittees, liveCurrentUser.id, liveCurrentUser.quranCommitteeId]);
 
   const committeeMembersLabel = useMemo(() => {
     if (!myCommittee) return '';
-    const map = new Map(users.map((u) => [u.id, u]));
-    const mMap = new Map(mosques.map((m) => [m.id, m.branchName || m.name]));
+    const map = new Map(displayUsers.map((u) => [u.id, u]));
+    const mMap = new Map(displayMosques.map((m) => [m.id, m.branchName || m.name]));
     const ids = Array.from(
       new Set([...(myCommittee.memberIds || []), ...(myCommittee.leadTeacherId ? [myCommittee.leadTeacherId] : [])])
     );
@@ -157,7 +176,7 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
       .filter((u): u is UserProfile => Boolean(u))
       .map((u) => `${u.name}${u.mosqueId && mMap.get(u.mosqueId) ? ` (${mMap.get(u.mosqueId)})` : ''}`);
     return list.length > 0 ? `المنسقان: ${list.join(' • ')}` : myCommittee.sheikhNames;
-  }, [myCommittee, users, mosques]);
+  }, [myCommittee, displayUsers, displayMosques]);
 
   const committeeSuspended = Boolean(
     myCommittee &&
@@ -186,7 +205,7 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
   if (activeTab === 'halaqat') {
     pageTitle = `حلقات المسجد — ${branchLabel}`;
     pageSubtitle = 'اضغط على الحلقة، المعلم، أو الطالب لعرض التفاصيل والأداء في اليوم القرآني';
-    headerAction = (
+    headerAction = activeArchive ? null : (
       <button
         type="button"
         onClick={() => setAddHalqaModalOpen(true)}
@@ -262,12 +281,15 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
       ) : (
         <AnimatePresence mode="wait">
           <motion.div
-            key={activeTab}
+            key={`${activeArchive?.id || 'live'}-${activeTab}`}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+            className="flex flex-col gap-4"
           >
+            <RestoredArchiveBanner archive={activeArchive} />
+
             {activeTab === 'home' && (
               <EduCoordDashboard
                 mosque={coordMosque}
@@ -283,7 +305,7 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
                 mosque={coordMosque}
                 mosqueHalaqat={mosqueHalaqat}
                 mosqueUsers={mosqueUsers}
-                allUsers={users}
+                allUsers={displayUsers}
                 addHalqaModalOpen={addHalqaModalOpen}
                 onCloseAddHalqaModal={() => setAddHalqaModalOpen(false)}
                 onRefresh={loadWorkspace}
@@ -305,9 +327,9 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
               <ScopedAccountsManager
                 complexId={complex.id}
                 complexName={complex.name}
-                mosques={mosques}
-                halaqat={halaqat}
-                users={users}
+                mosques={displayMosques}
+                halaqat={displayHalaqat}
+                users={displayUsers}
                 currentUserId={currentUser.id}
                 allowedRoles={['student', 'teacher']}
                 lockedMosqueId={coordMosque.id}
@@ -321,11 +343,12 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
                 complexId={complex.id}
                 currentUser={liveCurrentUser}
                 committee={myCommittee}
-                mosques={mosques}
-                allUsers={users}
+                mosques={displayMosques}
+                allUsers={displayUsers}
                 criteria={criteria}
-                schedule={schedule}
+                schedule={activeArchive ? null : schedule}
                 nowMs={nowMs}
+                readOnlyArchive={Boolean(activeArchive)}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}
               />
