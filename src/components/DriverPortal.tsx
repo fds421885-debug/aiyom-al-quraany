@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DRIVER_LANGUAGES, getDriverUiCopy } from '../data/driverLanguages';
+import { useAutoRefreshOnReturn } from '../hooks/useAutoRefreshOnReturn';
+import { supabase } from '../lib/supabase';
 import {
   authenticateDriverByToken,
   DriverPortalContext,
@@ -8,6 +10,7 @@ import {
 import { AppSelect } from './AppSelect';
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import { LiveTripNavigationCard } from './GoogleMapsWidgets';
+import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SplashLoader } from './LoadingViews';
 
 interface DriverPortalProps {
@@ -25,6 +28,7 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({ token }) => {
   const [thankYouSecondsLeft, setThankYouSecondsLeft] = useState<number | null>(null);
   const [expiredLocked, setExpiredLocked] = useState(false);
   const lastUploadedRef = useRef(0);
+  const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
   const selectedLang = useMemo(
     () => DRIVER_LANGUAGES.find((l) => l.code === langCode) || DRIVER_LANGUAGES[0],
@@ -43,39 +47,137 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({ token }) => {
     []
   );
 
+  const applyDriverRes = useCallback(
+    (res: Awaited<ReturnType<typeof authenticateDriverByToken>>) => {
+      if (res.error || !res.data) {
+        setErrorMsg(res.error || 'هذا الرابط غير متوفر');
+        setExpiredLocked(true);
+        return;
+      }
+
+      setErrorMsg('');
+      setContext(res.data);
+      if (res.data.expired) {
+        setExpiredLocked(true);
+      } else if (res.data.bus.driverLinkExpiresAt) {
+        const remaining = Math.ceil(
+          (new Date(res.data.bus.driverLinkExpiresAt).getTime() - Date.now()) / 1000
+        );
+        if (remaining > 0) {
+          setThankYouSecondsLeft(remaining);
+        } else {
+          setExpiredLocked(true);
+        }
+      }
+
+      if (res.data.bus.currentLat != null && res.data.bus.currentLng != null) {
+        setLiveGps({ lat: res.data.bus.currentLat, lng: res.data.bus.currentLng });
+      }
+    },
+    []
+  );
+
   const loadDriverContext = useCallback(async () => {
     setLoading(true);
     const res = await authenticateDriverByToken(token);
     setLoading(false);
+    applyDriverRes(res);
+  }, [token, applyDriverRes]);
 
-    if (res.error || !res.data) {
-      setErrorMsg(res.error || 'هذا الرابط غير متوفر');
-      setExpiredLocked(true);
-      return;
-    }
-
-    setContext(res.data);
-    if (res.data.expired) {
-      setExpiredLocked(true);
-    } else if (res.data.bus.driverLinkExpiresAt) {
-      const remaining = Math.ceil(
-        (new Date(res.data.bus.driverLinkExpiresAt).getTime() - Date.now()) / 1000
-      );
-      if (remaining > 0) {
-        setThankYouSecondsLeft(remaining);
-      } else {
-        setExpiredLocked(true);
-      }
-    }
-
-    if (res.data.bus.currentLat != null && res.data.bus.currentLng != null) {
-      setLiveGps({ lat: res.data.bus.currentLat, lng: res.data.bus.currentLng });
-    }
-  }, [token]);
+  const refreshDriverContext = useCallback(async () => {
+    const res = await authenticateDriverByToken(token);
+    applyDriverRes(res);
+  }, [token, applyDriverRes]);
 
   useEffect(() => {
     loadDriverContext();
   }, [loadDriverContext]);
+
+  useAutoRefreshOnReturn({
+    enabled: !loading && !expiredLocked,
+    onRefresh: refreshDriverContext,
+    triggerSync,
+    completeSync,
+    syncTitle: 'جاري تحديث بيانات الرحلة...',
+    syncSubtitle: 'مزامنة تلقائية عند العودة لبوابة السائق',
+    doneTitle: 'تم تحديث بيانات الرحلة لحظياً',
+    doneSubtitle: 'تمت المزامنة مع قاعدة البيانات',
+  });
+
+  // Live Supabase Realtime subscription for bus/mosque/schedule updates
+  useEffect(() => {
+    const sb = supabase;
+    const busId = context?.bus.id;
+    const complexId = context?.bus.complexId;
+    if (!sb || !busId || !complexId || expiredLocked) return;
+
+    let timer: number | undefined;
+    let hadDisconnect = false;
+
+    const scheduleRefresh = (title = 'تحديث بيانات الرحلة...', done = 'تم تحديث بيانات الرحلة لحظياً') => {
+      triggerSync(title, 'جاري مزامنة قاعدة البيانات لحظياً');
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        void refreshDriverContext().finally(() => {
+          completeSync(done, 'تمت المزامنة بدون تحديث الصفحة');
+        });
+      }, 65);
+    };
+
+    const channel = sb
+      .channel(`driver-portal-live-${busId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'transport_buses', filter: `id=eq.${busId}` },
+        () => scheduleRefresh('تحديث حالة الحافلة والمسار...', 'تم تحديث حالة الحافلة لحظياً')
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'mosques', filter: `complex_id=eq.${complexId}` },
+        () => scheduleRefresh('تحديث موقع المسجد المستهدف...', 'تم تحديث المسارات لحظياً')
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'quran_day_schedules', filter: `complex_id=eq.${complexId}` },
+        () => scheduleRefresh('تحديث جدول اليوم القرآني...', 'تم تحديث الجدولة لحظياً')
+      )
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          hadDisconnect = true;
+        } else if (status === 'SUBSCRIBED' && hadDisconnect) {
+          hadDisconnect = false;
+          scheduleRefresh('استعادة المزامنة اللحظية...', 'تم تحديث بيانات الرحلة');
+        }
+      });
+
+    const fastChannel = sb
+      .channel(`complex-fast-sync-${complexId}`)
+      .on('broadcast', { event: 'table_sync' }, ({ payload }) => {
+        const table = (payload as { table?: string } | null)?.table;
+        if (
+          table === 'transport_buses' ||
+          table === 'mosques' ||
+          table === 'quran_day_schedules'
+        ) {
+          scheduleRefresh();
+        }
+      })
+      .subscribe();
+
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      void sb.removeChannel(channel);
+      void sb.removeChannel(fastChannel);
+    };
+  }, [
+    context?.bus.id,
+    context?.bus.complexId,
+    expiredLocked,
+    refreshDriverContext,
+    triggerSync,
+    completeSync,
+  ]);
 
   // Countdown after clicking Done ("تم") -> 60s -> permanently "هذا الرابط غير متوفر"
   useEffect(() => {
@@ -315,6 +417,7 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({ token }) => {
           </button>
         </section>
       </main>
+      <LiveSyncToast state={syncState} />
     </div>
   );
 };

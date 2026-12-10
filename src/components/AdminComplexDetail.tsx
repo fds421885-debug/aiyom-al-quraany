@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useAutoRefreshOnReturn } from '../hooks/useAutoRefreshOnReturn';
 import { supabase } from '../lib/supabase';
 import {
   bulkImportComplexUsers,
@@ -62,6 +63,16 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
     if (uRes.data) setMembers(uRes.data);
   }, [complex.id, onSchemaMissing]);
 
+  useAutoRefreshOnReturn({
+    onRefresh: loadDetail,
+    triggerSync,
+    completeSync,
+    syncTitle: 'تحديث أعضاء ومساجد المجمع...',
+    syncSubtitle: 'مزامنة تلقائية عند العودة للتبويب',
+    doneTitle: 'تم تحديث بيانات المجمع لحظياً',
+    doneSubtitle: 'تمت المزامنة مع قاعدة البيانات',
+  });
+
   useEffect(() => {
     loadDetail();
 
@@ -69,8 +80,9 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
     if (!sb) return;
 
     let timer: number | undefined;
-    const scheduleRefresh = () => {
-      triggerSync('تحديث أعضاء ومساجد المجمع...', 'جاري مزامنة التغييرات لحظياً');
+    let hadDisconnect = false;
+    const scheduleRefresh = (title = 'تحديث أعضاء ومساجد المجمع...') => {
+      triggerSync(title, 'جاري مزامنة التغييرات لحظياً');
       if (timer !== undefined) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         timer = undefined;
@@ -90,7 +102,7 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
           table: 'platform_users',
           filter: `complex_id=eq.${complex.id}`,
         },
-        scheduleRefresh
+        () => scheduleRefresh()
       )
       .on(
         'postgres_changes',
@@ -100,9 +112,26 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
           table: 'mosques',
           filter: `complex_id=eq.${complex.id}`,
         },
-        scheduleRefresh
+        () => scheduleRefresh()
       )
-      .subscribe();
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'complexes',
+          filter: `id=eq.${complex.id}`,
+        },
+        () => scheduleRefresh('تحديث بيانات المجمع...')
+      )
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          hadDisconnect = true;
+        } else if (status === 'SUBSCRIBED' && hadDisconnect) {
+          hadDisconnect = false;
+          scheduleRefresh('استعادة المزامنة اللحظية...');
+        }
+      });
 
     return () => {
       if (timer !== undefined) window.clearTimeout(timer);

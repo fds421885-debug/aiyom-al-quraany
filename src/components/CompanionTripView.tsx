@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import {
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
@@ -14,6 +14,7 @@ import {
 } from '../types';
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import { LiveTripNavigationCard } from './GoogleMapsWidgets';
+import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 
 interface CompanionTripViewProps {
   currentUser: UserProfile;
@@ -32,6 +33,7 @@ export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string>('');
+  const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
   const loadData = useCallback(async () => {
     const resolved = await resolveManagerComplex(currentUser);
@@ -54,35 +56,18 @@ export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
     loadData();
   }, [loadData]);
 
-  useEffect(() => {
-    if (!supabase || !complexId) return;
-    const ch = supabase
-      .channel(`companion-live-${complexId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'platform_users',
-          filter: `complex_id=eq.${complexId}`,
-        },
-        () => loadData()
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'transport_buses',
-          filter: `complex_id=eq.${complexId}`,
-        },
-        () => loadData()
-      )
-      .subscribe();
-    return () => {
-      supabase?.removeChannel(ch);
-    };
-  }, [complexId, loadData]);
+  useComplexRealtimeSync({
+    complexId: complexId || undefined,
+    currentUserId: currentUser.id,
+    mode: 'companion',
+    setMosques,
+    setUsers,
+    setBuses,
+    setSchedule,
+    onRefreshAll: loadData,
+    triggerSync,
+    completeSync,
+  });
 
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
 
@@ -370,6 +355,7 @@ export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
       <footer className="relative z-10 max-w-4xl w-full mx-auto text-center text-body-sm text-light-on-surface-variant pt-6">
         منصة اليوم القرآني المستقلة
       </footer>
+      <LiveSyncToast state={syncState} />
     </div>
   );
 };

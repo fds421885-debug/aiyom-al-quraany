@@ -51,7 +51,18 @@ export function useLiveQuranDayClock({
     const id = window.setInterval(() => {
       setNowMs(Date.now());
     }, intervalMs);
-    return () => window.clearInterval(id);
+    const snapNow = () => {
+      if (!document.visibilityState || document.visibilityState === 'visible') {
+        setNowMs(Date.now());
+      }
+    };
+    document.addEventListener('visibilitychange', snapNow);
+    window.addEventListener('focus', snapNow);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', snapNow);
+      window.removeEventListener('focus', snapNow);
+    };
   }, [intervalMs]);
 
   useEffect(() => {

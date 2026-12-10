@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useAutoRefreshOnReturn } from '../hooks/useAutoRefreshOnReturn';
 import { supabase } from '../lib/supabase';
 import {
   createAccount,
@@ -75,6 +76,16 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
     [onSchemaMissing, onShowToast]
   );
 
+  useAutoRefreshOnReturn({
+    onRefresh: () => loadData(true),
+    triggerSync,
+    completeSync,
+    syncTitle: 'تحديث بيانات المجمعات...',
+    syncSubtitle: 'مزامنة تلقائية عند العودة للتبويب',
+    doneTitle: 'تم تحديث المجمعات لحظياً',
+    doneSubtitle: 'تمت المزامنة مع قاعدة البيانات',
+  });
+
   useEffect(() => {
     loadData(false);
 
@@ -82,8 +93,9 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
     if (!sb) return;
 
     let timer: number | undefined;
-    const scheduleRefresh = () => {
-      triggerSync('تحديث بيانات المجمعات...', 'جاري مزامنة قاعدة البيانات لحظياً');
+    let hadDisconnect = false;
+    const scheduleRefresh = (title = 'تحديث بيانات المجمعات...') => {
+      triggerSync(title, 'جاري مزامنة قاعدة البيانات لحظياً');
       if (timer !== undefined) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         timer = undefined;
@@ -98,14 +110,21 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'platform_users' },
-        scheduleRefresh
+        () => scheduleRefresh()
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'complexes' },
-        scheduleRefresh
+        () => scheduleRefresh()
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          hadDisconnect = true;
+        } else if (status === 'SUBSCRIBED' && hadDisconnect) {
+          hadDisconnect = false;
+          scheduleRefresh('استعادة المزامنة اللحظية...');
+        }
+      });
 
     return () => {
       if (timer !== undefined) window.clearTimeout(timer);

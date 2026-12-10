@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
 import {
-  fetchComplexUsersOnly,
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
 } from '../services/platformService';
@@ -103,6 +102,7 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
     setHalaqat,
     setUsers,
     setSchedule,
+    onRefreshAll: loadWorkspace,
     triggerSync,
     completeSync,
   });
@@ -150,23 +150,6 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
     [users, liveTeacher.id, liveTeacher.temporaryHalqaName]
   );
 
-  // Focus/visibility fallback sync so returning to the Teacher tab always reflects confirmed transfers
-  useEffect(() => {
-    const cid = complex?.id;
-    if (!cid) return;
-    const syncNow = () => {
-      if (document.visibilityState && document.visibilityState !== 'visible') return;
-      void fetchComplexUsersOnly(cid).then((res) => {
-        if (res.data) setUsers(res.data);
-      });
-    };
-    window.addEventListener('focus', syncNow);
-    document.addEventListener('visibilitychange', syncNow);
-    return () => {
-      window.removeEventListener('focus', syncNow);
-      document.removeEventListener('visibilitychange', syncNow);
-    };
-  }, [complex?.id]);
 
   // Notify teacher immediately whenever a newly transferred or returned student is confirmed ready in their halqa
   const readyDayStudentIds = useMemo(

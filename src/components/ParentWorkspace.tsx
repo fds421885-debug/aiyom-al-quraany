@@ -92,6 +92,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
     setBuses,
     setCommittees,
     setSchedule,
+    onRefreshAll: loadData,
     triggerSync,
     completeSync,
   });

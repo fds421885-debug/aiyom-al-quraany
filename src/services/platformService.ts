@@ -1020,7 +1020,8 @@ export type SyncTableName =
   | 'quran_day_schedules'
   | 'complexes'
   | 'student_transfers'
-  | 'evaluation_criteria';
+  | 'evaluation_criteria'
+  | 'quran_day_archives';
 
 export interface ComplexTableSyncPayload {
   complexId: string;
@@ -1249,6 +1250,35 @@ export async function authenticateByDirectLink(
   }
 
   return { user: mappedUser };
+}
+
+export async function fetchCurrentUserSession(userId: string): Promise<AuthResult> {
+  if (!supabase || !userId) {
+    return {};
+  }
+
+  const { data: row, error } = await supabase
+    .from('platform_users')
+    .select('*')
+    .eq('id', userId)
+    .maybeSingle<DbUserRow>();
+
+  if (error) {
+    return {
+      errorTitle: 'تعذر تحديث الجلسة',
+      errorMessage: formatDbError(error, 'تعذر التحقق من بيانات الحساب.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+
+  if (!row || row.is_trial || !row.is_active) {
+    return {
+      errorTitle: 'انتهت صلاحية الجلسة',
+      errorMessage: 'تم إيقاف الحساب أو إزالته من قِبل مدير النظام.',
+    };
+  }
+
+  return { user: mapDbUser(row) };
 }
 
 export async function sendPresenceHeartbeat(userId: string): Promise<void> {

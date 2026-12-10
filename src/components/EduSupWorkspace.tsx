@@ -134,6 +134,7 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
     setCriteria,
     setTasks,
     setTransfers,
+    onRefreshAll: loadWorkspace,
     triggerSync,
     completeSync,
   });

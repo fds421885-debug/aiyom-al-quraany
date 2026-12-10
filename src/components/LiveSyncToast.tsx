@@ -20,6 +20,7 @@ export function useLiveSyncIndicator() {
   const startedAtRef = useRef<number>(0);
   const completeTimerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
+  const safetyTimerRef = useRef<number | null>(null);
 
   const clearTimers = useCallback(() => {
     if (completeTimerRef.current !== null) {
@@ -30,6 +31,10 @@ export function useLiveSyncIndicator() {
       window.clearTimeout(hideTimerRef.current);
       hideTimerRef.current = null;
     }
+    if (safetyTimerRef.current !== null) {
+      window.clearTimeout(safetyTimerRef.current);
+      safetyTimerRef.current = null;
+    }
   }, []);
 
   useEffect(() => clearTimers, [clearTimers]);
@@ -39,6 +44,10 @@ export function useLiveSyncIndicator() {
       clearTimers();
       startedAtRef.current = Date.now();
       setSyncState({ phase: 'syncing', title, subtitle });
+      safetyTimerRef.current = window.setTimeout(() => {
+        safetyTimerRef.current = null;
+        setSyncState((prev) => (prev?.phase === 'syncing' ? null : prev));
+      }, 12000);
     },
     [clearTimers]
   );
@@ -52,6 +61,10 @@ export function useLiveSyncIndicator() {
       if (hideTimerRef.current !== null) {
         window.clearTimeout(hideTimerRef.current);
         hideTimerRef.current = null;
+      }
+      if (safetyTimerRef.current !== null) {
+        window.clearTimeout(safetyTimerRef.current);
+        safetyTimerRef.current = null;
       }
 
       const elapsed = Date.now() - startedAtRef.current;

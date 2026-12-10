@@ -141,6 +141,8 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
     setUsers,
     setSchedule,
     setBuses,
+    onArchiveChange: loadWorkspace,
+    onRefreshAll: loadWorkspace,
     triggerSync,
     completeSync,
   });

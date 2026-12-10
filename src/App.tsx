@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { useAutoRefreshOnReturn } from './hooks/useAutoRefreshOnReturn';
+import { supabase } from './lib/supabase';
 import { AdminAccounts } from './components/AdminAccounts';
 import { AdminComplexDetail } from './components/AdminComplexDetail';
 import { AdminComplexes } from './components/AdminComplexes';
@@ -22,6 +24,7 @@ import { TeacherWorkspace } from './components/TeacherWorkspace';
 import {
   authenticateByDirectLink,
   authenticateByNationalId,
+  fetchCurrentUserSession,
   markUserOffline,
   sendPresenceHeartbeat,
 } from './services/platformService';
@@ -178,6 +181,69 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [currentUser]);
+
+  const syncCurrentUserFromDb = useCallback(async () => {
+    if (!currentUser?.id) return;
+    const res = await fetchCurrentUserSession(currentUser.id);
+    if (res.user) {
+      const next = res.user;
+      setCurrentUser((prev) => {
+        if (!prev || prev.id !== next.id) return prev;
+        const changed =
+          prev.name !== next.name ||
+          prev.nationalId !== next.nationalId ||
+          prev.phone !== next.phone ||
+          prev.role !== next.role ||
+          prev.roleTitle !== next.roleTitle ||
+          prev.complexId !== next.complexId ||
+          prev.assignedComplex !== next.assignedComplex ||
+          prev.mosqueId !== next.mosqueId ||
+          prev.halqaId !== next.halqaId ||
+          prev.halqaName !== next.halqaName ||
+          prev.quranCommitteeId !== next.quranCommitteeId ||
+          prev.assignedCommittee !== next.assignedCommittee ||
+          prev.isActive !== next.isActive;
+        return changed ? next : prev;
+      });
+    } else if (res.errorTitle === 'انتهت صلاحية الجلسة') {
+      try {
+        sessionStorage.removeItem(SESSION_KEY);
+      } catch {
+        // ignore
+      }
+      setCurrentUser(null);
+      setLoginError({
+        title: res.errorTitle,
+        message: res.errorMessage || 'تم إيقاف الحساب من قِبل مدير النظام.',
+      });
+    }
+  }, [currentUser?.id]);
+
+  useAutoRefreshOnReturn({
+    enabled: Boolean(currentUser?.id) && !driverToken,
+    onRefresh: syncCurrentUserFromDb,
+  });
+
+  useEffect(() => {
+    const sb = supabase;
+    const uid = currentUser?.id;
+    if (!sb || !uid || driverToken) return;
+
+    const ch = sb
+      .channel(`current-user-session-${uid}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'platform_users', filter: `id=eq.${uid}` },
+        () => {
+          void syncCurrentUserFromDb();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void sb.removeChannel(ch);
+    };
+  }, [currentUser?.id, driverToken, syncCurrentUserFromDb]);
 
   const handleLogout = async () => {
     if (authTransition?.mode === 'leaving') return;

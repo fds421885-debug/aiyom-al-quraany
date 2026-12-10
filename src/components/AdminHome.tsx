@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useAutoRefreshOnReturn } from '../hooks/useAutoRefreshOnReturn';
 import { supabase } from '../lib/supabase';
 import { fetchLivePlatformStats } from '../services/platformService';
 import { AdminNavTab, LivePlatformStats } from '../types';
@@ -58,6 +59,16 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
     [onSchemaMissing, onShowToast]
   );
 
+  useAutoRefreshOnReturn({
+    onRefresh: () => loadStats(false),
+    triggerSync,
+    completeSync,
+    syncTitle: 'تحديث إحصائيات المتصلين...',
+    syncSubtitle: 'مزامنة تلقائية عند العودة للتبويب',
+    doneTitle: 'تم تحديث الإحصائيات لحظياً',
+    doneSubtitle: 'تمت المزامنة مع قاعدة البيانات',
+  });
+
   useEffect(() => {
     loadStats(false);
 
@@ -65,8 +76,9 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
     if (!sb) return;
 
     let timer: number | undefined;
-    const scheduleRefresh = () => {
-      triggerSync('تحديث إحصائيات المتصلين...', 'جاري مزامنة قاعدة البيانات لحظياً');
+    let hadDisconnect = false;
+    const scheduleRefresh = (title = 'تحديث إحصائيات المتصلين...') => {
+      triggerSync(title, 'جاري مزامنة قاعدة البيانات لحظياً');
       if (timer !== undefined) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         timer = undefined;
@@ -81,14 +93,21 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'platform_users' },
-        scheduleRefresh
+        () => scheduleRefresh()
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'complexes' },
-        scheduleRefresh
+        () => scheduleRefresh()
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          hadDisconnect = true;
+        } else if (status === 'SUBSCRIBED' && hadDisconnect) {
+          hadDisconnect = false;
+          scheduleRefresh('استعادة المزامنة اللحظية...');
+        }
+      });
 
     return () => {
       if (timer !== undefined) window.clearTimeout(timer);

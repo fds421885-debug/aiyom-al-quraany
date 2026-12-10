@@ -540,6 +540,7 @@ ALTER TABLE IF EXISTS public.quran_committees REPLICA IDENTITY FULL;
 ALTER TABLE IF EXISTS public.quran_day_schedules REPLICA IDENTITY FULL;
 ALTER TABLE IF EXISTS public.complexes REPLICA IDENTITY FULL;
 ALTER TABLE IF EXISTS public.student_transfers REPLICA IDENTITY FULL;
+ALTER TABLE IF EXISTS public.evaluation_criteria REPLICA IDENTITY FULL;
 ALTER TABLE IF EXISTS public.quran_day_archives REPLICA IDENTITY FULL;
 
 DO $$
@@ -555,6 +556,7 @@ DECLARE
     'platform_users',
     'supervisor_tasks',
     'admin_incidents',
+    'evaluation_criteria',
     'student_transfers',
     'quran_day_archives'
   ];

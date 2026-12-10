@@ -38,6 +38,7 @@ import {
   TransportBusRecord,
   UserProfile,
 } from '../types';
+import { useAutoRefreshOnReturn } from './useAutoRefreshOnReturn';
 
 export interface UseComplexRealtimeSyncOptions {
   complexId?: string | null;
@@ -50,7 +51,8 @@ export interface UseComplexRealtimeSyncOptions {
     | 'edu_coordinator'
     | 'teacher'
     | 'student'
-    | 'parent';
+    | 'parent'
+    | 'companion';
   setComplex?: Dispatch<SetStateAction<ComplexRecord | null>>;
   setMosques?: Dispatch<SetStateAction<MosqueRecord[]>>;
   setHalaqat?: Dispatch<SetStateAction<HalqaRecord[]>>;
@@ -62,6 +64,8 @@ export interface UseComplexRealtimeSyncOptions {
   setIncidents?: Dispatch<SetStateAction<AdminIncidentRecord[]>>;
   setTransfers?: Dispatch<SetStateAction<StudentTransferRecord[]>>;
   setCriteria?: Dispatch<SetStateAction<EvaluationCriterionRecord[]>>;
+  onArchiveChange?: () => Promise<void> | void;
+  onRefreshAll?: () => Promise<void> | void;
   onTaskClaimable?: (task: SupervisorTaskRecord) => void;
   triggerSync: (title?: string, subtitle?: string) => void;
   completeSync: (doneTitle?: string, doneSubtitle?: string) => void;
@@ -73,6 +77,8 @@ const SIGNIFICANT_USER_COLUMNS = [
   'age',
   'phone',
   'parent_phone',
+  'parent_national_id',
+  'children_names',
   'role',
   'role_title',
   'complex_id',
@@ -86,6 +92,20 @@ const SIGNIFICANT_USER_COLUMNS = [
   'plan_mode',
   'plan_approval_status',
   'plan_rejection_note',
+  'plan_start_surah',
+  'plan_start_ayah',
+  'plan_end_surah',
+  'plan_end_ayah',
+  'plan_start_page',
+  'plan_end_page',
+  'plan_pages_count',
+  'recitation_stop_surah',
+  'recitation_stop_ayah',
+  'recitation_stop_page',
+  'active_reciting_student_id',
+  'active_reciting_surah',
+  'active_reciting_page',
+  'recitation_telemetry',
   'trip_approved',
   'transport_assignment',
   'companion_user_id',
@@ -102,8 +122,6 @@ const SIGNIFICANT_USER_COLUMNS = [
   'attendance_status',
   'arrival_method',
   'recitation_status',
-  'active_reciting_student_id',
-  'recitation_telemetry',
   'committee_transfer_status',
   'has_tested',
   'failed_parts',
@@ -117,6 +135,7 @@ const SIGNIFICANT_USER_COLUMNS = [
   'is_active',
   'live_lat',
   'live_lng',
+  'live_location_updated_at',
 ];
 
 const SIGNIFICANT_BUS_COLUMNS = [
@@ -185,13 +204,39 @@ export function useComplexRealtimeSync({
   setIncidents,
   setTransfers,
   setCriteria,
+  onArchiveChange,
+  onRefreshAll,
   onTaskClaimable,
   triggerSync,
   completeSync,
 }: UseComplexRealtimeSyncOptions) {
   const recentSigRef = useRef<Map<string, number>>(new Map());
   const onTaskClaimableRef = useRef(onTaskClaimable);
+  const onArchiveChangeRef = useRef(onArchiveChange);
+  const onRefreshAllRef = useRef(onRefreshAll);
   onTaskClaimableRef.current = onTaskClaimable;
+  onArchiveChangeRef.current = onArchiveChange;
+  onRefreshAllRef.current = onRefreshAll;
+
+  // Automatic full refresh + LiveSyncToast whenever the user returns from another browser tab,
+  // switches back to the window, or recovers network connectivity.
+  const { runSyncRefresh } = useAutoRefreshOnReturn({
+    enabled: Boolean(complexId && onRefreshAll),
+    onRefresh: async () => {
+      if (onRefreshAllRef.current) {
+        await onRefreshAllRef.current();
+      }
+    },
+    triggerSync,
+    completeSync,
+    syncTitle: 'جاري مزامنة أحدث البيانات...',
+    syncSubtitle: 'تحديث تلقائي مع قاعدة البيانات عند العودة',
+    doneTitle: 'تم تحديث جميع البيانات لحظياً',
+    doneSubtitle: 'تمت المزامنة بدون إعادة تحميل الصفحة',
+  });
+
+  const runSyncRefreshRef = useRef(runSyncRefresh);
+  runSyncRefreshRef.current = runSyncRefresh;
 
   useEffect(() => {
     const sb = supabase;
@@ -199,6 +244,7 @@ export function useComplexRealtimeSync({
 
     const cid = complexId;
     const timers: Partial<Record<string, number>> = {};
+    let hadDisconnect = false;
 
     const isDupSig = (sig: string, windowMs = 1500): boolean => {
       const now = Date.now();
@@ -285,9 +331,24 @@ export function useComplexRealtimeSync({
       setTasks((prev) => prev.filter((t) => t.id !== taskId));
     };
 
+    const applyUserDelete = (userId: string) => {
+      if (!setUsers || isDupSig(`user-del:${userId}`)) return;
+      setUsers((prev) => prev.filter((u) => u.id !== userId));
+      flashSync(
+        'تحديث الحسابات والطلاب...',
+        'إزالة سجل من القاعدة',
+        'تم تحديث الحسابات لحظياً',
+        'تمت المزامنة بدون تحديث الصفحة'
+      );
+    };
+
     const applyUserUpsert = (user: UserProfile, silent = false) => {
-      if (!setUsers || !user.isActive || user.complexId !== cid) return;
-      const sig = `user:${user.id}:${user.attendanceStatus}:${user.tripStatus}:${user.transportAssignment}:${user.temporaryHalqaName || ''}:${user.temporaryTeacherId || ''}:${user.lateDelivered ? '1' : '0'}:${user.returnedAt || ''}:${user.recitationStatus}:${user.hasTested ? '1' : '0'}:${user.failedParts?.join('|') || ''}:${user.examScore ?? ''}:${user.examQuestions.length}:${user.activeRecitingStudentId || ''}:${user.recitationTelemetry?.updatedAt || ''}:${user.recitationTelemetry?.totalPagesRecited ?? ''}:${user.isOnline ? '1' : '0'}:${user.mosqueId || ''}:${user.halqaId || ''}:${user.quranCommitteeId || ''}:${user.assignedCommittee || ''}:${user.committeeTransferStatus || ''}:${user.liveLat ?? ''},${user.liveLng ?? ''}`;
+      if (!setUsers) return;
+      if (!user.isActive || user.complexId !== cid) {
+        applyUserDelete(user.id);
+        return;
+      }
+      const sig = `user:${user.id}:${user.name}:${user.phone || ''}:${user.parentPhone || ''}:${user.parentNationalId || ''}:${user.role}:${user.track || ''}:${user.planMode || ''}:${user.planApprovalStatus || ''}:${user.planRejectionNote || ''}:${user.planStartSurah ?? ''}-${user.planStartAyah ?? ''}:${user.planEndSurah ?? ''}-${user.planEndAyah ?? ''}:${user.planStartPage ?? ''}-${user.planEndPage ?? ''}:${user.planPagesCount ?? ''}:${user.recitationStopPage ?? ''}:${user.recitationStopSurah ?? ''}-${user.recitationStopAyah ?? ''}:${user.activeRecitingSurah || ''}:${user.activeRecitingPage ?? ''}:${user.attendanceStatus}:${user.tripStatus}:${user.transportAssignment}:${user.temporaryHalqaName || ''}:${user.temporaryTeacherId || ''}:${user.lateDelivered ? '1' : '0'}:${user.returnedAt || ''}:${user.recitationStatus}:${user.hasTested ? '1' : '0'}:${user.failedParts?.join('|') || ''}:${user.examScore ?? ''}:${user.examQuestions.length}:${user.activeRecitingStudentId || ''}:${user.recitationTelemetry?.updatedAt || ''}:${user.recitationTelemetry?.totalPagesRecited ?? ''}:${user.isOnline ? '1' : '0'}:${user.mosqueId || ''}:${user.halqaId || ''}:${user.quranCommitteeId || ''}:${user.assignedCommittee || ''}:${user.committeeTransferStatus || ''}:${user.liveLat ?? ''},${user.liveLng ?? ''}`;
       if (silent) {
         setUsers((prev) => upsertById(prev, user));
         return;
@@ -299,17 +360,6 @@ export function useComplexRealtimeSync({
         user.name,
         'تم تحديث البيانات لحظياً',
         user.name
-      );
-    };
-
-    const applyUserDelete = (userId: string) => {
-      if (!setUsers || isDupSig(`user-del:${userId}`)) return;
-      setUsers((prev) => prev.filter((u) => u.id !== userId));
-      flashSync(
-        'تحديث الحسابات والطلاب...',
-        'إزالة سجل من القاعدة',
-        'تم تحديث الحسابات لحظياً',
-        'تمت المزامنة بدون تحديث الصفحة'
       );
     };
 
@@ -616,6 +666,18 @@ export function useComplexRealtimeSync({
             if (res.data) setCriteria(res.data);
           }
         );
+      } else if (table === 'quran_day_archives') {
+        const archiveFn = onArchiveChangeRef.current || onRefreshAllRef.current;
+        if (archiveFn) {
+          scheduleTableFetch(
+            'archives',
+            'تحديث أرشيف الأيام القرآنية...',
+            'تم تحديث الأرشيف لحظياً',
+            async () => {
+              await archiveFn();
+            }
+          );
+        }
       }
     };
 
@@ -658,7 +720,7 @@ export function useComplexRealtimeSync({
           } else {
             const mapped = mapRealtimeUserRow(payload.new);
             if (mapped) {
-              if (!mapped.isActive) {
+              if (!mapped.isActive || mapped.complexId !== cid) {
                 applyUserDelete(mapped.id);
                 return;
               }
@@ -852,7 +914,26 @@ export function useComplexRealtimeSync({
           refreshTableByName('evaluation_criteria');
         }
       )
-      .subscribe();
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'quran_day_archives', filter },
+        () => {
+          refreshTableByName('quran_day_archives');
+        }
+      )
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          hadDisconnect = true;
+        } else if (status === 'SUBSCRIBED' && hadDisconnect) {
+          hadDisconnect = false;
+          if (onRefreshAllRef.current) {
+            void runSyncRefreshRef.current(
+              'استعادة المزامنة اللحظية...',
+              'جاري جلب أي تحديثات فائتة من قاعدة البيانات'
+            );
+          }
+        }
+      });
 
     const fastChannel = sb
       .channel(`complex-fast-sync-${cid}`)
@@ -884,6 +965,7 @@ export function useComplexRealtimeSync({
           else if (msg.table === 'quran_day_schedules') applyScheduleDelete();
           else if (msg.table === 'student_transfers') applyTransferDelete(msg.id);
           else if (msg.table === 'evaluation_criteria') applyCriterionDelete(msg.id);
+          else if (msg.table === 'quran_day_archives') refreshTableByName('quran_day_archives');
           return;
         }
 

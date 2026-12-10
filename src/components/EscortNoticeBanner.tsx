@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useAutoRefreshOnReturn } from '../hooks/useAutoRefreshOnReturn';
 import { supabase } from '../lib/supabase';
 import {
   fetchComplexWorkspaceSnapshot,
@@ -51,9 +52,26 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
     loadEscortData();
   }, [loadEscortData]);
 
+  useAutoRefreshOnReturn({
+    enabled: currentUser.role !== 'system_admin' && Boolean(complexId),
+    onRefresh: loadEscortData,
+  });
+
   useEffect(() => {
-    if (!supabase || !complexId) return;
-    const ch = supabase
+    const sb = supabase;
+    if (!sb || !complexId) return;
+    let hadDisconnect = false;
+    let timer: number | undefined;
+
+    const scheduleLoad = () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        void loadEscortData();
+      }, 65);
+    };
+
+    const ch = sb
       .channel(`universal-escort-${currentUser.id}-${complexId}`)
       .on(
         'postgres_changes',
@@ -63,7 +81,7 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
           table: 'platform_users',
           filter: `complex_id=eq.${complexId}`,
         },
-        () => loadEscortData()
+        scheduleLoad
       )
       .on(
         'postgres_changes',
@@ -73,11 +91,56 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
           table: 'transport_buses',
           filter: `complex_id=eq.${complexId}`,
         },
-        () => loadEscortData()
+        scheduleLoad
       )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'mosques',
+          filter: `complex_id=eq.${complexId}`,
+        },
+        scheduleLoad
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'quran_day_schedules',
+          filter: `complex_id=eq.${complexId}`,
+        },
+        scheduleLoad
+      )
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          hadDisconnect = true;
+        } else if (status === 'SUBSCRIBED' && hadDisconnect) {
+          hadDisconnect = false;
+          scheduleLoad();
+        }
+      });
+
+    const fastCh = sb
+      .channel(`complex-fast-sync-${complexId}`)
+      .on('broadcast', { event: 'table_sync' }, ({ payload }) => {
+        const table = (payload as { table?: string } | null)?.table;
+        if (
+          table === 'platform_users' ||
+          table === 'transport_buses' ||
+          table === 'mosques' ||
+          table === 'quran_day_schedules'
+        ) {
+          scheduleLoad();
+        }
+      })
       .subscribe();
+
     return () => {
-      supabase?.removeChannel(ch);
+      if (timer !== undefined) window.clearTimeout(timer);
+      void sb.removeChannel(ch);
+      void sb.removeChannel(fastCh);
     };
   }, [complexId, currentUser.id, loadEscortData]);
 

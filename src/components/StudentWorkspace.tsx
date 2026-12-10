@@ -68,6 +68,7 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
     setHalaqat,
     setUsers,
     setSchedule,
+    onRefreshAll: loadData,
     triggerSync,
     completeSync,
   });
