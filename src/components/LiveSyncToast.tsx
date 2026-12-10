@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 
 export interface LiveSyncState {
@@ -98,11 +99,13 @@ interface LiveSyncToastProps {
 }
 
 export const LiveSyncToast: React.FC<LiveSyncToastProps> = ({ state }) => {
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
       dir="rtl"
       aria-live="polite"
-      className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-[70] pointer-events-none select-none max-w-[calc(100vw-2rem)]"
+      className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-[9999] pointer-events-none select-none max-w-[calc(100vw-2rem)]"
     >
       <AnimatePresence mode="wait">
         {state && (
@@ -200,6 +203,7 @@ export const LiveSyncToast: React.FC<LiveSyncToastProps> = ({ state }) => {
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </div>,
+    document.body
   );
 };

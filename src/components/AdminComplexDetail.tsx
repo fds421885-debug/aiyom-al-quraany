@@ -260,7 +260,12 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
   ];
 
   if (loading) {
-    return <SectionSkeleton cardsCount={3} rowsCount={4} />;
+    return (
+      <>
+        <SectionSkeleton cardsCount={3} rowsCount={4} />
+        <LiveSyncToast state={syncState} />
+      </>
+    );
   }
 
   return (

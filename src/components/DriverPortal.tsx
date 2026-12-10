@@ -319,6 +319,7 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({ token }) => {
             {thankYouSecondsLeft}s
           </span>
         </div>
+        <LiveSyncToast state={syncState} />
       </div>
     );
   }

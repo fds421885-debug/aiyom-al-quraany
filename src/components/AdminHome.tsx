@@ -120,7 +120,12 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
   const spPct = calcPct(stats.supervisorsOnline, stats.supervisorsTotal);
 
   if (loading) {
-    return <SectionSkeleton cardsCount={3} rowsCount={4} />;
+    return (
+      <>
+        <SectionSkeleton cardsCount={3} rowsCount={4} />
+        <LiveSyncToast state={syncState} />
+      </>
+    );
   }
 
   return (
