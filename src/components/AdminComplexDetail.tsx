@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAutoRefreshOnReturn } from '../hooks/useAutoRefreshOnReturn';
 import { supabase } from '../lib/supabase';
@@ -63,7 +63,7 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
     if (uRes.data) setMembers(uRes.data);
   }, [complex.id, onSchemaMissing]);
 
-  useAutoRefreshOnReturn({
+  const { runSyncRefresh } = useAutoRefreshOnReturn({
     onRefresh: loadDetail,
     triggerSync,
     completeSync,
@@ -72,6 +72,13 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
     doneTitle: 'تم تحديث بيانات المجمع لحظياً',
     doneSubtitle: 'تمت المزامنة مع قاعدة البيانات',
   });
+
+  const prevSectionRef = useRef(activeSection);
+  useEffect(() => {
+    if (prevSectionRef.current === activeSection) return;
+    prevSectionRef.current = activeSection;
+    void runSyncRefresh('تحديث بيانات القسم...', 'مزامنة تلقائية مع قاعدة البيانات');
+  }, [activeSection, runSyncRefresh]);
 
   useEffect(() => {
     loadDetail();

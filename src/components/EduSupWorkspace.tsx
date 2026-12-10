@@ -134,6 +134,7 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
     setCriteria,
     setTasks,
     setTransfers,
+    refreshKey: activeTab,
     onRefreshAll: loadWorkspace,
     triggerSync,
     completeSync,

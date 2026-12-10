@@ -102,6 +102,7 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
     setHalaqat,
     setUsers,
     setSchedule,
+    refreshKey: activeTab,
     onRefreshAll: loadWorkspace,
     triggerSync,
     completeSync,

@@ -141,6 +141,7 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
     setUsers,
     setSchedule,
     setBuses,
+    refreshKey: `${activeTab}:${selectedMosqueId || ''}:${selectedArchiveId || ''}`,
     onArchiveChange: loadWorkspace,
     onRefreshAll: loadWorkspace,
     triggerSync,

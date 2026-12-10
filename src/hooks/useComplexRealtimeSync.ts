@@ -64,6 +64,7 @@ export interface UseComplexRealtimeSyncOptions {
   setIncidents?: Dispatch<SetStateAction<AdminIncidentRecord[]>>;
   setTransfers?: Dispatch<SetStateAction<StudentTransferRecord[]>>;
   setCriteria?: Dispatch<SetStateAction<EvaluationCriterionRecord[]>>;
+  refreshKey?: string | number;
   onArchiveChange?: () => Promise<void> | void;
   onRefreshAll?: () => Promise<void> | void;
   onTaskClaimable?: (task: SupervisorTaskRecord) => void;
@@ -204,6 +205,7 @@ export function useComplexRealtimeSync({
   setIncidents,
   setTransfers,
   setCriteria,
+  refreshKey,
   onArchiveChange,
   onRefreshAll,
   onTaskClaimable,
@@ -237,6 +239,17 @@ export function useComplexRealtimeSync({
 
   const runSyncRefreshRef = useRef(runSyncRefresh);
   runSyncRefreshRef.current = runSyncRefresh;
+
+  const prevRefreshKeyRef = useRef(refreshKey);
+  useEffect(() => {
+    if (prevRefreshKeyRef.current === refreshKey) return;
+    prevRefreshKeyRef.current = refreshKey;
+    if (!complexId || !onRefreshAllRef.current) return;
+    void runSyncRefreshRef.current(
+      'جاري تحديث بيانات التبويب...',
+      'مزامنة تلقائية مع قاعدة البيانات'
+    );
+  }, [refreshKey, complexId]);
 
   useEffect(() => {
     const sb = supabase;
@@ -321,25 +334,39 @@ export function useComplexRealtimeSync({
     };
 
     const applyTaskDelete = (taskId: string) => {
-      if (!setTasks || isDupSig(`task-del:${taskId}`)) return;
-      flashSync(
-        'تحديث قائمة المهام...',
-        'إزالة مهمة من قاعدة البيانات',
-        'تم تحديث المهام لحظياً',
-        'تمت المزامنة بدون تحديث الصفحة'
-      );
-      setTasks((prev) => prev.filter((t) => t.id !== taskId));
+      if (!setTasks) return;
+      setTasks((prev) => {
+        if (!prev.some((t) => t.id === taskId)) return prev;
+        queueMicrotask(() => {
+          if (!isDupSig(`task-del:${taskId}`)) {
+            flashSync(
+              'تحديث قائمة المهام...',
+              'إزالة مهمة من قاعدة البيانات',
+              'تم تحديث المهام لحظياً',
+              'تمت المزامنة بدون تحديث الصفحة'
+            );
+          }
+        });
+        return prev.filter((t) => t.id !== taskId);
+      });
     };
 
     const applyUserDelete = (userId: string) => {
-      if (!setUsers || isDupSig(`user-del:${userId}`)) return;
-      setUsers((prev) => prev.filter((u) => u.id !== userId));
-      flashSync(
-        'تحديث الحسابات والطلاب...',
-        'إزالة سجل من القاعدة',
-        'تم تحديث الحسابات لحظياً',
-        'تمت المزامنة بدون تحديث الصفحة'
-      );
+      if (!setUsers) return;
+      setUsers((prev) => {
+        if (!prev.some((u) => u.id === userId)) return prev;
+        queueMicrotask(() => {
+          if (!isDupSig(`user-del:${userId}`)) {
+            flashSync(
+              'تحديث الحسابات والطلاب...',
+              'إزالة سجل من القاعدة',
+              'تم تحديث الحسابات لحظياً',
+              'تمت المزامنة بدون تحديث الصفحة'
+            );
+          }
+        });
+        return prev.filter((u) => u.id !== userId);
+      });
     };
 
     const applyUserUpsert = (user: UserProfile, silent = false) => {
@@ -378,14 +405,21 @@ export function useComplexRealtimeSync({
     };
 
     const applyBusDelete = (busId: string) => {
-      if (!setBuses || isDupSig(`bus-del:${busId}`)) return;
-      setBuses((prev) => prev.filter((b) => b.id !== busId));
-      flashSync(
-        'تحديث قائمة الباصات...',
-        'حذف سجل باص',
-        'تم تحديث النقل لحظياً',
-        'تمت المزامنة بدون تحديث الصفحة'
-      );
+      if (!setBuses) return;
+      setBuses((prev) => {
+        if (!prev.some((b) => b.id === busId)) return prev;
+        queueMicrotask(() => {
+          if (!isDupSig(`bus-del:${busId}`)) {
+            flashSync(
+              'تحديث قائمة الباصات...',
+              'حذف سجل باص',
+              'تم تحديث النقل لحظياً',
+              'تمت المزامنة بدون تحديث الصفحة'
+            );
+          }
+        });
+        return prev.filter((b) => b.id !== busId);
+      });
     };
 
     const applyIncidentUpsert = (inc: AdminIncidentRecord) => {
@@ -402,14 +436,21 @@ export function useComplexRealtimeSync({
     };
 
     const applyIncidentDelete = (incId: string) => {
-      if (!setIncidents || isDupSig(`inc-del:${incId}`)) return;
-      setIncidents((prev) => prev.filter((i) => i.id !== incId));
-      flashSync(
-        'تحديث البلاغات الميدانية...',
-        'إزالة بلاغ',
-        'تم تحديث البلاغات لحظياً',
-        'تمت المزامنة بدون تحديث الصفحة'
-      );
+      if (!setIncidents) return;
+      setIncidents((prev) => {
+        if (!prev.some((i) => i.id === incId)) return prev;
+        queueMicrotask(() => {
+          if (!isDupSig(`inc-del:${incId}`)) {
+            flashSync(
+              'تحديث البلاغات الميدانية...',
+              'إزالة بلاغ',
+              'تم تحديث البلاغات لحظياً',
+              'تمت المزامنة بدون تحديث الصفحة'
+            );
+          }
+        });
+        return prev.filter((i) => i.id !== incId);
+      });
     };
 
     const applyMosqueUpsert = (mosque: MosqueRecord) => {
@@ -426,14 +467,21 @@ export function useComplexRealtimeSync({
     };
 
     const applyMosqueDelete = (mosqueId: string) => {
-      if (!setMosques || isDupSig(`mosque-del:${mosqueId}`)) return;
-      setMosques((prev) => prev.filter((m) => m.id !== mosqueId));
-      flashSync(
-        'تحديث بيانات المساجد...',
-        'حذف مسجد',
-        'تم تحديث المساجد لحظياً',
-        'تمت المزامنة بدون تحديث الصفحة'
-      );
+      if (!setMosques) return;
+      setMosques((prev) => {
+        if (!prev.some((m) => m.id === mosqueId)) return prev;
+        queueMicrotask(() => {
+          if (!isDupSig(`mosque-del:${mosqueId}`)) {
+            flashSync(
+              'تحديث بيانات المساجد...',
+              'حذف مسجد',
+              'تم تحديث المساجد لحظياً',
+              'تمت المزامنة بدون تحديث الصفحة'
+            );
+          }
+        });
+        return prev.filter((m) => m.id !== mosqueId);
+      });
     };
 
     const applyHalqaUpsert = (halqa: HalqaRecord) => {
@@ -450,14 +498,21 @@ export function useComplexRealtimeSync({
     };
 
     const applyHalqaDelete = (halqaId: string) => {
-      if (!setHalaqat || isDupSig(`halqa-del:${halqaId}`)) return;
-      setHalaqat((prev) => prev.filter((h) => h.id !== halqaId));
-      flashSync(
-        'تحديث الحلقات القرآنية...',
-        'حذف حلقة',
-        'تم تحديث الحلقات لحظياً',
-        'تمت المزامنة بدون تحديث الصفحة'
-      );
+      if (!setHalaqat) return;
+      setHalaqat((prev) => {
+        if (!prev.some((h) => h.id === halqaId)) return prev;
+        queueMicrotask(() => {
+          if (!isDupSig(`halqa-del:${halqaId}`)) {
+            flashSync(
+              'تحديث الحلقات القرآنية...',
+              'حذف حلقة',
+              'تم تحديث الحلقات لحظياً',
+              'تمت المزامنة بدون تحديث الصفحة'
+            );
+          }
+        });
+        return prev.filter((h) => h.id !== halqaId);
+      });
     };
 
     const applyCommitteeUpsert = (comm: QuranCommitteeRecord) => {
@@ -474,14 +529,21 @@ export function useComplexRealtimeSync({
     };
 
     const applyCommitteeDelete = (commId: string) => {
-      if (!setCommittees || isDupSig(`comm-del:${commId}`)) return;
-      setCommittees((prev) => prev.filter((c) => c.id !== commId));
-      flashSync(
-        'تحديث اللجان القرآنية...',
-        'حذف لجنة',
-        'تم تحديث اللجان لحظياً',
-        'تمت المزامنة بدون تحديث الصفحة'
-      );
+      if (!setCommittees) return;
+      setCommittees((prev) => {
+        if (!prev.some((c) => c.id === commId)) return prev;
+        queueMicrotask(() => {
+          if (!isDupSig(`comm-del:${commId}`)) {
+            flashSync(
+              'تحديث اللجان القرآنية...',
+              'حذف لجنة',
+              'تم تحديث اللجان لحظياً',
+              'تمت المزامنة بدون تحديث الصفحة'
+            );
+          }
+        });
+        return prev.filter((c) => c.id !== commId);
+      });
     };
 
     const applyScheduleUpsert = (sched: QuranDayScheduleRecord) => {
@@ -497,15 +559,22 @@ export function useComplexRealtimeSync({
       );
     };
 
-    const applyScheduleDelete = () => {
-      if (!setSchedule || isDupSig(`sched-del:${cid}`)) return;
-      setSchedule(null);
-      flashSync(
-        'تحديث جدول اليوم القرآني...',
-        'إلغاء الجدولة الحالية',
-        'تم تحديث الجدولة لحظياً',
-        'تمت المزامنة بدون تحديث الصفحة'
-      );
+    const applyScheduleDelete = (schedId?: string) => {
+      if (!setSchedule) return;
+      setSchedule((prev) => {
+        if (!prev || (schedId && prev.id !== schedId)) return prev;
+        queueMicrotask(() => {
+          if (!isDupSig(`sched-del:${cid}`)) {
+            flashSync(
+              'تحديث جدول اليوم القرآني...',
+              'إلغاء الجدولة الحالية',
+              'تم تحديث الجدولة لحظياً',
+              'تمت المزامنة بدون تحديث الصفحة'
+            );
+          }
+        });
+        return null;
+      });
     };
 
     const applyComplexUpsert = (nextComplex: {
@@ -548,8 +617,11 @@ export function useComplexRealtimeSync({
     };
 
     const applyTransferDelete = (trId: string) => {
-      if (!setTransfers || isDupSig(`tr-del:${trId}`)) return;
-      setTransfers((prev) => prev.filter((t) => t.id !== trId));
+      if (!setTransfers) return;
+      setTransfers((prev) => {
+        if (!prev.some((t) => t.id === trId)) return prev;
+        return prev.filter((t) => t.id !== trId);
+      });
     };
 
     const applyCriterionUpsert = (crit: EvaluationCriterionRecord) => {
@@ -566,8 +638,21 @@ export function useComplexRealtimeSync({
     };
 
     const applyCriterionDelete = (critId: string) => {
-      if (!setCriteria || isDupSig(`crit-del:${critId}`)) return;
-      setCriteria((prev) => prev.filter((c) => c.id !== critId));
+      if (!setCriteria) return;
+      setCriteria((prev) => {
+        if (!prev.some((c) => c.id === critId)) return prev;
+        queueMicrotask(() => {
+          if (!isDupSig(`crit-del:${critId}`)) {
+            flashSync(
+              'تحديث معايير التقييم...',
+              'حذف معيار تقييم',
+              'تم تحديث المعايير لحظياً',
+              'تمت المزامنة بدون تحديث الصفحة'
+            );
+          }
+        });
+        return prev.filter((c) => c.id !== critId);
+      });
     };
 
     const refreshTableByName = (table: SyncTableName) => {
@@ -912,6 +997,86 @@ export function useComplexRealtimeSync({
             }
           }
           refreshTableByName('evaluation_criteria');
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'supervisor_tasks' },
+        (payload) => {
+          const oldId = (payload.old as { id?: string } | null)?.id;
+          if (oldId) applyTaskDelete(oldId);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'platform_users' },
+        (payload) => {
+          const oldId = (payload.old as { id?: string } | null)?.id;
+          if (oldId) applyUserDelete(oldId);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'transport_buses' },
+        (payload) => {
+          const oldId = (payload.old as { id?: string } | null)?.id;
+          if (oldId) applyBusDelete(oldId);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'admin_incidents' },
+        (payload) => {
+          const oldId = (payload.old as { id?: string } | null)?.id;
+          if (oldId) applyIncidentDelete(oldId);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'mosques' },
+        (payload) => {
+          const oldId = (payload.old as { id?: string } | null)?.id;
+          if (oldId) applyMosqueDelete(oldId);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'halaqat' },
+        (payload) => {
+          const oldId = (payload.old as { id?: string } | null)?.id;
+          if (oldId) applyHalqaDelete(oldId);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'quran_committees' },
+        (payload) => {
+          const oldId = (payload.old as { id?: string } | null)?.id;
+          if (oldId) applyCommitteeDelete(oldId);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'quran_day_schedules' },
+        (payload) => {
+          const oldId = (payload.old as { id?: string } | null)?.id;
+          if (oldId) applyScheduleDelete(oldId);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'student_transfers' },
+        (payload) => {
+          const oldId = (payload.old as { id?: string } | null)?.id;
+          if (oldId) applyTransferDelete(oldId);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'evaluation_criteria' },
+        (payload) => {
+          const oldId = (payload.old as { id?: string } | null)?.id;
+          if (oldId) applyCriterionDelete(oldId);
         }
       )
       .on(

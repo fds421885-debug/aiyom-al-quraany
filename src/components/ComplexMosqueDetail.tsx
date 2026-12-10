@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createAccount,
   createHalqaWithMembers,
@@ -52,6 +52,13 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
   const [activeTab, setActiveTab] = useState<MosqueDetailTab>('halaqat');
   const [selectedHalqaId, setSelectedHalqaId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const prevTabRef = useRef(activeTab);
+  useEffect(() => {
+    if (prevTabRef.current === activeTab) return;
+    prevTabRef.current = activeTab;
+    void onRefresh();
+  }, [activeTab, onRefresh]);
 
   // Halqa Add/Edit Modal
   const [halqaModalOpen, setHalqaModalOpen] = useState(false);

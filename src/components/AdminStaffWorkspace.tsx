@@ -153,6 +153,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     setTasks,
     setIncidents,
     setTransfers,
+    refreshKey: activeTab,
     onRefreshAll: loadWorkspace,
     onTaskClaimable: handleTaskClaimable,
     triggerSync,

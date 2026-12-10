@@ -105,6 +105,7 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
     setUsers,
     setCriteria,
     setSchedule,
+    refreshKey: activeTab,
     onRefreshAll: loadWorkspace,
     triggerSync,
     completeSync,
