@@ -773,7 +773,7 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
                     readOnly
                     value={driverShareUrl}
                     dir="ltr"
-                    className="flex-1 min-w-[220px] h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-mono text-body-sm"
+                    className="w-full sm:w-auto sm:min-w-[220px] min-w-0 flex-1 h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-mono text-body-sm"
                   />
                   <button
                     type="button"

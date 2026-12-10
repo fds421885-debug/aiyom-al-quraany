@@ -12,6 +12,7 @@ import {
 import { ComplexRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
+import { LiveAnimatedNumber } from './LiveAnimatedNumber';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { AppSelect } from './AppSelect';
@@ -301,19 +302,19 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
               <div className="grid grid-cols-3 gap-2 text-center bg-light-surface-container-low rounded p-3">
                 <div>
                   <strong className="block font-headline text-title-md tabular-nums">
-                    {c.mosquesCount}
+                    <LiveAnimatedNumber value={c.mosquesCount} />
                   </strong>
                   <span className="text-body-sm text-light-on-surface-variant">مساجد</span>
                 </div>
                 <div>
                   <strong className="block font-headline text-title-md tabular-nums">
-                    {c.teachersCount}
+                    <LiveAnimatedNumber value={c.teachersCount} />
                   </strong>
                   <span className="text-body-sm text-light-on-surface-variant">معلمون</span>
                 </div>
                 <div>
                   <strong className="block font-headline text-title-md tabular-nums text-light-primary">
-                    {c.studentsCount}
+                    <LiveAnimatedNumber value={c.studentsCount} />
                   </strong>
                   <span className="text-body-sm text-light-on-surface-variant">طلاب</span>
                 </div>

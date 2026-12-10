@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { EduCoordTab, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { BrandLogo, LivingBackground } from './BrandLogo';
@@ -46,29 +46,40 @@ export const EduCoordLayout: React.FC<EduCoordLayoutProps> = ({
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen]);
+
   const handleNavClick = (tab: EduCoordTab) => {
     setMobileOpen(false);
     onSelectTab(tab);
   };
 
   return (
-    <div className="min-h-screen relative overflow-hidden flex flex-col lg:flex-row bg-light-surface">
-      <LivingBackground variant="platform" />
+    <div className="min-h-dvh relative overflow-x-clip flex flex-col lg:flex-row bg-light-surface">
+      <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+        <LivingBackground variant="platform" />
+      </div>
 
       {mobileOpen && (
         <div
           onClick={() => setMobileOpen(false)}
-          className="fixed inset-0 z-30 bg-light-on-surface/40 lg:hidden"
+          className="fixed inset-0 z-30 bg-light-on-surface/40 lg:hidden animate-backdrop-in"
         />
       )}
 
       <aside
-        className={`fixed lg:static inset-y-0 right-0 z-40 w-[260px] shrink-0 bg-light-surface-container-lowest/95 border-l border-light-outline-variant flex flex-col justify-between min-h-screen transition-transform duration-200 ease-out ${
+        className={`fixed top-0 right-0 z-40 h-dvh w-[260px] lg:w-[244px] xl:w-[260px] shrink-0 bg-light-surface-container-lowest/95 backdrop-blur-sm border-l border-light-outline-variant flex flex-col justify-between overflow-hidden lg:sticky lg:top-0 lg:self-start transition-transform duration-200 ease-out ${
           mobileOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'
         }`}
       >
-        <div>
-          <div className="h-16 px-4 border-b border-light-outline-variant flex items-center justify-between gap-2.5">
+        <div className="flex flex-col min-h-0 flex-1">
+          <div className="h-16 px-4 border-b border-light-outline-variant flex items-center justify-between gap-2.5 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <BrandLogo size={34} />
               <div className="min-w-0">
@@ -83,14 +94,17 @@ export const EduCoordLayout: React.FC<EduCoordLayoutProps> = ({
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
-              className="lg:hidden p-1.5 text-light-on-surface-variant"
+              className="lg:hidden p-1.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low"
               aria-label="إغلاق القائمة"
             >
               <span className="material-symbols-outlined text-[20px]">close</span>
             </button>
           </div>
 
-          <nav className="p-3 flex flex-col gap-1" aria-label="قائمة المنسق التعليمي">
+          <nav
+            className="p-2.5 flex flex-col gap-0.5 overflow-y-auto overscroll-contain flex-1 min-h-0"
+            aria-label="قائمة المنسق التعليمي"
+          >
             {NAV_ITEMS.map((item) => {
               const isActive = activeTab === item.id;
               return (
@@ -98,7 +112,7 @@ export const EduCoordLayout: React.FC<EduCoordLayoutProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => handleNavClick(item.id)}
-                  className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-sm font-label text-label-md transition-colors text-right ${
+                  className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 min-h-[42px] lg:min-h-[38px] rounded-sm font-label text-label-md transition-colors text-right shrink-0 ${
                     isActive
                       ? 'bg-light-primary text-light-on-primary'
                       : 'text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface'
@@ -130,19 +144,19 @@ export const EduCoordLayout: React.FC<EduCoordLayoutProps> = ({
           </nav>
         </div>
 
-        <div className="p-3 border-t border-light-outline-variant flex flex-col gap-2">
-          <div className="px-3 py-1.5 rounded-sm bg-light-surface-container-low">
+        <div className="p-2.5 sm:p-3 border-t border-light-outline-variant flex flex-col gap-1.5 shrink-0 bg-light-surface-container-lowest">
+          <div className="px-3 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant/60">
             <span className="font-label text-label-md text-light-on-surface block truncate">
               {currentUser.name}
             </span>
-            <span className="font-mono text-[11px] text-light-on-surface-variant block">
+            <span className="font-mono text-[11px] text-light-on-surface-variant block tabular-nums">
               {currentUser.nationalId}
             </span>
           </div>
           <button
             type="button"
             onClick={onLogout}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-sm text-light-error hover:bg-light-error-container/30 font-label text-label-md transition-colors"
+            className="w-full flex items-center gap-2.5 px-3 py-2 min-h-[42px] rounded-sm text-light-error hover:bg-light-error-container/30 font-label text-label-md transition-colors"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               logout
@@ -153,12 +167,12 @@ export const EduCoordLayout: React.FC<EduCoordLayoutProps> = ({
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col relative z-10">
-        <header className="h-16 bg-light-surface-container-lowest/95 border-b border-light-outline-variant px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="min-h-16 py-2 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant px-3 sm:px-6 flex flex-wrap items-center justify-between gap-2 sm:gap-3 sticky top-0 z-20">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low text-light-on-surface shrink-0"
+              className="lg:hidden p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-sm border border-light-outline-variant bg-light-surface-container-low text-light-on-surface shrink-0"
               aria-label="فتح القائمة"
             >
               <span className="material-symbols-outlined text-[20px]">menu</span>
@@ -176,14 +190,14 @@ export const EduCoordLayout: React.FC<EduCoordLayoutProps> = ({
           </div>
 
           {(statusBadge || headerAction) && (
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
               {statusBadge}
               {headerAction}
             </div>
           )}
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto flex flex-col gap-5">
+        <main className="flex-1 p-3 sm:p-5 lg:p-7 max-w-6xl w-full min-w-0 mx-auto flex flex-col gap-5 sm:gap-6">
           {toast && (
             <div
               role="status"

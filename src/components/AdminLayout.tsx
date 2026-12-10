@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AdminNavTab, UserProfile } from '../types';
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import { LATEST_SQL_SCHEMA } from '../data/sqlSchema';
@@ -39,6 +39,15 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 }) => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileNavOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileNavOpen]);
+
   const handleCopySql = async () => {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -63,9 +72,9 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   ];
 
   return (
-    <div className="min-h-screen relative overflow-x-hidden flex flex-col lg:flex-row bg-light-surface">
+    <div className="min-h-dvh relative overflow-x-clip flex flex-col lg:flex-row bg-light-surface">
       {/* Living Animated Background across entire System Admin workspace */}
-      <div className="fixed inset-0 z-0 pointer-events-none">
+      <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
         <LivingBackground variant="platform" />
       </div>
 
@@ -73,25 +82,25 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       {mobileNavOpen && (
         <div
           onClick={() => setMobileNavOpen(false)}
-          className="fixed inset-0 z-30 bg-light-on-surface/40 lg:hidden"
+          className="fixed inset-0 z-30 bg-light-on-surface/40 lg:hidden animate-backdrop-in"
         />
       )}
 
       {/* Responsive Sidebar */}
       <aside
-        className={`fixed lg:sticky top-0 inset-y-0 right-0 z-40 w-[260px] shrink-0 bg-light-surface-container-lowest/95 backdrop-blur-sm border-l border-light-outline-variant flex flex-col justify-between min-h-screen transition-transform duration-surface-enter ${
+        className={`fixed top-0 right-0 z-40 h-dvh w-[260px] lg:w-[244px] xl:w-[260px] shrink-0 bg-light-surface-container-lowest/95 backdrop-blur-sm border-l border-light-outline-variant flex flex-col justify-between overflow-hidden lg:sticky lg:top-0 lg:self-start transition-transform duration-200 ease-out ${
           mobileNavOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'
         }`}
       >
-        <div>
-          <div className="h-16 px-4 border-b border-light-outline-variant flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5">
+        <div className="flex flex-col min-h-0 flex-1">
+          <div className="h-16 px-4 border-b border-light-outline-variant flex items-center justify-between gap-2.5 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
               <BrandLogo size={34} />
-              <div>
-                <span className="font-headline text-title-md text-light-on-surface block leading-tight">
+              <div className="min-w-0">
+                <span className="font-headline text-title-md text-light-on-surface block leading-tight truncate">
                   اليوم القرآني
                 </span>
-                <span className="font-body text-body-sm text-light-primary block leading-tight">
+                <span className="font-body text-body-sm text-light-primary block leading-tight truncate">
                   مدير النظام
                 </span>
               </div>
@@ -99,14 +108,17 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             <button
               type="button"
               onClick={() => setMobileNavOpen(false)}
-              className="lg:hidden p-1.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low"
+              className="lg:hidden p-1.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low"
               aria-label="إغلاق القائمة"
             >
               <span className="material-symbols-outlined text-[20px]">close</span>
             </button>
           </div>
 
-          <nav className="p-3 flex flex-col gap-1" aria-label="التنقل الرئيسي">
+          <nav
+            className="p-2.5 flex flex-col gap-0.5 overflow-y-auto overscroll-contain flex-1 min-h-0"
+            aria-label="التنقل الرئيسي"
+          >
             {navItems.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -117,7 +129,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                     onNavigateTab(item.id);
                     setMobileNavOpen(false);
                   }}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-sm font-label text-label-md transition-colors duration-state-change text-right ${
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 min-h-[42px] lg:min-h-[38px] rounded-sm font-label text-label-md transition-colors duration-state-change text-right shrink-0 ${
                     active
                       ? 'bg-light-primary text-light-on-primary'
                       : 'text-light-on-surface-variant hover:bg-light-surface-container-low'
@@ -126,14 +138,14 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                   <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                     {item.icon}
                   </span>
-                  <span>{item.label}</span>
+                  <span className="truncate">{item.label}</span>
                 </button>
               );
             })}
           </nav>
         </div>
 
-        <div className="p-3 border-t border-light-outline-variant flex flex-col gap-2">
+        <div className="p-2.5 sm:p-3 border-t border-light-outline-variant flex flex-col gap-1.5 shrink-0 bg-light-surface-container-lowest">
           <div className="px-3 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant/60">
             <span className="block font-label text-label-md text-light-on-surface truncate">
               {currentUser.name}
@@ -145,7 +157,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           <button
             type="button"
             onClick={onLogout}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-sm text-light-error hover:bg-light-error-container/40 font-label text-label-md transition-colors duration-state-change"
+            className="w-full flex items-center gap-2.5 px-3 py-2 min-h-[42px] rounded-sm text-light-error hover:bg-light-error-container/40 font-label text-label-md transition-colors duration-state-change"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               logout
@@ -157,12 +169,12 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col relative z-10">
-        <header className="h-16 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="min-h-16 py-2 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant px-3 sm:px-6 flex flex-wrap items-center justify-between gap-2 sm:gap-3 sticky top-0 z-20">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              className="lg:hidden p-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low text-light-on-surface"
+              className="lg:hidden p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-sm border border-light-outline-variant bg-light-surface-container-low text-light-on-surface shrink-0"
               aria-label="فتح القائمة"
             >
               <span className="material-symbols-outlined text-[20px]">menu</span>
@@ -177,22 +189,23 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
             <button
               type="button"
               onClick={handleCopySql}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-primary font-label text-label-md hover:bg-light-surface-container transition-colors duration-state-change"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[40px] rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-primary font-label text-label-md hover:bg-light-surface-container transition-colors duration-state-change"
             >
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 database
               </span>
-              <span>نسخ SQL editor</span>
+              <span className="hidden sm:inline">نسخ SQL editor</span>
+              <span className="sm:hidden">SQL</span>
             </button>
             {headerAction}
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto flex flex-col gap-6">
+        <main className="flex-1 p-3 sm:p-5 lg:p-7 max-w-6xl w-full min-w-0 mx-auto flex flex-col gap-5 sm:gap-6">
           {schemaMissing && (
             <div
               role="alert"

@@ -22,6 +22,7 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
+import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 import { ModalShell } from './ModalShell';
 import { TeacherContactModal, TeacherContactTarget } from './TeacherContactModal';
 
@@ -593,12 +594,14 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container font-label text-label-md tabular-nums">
-                        في الانتظار: {waiting.length}
+                      <span className="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container font-label text-label-md tabular-nums inline-flex items-center gap-1">
+                        <span>في الانتظار:</span>
+                        <LiveAnimatedNumber value={waiting.length} />
                       </span>
                       {passedStudents.length > 0 && (
-                        <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm tabular-nums">
-                          اختبر ونجح: {passedStudents.length}
+                        <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm tabular-nums inline-flex items-center gap-1">
+                          <span>اختبر ونجح:</span>
+                          <LiveAnimatedNumber value={passedStudents.length} />
                         </span>
                       )}
                     </div>
@@ -606,9 +609,15 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                   <div className="p-3 rounded bg-light-surface-container-low border border-light-outline-variant text-body-sm flex flex-col gap-1">
                     <div>
                       <span className="text-light-on-surface-variant">يختبر الآن: </span>
-                      <strong className="text-light-primary">
-                        {reciting?.name || 'بانتظار طالب'}
-                      </strong>
+                      <LiveUpdatePulse
+                        as="span"
+                        watch={reciting?.name || ''}
+                        className="inline-block rounded-sm px-1"
+                      >
+                        <strong className="text-light-primary">
+                          {reciting?.name || 'بانتظار طالب'}
+                        </strong>
+                      </LiveUpdatePulse>
                     </div>
                     <div>
                       <span className="text-light-on-surface-variant">المشايخ: </span>
@@ -753,36 +762,53 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                         <span className="material-symbols-outlined text-[15px]">call</span>
                         <span>تواصل مع المعلم</span>
                       </button>
-                      {pace && (
-                        <span
-                          className={`px-2 py-0.5 rounded-sm font-mono text-label-sm tabular-nums ${
-                            pace.isExcelling
-                              ? 'bg-success text-on-success'
-                              : pace.isStumbled
-                              ? 'bg-light-error-container text-light-on-error-container'
-                              : 'bg-info-container text-on-info-container'
-                          }`}
-                        >
-                          {pace.totalPagesRecited} وجه
-                          {pace.halqaAvgMinutesPerPage !== null
-                            ? ` • ${Number(pace.halqaAvgMinutesPerPage.toFixed(1))} د/وجه`
-                            : ''}
+                      <LiveUpdatePulse
+                        as="div"
+                        watch={`${g.completionRate}-${g.remainingStudents.length}-${g.activeRecitingStudent?.id || ''}`}
+                        className="flex flex-wrap items-center gap-1.5 rounded-sm"
+                      >
+                        {pace && (
+                          <span
+                            className={`px-2 py-0.5 rounded-sm font-mono text-label-sm tabular-nums inline-flex items-center gap-1 ${
+                              pace.isExcelling
+                                ? 'bg-success text-on-success'
+                                : pace.isStumbled
+                                ? 'bg-light-error-container text-light-on-error-container'
+                                : 'bg-info-container text-on-info-container'
+                            }`}
+                          >
+                            <LiveAnimatedNumber value={pace.totalPagesRecited} /> <span>وجه</span>
+                            {pace.halqaAvgMinutesPerPage !== null
+                              ? ` • ${Number(pace.halqaAvgMinutesPerPage.toFixed(1))} د/وجه`
+                              : ''}
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded-sm bg-success-container text-on-success-container font-mono text-label-sm tabular-nums inline-flex items-center gap-1">
+                          <span>الإنجاز:</span>
+                          <LiveAnimatedNumber value={g.completionRate} suffix="%" />
                         </span>
-                      )}
-                      <span className="px-2 py-0.5 rounded-sm bg-success-container text-on-success-container font-mono text-label-sm tabular-nums">
-                        الإنجاز: {g.completionRate}%
-                      </span>
-                      <span className="px-2 py-0.5 rounded-sm bg-info-container text-on-info-container font-mono text-label-sm tabular-nums">
-                        {g.remainingStudents.length} متبقٍ / {g.students.length}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-sm bg-light-surface-container-highest text-light-on-surface font-mono text-label-sm tabular-nums">
-                        {g.remainingJuz} ج متبقٍ
-                      </span>
-                      {g.avgScore !== null && (
-                        <span className="px-2 py-0.5 rounded-sm bg-warning-container text-on-warning-container font-mono text-label-sm tabular-nums">
-                          {g.avgScore}%
+                        <span className="px-2 py-0.5 rounded-sm bg-info-container text-on-info-container font-mono text-label-sm tabular-nums inline-flex items-center gap-1">
+                          <LiveAnimatedNumber value={g.remainingStudents.length} />
+                          <span>متبقٍ /</span>
+                          <LiveAnimatedNumber value={g.students.length} />
                         </span>
-                      )}
+                        <span className="px-2 py-0.5 rounded-sm bg-light-surface-container-highest text-light-on-surface font-mono text-label-sm tabular-nums inline-flex items-center gap-1">
+                          <LiveAnimatedNumber
+                            value={g.remainingJuz}
+                            decimals={Number.isInteger(g.remainingJuz) ? 0 : 1}
+                          />
+                          <span>ج متبقٍ</span>
+                        </span>
+                        {g.avgScore !== null && (
+                          <span className="px-2 py-0.5 rounded-sm bg-warning-container text-on-warning-container font-mono text-label-sm tabular-nums">
+                            <LiveAnimatedNumber
+                              value={g.avgScore}
+                              decimals={Number.isInteger(g.avgScore) ? 0 : 1}
+                              suffix="%"
+                            />
+                          </span>
+                        )}
+                      </LiveUpdatePulse>
                     </div>
                   </div>
 

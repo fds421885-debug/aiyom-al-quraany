@@ -278,10 +278,12 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({ token }) => {
     return (
       <div
         dir={selectedLang.dir}
-        className="min-h-screen relative overflow-hidden flex flex-col items-center justify-center p-6 bg-light-surface"
+        className="min-h-dvh relative overflow-x-clip flex flex-col items-center justify-center p-4 sm:p-6 bg-light-surface"
       >
-        <LivingBackground variant="platform" />
-        <div className="relative z-10 max-w-md w-full bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-8 text-center flex flex-col items-center gap-4 shadow-sm">
+        <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+          <LivingBackground variant="platform" />
+        </div>
+        <div className="relative z-10 max-w-md w-full bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-6 sm:p-8 text-center flex flex-col items-center gap-4 shadow-sm">
           <div className="w-14 h-14 rounded-full bg-light-error-container text-light-on-error-container flex items-center justify-center">
             <span className="material-symbols-outlined text-[28px]">link_off</span>
           </div>
@@ -300,10 +302,12 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({ token }) => {
     return (
       <div
         dir={selectedLang.dir}
-        className="min-h-screen relative overflow-hidden flex flex-col items-center justify-center p-6 bg-light-surface"
+        className="min-h-dvh relative overflow-x-clip flex flex-col items-center justify-center p-4 sm:p-6 bg-light-surface"
       >
-        <LivingBackground variant="platform" />
-        <div className="relative z-10 max-w-md w-full bg-light-surface-container-lowest/95 border border-success/30 rounded-md p-8 text-center flex flex-col items-center gap-4 shadow-sm">
+        <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+          <LivingBackground variant="platform" />
+        </div>
+        <div className="relative z-10 max-w-md w-full bg-light-surface-container-lowest/95 border border-success/30 rounded-md p-6 sm:p-8 text-center flex flex-col items-center gap-4 shadow-sm">
           <div className="w-16 h-16 rounded-full bg-success-container text-on-success-container flex items-center justify-center">
             <span className="material-symbols-outlined text-[34px]">check_circle</span>
           </div>
@@ -329,13 +333,13 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({ token }) => {
   return (
     <div
       dir={selectedLang.dir}
-      className="min-h-screen relative overflow-x-hidden flex flex-col bg-light-surface"
+      className="min-h-dvh relative overflow-x-clip flex flex-col bg-light-surface"
     >
-      <div className="fixed inset-0 z-0 pointer-events-none">
+      <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
         <LivingBackground variant="platform" />
       </div>
 
-      <header className="relative z-10 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant px-4 sm:px-6 py-3">
+      <header className="sticky top-0 z-20 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant px-3 sm:px-6 py-3">
         <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <BrandLogo size={36} />

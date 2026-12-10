@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase';
 import { fetchLivePlatformStats } from '../services/platformService';
 import { AdminNavTab, LivePlatformStats } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 
@@ -131,115 +132,130 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
   return (
     <div className="flex flex-col gap-6">
       {/* Live Stats Grid: Students, Teachers, Supervisors (Total vs Online) */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
         {/* Students Card */}
-        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-6 flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
+        <LiveUpdatePulse
+          watch={`${stats.studentsTotal}-${stats.studentsOnline}`}
+          className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 sm:p-6 flex flex-col gap-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-10 h-10 rounded bg-info-container text-on-info-container flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
                   school
                 </span>
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="font-label text-label-md text-light-on-surface-variant block">
                   الطلاب
                 </span>
                 <strong className="font-headline text-headline-lg text-light-on-surface tabular-nums">
-                  {loading ? '—' : stats.studentsTotal.toLocaleString('en-US')}
+                  <LiveAnimatedNumber value={stats.studentsTotal} localeFormat />
                 </strong>
               </div>
             </div>
             <span className="px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-md tabular-nums shrink-0">
-              متصل الآن: <strong>{loading ? '—' : stats.studentsOnline.toLocaleString('en-US')}</strong>
+              متصل الآن: <strong><LiveAnimatedNumber value={stats.studentsOnline} localeFormat /></strong>
             </span>
           </div>
           <div className="flex flex-col gap-1.5">
             <div className="flex justify-between text-body-sm text-light-on-surface-variant">
               <span>نسبة التواجد اللحظي</span>
-              <span className="font-mono tabular-nums">{stPct}%</span>
+              <span className="font-mono tabular-nums">
+                <LiveAnimatedNumber value={stPct} decimals={1} suffix="%" />
+              </span>
             </div>
             <div className="h-2.5 bg-light-surface-container rounded-full overflow-hidden">
               <div
-                className="h-full bg-light-primary rounded-full transition-all duration-300"
+                className="h-full bg-light-primary rounded-full transition-all duration-700 ease-out"
                 style={{ width: `${Math.min(100, stPct)}%` }}
               />
             </div>
           </div>
-        </div>
+        </LiveUpdatePulse>
 
         {/* Teachers Card */}
-        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-6 flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
+        <LiveUpdatePulse
+          watch={`${stats.teachersTotal}-${stats.teachersOnline}`}
+          className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 sm:p-6 flex flex-col gap-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-10 h-10 rounded bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
                   co_present
                 </span>
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="font-label text-label-md text-light-on-surface-variant block">
                   المعلمون
                 </span>
                 <strong className="font-headline text-headline-lg text-light-on-surface tabular-nums">
-                  {loading ? '—' : stats.teachersTotal.toLocaleString('en-US')}
+                  <LiveAnimatedNumber value={stats.teachersTotal} localeFormat />
                 </strong>
               </div>
             </div>
             <span className="px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-md tabular-nums shrink-0">
-              متصل الآن: <strong>{loading ? '—' : stats.teachersOnline.toLocaleString('en-US')}</strong>
+              متصل الآن: <strong><LiveAnimatedNumber value={stats.teachersOnline} localeFormat /></strong>
             </span>
           </div>
           <div className="flex flex-col gap-1.5">
             <div className="flex justify-between text-body-sm text-light-on-surface-variant">
               <span>نسبة التواجد اللحظي</span>
-              <span className="font-mono tabular-nums">{tcPct}%</span>
+              <span className="font-mono tabular-nums">
+                <LiveAnimatedNumber value={tcPct} decimals={1} suffix="%" />
+              </span>
             </div>
             <div className="h-2.5 bg-light-surface-container rounded-full overflow-hidden">
               <div
-                className="h-full bg-light-secondary rounded-full transition-all duration-300"
+                className="h-full bg-light-secondary rounded-full transition-all duration-700 ease-out"
                 style={{ width: `${Math.min(100, tcPct)}%` }}
               />
             </div>
           </div>
-        </div>
+        </LiveUpdatePulse>
 
         {/* Supervisors Card */}
-        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-6 flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
+        <LiveUpdatePulse
+          watch={`${stats.supervisorsTotal}-${stats.supervisorsOnline}`}
+          className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 sm:p-6 flex flex-col gap-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-10 h-10 rounded bg-warning-container text-on-warning-container flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
                   supervisor_account
                 </span>
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="font-label text-label-md text-light-on-surface-variant block">
                   المشرفون والمنسقون
                 </span>
                 <strong className="font-headline text-headline-lg text-light-on-surface tabular-nums">
-                  {loading ? '—' : stats.supervisorsTotal.toLocaleString('en-US')}
+                  <LiveAnimatedNumber value={stats.supervisorsTotal} localeFormat />
                 </strong>
               </div>
             </div>
             <span className="px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-md tabular-nums shrink-0">
               متصل الآن:{' '}
-              <strong>{loading ? '—' : stats.supervisorsOnline.toLocaleString('en-US')}</strong>
+              <strong><LiveAnimatedNumber value={stats.supervisorsOnline} localeFormat /></strong>
             </span>
           </div>
           <div className="flex flex-col gap-1.5">
             <div className="flex justify-between text-body-sm text-light-on-surface-variant">
               <span>نسبة التواجد اللحظي</span>
-              <span className="font-mono tabular-nums">{spPct}%</span>
+              <span className="font-mono tabular-nums">
+                <LiveAnimatedNumber value={spPct} decimals={1} suffix="%" />
+              </span>
             </div>
             <div className="h-2.5 bg-light-surface-container rounded-full overflow-hidden">
               <div
-                className="h-full bg-success rounded-full transition-all duration-300"
+                className="h-full bg-success rounded-full transition-all duration-700 ease-out"
                 style={{ width: `${Math.min(100, spPct)}%` }}
               />
             </div>
           </div>
-        </div>
+        </LiveUpdatePulse>
       </section>
 
       {/* Summary & Quick Actions */}
@@ -280,10 +296,10 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
                 <tr>
                   <td className="px-4 py-3 font-medium">الطلاب</td>
                   <td className="px-4 py-3 font-mono tabular-nums">
-                    {stats.studentsTotal.toLocaleString('en-US')}
+                    <LiveAnimatedNumber value={stats.studentsTotal} localeFormat />
                   </td>
                   <td className="px-4 py-3 font-mono tabular-nums text-success font-medium">
-                    {stats.studentsOnline.toLocaleString('en-US')}
+                    <LiveAnimatedNumber value={stats.studentsOnline} localeFormat />
                   </td>
                   <td className="px-4 py-3">
                     <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">
@@ -294,10 +310,10 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
                 <tr>
                   <td className="px-4 py-3 font-medium">المعلمون</td>
                   <td className="px-4 py-3 font-mono tabular-nums">
-                    {stats.teachersTotal.toLocaleString('en-US')}
+                    <LiveAnimatedNumber value={stats.teachersTotal} localeFormat />
                   </td>
                   <td className="px-4 py-3 font-mono tabular-nums text-success font-medium">
-                    {stats.teachersOnline.toLocaleString('en-US')}
+                    <LiveAnimatedNumber value={stats.teachersOnline} localeFormat />
                   </td>
                   <td className="px-4 py-3">
                     <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">
@@ -310,10 +326,10 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
                     المشرفون (تعليمي / إداري / منسق / إداري)
                   </td>
                   <td className="px-4 py-3 font-mono tabular-nums">
-                    {stats.supervisorsTotal.toLocaleString('en-US')}
+                    <LiveAnimatedNumber value={stats.supervisorsTotal} localeFormat />
                   </td>
                   <td className="px-4 py-3 font-mono tabular-nums text-success font-medium">
-                    {stats.supervisorsOnline.toLocaleString('en-US')}
+                    <LiveAnimatedNumber value={stats.supervisorsOnline} localeFormat />
                   </td>
                   <td className="px-4 py-3">
                     <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">
@@ -324,10 +340,10 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
                 <tr>
                   <td className="px-4 py-3 font-medium">مدراء المجمعات</td>
                   <td className="px-4 py-3 font-mono tabular-nums">
-                    {stats.managersTotal.toLocaleString('en-US')}
+                    <LiveAnimatedNumber value={stats.managersTotal} localeFormat />
                   </td>
                   <td className="px-4 py-3 font-mono tabular-nums text-success font-medium">
-                    {stats.managersOnline.toLocaleString('en-US')}
+                    <LiveAnimatedNumber value={stats.managersOnline} localeFormat />
                   </td>
                   <td className="px-4 py-3">
                     <span className="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container text-label-md">
@@ -394,7 +410,7 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
           <div className="text-body-sm text-light-on-surface-variant bg-info-container/40 rounded p-3">
             عدد المجمعات المسجلة حاليًا:{' '}
             <strong className="text-light-primary font-mono tabular-nums">
-              {stats.complexesCount}
+              <LiveAnimatedNumber value={stats.complexesCount} />
             </strong>{' '}
             مجمعات نشطة.
           </div>

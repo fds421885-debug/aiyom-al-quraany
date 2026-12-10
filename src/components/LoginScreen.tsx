@@ -85,8 +85,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen relative overflow-hidden flex flex-col justify-between p-6 sm:p-10 lg:px-16 lg:py-10 bg-light-surface">
-      <LivingBackground variant="login" />
+    <div className="min-h-dvh relative overflow-x-clip flex flex-col justify-between p-4 sm:p-10 lg:px-16 lg:py-10 bg-light-surface">
+      <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+        <LivingBackground variant="login" />
+      </div>
       {isLoading && (
         <SplashLoader
           overlay
@@ -97,14 +99,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       )}
 
       {/* Top Brand Bar */}
-      <header className="relative z-10 max-w-6xl w-full mx-auto flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+      <header className="relative z-10 max-w-6xl w-full mx-auto flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+        <div className="flex items-center gap-3 min-w-0">
           <BrandLogo size={42} />
-          <div>
-            <span className="font-headline text-title-md text-light-on-surface block leading-tight">
+          <div className="min-w-0">
+            <span className="font-headline text-title-md text-light-on-surface block leading-tight truncate">
               اليوم القرآني
             </span>
-            <span className="font-body text-body-sm text-light-on-surface-variant block leading-tight">
+            <span className="font-body text-body-sm text-light-on-surface-variant block leading-tight truncate">
               المنصة المركزية لإدارة الاختبارات القرآنية
             </span>
           </div>
@@ -119,7 +121,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       </header>
 
       {/* Centered Login Card */}
-      <main className="relative z-10 w-full max-w-lg mx-auto my-8 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-8 sm:p-10 shadow-sm flex flex-col gap-6">
+      <main className="relative z-10 w-full max-w-lg mx-auto my-6 sm:my-8 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-5 sm:p-10 shadow-sm flex flex-col gap-5 sm:gap-6">
         <div className="flex flex-col gap-2 text-center">
           <h1 className="font-display text-display-lg-mobile lg:text-display-lg text-light-on-surface text-balance">
             مرحبًا بك في اليوم القرآني

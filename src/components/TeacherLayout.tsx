@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { TeacherTab, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
@@ -46,6 +46,15 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen]);
+
   const navItems: Array<{
     id: TeacherTab;
     label: string;
@@ -76,8 +85,10 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
   };
 
   return (
-    <div className="min-h-screen relative overflow-hidden flex flex-col lg:flex-row bg-light-surface">
-      <LivingBackground variant="platform" />
+    <div className="min-h-dvh relative overflow-x-clip flex flex-col lg:flex-row bg-light-surface">
+      <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+        <LivingBackground variant="platform" />
+      </div>
 
       <AnimatePresence>
         {mobileOpen && (
@@ -92,12 +103,12 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
       </AnimatePresence>
 
       <aside
-        className={`fixed lg:static inset-y-0 right-0 z-40 w-[260px] shrink-0 bg-light-surface-container-lowest/95 border-l border-light-outline-variant flex flex-col justify-between min-h-screen transition-transform duration-200 ease-out ${
+        className={`fixed top-0 right-0 z-40 h-dvh w-[260px] lg:w-[244px] xl:w-[260px] shrink-0 bg-light-surface-container-lowest/95 backdrop-blur-sm border-l border-light-outline-variant flex flex-col justify-between overflow-hidden lg:sticky lg:top-0 lg:self-start transition-transform duration-200 ease-out ${
           mobileOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'
         }`}
       >
-        <div>
-          <div className="h-16 px-4 border-b border-light-outline-variant flex items-center justify-between gap-2.5">
+        <div className="flex flex-col min-h-0 flex-1">
+          <div className="h-16 px-4 border-b border-light-outline-variant flex items-center justify-between gap-2.5 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <BrandLogo size={34} />
               <div className="min-w-0">
@@ -112,74 +123,76 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
-              className="lg:hidden p-1.5 text-light-on-surface-variant"
+              className="lg:hidden p-1.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low"
               aria-label="إغلاق القائمة"
             >
               <span className="material-symbols-outlined text-[20px]">close</span>
             </button>
           </div>
 
-          <nav className="p-3 flex flex-col gap-1">
-            <AnimatePresence initial={false}>
-              {navItems.map((item) => {
-                const isActive = activeTab === item.id;
-                return (
-                  <motion.button
-                    key={item.id}
-                    layout
-                    initial={{ opacity: 0, x: 12 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: 12 }}
-                    transition={{ duration: 0.18, ease: 'easeOut' }}
-                    type="button"
-                    onClick={() => handleNavClick(item.id)}
-                    className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-sm font-label text-label-md transition-colors ${
-                      isActive
-                        ? 'bg-light-primary text-light-on-primary'
-                        : 'text-light-on-surface-variant hover:bg-light-surface-container-low'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <span className="material-symbols-outlined text-[18px] shrink-0">
-                        {item.icon}
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+            <nav className="p-2.5 flex flex-col gap-0.5" aria-label="قائمة المعلم">
+              <AnimatePresence initial={false}>
+                {navItems.map((item) => {
+                  const isActive = activeTab === item.id;
+                  return (
+                    <motion.button
+                      key={item.id}
+                      layout
+                      initial={{ opacity: 0, x: 12 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: 12 }}
+                      transition={{ duration: 0.18, ease: 'easeOut' }}
+                      type="button"
+                      onClick={() => handleNavClick(item.id)}
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 min-h-[42px] lg:min-h-[38px] rounded-sm font-label text-label-md transition-colors text-right shrink-0 ${
+                        isActive
+                          ? 'bg-light-primary text-light-on-primary'
+                          : 'text-light-on-surface-variant hover:bg-light-surface-container-low'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span className="material-symbols-outlined text-[18px] shrink-0">
+                          {item.icon}
+                        </span>
+                        <span className="truncate">{item.label}</span>
                       </span>
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {item.badge !== undefined && (
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-mono shrink-0 ${
-                          isActive
-                            ? 'bg-light-on-primary/20 text-light-on-primary'
-                            : 'bg-light-error-container text-light-on-error-container'
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                    {item.highlight && !isActive && (
-                      <span className="w-2 h-2 rounded-full bg-success animate-pulse shrink-0" />
-                    )}
-                  </motion.button>
-                );
-              })}
-            </AnimatePresence>
-          </nav>
+                      {item.badge !== undefined && (
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-mono tabular-nums shrink-0 ${
+                            isActive
+                              ? 'bg-light-on-primary/20 text-light-on-primary'
+                              : 'bg-light-error-container text-light-on-error-container'
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                      {item.highlight && !isActive && (
+                        <span className="w-2 h-2 rounded-full bg-success animate-pulse shrink-0" />
+                      )}
+                    </motion.button>
+                  );
+                })}
+              </AnimatePresence>
+            </nav>
 
-          {isInsideQuranDay && !distributionConfirmed && (
-            <div className="mx-3 mt-2 p-3 rounded-sm bg-warning-container/60 border border-warning/25 text-on-warning-container text-body-sm">
-              <div className="flex items-center gap-1.5 font-label text-label-sm mb-1">
-                <span className="material-symbols-outlined text-[16px]">lock_clock</span>
-                <span>تبويب «قراءة» مغلق مؤقتاً</span>
+            {isInsideQuranDay && !distributionConfirmed && (
+              <div className="mx-3 mb-3 p-3 rounded-sm bg-warning-container/60 border border-warning/25 text-on-warning-container text-body-sm">
+                <div className="flex items-center gap-1.5 font-label text-label-sm mb-1">
+                  <span className="material-symbols-outlined text-[16px]">lock_clock</span>
+                  <span>تبويب «قراءة» مغلق مؤقتاً</span>
+                </div>
+                <p className="text-[11px] leading-relaxed">
+                  سيظهر تبويب «قراءة» تلقائياً فور تأكيد المشرف التعليمي لـ «تم التوزيع».
+                </p>
               </div>
-              <p className="text-[11px] leading-relaxed">
-                سيظهر تبويب «قراءة» تلقائياً فور تأكيد المشرف التعليمي لـ «تم التوزيع».
-              </p>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
-        <div className="p-3 border-t border-light-outline-variant flex flex-col gap-2">
-          <div className="px-3 py-2 rounded-sm bg-light-surface-container-low text-body-sm">
+        <div className="p-2.5 sm:p-3 border-t border-light-outline-variant flex flex-col gap-1.5 shrink-0 bg-light-surface-container-lowest">
+          <div className="px-3 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant/60 text-body-sm">
             <span className="font-label text-light-on-surface block truncate">
               {currentUser.name}
             </span>
@@ -190,7 +203,7 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
           <button
             type="button"
             onClick={onLogout}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-sm text-light-error hover:bg-light-error-container/30 font-label text-label-md"
+            className="w-full flex items-center gap-2.5 px-3 py-2 min-h-[42px] rounded-sm text-light-error hover:bg-light-error-container/30 font-label text-label-md"
           >
             <span className="material-symbols-outlined text-[18px]">logout</span>
             <span>تسجيل الخروج</span>
@@ -199,12 +212,12 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col relative z-10">
-        <header className="min-h-16 py-2 bg-light-surface-container-lowest/95 border-b border-light-outline-variant px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="min-h-16 py-2 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant px-3 sm:px-6 flex flex-wrap items-center justify-between gap-2 sm:gap-3 sticky top-0 z-20">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low shrink-0"
+              className="lg:hidden p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-sm border border-light-outline-variant bg-light-surface-container-low shrink-0"
               aria-label="القائمة"
             >
               <span className="material-symbols-outlined text-[20px]">menu</span>
@@ -219,7 +232,7 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
             {headerAction}
             <span
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-label text-label-md whitespace-nowrap ${
@@ -260,7 +273,7 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
               transition={{ duration: 0.22, ease: 'easeOut' }}
               className="overflow-hidden border-b border-light-primary/20 bg-info-container/85 text-on-info-container"
             >
-              <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center gap-2 text-body-sm">
+              <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center gap-2 text-body-sm">
                 <motion.span
                   animate={{ x: [0, -5, 0] }}
                   transition={{ repeat: Infinity, duration: 1.4, ease: 'easeInOut' }}
@@ -324,8 +337,9 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
           )}
         </AnimatePresence>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">{children}</main>
+        <main className="flex-1 p-3 sm:p-5 lg:p-7 max-w-6xl w-full min-w-0 mx-auto">{children}</main>
       </div>
     </div>
   );
 };
+

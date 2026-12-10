@@ -184,7 +184,7 @@ export const ComplexComparisons: React.FC<ComplexComparisonsProps> = ({
             </span>
           )}
         </div>
-        <div className="grid grid-cols-3 gap-3 text-center pt-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center pt-2">
           {side.metrics.map((m) => (
             <div key={m.label} className="p-3 rounded bg-light-surface-container-low">
               <span className="block text-body-sm text-light-on-surface-variant">{m.label}</span>
@@ -247,8 +247,8 @@ export const ComplexComparisons: React.FC<ComplexComparisonsProps> = ({
         </div>
 
         {options.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="min-w-[180px]">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <div className="w-full sm:w-auto sm:min-w-[180px] flex-1 sm:flex-initial">
               <AppSelect
                 value={leftId}
                 onChange={setLeftId}
@@ -256,7 +256,7 @@ export const ComplexComparisons: React.FC<ComplexComparisonsProps> = ({
               />
             </div>
             <span className="text-body-sm text-light-on-surface-variant font-label">مقابل</span>
-            <div className="min-w-[180px]">
+            <div className="w-full sm:w-auto sm:min-w-[180px] flex-1 sm:flex-initial">
               <AppSelect
                 value={rightId}
                 onChange={setRightId}

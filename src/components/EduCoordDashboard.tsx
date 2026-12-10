@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { HalqaRecord, MosqueRecord, UserProfile } from '../types';
+import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 
 interface EduCoordDashboardProps {
   mosque: MosqueRecord;
@@ -71,71 +72,84 @@ export const EduCoordDashboard: React.FC<EduCoordDashboardProps> = ({
     <div className="flex flex-col gap-6">
       {/* 3 KPI Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex items-center justify-between gap-4">
-          <div className="flex flex-col gap-1">
+        <LiveUpdatePulse
+          watch={`${presentStudents.length}-${students.length}`}
+          className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-4"
+        >
+          <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md text-light-on-surface-variant">
               طلاب مسجدي الحاضرون
             </span>
             <strong className="font-display text-display-lg-mobile sm:text-display-lg text-light-primary tabular-nums">
-              {presentStudents.length}{' '}
+              <LiveAnimatedNumber value={presentStudents.length} />{' '}
               <span className="text-body-md font-normal text-light-on-surface-variant">
-                / {students.length}
+                / <LiveAnimatedNumber value={students.length} />
               </span>
             </strong>
           </div>
           <span className="w-12 h-12 rounded-md bg-info-container text-on-info-container flex items-center justify-center shrink-0">
             <span className="material-symbols-outlined text-[24px]">school</span>
           </span>
-        </div>
+        </LiveUpdatePulse>
 
-        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex items-center justify-between gap-4">
-          <div className="flex flex-col gap-1">
+        <LiveUpdatePulse
+          watch={`${presentTeachers.length}-${teachers.length}`}
+          className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-4"
+        >
+          <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md text-light-on-surface-variant">
               معلمو مسجدي الحاضرون
             </span>
             <strong className="font-display text-display-lg-mobile sm:text-display-lg text-light-primary tabular-nums">
-              {presentTeachers.length}{' '}
+              <LiveAnimatedNumber value={presentTeachers.length} />{' '}
               <span className="text-body-md font-normal text-light-on-surface-variant">
-                / {teachers.length}
+                / <LiveAnimatedNumber value={teachers.length} />
               </span>
             </strong>
           </div>
           <span className="w-12 h-12 rounded-md bg-success-container text-on-success-container flex items-center justify-center shrink-0">
             <span className="material-symbols-outlined text-[24px]">cast_for_education</span>
           </span>
-        </div>
+        </LiveUpdatePulse>
 
-        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex items-center justify-between gap-4">
-          <div className="flex flex-col gap-1">
+        <LiveUpdatePulse
+          watch={`${presentCoords.length}-${coordinators.length}`}
+          className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-4"
+        >
+          <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md text-light-on-surface-variant">
               منسقو مسجدي الحاضرون
             </span>
             <strong className="font-display text-display-lg-mobile sm:text-display-lg text-light-primary tabular-nums">
-              {presentCoords.length}{' '}
+              <LiveAnimatedNumber value={presentCoords.length} />{' '}
               <span className="text-body-md font-normal text-light-on-surface-variant">
-                / {coordinators.length}
+                / <LiveAnimatedNumber value={coordinators.length} />
               </span>
             </strong>
           </div>
           <span className="w-12 h-12 rounded-md bg-warning-container text-on-warning-container flex items-center justify-center shrink-0">
             <span className="material-symbols-outlined text-[24px]">supervisor_account</span>
           </span>
-        </div>
+        </LiveUpdatePulse>
       </section>
 
       {/* 2 Donut Rings */}
       <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex items-center justify-between gap-5">
-          <div className="flex flex-col gap-1.5">
+        <LiveUpdatePulse
+          watch={`${presentStudents.length}-${students.length}`}
+          className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-3.5 sm:gap-5"
+        >
+          <div className="flex flex-col gap-1.5 min-w-0">
             <h2 className="font-headline text-title-md text-light-on-surface">
               نسبة حضور طلاب مسجدي
             </h2>
             <p className="text-body-md text-light-on-surface-variant">
-              {presentStudents.length} طالباً من أصل {students.length}
+              <LiveAnimatedNumber value={presentStudents.length} className="font-mono" /> طالباً من أصل{' '}
+              <LiveAnimatedNumber value={students.length} className="font-mono" />
             </p>
           </div>
-          <div className="relative w-28 h-28 shrink-0 flex items-center justify-center">
-            <svg viewBox="0 0 120 120" className="w-28 h-28 -rotate-90" aria-hidden="true">
+          <div className="relative w-24 h-24 sm:w-28 sm:h-28 shrink-0 flex items-center justify-center">
+            <svg viewBox="0 0 120 120" className="w-24 h-24 sm:w-28 sm:h-28 -rotate-90" aria-hidden="true">
               <circle cx="60" cy="60" r="46" fill="none" stroke="#E1E3E3" strokeWidth="14" />
               <circle
                 cx="60"
@@ -149,26 +163,29 @@ export const EduCoordDashboard: React.FC<EduCoordDashboardProps> = ({
                   RING_CIRCUMFERENCE - (RING_CIRCUMFERENCE * Math.min(100, attendancePct)) / 100
                 }
                 strokeLinecap="round"
-                className="transition-all duration-500"
+                className="transition-all duration-700 ease-out"
               />
             </svg>
             <span className="absolute font-headline text-title-md text-light-primary tabular-nums">
-              {attendancePct}%
+              <LiveAnimatedNumber value={attendancePct} suffix="%" />
             </span>
           </div>
-        </div>
+        </LiveUpdatePulse>
 
-        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex items-center justify-between gap-5">
-          <div className="flex flex-col gap-1.5">
+        <LiveUpdatePulse
+          watch={`${testedStudents.length}-${testedBase}`}
+          className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-3.5 sm:gap-5"
+        >
+          <div className="flex flex-col gap-1.5 min-w-0">
             <h2 className="font-headline text-title-md text-light-on-surface">
               نسبة المختبرين من مسجدي
             </h2>
             <p className="text-body-md text-light-on-surface-variant">
-              {testedStudents.length} طالباً أتموا الاختبار
+              <LiveAnimatedNumber value={testedStudents.length} className="font-mono" /> طالباً أتموا الاختبار
             </p>
           </div>
-          <div className="relative w-28 h-28 shrink-0 flex items-center justify-center">
-            <svg viewBox="0 0 120 120" className="w-28 h-28 -rotate-90" aria-hidden="true">
+          <div className="relative w-24 h-24 sm:w-28 sm:h-28 shrink-0 flex items-center justify-center">
+            <svg viewBox="0 0 120 120" className="w-24 h-24 sm:w-28 sm:h-28 -rotate-90" aria-hidden="true">
               <circle cx="60" cy="60" r="46" fill="none" stroke="#E1E3E3" strokeWidth="14" />
               <circle
                 cx="60"
@@ -182,14 +199,14 @@ export const EduCoordDashboard: React.FC<EduCoordDashboardProps> = ({
                   RING_CIRCUMFERENCE - (RING_CIRCUMFERENCE * Math.min(100, testedPct)) / 100
                 }
                 strokeLinecap="round"
-                className="transition-all duration-500"
+                className="transition-all duration-700 ease-out"
               />
             </svg>
             <span className="absolute font-headline text-title-md text-success tabular-nums">
-              {testedPct}%
+              <LiveAnimatedNumber value={testedPct} suffix="%" />
             </span>
           </div>
-        </div>
+        </LiveUpdatePulse>
       </section>
 
       {/* Top Students Table */}
@@ -228,7 +245,7 @@ export const EduCoordDashboard: React.FC<EduCoordDashboardProps> = ({
                       {(s.halqaId && halqaNameById.get(s.halqaId)) || s.halqaName || '—'}
                     </td>
                     <td className="px-4 py-3 font-mono text-success font-semibold tabular-nums">
-                      {Number(s.examScore).toFixed(1)}%
+                      <LiveAnimatedNumber value={Number(s.examScore)} decimals={1} suffix="%" />
                     </td>
                   </tr>
                 ))}

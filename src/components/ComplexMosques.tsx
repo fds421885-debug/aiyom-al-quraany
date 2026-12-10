@@ -5,6 +5,7 @@ import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
 import { MosqueLocationPickerMap } from './GoogleMapsWidgets';
+import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 
 interface ComplexMosquesProps {
   complexId: string;
@@ -242,27 +243,30 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
                       <span>{hasCoords ? 'موقع الخريطة مضبوط' : 'بانتظار تحديد الخريطة'}</span>
                     </span>
                   </div>
-                  <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-md tabular-nums shrink-0">
-                    حضور {stats.attendancePct}%
-                  </span>
+                  <LiveUpdatePulse as="span" watch={stats.attendancePct} className="inline-block rounded-full shrink-0">
+                    <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-md tabular-nums inline-flex items-center gap-1">
+                      <span>حضور</span>
+                      <LiveAnimatedNumber value={stats.attendancePct} suffix="%" />
+                    </span>
+                  </LiveUpdatePulse>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 py-2.5 px-3 rounded bg-light-surface-container-low text-center">
                   <div>
                     <strong className="block font-headline text-title-md tabular-nums">
-                      {stats.halaqat}
+                      <LiveAnimatedNumber value={stats.halaqat} />
                     </strong>
                     <span className="text-body-sm text-light-on-surface-variant">حلقات</span>
                   </div>
                   <div>
                     <strong className="block font-headline text-title-md tabular-nums">
-                      {stats.teachers}
+                      <LiveAnimatedNumber value={stats.teachers} />
                     </strong>
                     <span className="text-body-sm text-light-on-surface-variant">معلمين</span>
                   </div>
                   <div>
                     <strong className="block font-headline text-title-md tabular-nums text-light-primary">
-                      {stats.students}
+                      <LiveAnimatedNumber value={stats.students} />
                     </strong>
                     <span className="text-body-sm text-light-on-surface-variant">طالباً</span>
                   </div>
@@ -306,7 +310,7 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
           aria-modal="true"
           className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
         >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-2xl w-full p-5 sm:p-6 flex flex-col gap-4 shadow-md max-h-[92vh] overflow-y-auto">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-2xl w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
               <h2 className="font-headline text-headline-sm text-light-on-surface">
                 إضافة مسجد جديد للمجمع

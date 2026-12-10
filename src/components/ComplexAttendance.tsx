@@ -271,8 +271,8 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="min-w-[170px]">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="w-full sm:w-auto sm:min-w-[170px] flex-1 sm:flex-initial">
             <AppSelect
               value={mosqueFilter}
               onChange={(val) => {
@@ -288,7 +288,7 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
           </div>
 
           {subTab !== 'supervisors' && (
-            <div className="min-w-[170px]">
+            <div className="w-full sm:w-auto sm:min-w-[170px] flex-1 sm:flex-initial">
               <AppSelect
                 value={halqaFilter}
                 onChange={setHalqaFilter}
@@ -306,7 +306,7 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
               type="button"
               disabled={saving}
               onClick={handleSave}
-              className="px-3.5 py-1.5 rounded-sm bg-success text-on-success font-label text-label-md disabled:opacity-60"
+              className="w-full sm:w-auto px-3.5 py-2 min-h-[40px] rounded-sm bg-success text-on-success font-label text-label-md disabled:opacity-60"
             >
               {saving ? 'جاري الحفظ...' : `حفظ التعديلات (${pendingChanges.length})`}
             </button>
@@ -339,7 +339,7 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
                     : [mosqueName || 'مسجد غير محدد', halqaName].filter(Boolean).join(' — ');
 
                 const btnClass = (val: AttendanceStatus, activeClass: string) =>
-                  `px-3 py-1.5 rounded-sm font-label text-label-md transition-colors ${
+                  `px-3 py-1.5 min-h-[38px] rounded-sm font-label text-label-md transition-colors ${
                     eff === val
                       ? activeClass
                       : 'bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container'
@@ -352,13 +352,13 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
                 return (
                   <div
                     key={u.id}
-                    className={`p-3.5 rounded border flex flex-wrap items-center justify-between gap-3 ${
+                    className={`p-3.5 rounded border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                       isStudentExcluded
                         ? 'bg-light-surface-container-high/60 border-light-outline-variant/70'
                         : 'bg-light-surface-container-lowest/95 border-light-outline-variant'
                     }`}
                   >
-                    <div>
+                    <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <strong className="font-medium text-light-on-surface">{u.name}</strong>
                         {u.role === 'student' && isStudentExcluded && (

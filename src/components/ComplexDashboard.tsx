@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { MosqueRecord, QuranCommitteeRecord, UserProfile, UserRole } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 
 interface ComplexDashboardProps {
   complexId: string;
@@ -75,15 +76,18 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
     <div className="flex flex-col gap-6">
       {/* Live Attendance KPIs */}
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex items-center justify-between gap-4">
-          <div className="flex flex-col gap-1">
+        <LiveUpdatePulse
+          watch={`${presentStudents.length}-${students.length}`}
+          className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-4 transition-shadow"
+        >
+          <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md text-light-on-surface-variant">
               الطلاب الحاضرون حالياً
             </span>
             <strong className="font-display text-display-lg-mobile sm:text-display-lg text-light-primary tabular-nums">
-              {presentStudents.length}{' '}
+              <LiveAnimatedNumber value={presentStudents.length} />{' '}
               <span className="text-body-md font-normal text-light-on-surface-variant">
-                / {students.length}
+                / <LiveAnimatedNumber value={students.length} />
               </span>
             </strong>
             <span className="text-body-sm text-success">حضور ميداني موثق</span>
@@ -93,17 +97,20 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
               school
             </span>
           </span>
-        </div>
+        </LiveUpdatePulse>
 
-        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex items-center justify-between gap-4">
-          <div className="flex flex-col gap-1">
+        <LiveUpdatePulse
+          watch={`${presentTeachers.length}-${teachers.length}`}
+          className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-4 transition-shadow"
+        >
+          <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md text-light-on-surface-variant">
               المعلمون الحاضرون حالياً
             </span>
             <strong className="font-display text-display-lg-mobile sm:text-display-lg text-light-primary tabular-nums">
-              {presentTeachers.length}{' '}
+              <LiveAnimatedNumber value={presentTeachers.length} />{' '}
               <span className="text-body-md font-normal text-light-on-surface-variant">
-                / {teachers.length}
+                / <LiveAnimatedNumber value={teachers.length} />
               </span>
             </strong>
             <span className="text-body-sm text-success">مباشرون في اللجان</span>
@@ -113,17 +120,20 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
               cast_for_education
             </span>
           </span>
-        </div>
+        </LiveUpdatePulse>
 
-        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex items-center justify-between gap-4">
-          <div className="flex flex-col gap-1">
+        <LiveUpdatePulse
+          watch={`${presentStaff.length}-${staff.length}`}
+          className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-4 transition-shadow"
+        >
+          <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md text-light-on-surface-variant">
               المشرفون والمنسقون الحاضرون
             </span>
             <strong className="font-display text-display-lg-mobile sm:text-display-lg text-light-primary tabular-nums">
-              {presentStaff.length}{' '}
+              <LiveAnimatedNumber value={presentStaff.length} />{' '}
               <span className="text-body-md font-normal text-light-on-surface-variant">
-                / {staff.length}
+                / <LiveAnimatedNumber value={staff.length} />
               </span>
             </strong>
             <span className="text-body-sm text-light-on-surface-variant">إشراف تعليمي وإداري</span>
@@ -133,20 +143,23 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
               supervisor_account
             </span>
           </span>
-        </div>
+        </LiveUpdatePulse>
       </section>
 
       {/* Two Circular Donut Charts */}
       <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Attendance Donut */}
-        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex items-center justify-between gap-5">
-          <div className="flex flex-col gap-2">
+        <LiveUpdatePulse
+          watch={`${presentStudents.length}-${students.length}`}
+          className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-3.5 sm:gap-5"
+        >
+          <div className="flex flex-col gap-2 min-w-0">
             <h2 className="font-headline text-headline-sm text-light-on-surface">
               نسبة الطلاب الذين حضروا
             </h2>
             <p className="text-body-md text-light-on-surface-variant">
-              <span className="font-mono tabular-nums">{presentStudents.length}</span> طالباً حاضراً
-              من أصل <span className="font-mono tabular-nums">{students.length}</span> مسجلين في
+              <LiveAnimatedNumber value={presentStudents.length} className="font-mono" /> طالباً حاضراً
+              من أصل <LiveAnimatedNumber value={students.length} className="font-mono" /> مسجلين في
               المجمع
             </p>
             <div className="flex flex-wrap gap-3 text-body-sm pt-1">
@@ -160,8 +173,8 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
               </span>
             </div>
           </div>
-          <div className="relative w-28 h-28 shrink-0 flex items-center justify-center">
-            <svg viewBox="0 0 120 120" className="w-28 h-28 -rotate-90" aria-hidden="true">
+          <div className="relative w-24 h-24 sm:w-28 sm:h-28 shrink-0 flex items-center justify-center">
+            <svg viewBox="0 0 120 120" className="w-24 h-24 sm:w-28 sm:h-28 -rotate-90" aria-hidden="true">
               <circle cx="60" cy="60" r="46" fill="none" stroke="#E1E3E3" strokeWidth="14" />
               <circle
                 cx="60"
@@ -173,23 +186,27 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
                 strokeDasharray={CIRCUMFERENCE}
                 strokeDashoffset={attOffset}
                 strokeLinecap="round"
+                className="transition-all duration-700 ease-out"
               />
             </svg>
             <span className="absolute font-headline text-title-md text-light-primary tabular-nums">
-              {attPct}%
+              <LiveAnimatedNumber value={attPct} suffix="%" />
             </span>
           </div>
-        </div>
+        </LiveUpdatePulse>
 
         {/* Tested Donut */}
-        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex items-center justify-between gap-5">
-          <div className="flex flex-col gap-2">
+        <LiveUpdatePulse
+          watch={`${testedCount}-${presentStudents.length}`}
+          className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-3.5 sm:gap-5"
+        >
+          <div className="flex flex-col gap-2 min-w-0">
             <h2 className="font-headline text-headline-sm text-light-on-surface">
               نسبة الطلاب الذين اختبروا إلى الآن
             </h2>
             <p className="text-body-md text-light-on-surface-variant">
-              <span className="font-mono tabular-nums">{testedCount}</span> طالباً أتموا الاختبار
-              من أصل <span className="font-mono tabular-nums">{presentStudents.length}</span> حاضراً
+              <LiveAnimatedNumber value={testedCount} className="font-mono" /> طالباً أتموا الاختبار
+              من أصل <LiveAnimatedNumber value={presentStudents.length} className="font-mono" /> حاضراً
             </p>
             <div className="flex flex-wrap gap-3 text-body-sm pt-1">
               <span className="inline-flex items-center gap-1.5">
@@ -202,8 +219,8 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
               </span>
             </div>
           </div>
-          <div className="relative w-28 h-28 shrink-0 flex items-center justify-center">
-            <svg viewBox="0 0 120 120" className="w-28 h-28 -rotate-90" aria-hidden="true">
+          <div className="relative w-24 h-24 sm:w-28 sm:h-28 shrink-0 flex items-center justify-center">
+            <svg viewBox="0 0 120 120" className="w-24 h-24 sm:w-28 sm:h-28 -rotate-90" aria-hidden="true">
               <circle cx="60" cy="60" r="46" fill="none" stroke="#E1E3E3" strokeWidth="14" />
               <circle
                 cx="60"
@@ -215,13 +232,14 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
                 strokeDasharray={CIRCUMFERENCE}
                 strokeDashoffset={testedOffset}
                 strokeLinecap="round"
+                className="transition-all duration-700 ease-out"
               />
             </svg>
             <span className="absolute font-headline text-title-md text-success tabular-nums">
-              {testedPct}%
+              <LiveAnimatedNumber value={testedPct} suffix="%" />
             </span>
           </div>
-        </div>
+        </LiveUpdatePulse>
       </section>
 
       {/* Two Tables: Top Scoring Students & Available Committees */}
@@ -260,7 +278,7 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
                       </td>
                       <td className="px-4 py-3">{s.track || '—'}</td>
                       <td className="px-4 py-3 font-mono tabular-nums font-semibold text-success">
-                        {s.examScore}
+                        <LiveAnimatedNumber value={s.examScore ?? 0} />
                       </td>
                     </tr>
                   ))
@@ -278,7 +296,7 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
             </h2>
             <div className="flex items-center gap-3">
               <span className="font-label text-label-md text-light-primary tabular-nums">
-                {committees.length} لجان
+                <LiveAnimatedNumber value={committees.length} /> لجان
               </span>
             </div>
           </div>
@@ -330,21 +348,23 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
                           {(c.mosqueId && mosqueMap.get(c.mosqueId)) || 'مقر المجمع الرئيسي'}
                         </td>
                         <td className="px-4 py-3">
-                          <span
-                            className={`px-2.5 py-0.5 rounded-full text-label-md ${
-                              isClosed
-                                ? 'bg-light-surface-container-high text-light-on-surface-variant'
-                                : isFinished
-                                ? 'bg-success text-white'
-                                : c.status === 'تسميع جارٍ'
-                                ? 'bg-info-container text-on-info-container'
-                                : c.status === 'متوقفة'
-                                ? 'bg-light-error/10 text-light-error'
-                                : 'bg-success-container text-on-success-container'
-                            }`}
-                          >
-                            {statusLabel}
-                          </span>
+                          <LiveUpdatePulse as="span" watch={statusLabel} className="inline-block rounded-full">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-label-md inline-block ${
+                                isClosed
+                                  ? 'bg-light-surface-container-high text-light-on-surface-variant'
+                                  : isFinished
+                                  ? 'bg-success text-white'
+                                  : c.status === 'تسميع جارٍ'
+                                  ? 'bg-info-container text-on-info-container'
+                                  : c.status === 'متوقفة'
+                                  ? 'bg-light-error/10 text-light-error'
+                                  : 'bg-success-container text-on-success-container'
+                              }`}
+                            >
+                              {statusLabel}
+                            </span>
+                          </LiveUpdatePulse>
                         </td>
                       </tr>
                     );

@@ -61,10 +61,10 @@ export const ModalShell: React.FC<ModalShellProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{ duration: 0.19, ease: [0.2, 0, 0, 1] }}
-            className={`bg-light-surface-container-lowest border border-light-outline-variant rounded-md ${maxWidthClass} w-full shadow-xl max-h-[90vh] flex flex-col my-auto overflow-hidden`}
+            className={`bg-light-surface-container-lowest border border-light-outline-variant rounded-md ${maxWidthClass} w-full shadow-xl max-h-[90dvh] flex flex-col my-auto overflow-hidden`}
           >
             {title && (
-              <div className="px-5 py-4 border-b border-light-outline-variant flex items-start justify-between gap-3 shrink-0 bg-light-surface-container-lowest">
+              <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-light-outline-variant flex items-start justify-between gap-3 shrink-0 bg-light-surface-container-lowest">
                 <div className="min-w-0">
                   <h2 className="font-headline text-headline-sm text-light-on-surface truncate">
                     {title}
@@ -88,12 +88,12 @@ export const ModalShell: React.FC<ModalShellProps> = ({
               </div>
             )}
 
-            <div className={hasChrome ? 'p-5 sm:p-6 overflow-y-auto flex-1' : 'overflow-y-auto flex-1'}>
+            <div className={hasChrome ? 'p-4 sm:p-6 overflow-y-auto flex-1' : 'overflow-y-auto flex-1'}>
               {children}
             </div>
 
             {footer && (
-              <div className="px-5 py-3.5 border-t border-light-outline-variant flex flex-wrap justify-end gap-2 shrink-0 bg-light-surface-container-low/60">
+              <div className="px-4 sm:px-5 py-3.5 border-t border-light-outline-variant flex flex-wrap justify-end gap-2 shrink-0 bg-light-surface-container-low/60">
                 {footer}
               </div>
             )}

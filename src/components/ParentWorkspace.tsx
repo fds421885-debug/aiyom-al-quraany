@@ -20,6 +20,7 @@ import {
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import { RestoredArchiveBanner } from './ComplexQuranDay';
 import { LiveTripNavigationCard } from './GoogleMapsWidgets';
+import { LiveUpdatePulse } from './LiveAnimatedNumber';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { ModalShell } from './ModalShell';
@@ -504,11 +505,13 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
     : 'bg-warning-container text-on-warning-container';
 
   return (
-    <div className="min-h-screen relative overflow-hidden flex flex-col bg-light-surface">
-      <LivingBackground variant="platform" />
+    <div className="min-h-dvh relative overflow-x-clip flex flex-col bg-light-surface">
+      <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+        <LivingBackground variant="platform" />
+      </div>
 
       {/* Simple Top Header matching attached Parent design */}
-      <header className="h-16 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+      <header className="min-h-16 py-2 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant px-3 sm:px-6 flex flex-wrap items-center justify-between gap-2 sm:gap-3 sticky top-0 z-20">
         <div className="flex items-center gap-2.5 min-w-0">
           <BrandLogo size={34} />
           <div className="min-w-0">
@@ -520,14 +523,14 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
             </span>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
           <span className={`px-3 py-1 rounded-full font-label text-label-md whitespace-nowrap ${phaseInfo.badgeClass}`}>
             {phaseInfo.badgeText}
           </span>
           <button
             type="button"
             onClick={onLogout}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-light-error font-label text-label-md hover:bg-light-error-container/40 shrink-0 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-sm text-light-error font-label text-label-md hover:bg-light-error-container/40 shrink-0 transition-colors"
           >
             <span className="material-symbols-outlined text-[18px]">logout</span>
             <span>خروج</span>
@@ -535,7 +538,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
         </div>
       </header>
 
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-5xl w-full mx-auto flex flex-col gap-5 relative z-10">
+      <main className="flex-1 p-3 sm:p-5 lg:p-7 max-w-5xl w-full min-w-0 mx-auto flex flex-col gap-5 relative z-10">
         <AnimatePresence>
           {toast && (
             <motion.div
@@ -684,7 +687,10 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <LiveUpdatePulse
+                        watch={`${nominated}-${pending}-${child.track || ''}`}
+                        className="flex items-center gap-2 shrink-0 rounded-full"
+                      >
                         {nominated ? (
                           <span className="px-3 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-md">
                             مرشح{child.track ? ` (${child.track})` : ''}
@@ -698,16 +704,19 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                             غير مرشح
                           </span>
                         )}
-                      </div>
+                      </LiveUpdatePulse>
                     </div>
 
                     {/* Live Status Line */}
-                    <div className={`flex items-center gap-2 text-body-md ${toneClass}`}>
+                    <LiveUpdatePulse
+                      watch={live.text}
+                      className={`flex items-center gap-2 text-body-md rounded-sm px-1.5 py-0.5 -mx-1.5 ${toneClass}`}
+                    >
                       {live.pulse && (
                         <span className="w-2.5 h-2.5 rounded-full bg-success animate-pulse shrink-0" />
                       )}
                       <span>{live.text}</span>
-                    </div>
+                    </LiveUpdatePulse>
 
                     {/* Transport Choice Block (Only for Nominated Children) */}
                     {nominated && (

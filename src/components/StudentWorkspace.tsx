@@ -15,6 +15,7 @@ import {
 } from '../types';
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import { RestoredArchiveBanner } from './ComplexQuranDay';
+import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
@@ -131,11 +132,13 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
     .join(' — ');
 
   return (
-    <div className="min-h-screen relative overflow-hidden flex flex-col bg-light-surface">
-      <LivingBackground variant="platform" />
+    <div className="min-h-dvh relative overflow-x-clip flex flex-col bg-light-surface">
+      <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+        <LivingBackground variant="platform" />
+      </div>
 
       {/* Simple Top Header matching attached Student design */}
-      <header className="h-16 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+      <header className="min-h-16 py-2 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant px-3 sm:px-6 flex flex-wrap items-center justify-between gap-2 sm:gap-3 sticky top-0 z-20">
         <div className="flex items-center gap-2.5 min-w-0">
           <BrandLogo size={34} />
           <div className="min-w-0">
@@ -149,14 +152,14 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
             )}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
           <span className={`px-3 py-1 rounded-full font-label text-label-md whitespace-nowrap ${phaseInfo.badgeClass}`}>
             {phaseInfo.badgeText}
           </span>
           <button
             type="button"
             onClick={onLogout}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-light-error font-label text-label-md hover:bg-light-error-container/40 shrink-0 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-sm text-light-error font-label text-label-md hover:bg-light-error-container/40 shrink-0 transition-colors"
           >
             <span className="material-symbols-outlined text-[18px]">logout</span>
             <span>خروج</span>
@@ -164,7 +167,7 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
         </div>
       </header>
 
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-4xl w-full mx-auto flex flex-col gap-5 relative z-10">
+      <main className="flex-1 p-3 sm:p-5 lg:p-7 max-w-4xl w-full min-w-0 mx-auto flex flex-col gap-5 relative z-10">
         {loading ? (
           <SectionSkeleton cardsCount={3} rowsCount={3} />
         ) : (
@@ -212,17 +215,23 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
                 )}
               </div>
 
-              <span
-                className={`px-3.5 py-2 rounded-full font-label text-label-md shrink-0 ${
-                  isNominated
-                    ? 'bg-success-container text-on-success-container'
-                    : isPending
-                    ? 'bg-warning-container text-on-warning-container'
-                    : 'bg-light-surface-container-high text-light-on-surface-variant'
-                }`}
+              <LiveUpdatePulse
+                as="span"
+                watch={`${isNominated}-${isPending}-${liveStudent.track || ''}-${liveStudent.temporaryHalqaName || ''}`}
+                className="inline-block rounded-full shrink-0"
               >
-                {isNominated ? 'مرشح' : isPending ? 'قيد المراجعة' : 'غير مرشح'}
-              </span>
+                <span
+                  className={`inline-block px-3.5 py-2 rounded-full font-label text-label-md ${
+                    isNominated
+                      ? 'bg-success-container text-on-success-container'
+                      : isPending
+                      ? 'bg-warning-container text-on-warning-container'
+                      : 'bg-light-surface-container-high text-light-on-surface-variant'
+                  }`}
+                >
+                  {isNominated ? 'مرشح' : isPending ? 'قيد المراجعة' : 'غير مرشح'}
+                </span>
+              </LiveUpdatePulse>
             </motion.section>
 
             {/* Exam Statistics KPI Cards */}
@@ -232,7 +241,10 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
               transition={{ duration: 0.24, delay: 0.04 }}
               className="grid grid-cols-1 sm:grid-cols-3 gap-4"
             >
-              <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5">
+              <LiveUpdatePulse
+                watch={effectiveScore}
+                className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5"
+              >
                 <span className="text-body-sm text-light-on-surface-variant">
                   الدرجة النهائية
                 </span>
@@ -245,7 +257,11 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
                       : 'text-light-on-surface-variant'
                   }`}
                 >
-                  {effectiveScore !== null ? `${effectiveScore}%` : '—'}
+                  {effectiveScore !== null ? (
+                    <LiveAnimatedNumber value={effectiveScore} suffix="%" />
+                  ) : (
+                    '—'
+                  )}
                 </strong>
                 {effectiveScore !== null &&
                   liveStudent.examScore == null &&
@@ -254,9 +270,12 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
                       تقييم سابق
                     </span>
                   )}
-              </div>
+              </LiveUpdatePulse>
 
-              <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5">
+              <LiveUpdatePulse
+                watch={`${passed}-${passingPct}`}
+                className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5"
+              >
                 <span className="text-body-sm text-light-on-surface-variant">النتيجة</span>
                 <strong
                   className={`block font-headline text-headline-sm mt-2 ${
@@ -275,12 +294,15 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
                 </strong>
                 {effectiveScore !== null && (
                   <span className="text-[11px] text-light-on-surface-variant">
-                    درجة النجاح المعتمدة: {passingPct}%
+                    درجة النجاح المعتمدة: <LiveAnimatedNumber value={passingPct} suffix="%" />
                   </span>
                 )}
-              </div>
+              </LiveUpdatePulse>
 
-              <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5">
+              <LiveUpdatePulse
+                watch={`${liveStudent.attendanceStatus}-${liveStudent.recitationStatus}`}
+                className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5"
+              >
                 <span className="text-body-sm text-light-on-surface-variant">
                   حالة الحضور
                 </span>
@@ -290,7 +312,7 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
                 <span className="text-[11px] text-light-on-surface-variant">
                   التسميع: {liveStudent.recitationStatus}
                 </span>
-              </div>
+              </LiveUpdatePulse>
             </motion.section>
 
             {/* Failed Parts Reminder if any */}

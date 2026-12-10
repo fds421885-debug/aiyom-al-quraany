@@ -165,12 +165,12 @@ export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
     currentUser.role === 'student';
 
   return (
-    <div className="min-h-screen relative overflow-x-hidden flex flex-col justify-between p-4 sm:p-8 bg-light-surface">
-      <div className="fixed inset-0 z-0 pointer-events-none">
+    <div className="min-h-dvh relative overflow-x-clip flex flex-col justify-between p-3 sm:p-8 bg-light-surface">
+      <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
         <LivingBackground variant="platform" />
       </div>
 
-      <header className="relative z-10 max-w-4xl w-full mx-auto flex items-center justify-between gap-4 pb-6">
+      <header className="relative z-10 max-w-4xl w-full mx-auto flex flex-wrap items-center justify-between gap-3 pb-4 sm:pb-6">
         <div className="flex items-center gap-3">
           <BrandLogo size={40} />
           <div>

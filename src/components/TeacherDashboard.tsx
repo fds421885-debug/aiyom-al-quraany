@@ -3,6 +3,7 @@ import { formatMushafAmount } from '../data/madinahMushafData';
 import { parseJuzCount } from '../data/sahabaNames';
 import { HalqaRecord, MosqueRecord, TeacherTab, UserProfile } from '../types';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
+import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 
 interface TeacherDashboardProps {
   currentUser: UserProfile;
@@ -105,13 +106,16 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
         {/* KPI Cards matching TeacherDashboard.html */}
         <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex items-center justify-between gap-3">
+          <LiveUpdatePulse
+            watch={originalStudents.length}
+            className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-3"
+          >
             <div>
               <span className="text-body-sm text-light-on-surface-variant">
                 عدد طلاب حلقتك بالكامل
               </span>
-              <strong className="block font-display text-display-lg text-light-primary mt-1 tabular-nums">
-                {originalStudents.length}{' '}
+              <strong className="block font-display text-display-lg-mobile sm:text-display-lg text-light-primary mt-1 tabular-nums">
+                <LiveAnimatedNumber value={originalStudents.length} />{' '}
                 <span className="text-body-md font-label font-medium">
                   {originalStudents.length === 1 ? 'طالب' : 'طالباً'}
                 </span>
@@ -120,31 +124,37 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             <span className="w-12 h-12 rounded-md bg-info-container text-on-info-container flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined">school</span>
             </span>
-          </div>
+          </LiveUpdatePulse>
 
-          <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex items-center justify-between gap-3">
+          <LiveUpdatePulse
+            watch={`${approvedCount}-${pendingCount}`}
+            className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-3"
+          >
             <div>
               <span className="text-body-sm text-light-on-surface-variant">
                 المرشحون المعتمدون
               </span>
-              <strong className="block font-display text-display-lg text-success mt-1 tabular-nums">
-                {approvedCount}{' '}
+              <strong className="block font-display text-display-lg-mobile sm:text-display-lg text-success mt-1 tabular-nums">
+                <LiveAnimatedNumber value={approvedCount} />{' '}
                 <span className="text-body-md font-label font-medium">
                   {approvedCount === 1 ? 'طالب' : 'طلاب'}
                 </span>
               </strong>
               {pendingCount > 0 && (
                 <span className="text-[11px] text-warning font-label">
-                  +{pendingCount} بانتظار موافقة المنسق
+                  +<LiveAnimatedNumber value={pendingCount} /> بانتظار موافقة المنسق
                 </span>
               )}
             </div>
             <span className="w-12 h-12 rounded-md bg-success-container text-on-success-container flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined">how_to_reg</span>
             </span>
-          </div>
+          </LiveUpdatePulse>
 
-          <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex items-center justify-between gap-3">
+          <LiveUpdatePulse
+            watch={phaseInfo.badgeText}
+            className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-3"
+          >
             <div className="min-w-0">
               <span className="text-body-sm text-light-on-surface-variant">
                 حالة اليوم القرآني
@@ -159,7 +169,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             <span className="w-12 h-12 rounded-md bg-warning-container text-on-warning-container flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined">schedule</span>
             </span>
-          </div>
+          </LiveUpdatePulse>
         </section>
 
         {/* Quick Actions Card */}
@@ -239,21 +249,23 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         <div className="px-5 py-4 border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-headline text-title-md text-light-on-surface">
-              الطلاب المسندون إليك اليوم ({sortedDayStudents.length})
+              الطلاب المسندون إليك اليوم (<LiveAnimatedNumber value={sortedDayStudents.length} />)
             </h3>
             <span className="text-body-sm text-light-on-surface-variant">
               مرتبون تلقائياً من الأقل مقداراً إلى الأكثر مقداراً
             </span>
           </div>
-          <span
-            className={`px-3 py-1 rounded-full font-label text-label-md ${
-              distributionConfirmed
-                ? 'bg-success-container text-on-success-container'
-                : 'bg-warning-container text-on-warning-container'
-            }`}
-          >
-            {distributionConfirmed ? 'تم التوزيع — قراءة متاح' : 'في انتظار التوزيع'}
-          </span>
+          <LiveUpdatePulse as="span" watch={distributionConfirmed} className="inline-block rounded-full">
+            <span
+              className={`px-3 py-1 rounded-full font-label text-label-md inline-block ${
+                distributionConfirmed
+                  ? 'bg-success-container text-on-success-container'
+                  : 'bg-warning-container text-on-warning-container'
+              }`}
+            >
+              {distributionConfirmed ? 'تم التوزيع — قراءة متاح' : 'في انتظار التوزيع'}
+            </span>
+          </LiveUpdatePulse>
         </div>
 
         {sortedDayStudents.length === 0 ? (
@@ -309,37 +321,43 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                     <span className="px-2.5 py-1 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-primary">
                       {amountText}
                     </span>
-                    <span
-                      className={`px-2.5 py-1 rounded-full font-label text-label-sm ${
-                        isReturning
-                          ? 'bg-warning-container text-on-warning-container animate-pulse'
-                          : isTransferring
-                          ? 'bg-info-container text-on-info-container'
-                          : hasFailedRetry
-                          ? 'bg-light-error-container text-light-on-error-container'
-                          : isDone
-                          ? 'bg-success-container text-on-success-container'
-                          : stu.lateDelivered
-                          ? 'bg-success-container/70 text-on-success-container'
-                          : 'bg-warning-container text-on-warning-container'
-                      }`}
+                    <LiveUpdatePulse
+                      as="span"
+                      watch={`${isReturning}-${isTransferring}-${isDone}-${stu.lateDelivered}-${stu.hasTested}`}
+                      className="inline-block rounded-full"
                     >
-                      {isReturning
-                        ? `جاري النقل إلى ${stu.assignedCommittee || 'حلقته'}`
-                        : isTransferring
-                        ? stu.recitationStatus === 'سمّع كاملاً'
-                          ? `جاري النقل إلى لجنة ${stu.assignedCommittee || 'الاختبار'}`
-                          : `قادم لتعويض ${stu.assignedCommittee || 'الحلقة'}`
-                        : hasFailedRetry
-                        ? 'عائد للمراجعة — قيد الدور'
-                        : isDone
-                        ? stu.hasTested
-                          ? 'أتم الاختبار'
-                          : `وصل إلى لجنة ${stu.assignedCommittee || 'الاختبار'}`
-                        : stu.lateDelivered
-                        ? 'واصل للحلقة'
-                        : 'في الطريق للحلقة'}
-                    </span>
+                      <span
+                        className={`px-2.5 py-1 rounded-full font-label text-label-sm inline-block ${
+                          isReturning
+                            ? 'bg-warning-container text-on-warning-container animate-pulse'
+                            : isTransferring
+                            ? 'bg-info-container text-on-info-container'
+                            : hasFailedRetry
+                            ? 'bg-light-error-container text-light-on-error-container'
+                            : isDone
+                            ? 'bg-success-container text-on-success-container'
+                            : stu.lateDelivered
+                            ? 'bg-success-container/70 text-on-success-container'
+                            : 'bg-warning-container text-on-warning-container'
+                        }`}
+                      >
+                        {isReturning
+                          ? `جاري النقل إلى ${stu.assignedCommittee || 'حلقته'}`
+                          : isTransferring
+                          ? stu.recitationStatus === 'سمّع كاملاً'
+                            ? `جاري النقل إلى لجنة ${stu.assignedCommittee || 'الاختبار'}`
+                            : `قادم لتعويض ${stu.assignedCommittee || 'الحلقة'}`
+                          : hasFailedRetry
+                          ? 'عائد للمراجعة — قيد الدور'
+                          : isDone
+                          ? stu.hasTested
+                            ? 'أتم الاختبار'
+                            : `وصل إلى لجنة ${stu.assignedCommittee || 'الاختبار'}`
+                          : stu.lateDelivered
+                          ? 'واصل للحلقة'
+                          : 'في الطريق للحلقة'}
+                      </span>
+                    </LiveUpdatePulse>
                   </div>
                 </div>
               );
