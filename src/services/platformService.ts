@@ -3679,7 +3679,7 @@ async function hasEndedDayOperationalLeftover(
   hasLatestArchive: boolean
 ): Promise<boolean> {
   if (!supabase) return false;
-  const [commRes, tasksRes, transfersRes, incidentsRes, finalizedMosqueRes, usersRes, telSettingRes] =
+  const [commRes, tasksRes, transfersRes, incidentsRes, finalizedMosqueRes, usersRes, telSettingRes, busesRes] =
     await Promise.all([
       supabase
         .from('quran_committees')
@@ -3705,7 +3705,7 @@ async function hasEndedDayOperationalLeftover(
       supabase
         .from('platform_users')
         .select(
-          'role, has_tested, exam_score, attendance_status, recitation_status, temporary_halqa_name, temporary_teacher_id, quran_committee_id, active_reciting_student_id'
+          'role, has_tested, exam_score, attendance_status, recitation_status, temporary_halqa_name, temporary_teacher_id, quran_committee_id, active_reciting_student_id, committee_transfer_status, returned_at, failed_parts'
         )
         .eq('complex_id', complexId)
         .eq('is_trial', false),
@@ -3714,6 +3714,10 @@ async function hasEndedDayOperationalLeftover(
         .select('value')
         .eq('key', `complex_recitation_telemetry:${complexId}`)
         .maybeSingle<{ value: string }>(),
+      supabase
+        .from('transport_buses')
+        .select('passenger_ids, status, boarding_stage')
+        .eq('complex_id', complexId),
     ]);
 
   if (
@@ -3730,6 +3734,22 @@ async function hasEndedDayOperationalLeftover(
     return true;
   }
 
+  const busesList = (busesRes.data || []) as Array<{
+    passenger_ids?: string[] | null;
+    status?: string | null;
+    boarding_stage?: string | null;
+  }>;
+  if (
+    busesList.some(
+      (b) =>
+        (Array.isArray(b.passenger_ids) && b.passenger_ids.length > 0) ||
+        (Boolean(b.status) && b.status !== 'توّه يعبّي') ||
+        (Boolean(b.boarding_stage) && b.boarding_stage !== 'idle')
+    )
+  ) {
+    return true;
+  }
+
   const list = (usersRes.data || []) as Array<{
     role: UserRole;
     has_tested?: boolean | null;
@@ -3740,6 +3760,9 @@ async function hasEndedDayOperationalLeftover(
     temporary_teacher_id?: string | null;
     quran_committee_id?: string | null;
     active_reciting_student_id?: string | null;
+    committee_transfer_status?: string | null;
+    returned_at?: string | null;
+    failed_parts?: number[] | null;
   }>;
 
   const hasExecutionTraces = list.some(
@@ -3750,6 +3773,9 @@ async function hasEndedDayOperationalLeftover(
       Boolean(u.temporary_teacher_id) ||
       Boolean(u.quran_committee_id) ||
       Boolean(u.active_reciting_student_id) ||
+      Boolean(u.returned_at) ||
+      (Array.isArray(u.failed_parts) && u.failed_parts.length > 0) ||
+      (Boolean(u.committee_transfer_status) && u.committee_transfer_status !== 'idle') ||
       (Boolean(u.recitation_status) && u.recitation_status !== 'لم يبدأ')
   );
   if (hasExecutionTraces) return true;
@@ -3922,13 +3948,14 @@ export async function clearQuranDaySchedule(complexId: string): Promise<ServiceR
     .eq('complex_id', complexId)
     .maybeSingle<DbScheduleRow>();
 
-  // Preserve all operational data from the last ended Quran Day; only archive it safely
+  // Preserve all operational data from the last ended Quran Day; only archive and finalize unclaimed tasks safely
   if (existingSchedule && new Date(existingSchedule.ends_at).getTime() <= Date.now()) {
     await archiveCurrentQuranDay(complexId, {
       startsAt: existingSchedule.starts_at,
       endsAt: existingSchedule.ends_at,
       hostMosqueId: existingSchedule.host_mosque_id ?? null,
     });
+    await finalizeEndedQuranDayTasks(complexId);
   }
 
   const { error } = await supabase
@@ -4156,6 +4183,122 @@ export async function deleteTransportBus(busId: string): Promise<ServiceResult> 
   return {};
 }
 
+export async function isQuranDayEndedForComplex(complexId: string): Promise<boolean> {
+  if (!supabase || !complexId) return false;
+  const { data: sched } = await supabase
+    .from('quran_day_schedules')
+    .select('ends_at')
+    .eq('complex_id', complexId)
+    .maybeSingle<{ ends_at: string }>();
+  return Boolean(sched && new Date(sched.ends_at).getTime() <= Date.now());
+}
+
+/**
+ * Immediately upon Quran Day ending (or after each active 'doing' task wraps up):
+ * - Keeps active 'doing' tasks so every admin finishes the task they already started.
+ * - Immediately closes & deletes all remaining 'pending' (unclaimed) tasks.
+ * - Cleans up orphaned pending student_transfers tied to deleted tasks without touching active 'doing' transfers.
+ */
+export async function finalizeEndedQuranDayTasks(
+  complexId: string
+): Promise<
+  ServiceResult<{
+    deletedPendingCount: number;
+    remainingDoingCount: number;
+  }>
+> {
+  if (!supabase || !complexId) {
+    return { data: { deletedPendingCount: 0, remainingDoingCount: 0 } };
+  }
+
+  const ended = await isQuranDayEndedForComplex(complexId);
+  if (!ended) {
+    return { data: { deletedPendingCount: 0, remainingDoingCount: 0 } };
+  }
+
+  const { data: allTasks } = await supabase
+    .from('supervisor_tasks')
+    .select('id, status, target_student_id')
+    .eq('complex_id', complexId);
+
+  const rows = (allTasks || []) as Array<{
+    id: string;
+    status: TaskStatus;
+    target_student_id: string | null;
+  }>;
+
+  const pendingIds = rows.filter((r) => r.status === 'pending').map((r) => r.id);
+  const doingRows = rows.filter((r) => r.status === 'doing');
+  const activeDoingStudentIds = new Set(
+    doingRows.map((r) => r.target_student_id).filter(Boolean) as string[]
+  );
+
+  let deletedPendingCount = 0;
+
+  if (pendingIds.length > 0) {
+    const { data: deletedRows, error: delErr } = await supabase
+      .from('supervisor_tasks')
+      .delete()
+      .in('id', pendingIds)
+      .eq('status', 'pending')
+      .select('id');
+
+    if (!delErr) {
+      deletedPendingCount = (deletedRows || []).length || pendingIds.length;
+      for (const taskId of pendingIds) {
+        broadcastComplexTaskEvent(complexId, 'delete', { taskId });
+      }
+      broadcastComplexTableEvent(complexId, 'supervisor_tasks', 'refresh');
+    }
+  }
+
+  // Clean up any unclaimed / orphaned 'transferring' transfers not backed by an active 'doing' task
+  const { data: openTransfers } = await supabase
+    .from('student_transfers')
+    .select('id, student_id, task_id, admin_staff_id')
+    .eq('complex_id', complexId)
+    .eq('status', 'transferring');
+
+  const activeDoingTaskIds = new Set(doingRows.map((r) => r.id));
+
+  const orphanTransfers = ((openTransfers || []) as Array<{
+    id: string;
+    student_id: string;
+    task_id: string | null;
+    admin_staff_id: string | null;
+  }>).filter(
+    (tr) =>
+      !activeDoingStudentIds.has(tr.student_id) &&
+      (!tr.task_id || !activeDoingTaskIds.has(tr.task_id))
+  );
+
+  if (orphanTransfers.length > 0) {
+    const orphanIds = orphanTransfers.map((tr) => tr.id);
+    const orphanStudentIds = Array.from(new Set(orphanTransfers.map((tr) => tr.student_id)));
+    await supabase.from('student_transfers').delete().in('id', orphanIds);
+    for (const trId of orphanIds) {
+      broadcastComplexTableEvent(complexId, 'student_transfers', 'delete', { id: trId });
+    }
+    broadcastComplexTableEvent(complexId, 'student_transfers', 'refresh');
+
+    if (orphanStudentIds.length > 0) {
+      await supabase
+        .from('platform_users')
+        .update({ committee_transfer_status: 'idle' })
+        .in('id', orphanStudentIds)
+        .in('committee_transfer_status', ['transferring', 'returning']);
+      broadcastComplexTableEvent(complexId, 'platform_users', 'refresh');
+    }
+  }
+
+  return {
+    data: {
+      deletedPendingCount,
+      remainingDoingCount: doingRows.length,
+    },
+  };
+}
+
 export async function createSupervisorTask(input: {
   complexId: string;
   title: string;
@@ -4167,6 +4310,10 @@ export async function createSupervisorTask(input: {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const title = input.title.trim();
   if (!title) return { error: 'يرجى كتابة عنوان المهمة.' };
+
+  if (await isQuranDayEndedForComplex(input.complexId)) {
+    return { error: 'انتهى اليوم القرآني — تم إغلاق إسناد المهام الجديدة.' };
+  }
 
   const status = input.status || (input.assignedToId ? 'pending' : 'pending');
   const nowIso = new Date().toISOString();
@@ -4906,6 +5053,11 @@ export async function updateSupervisorTask(
 
   const mapped = mapDbTask(data);
   broadcastComplexTaskEvent(mapped.complexId, 'upsert', { task: mapped });
+
+  if (input.status === 'done' && (await isQuranDayEndedForComplex(mapped.complexId))) {
+    await finalizeEndedQuranDayTasks(mapped.complexId);
+  }
+
   return { data: mapped };
 }
 
@@ -5934,6 +6086,8 @@ export async function updateBusWorkflow(
     if (input.boardingStage === 'boarding') {
       patch.status = 'توّه يعبّي';
       patch.filling_started_at = nowIso;
+    } else if (input.boardingStage === 'ready' && currentBus.status === 'وصل للمقر') {
+      patch.status = 'توّه يعبّي';
     }
   }
   if (input.isAccompanied !== undefined) {
@@ -5949,15 +6103,29 @@ export async function updateBusWorkflow(
   }
   if (input.tripDirection !== undefined) {
     patch.trip_direction = input.tripDirection;
+    if (
+      input.tripDirection !== currentBus.trip_direction &&
+      !input.action &&
+      input.boardingStage === undefined
+    ) {
+      patch.boarding_stage = 'idle';
+      patch.status = 'توّه يعبّي';
+    }
   }
   if (input.lat !== undefined) patch.current_lat = input.lat;
   if (input.lng !== undefined) patch.current_lng = input.lng;
 
   if (input.action === 'depart') {
+    if (currentBus.boarding_stage !== 'ready' && input.boardingStage !== 'ready') {
+      return { error: 'يرجى تحديد مرحلة «تم التعبئة (عبوا وخلصوا)» أولاً قبل الانطلاق.' };
+    }
     patch.status = 'في الطريق';
     patch.departed_at = nowIso;
     patch.boarding_stage = 'ready';
   } else if (input.action === 'arrive') {
+    if (currentBus.status !== 'في الطريق') {
+      return { error: 'يجب الضغط على «انطلق» أولاً قبل تأكيد الوصول.' };
+    }
     patch.status = 'وصل للمقر';
   }
 
@@ -7008,6 +7176,14 @@ export async function claimSupervisorTaskAtomically(
     return { conflict: true, error: 'هذه المهمة لم تعد متاحة.' };
   }
 
+  if (await isQuranDayEndedForComplex(previewRow.complex_id)) {
+    await finalizeEndedQuranDayTasks(previewRow.complex_id);
+    return {
+      conflict: true,
+      error: 'انتهى اليوم القرآني — تم إغلاق وحذف المهام غير المستلمة.',
+    };
+  }
+
   if (previewRow.status !== 'pending' || (previewRow.assigned_to_id && previewRow.assigned_to_id !== adminId)) {
     return buildConflictResponse();
   }
@@ -7144,6 +7320,10 @@ export async function createLiveOperationalTask(input: {
   createdById?: string | null;
 }): Promise<ServiceResult<SupervisorTaskRecord>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  if (await isQuranDayEndedForComplex(input.complexId)) {
+    return { error: 'انتهى اليوم القرآني — تم إغلاق المهام اللحظية.' };
+  }
 
   // Deduplicate automatic idle_sheikh / transfer tasks triggered concurrently from multiple clients
   if (input.taskType === 'idle_sheikh' && input.targetHalqaName) {
@@ -8275,6 +8455,7 @@ export async function endQuranDayNow(
       record: mapped,
     });
   }
+  await finalizeEndedQuranDayTasks(complexId);
   broadcastComplexTableEvent(complexId, 'quran_day_archives', 'refresh');
   return { data: archiveRes.data ?? null };
 }
@@ -8838,6 +9019,11 @@ export async function sendStudentToCommitteeExam(input: {
 
   if (targetCommittee) {
     await touchCommitteeLastActivity(targetCommittee.id, nowIso);
+  }
+
+  if (await isQuranDayEndedForComplex(input.complexId)) {
+    await finalizeEndedQuranDayTasks(input.complexId);
+    return {};
   }
 
   const { data: taskRow } = await supabase

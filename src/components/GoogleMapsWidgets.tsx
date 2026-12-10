@@ -1227,6 +1227,7 @@ export interface LiveTripNavigationCardProps {
   busy?: boolean;
   tripStarted?: boolean;
   tripArrived?: boolean;
+  sequentialTripControls?: boolean;
 }
 
 export const LiveTripNavigationCard: React.FC<LiveTripNavigationCardProps> = ({
@@ -1247,6 +1248,7 @@ export const LiveTripNavigationCard: React.FC<LiveTripNavigationCardProps> = ({
   busy = false,
   tripStarted = false,
   tripArrived = false,
+  sequentialTripControls = false,
 }) => {
   const [summary, setSummary] = useState<RouteSummary | null>(null);
   const [routeError, setRouteError] = useState('');
@@ -1261,7 +1263,9 @@ export const LiveTripNavigationCard: React.FC<LiveTripNavigationCardProps> = ({
     ? `https://www.google.com/maps/dir/?api=1&destination=${destLat},${destLng}${
         hasOrigin ? `&origin=${effectiveOrigLat},${effectiveOrigLng}` : ''
       }&travelmode=driving`
-    : '';
+    : destTitle
+      ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destTitle)}&travelmode=driving`
+      : '';
 
   return (
     <div className="flex flex-col gap-3">
@@ -1344,46 +1348,105 @@ export const LiveTripNavigationCard: React.FC<LiveTripNavigationCardProps> = ({
               {labels?.computing || 'جارٍ رسم المسار المروري المباشر...'}
             </div>
           )}
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {googleMapsDirUrl && (
-              <a
-                href={googleMapsDirUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-light-primary font-label text-label-md hover:bg-light-surface-container-low"
-              >
-                <span className="material-symbols-outlined text-[18px]">directions</span>
-                <span>{labels?.openExternal || 'فتح الملاحة في خرائط Google'}</span>
-              </a>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2">
-              {onStartTrip && (
-                <button
-                  type="button"
-                  disabled={busy || tripStarted || tripArrived}
-                  onClick={onStartTrip}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-50"
-                >
-                  <span className="material-symbols-outlined text-[18px]">play_arrow</span>
-                  <span>{actionLabels?.start || 'انطلق'}</span>
-                </button>
-              )}
-              {onArriveTrip && (
-                <button
-                  type="button"
-                  disabled={busy || tripArrived}
-                  onClick={onArriveTrip}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-sm bg-success text-white font-label text-label-md hover:opacity-90 disabled:opacity-50"
-                >
-                  <span className="material-symbols-outlined text-[18px]">check_circle</span>
-                  <span>{actionLabels?.arrive || 'تم الوصول'}</span>
-                </button>
-              )}
-            </div>
-          </div>
         </>
+      )}
+
+      {(sequentialTripControls || (GOOGLE_MAPS_API_KEY && hasDest)) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          {sequentialTripControls ? (
+            <>
+              {tripStarted && !tripArrived && googleMapsDirUrl ? (
+                <a
+                  href={googleMapsDirUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-sm border border-light-primary/40 bg-info-container text-on-info-container font-label text-label-md hover:opacity-90"
+                >
+                  <span className="material-symbols-outlined text-[18px]">directions</span>
+                  <span>{labels?.openExternal || 'فتح الملاحة في خرائط Google'}</span>
+                </a>
+              ) : (
+                <div className="text-body-sm text-light-on-surface-variant">
+                  {tripArrived
+                    ? 'اكتملت الرحلة وتم تأكيد الوصول للمقر.'
+                    : 'اضغط «انطلق» لفتح الملاحة على خرائط Google وتفعيل زر الوصول.'}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                {!tripStarted && !tripArrived && onStartTrip && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={onStartTrip}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">play_arrow</span>
+                    <span>{actionLabels?.start || 'انطلق'}</span>
+                  </button>
+                )}
+
+                {tripStarted && !tripArrived && onArriveTrip && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={onArriveTrip}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 min-h-[44px] rounded-sm bg-success text-white font-label text-label-md hover:opacity-90 disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">check_circle</span>
+                    <span>{actionLabels?.arrive || 'تم الوصول'}</span>
+                  </button>
+                )}
+
+                {tripArrived && (
+                  <span className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-sm bg-success-container text-on-success-container font-label text-label-md border border-success/30">
+                    <span className="material-symbols-outlined text-[18px]">verified</span>
+                    <span>تم الوصول للمقر بنجاح</span>
+                  </span>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              {googleMapsDirUrl && (
+                <a
+                  href={googleMapsDirUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-light-primary font-label text-label-md hover:bg-light-surface-container-low"
+                >
+                  <span className="material-symbols-outlined text-[18px]">directions</span>
+                  <span>{labels?.openExternal || 'فتح الملاحة في خرائط Google'}</span>
+                </a>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                {onStartTrip && (
+                  <button
+                    type="button"
+                    disabled={busy || tripStarted || tripArrived}
+                    onClick={onStartTrip}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">play_arrow</span>
+                    <span>{actionLabels?.start || 'انطلق'}</span>
+                  </button>
+                )}
+                {onArriveTrip && (
+                  <button
+                    type="button"
+                    disabled={busy || tripArrived}
+                    onClick={onArriveTrip}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-sm bg-success text-white font-label text-label-md hover:opacity-90 disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">check_circle</span>
+                    <span>{actionLabels?.arrive || 'تم الوصول'}</span>
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
       )}
     </div>
   );

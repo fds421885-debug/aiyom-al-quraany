@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
 import {
   fetchComplexWorkspaceSnapshot,
+  finalizeEndedQuranDayTasks,
   resolveManagerComplex,
 } from '../services/platformService';
 import {
@@ -70,6 +71,14 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   const [reportPdfTrigger, setReportPdfTrigger] = useState(0);
   const [reportExcelTrigger, setReportExcelTrigger] = useState(0);
 
+  const endedCleanupKeyRef = useRef<string | null>(null);
+  const endedCleanupInFlightRef = useRef(false);
+  const autoEndContextRef = useRef<{
+    complexId?: string;
+    activeArchiveId?: string | null;
+    refresh?: () => Promise<void>;
+  }>({});
+
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
     schedule,
@@ -77,6 +86,16 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
     latestArchive,
     triggerSync,
     completeSync,
+    onAutoTransition: (nextPhase) => {
+      if (nextPhase === 'ended') {
+        const ctx = autoEndContextRef.current;
+        if (ctx.complexId && !ctx.activeArchiveId) {
+          void finalizeEndedQuranDayTasks(ctx.complexId).then(() => {
+            void ctx.refresh?.();
+          });
+        }
+      }
+    },
   });
 
   const loadWorkspace = useCallback(async () => {
@@ -124,6 +143,37 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   useEffect(() => {
     loadWorkspace();
   }, [loadWorkspace]);
+
+  autoEndContextRef.current = {
+    complexId: complex?.id,
+    activeArchiveId: activeArchive?.id || null,
+    refresh: loadWorkspace,
+  };
+
+  useEffect(() => {
+    if (phaseInfo.phase !== 'ended') {
+      endedCleanupKeyRef.current = null;
+      return;
+    }
+    if (activeArchive || !complex?.id) return;
+    const hasPending = tasks.some((t) => t.status === 'pending');
+    const scheduleKey = schedule?.endsAt || 'ended';
+    if (!hasPending && endedCleanupKeyRef.current === scheduleKey) return;
+    if (endedCleanupInFlightRef.current) return;
+
+    endedCleanupInFlightRef.current = true;
+    void finalizeEndedQuranDayTasks(complex.id)
+      .then((res) => {
+        endedCleanupKeyRef.current = scheduleKey;
+        if (res.data && res.data.deletedPendingCount > 0) {
+          setTasks((prev) => prev.filter((t) => t.status !== 'pending'));
+          void loadWorkspace();
+        }
+      })
+      .finally(() => {
+        endedCleanupInFlightRef.current = false;
+      });
+  }, [phaseInfo.phase, activeArchive, complex?.id, schedule?.endsAt, tasks, loadWorkspace]);
 
   // Full A-to-Z Realtime subscription across all 10 complex tables + fast Broadcast (~30ms)
   useComplexRealtimeSync({
@@ -387,6 +437,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
                 mosques={displayMosques}
                 users={displayUsers}
                 tasks={activeArchive ? [] : tasks}
+                dayEnded={!activeArchive && phaseInfo.phase === 'ended'}
                 nowMs={nowMs}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}

@@ -84,10 +84,10 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
   }, [preselectedStudentIds, onClearPreselected]);
 
   useEffect(() => {
-    if (phaseInfo.phase === 'ended') {
-      setTripDir('return');
-    } else if (mosqueBus?.tripDirection) {
+    if (mosqueBus?.tripDirection) {
       setTripDir(mosqueBus.tripDirection);
+    } else if (phaseInfo.phase === 'ended') {
+      setTripDir('return');
     }
   }, [phaseInfo.phase, mosqueBus?.tripDirection]);
 
@@ -624,182 +624,219 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
           </button>
         </div>
 
-        {mosqueBus && (
-          <>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Boarding Controls */}
-              <div className="p-4 rounded border border-light-outline-variant bg-light-surface-container-low/60 flex flex-col gap-3">
-                <span className="font-label text-label-md text-light-on-surface">
-                  مرحلة ركوب الطلاب (الإركاب)
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      handleBusWorkflow(
-                        { boardingStage: 'boarding' },
-                        'تم تفعيل حالة توّه يعبّي (بداية الإركاب).'
-                      )
-                    }
-                    className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md ${
-                      mosqueBus.boardingStage === 'boarding'
-                        ? 'bg-warning text-white'
-                        : 'border border-light-outline-variant bg-light-surface-container-lowest'
-                    }`}
-                  >
-                    بداية (توّه يعبّي)
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      handleBusWorkflow(
-                        { boardingStage: 'ready' },
-                        'تم إنهاء الإركاب وتأكيد جاهزية الباص للانطلاق.'
-                      )
-                    }
-                    className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md ${
-                      mosqueBus.boardingStage === 'ready'
-                        ? 'bg-success text-white'
-                        : 'border border-light-outline-variant bg-light-surface-container-lowest'
-                    }`}
-                  >
-                    نهاية (تم الإركاب)
-                  </button>
-                </div>
-              </div>
+        {mosqueBus && (() => {
+          const boardingStageSelected =
+            mosqueBus.boardingStage === 'boarding' || mosqueBus.boardingStage === 'ready';
+          const isBoardingReady = mosqueBus.boardingStage === 'ready';
 
-              {/* Accompanied vs Unaccompanied Switch */}
-              <div className="p-4 rounded border border-light-outline-variant bg-light-surface-container-low/60 flex flex-col gap-3">
-                <span className="font-label text-label-md text-light-on-surface">
-                  المرافقة والملاحة
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      handleBusWorkflow(
-                        { isAccompanied: true },
-                        'تم التبديل لوضع باص مرافق.'
-                      )
-                    }
-                    className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md ${
-                      mosqueBus.isAccompanied !== false
-                        ? 'bg-light-primary text-light-on-primary'
-                        : 'border border-light-outline-variant bg-light-surface-container-lowest'
-                    }`}
-                  >
-                    مرافق (إشراف إداري مباشر)
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      handleBusWorkflow(
-                        { isAccompanied: false },
-                        'تم التبديل لوضع غير مرافق وتجهيز رابط السائق.'
-                      )
-                    }
-                    className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md ${
-                      mosqueBus.isAccompanied === false
-                        ? 'bg-light-primary text-light-on-primary'
-                        : 'border border-light-outline-variant bg-light-surface-container-lowest'
-                    }`}
-                  >
-                    غير مرافق (رابط السائق)
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {mosqueBus.isAccompanied !== false ? (
-              <LiveTripNavigationCard
-                mapElementId={`admin-staff-bus-map-${mosqueBus.id}-${tripDir}`}
-                originLat={mosqueBus.currentLat ?? mapOrigin.latitude ?? mosque.latitude ?? null}
-                originLng={mosqueBus.currentLng ?? mapOrigin.longitude ?? mosque.longitude ?? null}
-                originTitle={mapOrigin.name}
-                destLat={mapDest.latitude ?? mosqueBus.currentLat ?? mapOrigin.latitude ?? null}
-                destLng={mapDest.longitude ?? mosqueBus.currentLng ?? mapOrigin.longitude ?? null}
-                destTitle={mapDest.name}
-                liveGpsCoords={
-                  mosqueBus.currentLat != null && mosqueBus.currentLng != null
-                    ? { lat: mosqueBus.currentLat, lng: mosqueBus.currentLng }
-                    : null
-                }
-                busy={busy}
-                tripStarted={mosqueBus.status === 'في الطريق'}
-                tripArrived={mosqueBus.status === 'وصل للمقر'}
-                actionLabels={{ start: 'انطلق', arrive: 'تم (تأكيد الوصول للمقر)' }}
-                onStartTrip={() =>
-                  handleBusWorkflow(
-                    { action: 'depart', tripDirection: tripDir },
-                    'تم تأكيد انطلاق الباص في الطريق.'
-                  )
-                }
-                onArriveTrip={() =>
-                  handleBusWorkflow(
-                    { action: 'arrive', tripDirection: tripDir },
-                    'تم تأكيد وصول الباص للمقر — يمكنك الآن تحضير طلاب الباص.'
-                  )
-                }
-              />
-            ) : (
-              <div className="p-4 rounded border border-light-primary/30 bg-info-container/40 flex flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <strong className="font-label text-label-md text-light-primary block">
-                      رابط بوابة السائق الخارجية (يدعم 100 لغة + تتبع GPS)
-                    </strong>
-                    <span className="text-body-sm text-light-on-surface-variant">
-                      يفتح بدون تسجيل دخول وينتهي تلقائياً بعد 60 ثانية من ضغط السائق على «تم».
+          return (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Required Stage Selector: التعبئة vs عبوا وخلصوا (تم التعبئة) */}
+                <div className="p-4 rounded border border-light-outline-variant bg-light-surface-container-low/60 flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-label text-label-md text-light-on-surface">
+                      المرحلة الحالية للباص (مطلوب تحديدها أولاً)
                     </span>
+                    {!boardingStageSelected && (
+                      <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container text-[11px] font-label">
+                        لم تُحدد المرحلة بعد
+                      </span>
+                    )}
                   </div>
-                  <div className="w-full sm:w-56">
-                    <AppSelect
-                      value={driverPreviewLang}
-                      onChange={setDriverPreviewLang}
-                      options={langOptions}
-                      searchable
-                      placeholder="لغة البوابة..."
-                    />
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={busy || mosqueBus.status === 'في الطريق' || mosqueBus.status === 'وصل للمقر'}
+                      onClick={() =>
+                        handleBusWorkflow(
+                          { boardingStage: 'boarding' },
+                          'الباص الآن في مرحلة التعبئة — يُقفل الانطلاق حتى يتم التعبئة.'
+                        )
+                      }
+                      className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md disabled:opacity-50 ${
+                        mosqueBus.boardingStage === 'boarding'
+                          ? 'bg-warning text-white'
+                          : 'border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container'
+                      }`}
+                    >
+                      التعبئة (لا زال يعبّي)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        handleBusWorkflow(
+                          { boardingStage: 'ready' },
+                          'تم تأكيد التعبئة بالكامل — يمكنك الآن الانطلاق وفتح الملاحة.'
+                        )
+                      }
+                      className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md disabled:opacity-50 ${
+                        mosqueBus.boardingStage === 'ready'
+                          ? 'bg-success text-white'
+                          : 'border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container'
+                      }`}
+                    >
+                      تم التعبئة (عبوا وخلصوا)
+                    </button>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="text"
-                    readOnly
-                    value={driverShareUrl}
-                    dir="ltr"
-                    className="w-full sm:w-auto sm:min-w-[220px] min-w-0 flex-1 h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-mono text-body-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCopyDriverLink}
-                    className="px-4 py-2 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
-                  >
-                    نسخ رابط السائق
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      handleBusWorkflow(
-                        { regenerateToken: true },
-                        'تم تجديد رابط السائق وإلغاء الرابط السابق.'
-                      )
-                    }
-                    className="px-3.5 py-2 min-h-[44px] rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-md"
-                  >
-                    تجديد الرابط
-                  </button>
+                {/* Accompanied vs Unaccompanied Switch — Locked until تم التعبئة */}
+                <div
+                  className={`p-4 rounded border border-light-outline-variant bg-light-surface-container-low/60 flex flex-col gap-3 transition-opacity ${
+                    !isBoardingReady ? 'opacity-55 pointer-events-none select-none' : ''
+                  }`}
+                  aria-disabled={!isBoardingReady}
+                >
+                  <span className="font-label text-label-md text-light-on-surface">
+                    المرافقة والملاحة
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={busy || !isBoardingReady}
+                      onClick={() =>
+                        handleBusWorkflow(
+                          { isAccompanied: true },
+                          'تم التبديل لوضع باص مرافق.'
+                        )
+                      }
+                      className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md ${
+                        mosqueBus.isAccompanied !== false
+                          ? 'bg-light-primary text-light-on-primary'
+                          : 'border border-light-outline-variant bg-light-surface-container-lowest'
+                      }`}
+                    >
+                      مرافق (إشراف إداري مباشر)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || !isBoardingReady}
+                      onClick={() =>
+                        handleBusWorkflow(
+                          { isAccompanied: false },
+                          'تم التبديل لوضع غير مرافق وتجهيز رابط السائق.'
+                        )
+                      }
+                      className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md ${
+                        mosqueBus.isAccompanied === false
+                          ? 'bg-light-primary text-light-on-primary'
+                          : 'border border-light-outline-variant bg-light-surface-container-lowest'
+                      }`}
+                    >
+                      غير مرافق (رابط السائق)
+                    </button>
+                  </div>
                 </div>
               </div>
-            )}
-          </>
-        )}
+
+              {!isBoardingReady ? (
+                <div className="p-5 rounded border border-warning/40 bg-warning-container/60 text-on-warning-container flex items-start gap-3">
+                  <span className="material-symbols-outlined text-[24px] shrink-0 mt-0.5">
+                    lock
+                  </span>
+                  <div className="flex flex-col gap-1">
+                    <strong className="font-headline text-title-sm">
+                      {!boardingStageSelected
+                        ? 'لوحة الباص مقفلة — حدد المرحلة الحالية للباص أولاً'
+                        : 'الباص في مرحلة التعبئة الآن — جميع إجراءات الرحلة مقفلة'}
+                    </strong>
+                    <p className="text-body-sm">
+                      {!boardingStageSelected
+                        ? 'اختر أولاً هل الباص في «التعبئة (لا زال يعبّي)» أم «تم التعبئة (عبوا وخلصوا)». لا يمكن تنفيذ أي إجراء للرحلة قبل تحديد المرحلة وإتمام التعبئة.'
+                        : 'بينما الباص لا يزال في مرحلة التعبئة، لا يمكن المرافقة أو فتح الملاحة أو الانطلاق. بمجرد اكتمال ركوب الطلاب اضغط «تم التعبئة (عبوا وخلصوا)» ليظهر لك زر «انطلق».'}
+                    </p>
+                  </div>
+                </div>
+              ) : mosqueBus.isAccompanied !== false ? (
+                <LiveTripNavigationCard
+                  mapElementId={`admin-staff-bus-map-${mosqueBus.id}-${tripDir}`}
+                  originLat={mosqueBus.currentLat ?? mapOrigin.latitude ?? mosque.latitude ?? null}
+                  originLng={mosqueBus.currentLng ?? mapOrigin.longitude ?? mosque.longitude ?? null}
+                  originTitle={mapOrigin.name}
+                  destLat={mapDest.latitude ?? mosqueBus.currentLat ?? mapOrigin.latitude ?? null}
+                  destLng={mapDest.longitude ?? mosqueBus.currentLng ?? mapOrigin.longitude ?? null}
+                  destTitle={mapDest.name}
+                  liveGpsCoords={
+                    mosqueBus.currentLat != null && mosqueBus.currentLng != null
+                      ? { lat: mosqueBus.currentLat, lng: mosqueBus.currentLng }
+                      : null
+                  }
+                  busy={busy}
+                  tripStarted={mosqueBus.status === 'في الطريق'}
+                  tripArrived={mosqueBus.status === 'وصل للمقر'}
+                  sequentialTripControls
+                  actionLabels={{ start: 'انطلق', arrive: 'وصول (تأكيد الوصول للمقر)' }}
+                  onStartTrip={() =>
+                    handleBusWorkflow(
+                      { action: 'depart', tripDirection: tripDir },
+                      'تم تأكيد انطلاق الباص في الطريق وتفعيل الملاحة.'
+                    )
+                  }
+                  onArriveTrip={() =>
+                    handleBusWorkflow(
+                      { action: 'arrive', tripDirection: tripDir },
+                      'تم تأكيد وصول الباص للمقر — يمكنك الآن تحضير طلاب الباص.'
+                    )
+                  }
+                />
+              ) : (
+                <div className="p-4 rounded border border-light-primary/30 bg-info-container/40 flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <strong className="font-label text-label-md text-light-primary block">
+                        رابط بوابة السائق الخارجية (يدعم 100 لغة + تتبع GPS)
+                      </strong>
+                      <span className="text-body-sm text-light-on-surface-variant">
+                        يفتح بدون تسجيل دخول وينتهي تلقائياً بعد 60 ثانية من ضغط السائق على «تم».
+                      </span>
+                    </div>
+                    <div className="w-full sm:w-56">
+                      <AppSelect
+                        value={driverPreviewLang}
+                        onChange={setDriverPreviewLang}
+                        options={langOptions}
+                        searchable
+                        placeholder="لغة البوابة..."
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={driverShareUrl}
+                      dir="ltr"
+                      className="w-full sm:w-auto sm:min-w-[220px] min-w-0 flex-1 h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-mono text-body-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCopyDriverLink}
+                      className="px-4 py-2 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
+                    >
+                      نسخ رابط السائق
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        handleBusWorkflow(
+                          { regenerateToken: true },
+                          'تم تجديد رابط السائق وإلغاء الرابط السابق.'
+                        )
+                      }
+                      className="px-3.5 py-2 min-h-[44px] rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-md"
+                    >
+                      تجديد الرابط
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          );
+        })()}
       </section>
 
       {/* Early Departure & Live Return Log */}

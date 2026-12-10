@@ -11,6 +11,7 @@ interface AdminStaffTasksProps {
   currentUser: UserProfile;
   tasks: SupervisorTaskRecord[];
   users: UserProfile[];
+  dayEnded?: boolean;
   onTaskUpsert?: (task: SupervisorTaskRecord) => void;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
@@ -47,6 +48,7 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
   currentUser,
   tasks,
   users,
+  dayEnded = false,
   onTaskUpsert,
   onRefresh,
   onShowToast,
@@ -69,17 +71,19 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
 
   const claimablePendingTasks = useMemo(
     () =>
-      tasks
-        .filter(
-          (t) =>
-            t.status === 'pending' &&
-            (!t.assignedToId || t.assignedToId === currentUser.id)
-        )
-        .sort(
-          (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        ),
-    [tasks, currentUser.id]
+      dayEnded
+        ? []
+        : tasks
+            .filter(
+              (t) =>
+                t.status === 'pending' &&
+                (!t.assignedToId || t.assignedToId === currentUser.id)
+            )
+            .sort(
+              (a, b) =>
+                new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            ),
+    [tasks, currentUser.id, dayEnded]
   );
 
   const othersTasks = useMemo(
@@ -89,17 +93,18 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
           (t) =>
             t.assignedToId &&
             t.assignedToId !== currentUser.id &&
-            (t.status === 'doing' || t.status === 'pending')
+            (dayEnded ? t.status === 'doing' : t.status === 'doing' || t.status === 'pending')
         )
         .sort(
           (a, b) =>
             new Date(b.claimedAt || b.createdAt).getTime() -
             new Date(a.claimedAt || a.createdAt).getTime()
         ),
-    [tasks, currentUser.id]
+    [tasks, currentUser.id, dayEnded]
   );
 
   const handleClaim = async (task: SupervisorTaskRecord) => {
+    if (dayEnded) return;
     if (claimingLockRef.current.has(task.id) || busyTaskId) return;
     claimingLockRef.current.add(task.id);
     setBusyTaskId(task.id);
@@ -249,7 +254,23 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
           </span>
         </div>
 
-        {claimablePendingTasks.length === 0 ? (
+        {dayEnded ? (
+          <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-10 text-center flex flex-col items-center gap-3">
+            <span className="material-symbols-outlined text-[36px] text-light-primary">
+              lock_clock
+            </span>
+            <h3 className="font-headline text-title-md text-light-on-surface">
+              {myDoingTask || othersTasks.length > 0
+                ? 'انتهى اليوم القرآني — تم إغلاق وحذف باقي المهام غير المستلمة'
+                : 'انتهى اليوم القرآني — أُغلقت وحُذفت جميع المهام المتبقية'}
+            </h3>
+            <p className="text-body-md text-light-on-surface-variant max-w-lg">
+              {myDoingTask || othersTasks.length > 0
+                ? 'يجب على كل إداري لديه مهمة قيد التنفيذ الآن إتمام مهمته الجارية، بينما أُغلقت وحُذفت كافة المهام المتبقية ولن تُقبل أي مهام جديدة حتى بدء يوم قرآني جديد.'
+                : 'لا توجد مهام متبقية مفتوحة الآن؛ وعند بدء يوم قرآني جديد سيبدأ كل شيء من الصفر.'}
+            </p>
+          </div>
+        ) : claimablePendingTasks.length === 0 ? (
           <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-10 text-center flex flex-col items-center gap-3">
             <span className="material-symbols-outlined text-[36px] text-success">
               check_circle

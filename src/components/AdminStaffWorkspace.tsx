@@ -6,6 +6,7 @@ import {
   claimSupervisorTaskAtomically,
   createLiveOperationalTask,
   fetchComplexWorkspaceSnapshot,
+  finalizeEndedQuranDayTasks,
   resolveManagerComplex,
   updateSupervisorTask,
 } from '../services/platformService';
@@ -88,6 +89,13 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   const commIdleTrackerRef = useRef<Map<string, CommitteeIdleBaselineEntry>>(new Map());
   const halqaIdleTrackerRef = useRef<Map<string, CommitteeIdleBaselineEntry>>(new Map());
   const bannerClaimLockRef = useRef<Set<string>>(new Set());
+  const endedCleanupKeyRef = useRef<string | null>(null);
+  const endedCleanupInFlightRef = useRef(false);
+  const autoEndContextRef = useRef<{
+    complexId?: string;
+    activeArchiveId?: string | null;
+    refresh?: () => Promise<void>;
+  }>({});
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
     schedule,
@@ -95,6 +103,16 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     latestArchive,
     triggerSync,
     completeSync,
+    onAutoTransition: (nextPhase) => {
+      if (nextPhase === 'ended') {
+        const ctx = autoEndContextRef.current;
+        if (ctx.complexId && !ctx.activeArchiveId) {
+          void finalizeEndedQuranDayTasks(ctx.complexId).then(() => {
+            void ctx.refresh?.();
+          });
+        }
+      }
+    },
   });
 
   const loadWorkspace = useCallback(async () => {
@@ -142,6 +160,37 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   useEffect(() => {
     loadWorkspace();
   }, [loadWorkspace]);
+
+  autoEndContextRef.current = {
+    complexId: complex?.id,
+    activeArchiveId: activeArchive?.id || null,
+    refresh: loadWorkspace,
+  };
+
+  useEffect(() => {
+    if (phaseInfo.phase !== 'ended') {
+      endedCleanupKeyRef.current = null;
+      return;
+    }
+    if (activeArchive || !complex?.id) return;
+    const hasPending = tasks.some((t) => t.status === 'pending');
+    const scheduleKey = schedule?.endsAt || 'ended';
+    if (!hasPending && endedCleanupKeyRef.current === scheduleKey) return;
+    if (endedCleanupInFlightRef.current) return;
+
+    endedCleanupInFlightRef.current = true;
+    void finalizeEndedQuranDayTasks(complex.id)
+      .then((res) => {
+        endedCleanupKeyRef.current = scheduleKey;
+        if (res.data && res.data.deletedPendingCount > 0) {
+          setTasks((prev) => prev.filter((t) => t.status !== 'pending'));
+          void loadWorkspace();
+        }
+      })
+      .finally(() => {
+        endedCleanupInFlightRef.current = false;
+      });
+  }, [phaseInfo.phase, activeArchive, complex?.id, schedule?.endsAt, tasks, loadWorkspace]);
 
   const handleTaskClaimable = useCallback((task: SupervisorTaskRecord) => {
     setDismissedTaskIds((prev) => {
@@ -471,12 +520,13 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     [displayTasks, liveCurrentUser.id]
   );
 
-  const pendingTasksCount = claimablePendingTasks.length;
+  const pendingTasksCount =
+    !activeArchive && phaseInfo.phase === 'ended' ? 0 : claimablePendingTasks.length;
 
   const activeAlertTask = useMemo(() => {
-    if (myDoingTask || activeArchive) return null;
+    if (myDoingTask || activeArchive || phaseInfo.phase === 'ended') return null;
     return claimablePendingTasks.find((t) => !dismissedTaskIds.has(t.id)) || null;
-  }, [claimablePendingTasks, dismissedTaskIds, myDoingTask, activeArchive]);
+  }, [claimablePendingTasks, dismissedTaskIds, myDoingTask, activeArchive, phaseInfo.phase]);
 
   const upsertTaskInState = useCallback((task: SupervisorTaskRecord) => {
     setTasks((prev) => {
@@ -970,6 +1020,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                   currentUser={liveCurrentUser}
                   tasks={displayTasks}
                   users={displayUsers}
+                  dayEnded={!activeArchive && phaseInfo.phase === 'ended'}
                   onTaskUpsert={upsertTaskInState}
                   onRefresh={loadWorkspace}
                   onShowToast={setToast}
@@ -1031,6 +1082,11 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
               <span className="font-label text-label-md text-warning">
                 مهمة ميدانية قيد التنفيذ الآن — الشاشة مقفلة حتى الإتمام
               </span>
+              {!activeArchive && phaseInfo.phase === 'ended' && (
+                <span className="text-body-sm font-label text-light-primary bg-light-primary/10 px-3 py-1.5 rounded-sm">
+                  انتهى اليوم القرآني — أتمم مهمتك الجارية الآن لإغلاقها بعد تصفية باقي المهام
+                </span>
+              )}
               <h2 className="font-headline text-headline-md text-light-on-surface">
                 {myDoingTask.title}
               </h2>

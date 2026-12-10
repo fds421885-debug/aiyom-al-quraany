@@ -17,6 +17,7 @@ interface AdminSupTasksProps {
   mosques: MosqueRecord[];
   users: UserProfile[];
   tasks: SupervisorTaskRecord[];
+  dayEnded?: boolean;
   nowMs?: number;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
@@ -28,6 +29,7 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
   mosques,
   users,
   tasks,
+  dayEnded = false,
   nowMs,
   onRefresh,
   onShowToast,
@@ -48,8 +50,11 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
   );
 
   const activeAndPendingTasks = useMemo(
-    () => tasks.filter((t) => t.status === 'pending' || t.status === 'doing'),
-    [tasks]
+    () =>
+      tasks.filter((t) =>
+        dayEnded ? t.status === 'doing' : t.status === 'pending' || t.status === 'doing'
+      ),
+    [tasks, dayEnded]
   );
   const completedTasks = useMemo(
     () => tasks.filter((t) => t.status === 'done'),
@@ -58,6 +63,10 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
 
   const handleAssignTask = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (dayEnded) {
+      onShowToast({ type: 'error', text: 'انتهى اليوم القرآني — تم إغلاق إسناد المهام الجديدة.' });
+      return;
+    }
     if (!title.trim()) {
       onShowToast({ type: 'error', text: 'يرجى كتابة عنوان المهمة.' });
       return;
@@ -137,12 +146,18 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
         <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-4">
           <div className="flex items-center gap-2">
             <span className="material-symbols-outlined text-[20px] text-light-primary">
-              assignment_add
+              {dayEnded ? 'lock_clock' : 'assignment_add'}
             </span>
             <h2 className="font-title text-title-md text-light-on-surface">
-              إسناد مهمة جديدة للإداريين
+              {dayEnded ? 'تم إغلاق المهام بنهاية اليوم القرآني' : 'إسناد مهمة جديدة للإداريين'}
             </h2>
           </div>
+
+          {dayEnded ? (
+            <div className="p-4 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-body-md text-light-on-surface-variant">
+              انتهى اليوم القرآني — تم إغلاق وحذف المهام غير المستلمة. المهام الجارية الحالية فقط تبقى مفتوحة حتى يُنهيها الإداريون، وستبدأ القائمة من الصفر عند بدء يوم قرآني جديد.
+            </div>
+          ) : (
 
           <form onSubmit={handleAssignTask} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="flex flex-col gap-1">
@@ -199,6 +214,7 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
               </button>
             </div>
           </form>
+          )}
         </section>
 
         {/* Active & Pending Tasks */}

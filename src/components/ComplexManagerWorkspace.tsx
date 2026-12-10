@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
 import {
   fetchComplexWorkspaceSnapshot,
   fetchQuranDayArchives,
+  finalizeEndedQuranDayTasks,
   resolveManagerComplex,
   setGlobalActiveQuranDayArchive,
 } from '../services/platformService';
@@ -75,12 +76,29 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
         : null,
     [archives, selectedArchiveId]
   );
+  const endedCleanupKeyRef = useRef<string | null>(null);
+  const endedCleanupInFlightRef = useRef(false);
+  const autoEndContextRef = useRef<{
+    complexId?: string;
+    activeArchiveId?: string | null;
+    refresh?: () => Promise<void>;
+  }>({});
   const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
     schedule,
     activeArchive,
     latestArchive,
     triggerSync,
     completeSync,
+    onAutoTransition: (nextPhase) => {
+      if (nextPhase === 'ended') {
+        const ctx = autoEndContextRef.current;
+        if (ctx.complexId && !ctx.activeArchiveId) {
+          void finalizeEndedQuranDayTasks(ctx.complexId).then(() => {
+            void ctx.refresh?.();
+          });
+        }
+      }
+    },
   });
 
   const [addMosqueModalOpen, setAddMosqueModalOpen] = useState(false);
@@ -145,6 +163,31 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
   useEffect(() => {
     loadWorkspace();
   }, [loadWorkspace]);
+
+  autoEndContextRef.current = {
+    complexId: complex?.id,
+    activeArchiveId: activeArchive?.id || null,
+    refresh: loadWorkspace,
+  };
+
+  useEffect(() => {
+    if (phaseInfo.phase !== 'ended') {
+      endedCleanupKeyRef.current = null;
+      return;
+    }
+    if (activeArchive || !complex?.id) return;
+    const scheduleKey = schedule?.endsAt || 'ended';
+    if (endedCleanupKeyRef.current === scheduleKey || endedCleanupInFlightRef.current) return;
+
+    endedCleanupInFlightRef.current = true;
+    void finalizeEndedQuranDayTasks(complex.id)
+      .then(() => {
+        endedCleanupKeyRef.current = scheduleKey;
+      })
+      .finally(() => {
+        endedCleanupInFlightRef.current = false;
+      });
+  }, [phaseInfo.phase, activeArchive, complex?.id, schedule?.endsAt]);
 
   useComplexRealtimeSync({
     complexId: complex?.id,
