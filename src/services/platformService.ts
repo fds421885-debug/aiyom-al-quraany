@@ -668,6 +668,73 @@ function mapDbHalqa(h: DbHalqaRow): HalqaRecord {
   };
 }
 
+function resolveCommitteeLastActivityAt(c: Pick<DbCommitteeRow, 'last_activity_at' | 'live_session' | 'created_at'>): string {
+  if (c.last_activity_at) return c.last_activity_at;
+  if (c.live_session && typeof c.live_session === 'object') {
+    const sess = c.live_session as { finishedAt?: unknown; startedAt?: unknown };
+    if (typeof sess.finishedAt === 'string' && sess.finishedAt) return sess.finishedAt;
+    if (typeof sess.startedAt === 'string' && sess.startedAt) return sess.startedAt;
+  }
+  return c.created_at;
+}
+
+async function updateQuranCommitteeWithActivityFallback(
+  committeeId: string,
+  patch: Record<string, unknown>
+): Promise<{ data: DbCommitteeRow | null; error: { message?: string; code?: string; details?: string; hint?: string } | null; schemaMissing: boolean }> {
+  if (!supabase) {
+    return { data: null, error: { message: 'قاعدة البيانات غير مهيأة.' }, schemaMissing: false };
+  }
+  const primary = await supabase
+    .from('quran_committees')
+    .update(patch)
+    .eq('id', committeeId)
+    .select('*')
+    .maybeSingle<DbCommitteeRow>();
+
+  if (!primary.error) {
+    return { data: primary.data || null, error: null, schemaMissing: false };
+  }
+
+  if (isSchemaError(primary.error) && 'last_activity_at' in patch) {
+    const { last_activity_at: _omit, ...fallbackPatch } = patch;
+    if (Object.keys(fallbackPatch).length > 0) {
+      const retry = await supabase
+        .from('quran_committees')
+        .update(fallbackPatch)
+        .eq('id', committeeId)
+        .select('*')
+        .maybeSingle<DbCommitteeRow>();
+      return {
+        data: retry.data || null,
+        error: retry.error || null,
+        schemaMissing: Boolean(retry.error && isSchemaError(retry.error)),
+      };
+    }
+    return { data: null, error: null, schemaMissing: true };
+  }
+
+  return {
+    data: null,
+    error: primary.error,
+    schemaMissing: isSchemaError(primary.error),
+  };
+}
+
+async function touchCommitteeLastActivity(committeeId: string | null | undefined, nowIso = new Date().toISOString()): Promise<void> {
+  if (!supabase || !committeeId) return;
+  const res = await updateQuranCommitteeWithActivityFallback(committeeId, {
+    last_activity_at: nowIso,
+  });
+  if (res.data) {
+    const mapped = mapDbCommittee(res.data);
+    broadcastComplexTableEvent(mapped.complexId, 'quran_committees', 'upsert', {
+      id: mapped.id,
+      record: mapped,
+    });
+  }
+}
+
 function mapDbCommittee(c: DbCommitteeRow): QuranCommitteeRecord {
   return {
     id: c.id,
@@ -682,7 +749,7 @@ function mapDbCommittee(c: DbCommitteeRow): QuranCommitteeRecord {
     currentAskerName: c.current_asker_name || undefined,
     currentQuestion: c.current_question || undefined,
     currentLiveNotes: c.current_live_notes || undefined,
-    lastActivityAt: c.last_activity_at || c.created_at,
+    lastActivityAt: resolveCommitteeLastActivityAt(c),
     supervisorDecision: c.supervisor_decision ?? null,
     avgExamSeconds:
       typeof c.avg_exam_seconds === 'number' && c.avg_exam_seconds > 0
@@ -935,7 +1002,13 @@ export function mapRealtimeCommitteeRow(raw: unknown): QuranCommitteeRecord | nu
     current_asker_name: r.current_asker_name ?? '',
     current_question: r.current_question ?? '',
     current_live_notes: r.current_live_notes ?? '',
-    last_activity_at: r.last_activity_at ?? r.created_at ?? new Date().toISOString(),
+    last_activity_at:
+      r.last_activity_at ??
+      resolveCommitteeLastActivityAt({
+        last_activity_at: r.last_activity_at ?? null,
+        live_session: r.live_session ?? null,
+        created_at: r.created_at || new Date().toISOString(),
+      }),
     supervisor_decision: r.supervisor_decision ?? null,
     avg_exam_seconds: r.avg_exam_seconds ?? 510,
     tested_count: r.tested_count ?? 0,
@@ -2190,33 +2263,7 @@ export async function fetchComplexWorkspaceSnapshot(
     createdAt: h.created_at,
   }));
 
-  const committees = ((committeesRes.data || []) as DbCommitteeRow[]).map((c) => ({
-    id: c.id,
-    complexId: c.complex_id,
-    mosqueId: c.mosque_id,
-    name: c.name,
-    sheikhNames: c.sheikh_names || '',
-    memberIds: parseStringArray(c.member_ids),
-    branchMosqueIds: parseStringArray(c.branch_mosque_ids),
-    leadTeacherId: c.lead_teacher_id,
-    currentlyRecitingStudentId: c.currently_reciting_student_id,
-    currentAskerName: c.current_asker_name || undefined,
-    currentQuestion: c.current_question || undefined,
-    currentLiveNotes: c.current_live_notes || undefined,
-    lastActivityAt: c.last_activity_at || c.created_at,
-    supervisorDecision: c.supervisor_decision ?? null,
-    avgExamSeconds:
-      typeof c.avg_exam_seconds === 'number' && c.avg_exam_seconds > 0
-        ? c.avg_exam_seconds
-        : 510,
-    testedCount: typeof c.tested_count === 'number' ? c.tested_count : 0,
-    liveSession:
-      c.live_session && typeof c.live_session === 'object'
-        ? (c.live_session as CommitteeLiveSession)
-        : null,
-    status: c.status,
-    createdAt: c.created_at,
-  }));
+  const committees = ((committeesRes.data || []) as DbCommitteeRow[]).map(mapDbCommittee);
 
   const rawUsers = ((usersRes.data || []) as DbUserRow[]).map(mapDbUser);
   const telemetryMap = await fetchComplexRecitationTelemetryMap(complexId);
@@ -2375,33 +2422,7 @@ export async function fetchComplexCommitteesOnly(
     .order('created_at', { ascending: true });
   if (error) return { error: formatDbError(error, 'تعذر تحديث اللجان.') };
   return {
-    data: ((data || []) as DbCommitteeRow[]).map((c) => ({
-      id: c.id,
-      complexId: c.complex_id,
-      mosqueId: c.mosque_id,
-      name: c.name,
-      sheikhNames: c.sheikh_names || '',
-      memberIds: parseStringArray(c.member_ids),
-      branchMosqueIds: parseStringArray(c.branch_mosque_ids),
-      leadTeacherId: c.lead_teacher_id,
-      currentlyRecitingStudentId: c.currently_reciting_student_id,
-      currentAskerName: c.current_asker_name || undefined,
-      currentQuestion: c.current_question || undefined,
-      currentLiveNotes: c.current_live_notes || undefined,
-      lastActivityAt: c.last_activity_at || c.created_at,
-      supervisorDecision: c.supervisor_decision ?? null,
-      avgExamSeconds:
-        typeof c.avg_exam_seconds === 'number' && c.avg_exam_seconds > 0
-          ? c.avg_exam_seconds
-          : 510,
-      testedCount: typeof c.tested_count === 'number' ? c.tested_count : 0,
-      liveSession:
-        c.live_session && typeof c.live_session === 'object'
-          ? (c.live_session as CommitteeLiveSession)
-          : null,
-      status: c.status,
-      createdAt: c.created_at,
-    })),
+    data: ((data || []) as DbCommitteeRow[]).map(mapDbCommittee),
   };
 }
 
@@ -2836,17 +2857,13 @@ export async function updateQuranCommittee(
     patch.last_activity_at = new Date().toISOString();
   }
 
-  const { data: updated, error } = await supabase
-    .from('quran_committees')
-    .update(patch)
-    .eq('id', committeeId)
-    .select('*')
-    .maybeSingle<DbCommitteeRow>();
+  const { data: updated, error, schemaMissing } =
+    await updateQuranCommitteeWithActivityFallback(committeeId, patch);
 
   if (error) {
     return {
       error: formatDbError(error, 'تعذر تحديث بيانات اللجنة.'),
-      schemaMissing: isSchemaError(error),
+      schemaMissing,
     };
   }
   if (updated) {
@@ -2862,7 +2879,7 @@ export async function updateQuranCommittee(
       void resolveOpenIdleTasksForTargets(mapped.complexId, [mapped.name]);
     }
   }
-  return {};
+  return { schemaMissing };
 }
 
 export async function transferOrUpdateStudent(
@@ -2901,6 +2918,9 @@ export async function transferOrUpdateStudent(
       id: mapped.id,
       record: mapped,
     });
+    if (input.quranCommitteeId) {
+      await touchCommitteeLastActivity(input.quranCommitteeId);
+    }
   }
   return {};
 }
@@ -4236,19 +4256,7 @@ export async function updateSupervisorTask(
           });
 
           if (mappedStu.quranCommitteeId) {
-            const { data: touchedComm } = await supabase
-              .from('quran_committees')
-              .update({ last_activity_at: nowIso })
-              .eq('id', mappedStu.quranCommitteeId)
-              .select('*')
-              .maybeSingle<DbCommitteeRow>();
-            if (touchedComm) {
-              const mappedComm = mapDbCommittee(touchedComm);
-              broadcastComplexTableEvent(mappedComm.complexId, 'quran_committees', 'upsert', {
-                id: mappedComm.id,
-                record: mappedComm,
-              });
-            }
+            await touchCommitteeLastActivity(mappedStu.quranCommitteeId, nowIso);
           }
         }
       } else {
@@ -6909,19 +6917,17 @@ export async function assignNewlyArrivedCoordinatorToCommittee(input: {
     const nextStatus: CommitteeStatus =
       openSoloCommittee.status === 'تسميع جارٍ' ? 'تسميع جارٍ' : 'نشطة';
 
-    const { data: updatedC, error } = await supabase
-      .from('quran_committees')
-      .update({
+    const { data: updatedC, error } = await updateQuranCommitteeWithActivityFallback(
+      openSoloCommittee.id,
+      {
         member_ids: nextIds,
         sheikh_names: nextNames,
         branch_mosque_ids: nextBranches,
         status: nextStatus,
         supervisor_decision: 'assigned_partner',
         last_activity_at: nowIso,
-      })
-      .eq('id', openSoloCommittee.id)
-      .select('*')
-      .maybeSingle<DbCommitteeRow>();
+      }
+    );
 
     if (error) return { error: formatDbError(error, 'تعذر ضم المنسق للجنة القائمة.') };
 
@@ -7185,16 +7191,14 @@ export async function applyCommitteeSupervisorDecision(input: {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
   if (input.decision === 'continue_solo') {
-    const { data: updatedC, error } = await supabase
-      .from('quran_committees')
-      .update({
+    const { data: updatedC, error } = await updateQuranCommitteeWithActivityFallback(
+      input.committee.id,
+      {
         status: 'نشطة',
         supervisor_decision: 'continue_solo',
         last_activity_at: new Date().toISOString(),
-      })
-      .eq('id', input.committee.id)
-      .select('*')
-      .maybeSingle<DbCommitteeRow>();
+      }
+    );
     if (error) return { error: formatDbError(error, 'تعذر تفعيل اللجنة بمنسق واحد.') };
     if (updatedC) {
       const mapped = mapDbCommittee(updatedC);
@@ -7223,19 +7227,17 @@ export async function applyCommitteeSupervisorDecision(input: {
       )
     );
 
-    const { data: updatedC, error } = await supabase
-      .from('quran_committees')
-      .update({
+    const { data: updatedC, error } = await updateQuranCommitteeWithActivityFallback(
+      input.committee.id,
+      {
         member_ids: nextIds,
         sheikh_names: nextNames,
         branch_mosque_ids: nextBranches,
         status: 'نشطة',
         supervisor_decision: 'assigned_partner',
         last_activity_at: new Date().toISOString(),
-      })
-      .eq('id', input.committee.id)
-      .select('*')
-      .maybeSingle<DbCommitteeRow>();
+      }
+    );
     if (error) return { error: formatDbError(error, 'تعذر تعيين الكادر البديل.') };
     if (updatedC) {
       const mapped = mapDbCommittee(updatedC);
@@ -7267,18 +7269,16 @@ export async function applyCommitteeSupervisorDecision(input: {
   }
 
   // decision === 'closed' -> close committee & redistribute waiting students across active committees
-  const { data: closedC, error } = await supabase
-    .from('quran_committees')
-    .update({
+  const { data: closedC, error } = await updateQuranCommitteeWithActivityFallback(
+    input.committee.id,
+    {
       status: 'متوقفة',
       supervisor_decision: 'closed',
       currently_reciting_student_id: null,
       live_session: null,
       last_activity_at: new Date().toISOString(),
-    })
-    .eq('id', input.committee.id)
-    .select('*')
-    .maybeSingle<DbCommitteeRow>();
+    }
+  );
   if (error) return { error: formatDbError(error, 'تعذر إغلاق اللجنة.') };
   if (closedC) {
     const mapped = mapDbCommittee(closedC);
@@ -7350,16 +7350,12 @@ export async function updateCommitteeLiveSession(
     patch.status = meta.status;
   }
 
-  const { data: updatedC, error } = await supabase
-    .from('quran_committees')
-    .update(patch)
-    .eq('id', committeeId)
-    .select('*')
-    .maybeSingle<DbCommitteeRow>();
+  const { data: updatedC, error, schemaMissing } =
+    await updateQuranCommitteeWithActivityFallback(committeeId, patch);
   if (error) {
     return {
       error: formatDbError(error, 'تعذر مزامنة جلسة الاختبار.'),
-      schemaMissing: isSchemaError(error),
+      schemaMissing,
     };
   }
   if (updatedC) {
@@ -7435,9 +7431,9 @@ export async function finalizeCommitteeExamResult(input: {
     });
   }
 
-  const { data: updatedC } = await supabase
-    .from('quran_committees')
-    .update({
+  const { data: updatedC } = await updateQuranCommitteeWithActivityFallback(
+    input.committee.id,
+    {
       currently_reciting_student_id: null,
       current_question: '',
       avg_exam_seconds: nextAvg,
@@ -7446,15 +7442,14 @@ export async function finalizeCommitteeExamResult(input: {
       live_session: {
         ...input.session,
         finished: true,
+        finishedAt: nowIso,
         passedAll: input.passedAll,
         failedUnits: input.failedUnits,
         finalPercent: input.finalPercent,
       },
       last_activity_at: nowIso,
-    })
-    .eq('id', input.committee.id)
-    .select('*')
-    .maybeSingle<DbCommitteeRow>();
+    }
+  );
   if (updatedC) {
     const mappedC = mapDbCommittee(updatedC);
     broadcastComplexTableEvent(mappedC.complexId, 'quran_committees', 'upsert', {
@@ -8173,6 +8168,10 @@ export async function sendStudentToCommitteeExam(input: {
       id: mapped.id,
       record: mapped,
     });
+  }
+
+  if (targetCommittee) {
+    await touchCommitteeLastActivity(targetCommittee.id, nowIso);
   }
 
   const { data: taskRow } = await supabase

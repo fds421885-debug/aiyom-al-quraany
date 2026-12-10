@@ -290,6 +290,7 @@ export interface CommitteeLiveSession {
   recordedMistakes: string[];
   recordedEvaluations: QuestionEvaluation[];
   startedAt: string;
+  finishedAt?: string;
   finished: boolean;
   passedAll?: boolean;
   failedUnits?: string[];

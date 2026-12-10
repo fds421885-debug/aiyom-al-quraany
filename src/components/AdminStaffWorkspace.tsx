@@ -10,6 +10,10 @@ import {
   updateSupervisorTask,
 } from '../services/platformService';
 import {
+  CommitteeIdleBaselineEntry,
+  evaluateCommitteeIdleState,
+} from '../utils/committeeIdleTracker';
+import {
   AdminIncidentRecord,
   AdminStaffTab,
   ComplexRecord,
@@ -40,8 +44,6 @@ interface AdminStaffWorkspaceProps {
   currentUser: UserProfile;
   onLogout: () => void;
 }
-
-const TWO_MIN_MS = 2 * 60 * 1000;
 
 export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   currentUser,
@@ -77,6 +79,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
 
   const idleAutoDispatchedRef = useRef<Set<string>>(new Set());
   const idleAutoResolvingRef = useRef<Set<string>>(new Set());
+  const commIdleTrackerRef = useRef<Map<string, CommitteeIdleBaselineEntry>>(new Map());
   const bannerClaimLockRef = useRef<Set<string>>(new Set());
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
@@ -172,6 +175,8 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     const normTarget = (val?: string | null) =>
       (val || '').trim().replace(/^حلقة\s+/, '').replace(/^لجنة\s+/, '').trim();
 
+    let minRemainingMs: number | null = null;
+
     for (const comm of committees) {
       const hasWaitingQueue = users.some(
         (u) =>
@@ -184,16 +189,15 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
           u.committeeTransferStatus !== 'transferring' &&
           (u.committeeTransferStatus === 'arrived' || u.recitationStatus === 'سمّع كاملاً')
       );
-      const lastAct = comm.lastActivityAt
-        ? new Date(comm.lastActivityAt).getTime()
-        : new Date(comm.createdAt).getTime();
-      const isWorkingNow =
-        Boolean(comm.currentlyRecitingStudentId) ||
-        comm.status === 'تسميع جارٍ' ||
-        nowMs - lastAct < TWO_MIN_MS;
-      const isClosed = comm.status === 'متوقفة' || comm.supervisorDecision === 'closed';
 
-      if (isWorkingNow || isClosed || !hasWaitingQueue) {
+      const idleEval = evaluateCommitteeIdleState(
+        comm,
+        hasWaitingQueue,
+        nowMs,
+        commIdleTrackerRef.current
+      );
+
+      if (!idleEval.isIdleWaiting) {
         idleAutoDispatchedRef.current.delete(comm.id);
         const openIdle = tasks.filter(
           (t) =>
@@ -208,6 +212,14 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
               idleAutoResolvingRef.current.delete(t.id);
             });
           }
+        }
+        continue;
+      }
+
+      if (!idleEval.isOverTwoMinutes) {
+        // Still inside the 2-minute countdown since stopping; schedule wake-up tick at expiry
+        if (minRemainingMs === null || idleEval.remainingToAlertMs < minRemainingMs) {
+          minRemainingMs = idleEval.remainingToAlertMs;
         }
         continue;
       }
@@ -266,7 +278,15 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
         });
       }
     }
-  }, [complex?.id, phaseInfo.phase, committees, users, tasks, nowMs, liveCurrentUser.id]);
+
+    if (minRemainingMs !== null) {
+      const timerId = window.setTimeout(
+        () => setNowMs(Date.now()),
+        Math.max(250, minRemainingMs + 150)
+      );
+      return () => window.clearTimeout(timerId);
+    }
+  }, [complex?.id, phaseInfo.phase, committees, users, tasks, nowMs, liveCurrentUser.id, setNowMs]);
 
   // Strict Mosque Scoping for liveCurrentUser.mosqueId
   const adminMosque = useMemo(

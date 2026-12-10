@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { parseJuzCount } from '../data/sahabaNames';
 import { createLiveOperationalTask } from '../services/platformService';
 import {
@@ -8,6 +8,10 @@ import {
   SupervisorTaskRecord,
   UserProfile,
 } from '../types';
+import {
+  CommitteeIdleBaselineEntry,
+  evaluateCommitteeIdleState,
+} from '../utils/committeeIdleTracker';
 import {
   HalqaPaceAnalysis,
   analyzeQuranDayHalaqatPace,
@@ -71,6 +75,9 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
   const [dispatchTitle, setDispatchTitle] = useState('');
   const [dispatchNote, setDispatchNote] = useState('');
   const [sending, setSending] = useState(false);
+  const [localClockNowMs, setLocalClockNowMs] = useState<number>(() => Date.now());
+  const commIdleTrackerRef = useRef<Map<string, CommitteeIdleBaselineEntry>>(new Map());
+  const effectiveNowMs = Math.max(nowMs, localClockNowMs);
 
   const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
@@ -90,9 +97,9 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
         teachers,
         students,
         mosques,
-        nowMs,
+        nowMs: effectiveNowMs,
       }),
-    [schedule, teachers, students, mosques, nowMs]
+    [schedule, teachers, students, mosques, effectiveNowMs]
   );
 
   const activeTasksByHalqa = useMemo(() => {
@@ -166,18 +173,8 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
       }
     }
 
-    // Add live committee telemetry (clear stall immediately once committee resumes work!)
+    // Add live committee telemetry (start 2-min countdown from moment committee stopped!)
     for (const comm of committees) {
-      const lastActMs = comm.lastActivityAt
-        ? new Date(comm.lastActivityAt).getTime()
-        : new Date(comm.createdAt).getTime();
-      const idleMins = Math.max(0, Math.floor((nowMs - lastActMs) / 60000));
-      const isClosedComm = comm.supervisorDecision === 'closed';
-      const isCommWorking =
-        Boolean(comm.currentlyRecitingStudentId) ||
-        comm.status === 'تسميع جارٍ' ||
-        idleMins < 2;
-
       const commStudents = students.filter(
         (s) =>
           s.quranCommitteeId === comm.id &&
@@ -192,6 +189,16 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
           s.committeeTransferStatus !== 'transferring' &&
           (s.committeeTransferStatus === 'arrived' || s.recitationStatus === 'سمّع كاملاً')
       );
+      const idleEval = evaluateCommitteeIdleState(
+        comm,
+        waiting.length > 0,
+        effectiveNowMs,
+        commIdleTrackerRef.current
+      );
+      const idleMins = idleEval.isIdleWaiting
+        ? Math.floor(idleEval.elapsedIdleMs / 60000)
+        : 0;
+      const isClosedComm = idleEval.isClosed;
       const progressPct =
         commStudents.length > 0 ? Math.round((tested / commStudents.length) * 100) : 0;
 
@@ -216,14 +223,13 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
             .toFixed(1)
         ),
         progressPct,
-        idleMinutes: isCommWorking || isClosedComm ? 0 : idleMins,
+        idleMinutes: isClosedComm || idleEval.isActivelyWorking ? 0 : idleMins,
         isStalled:
           phaseInfo.phase === 'live' &&
           !isClosedComm &&
-          !isCommWorking &&
-          idleMins >= 2 &&
+          idleEval.isOverTwoMinutes &&
           waiting.length > 0,
-        isActivelyWorking: !isClosedComm && isCommWorking,
+        isActivelyWorking: !isClosedComm && idleEval.isActivelyWorking,
         isClosed: isClosedComm,
         waitingStudents: waiting,
         activeTask: activeTasksByHalqa.get(comm.name),
@@ -279,10 +285,45 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
     userById,
     mosqueById,
     activeTasksByHalqa,
-    nowMs,
+    effectiveNowMs,
     phaseInfo.phase,
     scanSummary,
   ]);
+
+  useEffect(() => {
+    if (phaseInfo.phase !== 'live') return;
+    let minRemainingMs: number | null = null;
+    for (const comm of committees) {
+      const waitingCount = students.filter(
+        (s) =>
+          s.quranCommitteeId === comm.id &&
+          s.committeeTransferStatus !== 'returning' &&
+          !(s.hasTested && s.failedParts && s.failedParts.length > 0) &&
+          !s.hasTested &&
+          s.id !== comm.currentlyRecitingStudentId &&
+          s.committeeTransferStatus !== 'transferring' &&
+          (s.committeeTransferStatus === 'arrived' || s.recitationStatus === 'سمّع كاملاً')
+      ).length;
+      const evalState = evaluateCommitteeIdleState(
+        comm,
+        waitingCount > 0,
+        effectiveNowMs,
+        commIdleTrackerRef.current
+      );
+      if (evalState.isIdleWaiting && !evalState.isOverTwoMinutes) {
+        if (minRemainingMs === null || evalState.remainingToAlertMs < minRemainingMs) {
+          minRemainingMs = evalState.remainingToAlertMs;
+        }
+      }
+    }
+    if (minRemainingMs !== null) {
+      const timerId = window.setTimeout(
+        () => setLocalClockNowMs(Date.now()),
+        Math.max(250, minRemainingMs + 150)
+      );
+      return () => window.clearTimeout(timerId);
+    }
+  }, [committees, students, effectiveNowMs, phaseInfo.phase]);
 
   const openDispatch = (row: HalqaStumbleRow) => {
     const nextWaiting = row.waitingStudents[0];
