@@ -12,6 +12,8 @@ import {
 import {
   CommitteeIdleBaselineEntry,
   evaluateCommitteeIdleState,
+  evaluateHalqaIdleState,
+  getLatestHalqaActivityIso,
 } from '../utils/committeeIdleTracker';
 import {
   AdminIncidentRecord,
@@ -80,6 +82,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   const idleAutoDispatchedRef = useRef<Set<string>>(new Set());
   const idleAutoResolvingRef = useRef<Set<string>>(new Set());
   const commIdleTrackerRef = useRef<Map<string, CommitteeIdleBaselineEntry>>(new Map());
+  const halqaIdleTrackerRef = useRef<Map<string, CommitteeIdleBaselineEntry>>(new Map());
   const bannerClaimLockRef = useRef<Set<string>>(new Set());
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
@@ -243,40 +246,116 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
       });
     }
 
-    // Also auto-resolve any open halqa idle_sheikh tasks if its teacher is actively reciting or queue is empty
-    const openHalqaIdleTasks = tasks.filter(
-      (t) => t.status !== 'done' && t.taskType === 'idle_sheikh' && t.targetHalqaName
-    );
-    for (const t of openHalqaIdleTasks) {
-      const targetNorm = normTarget(t.targetHalqaName);
-      if (!targetNorm) continue;
-      const halqaStudents = users.filter(
-        (u) =>
-          u.role === 'student' &&
-          u.isActive &&
-          !u.returnedAt &&
-          normTarget(u.temporaryHalqaName || u.halqaName) === targetNorm
-      );
-      if (halqaStudents.length === 0) continue; // Might be a committee task already checked above
-      const teacherIds = new Set(
-        halqaStudents.map((s) => s.temporaryTeacherId).filter((id): id is string => Boolean(id))
-      );
-      const anyTeacherActive = users.some(
-        (u) => u.role === 'teacher' && teacherIds.has(u.id) && Boolean(u.activeRecitingStudentId)
-      );
-      const anyWaiting = halqaStudents.some(
+    // Monitor inside-Quran-Day Sahaba Halaqat with the same strict 2-minute countdown after stopping
+    const halqaGroups = new Map<
+      string,
+      { teacher: UserProfile | undefined; students: UserProfile[] }
+    >();
+    for (const u of users) {
+      if (u.role === 'teacher' && u.temporaryHalqaName?.trim()) {
+        const hName = u.temporaryHalqaName.trim();
+        if (!halqaGroups.has(hName)) {
+          halqaGroups.set(hName, { teacher: u, students: [] });
+        }
+      }
+    }
+    for (const u of users) {
+      if (
+        u.role !== 'student' ||
+        u.tripApproved === false ||
+        u.returnedAt ||
+        !u.temporaryHalqaName?.trim()
+      ) {
+        continue;
+      }
+      const hName = u.temporaryHalqaName.trim();
+      let grp = halqaGroups.get(hName);
+      if (!grp) {
+        const tempTeacher = u.temporaryTeacherId
+          ? users.find((x) => x.id === u.temporaryTeacherId)
+          : undefined;
+        grp = { teacher: tempTeacher, students: [] };
+        halqaGroups.set(hName, grp);
+      }
+      grp.students.push(u);
+    }
+
+    for (const [hName, grp] of halqaGroups.entries()) {
+      const teacher = grp.teacher;
+      const isTeacherActive = Boolean(teacher?.activeRecitingStudentId);
+      const waitingStudents = grp.students.filter(
         (s) =>
           !s.hasTested &&
           s.recitationStatus !== 'سمّع كاملاً' &&
+          s.committeeTransferStatus !== 'arrived' &&
           s.committeeTransferStatus !== 'returning' &&
-          s.committeeTransferStatus !== 'transferring'
+          s.committeeTransferStatus !== 'transferring' &&
+          s.id !== teacher?.activeRecitingStudentId
       );
-      if ((anyTeacherActive || !anyWaiting) && !idleAutoResolvingRef.current.has(t.id)) {
-        idleAutoResolvingRef.current.add(t.id);
-        void updateSupervisorTask(t.id, { status: 'done' }).finally(() => {
-          idleAutoResolvingRef.current.delete(t.id);
-        });
+      const testedCount = grp.students.filter(
+        (s) =>
+          s.hasTested ||
+          s.recitationStatus === 'سمّع كاملاً' ||
+          s.committeeTransferStatus === 'arrived'
+      ).length;
+
+      const halqaIdleEval = evaluateHalqaIdleState(
+        {
+          halqaKey: `halqa:${hName}`,
+          isActivelyWorking: isTeacherActive,
+          hasWaitingQueue: waitingStudents.length > 0,
+          lastActivityIso: getLatestHalqaActivityIso(grp.students),
+          activitySignature: `${testedCount}:${grp.students.length}`,
+        },
+        nowMs,
+        halqaIdleTrackerRef.current
+      );
+
+      const dispatchKey = `halqa:${hName}`;
+      if (!halqaIdleEval.isIdleWaiting) {
+        idleAutoDispatchedRef.current.delete(dispatchKey);
+        const openIdle = tasks.filter(
+          (t) =>
+            t.status !== 'done' &&
+            t.taskType === 'idle_sheikh' &&
+            normTarget(t.targetHalqaName) === normTarget(hName)
+        );
+        for (const t of openIdle) {
+          if (!idleAutoResolvingRef.current.has(t.id)) {
+            idleAutoResolvingRef.current.add(t.id);
+            void updateSupervisorTask(t.id, { status: 'done' }).finally(() => {
+              idleAutoResolvingRef.current.delete(t.id);
+            });
+          }
+        }
+        continue;
       }
+
+      if (!halqaIdleEval.isOverTwoMinutes) {
+        if (minRemainingMs === null || halqaIdleEval.remainingToAlertMs < minRemainingMs) {
+          minRemainingMs = halqaIdleEval.remainingToAlertMs;
+        }
+        continue;
+      }
+
+      const alreadyOpen = tasks.some(
+        (t) =>
+          t.status !== 'done' &&
+          t.taskType === 'idle_sheikh' &&
+          normTarget(t.targetHalqaName) === normTarget(hName)
+      );
+      if (alreadyOpen || idleAutoDispatchedRef.current.has(dispatchKey)) continue;
+
+      idleAutoDispatchedRef.current.add(dispatchKey);
+      createLiveOperationalTask({
+        complexId: complex.id,
+        title: `متابعة توقف حلقة ${hName} لأكثر من دقيقتين`,
+        description: `توقفت «حلقة ${hName}» (${teacher?.name || 'المعلم'}) عن التسميع مع وجود ${waitingStudents.length} طلاب في الانتظار لأكثر من دقيقتين.`,
+        taskType: 'idle_sheikh',
+        targetHalqaName: hName,
+        targetStudentId: waitingStudents[0]?.id || null,
+        createdById: liveCurrentUser.id,
+      });
     }
 
     if (minRemainingMs !== null) {

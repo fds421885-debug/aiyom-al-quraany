@@ -7,6 +7,7 @@ import {
 } from '../types';
 import { ModalShell } from './ModalShell';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
+import { TeacherContactModal, TeacherContactTarget } from './TeacherContactModal';
 
 interface EduSupTeachersProps {
   mosques: MosqueRecord[];
@@ -29,6 +30,7 @@ export const EduSupTeachers: React.FC<EduSupTeachersProps> = ({
   const [selectedTeacherId, setSelectedTeacherId] = useState<string>('');
   const [scopeTab, setScopeTab] = useState<'inside' | 'outside'>('inside');
   const [modalStudent, setModalStudent] = useState<UserProfile | null>(null);
+  const [contactTarget, setContactTarget] = useState<TeacherContactTarget | null>(null);
 
   useEffect(() => {
     if (!selectedTeacherId && teachers[0]) {
@@ -249,6 +251,29 @@ export const EduSupTeachers: React.FC<EduSupTeachersProps> = ({
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
+                  onClick={() =>
+                    setContactTarget({
+                      halqaLabel:
+                        (teacherHalaqatMap.get(selectedTeacher.id) || [])
+                          .map((h) => h.name)
+                          .join('، ') ||
+                        selectedTeacher.halqaName ||
+                        'حلقة المعلم',
+                      teacherName: selectedTeacher.name,
+                      phone: selectedTeacher.phone,
+                      mosqueName:
+                        (selectedTeacher.mosqueId &&
+                          mosqueById.get(selectedTeacher.mosqueId)?.name) ||
+                        undefined,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-sm border border-success/40 bg-success-container/70 text-on-success-container font-label text-label-md hover:bg-success-container"
+                >
+                  <span className="material-symbols-outlined text-[18px]">call</span>
+                  <span>تواصل مع المعلم</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setScopeTab('inside')}
                   className={`px-3.5 py-2 min-h-[42px] rounded-sm font-label text-label-md transition-colors ${
                     scopeTab === 'inside'
@@ -407,6 +432,8 @@ export const EduSupTeachers: React.FC<EduSupTeachersProps> = ({
       >
         {modalStudent && <StudentEvaluationDetails student={modalStudent} />}
       </ModalShell>
+
+      <TeacherContactModal target={contactTarget} onClose={() => setContactTarget(null)} />
     </div>
   );
 };

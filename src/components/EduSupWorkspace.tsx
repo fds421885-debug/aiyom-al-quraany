@@ -6,7 +6,10 @@ import {
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
 } from '../services/platformService';
-import { analyzeQuranDayHalaqatPace } from '../utils/quranDayPaceAnalyzer';
+import {
+  CommitteeIdleBaselineEntry,
+  evaluateComplexStumbles,
+} from '../utils/committeeIdleTracker';
 import {
   ComplexRecord,
   EduSupTab,
@@ -76,7 +79,10 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
   const [reportPdfTrigger, setReportPdfTrigger] = useState(0);
   const [reportExcelTrigger, setReportExcelTrigger] = useState(0);
   const [focusedLiveHalqa, setFocusedLiveHalqa] = useState<string | null>(null);
+  const [dismissedStumbleSig, setDismissedStumbleSig] = useState<string | null>(null);
   const lastNotifiedScanRef = useRef<number>(0);
+  const commIdleTrackerRef = useRef<Map<string, CommitteeIdleBaselineEntry>>(new Map());
+  const halqaIdleTrackerRef = useRef<Map<string, CommitteeIdleBaselineEntry>>(new Map());
 
   const loadWorkspace = useCallback(async () => {
     const resolved = await resolveManagerComplex(currentUser);
@@ -166,17 +172,37 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
 
   const complexName = complex?.name || liveCurrentUser.assignedComplex || 'مجمعك القرآني';
 
-  const paceScanSummary = useMemo(
+  const stumblesEval = useMemo(
     () =>
-      analyzeQuranDayHalaqatPace({
-        schedule,
-        teachers: users.filter((u) => u.role === 'teacher'),
-        students: users.filter((u) => u.role === 'student'),
+      evaluateComplexStumbles({
         mosques,
+        committees,
+        users,
+        tasks,
+        schedule,
+        isLivePhase: phaseInfo.phase === 'live',
         nowMs,
+        commIdleTracker: commIdleTrackerRef.current,
+        halqaIdleTracker: halqaIdleTrackerRef.current,
       }),
-    [schedule, users, mosques, nowMs]
+    [mosques, committees, users, tasks, schedule, phaseInfo.phase, nowMs]
   );
+
+  const paceScanSummary = stumblesEval.scanSummary;
+  const stumbleAlerts = stumblesEval.stalledRows;
+  const stumbleAlertSig = useMemo(
+    () => stumbleAlerts.map((r) => `${r.key}:${r.isIdleOverTwoMinutes ? '1' : '0'}`).join('|'),
+    [stumbleAlerts]
+  );
+
+  useEffect(() => {
+    if (phaseInfo.phase !== 'live' || stumblesEval.minRemainingMs === null) return;
+    const timerId = window.setTimeout(
+      () => setNowMs(Date.now()),
+      Math.max(250, stumblesEval.minRemainingMs + 150)
+    );
+    return () => window.clearTimeout(timerId);
+  }, [phaseInfo.phase, stumblesEval.minRemainingMs, setNowMs]);
 
   useEffect(() => {
     if (phaseInfo.phase !== 'live') {
@@ -310,12 +336,70 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
     );
   }
 
+  const showTopStumbleBanner =
+    stumbleAlerts.length > 0 &&
+    activeTab !== 'stumbles' &&
+    dismissedStumbleSig !== stumbleAlertSig;
+
+  const topStumbleBanner = showTopStumbleBanner ? (
+    <div
+      role="alert"
+      className="rounded-md bg-light-error-container border border-light-error/35 text-light-on-error-container px-4 py-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3"
+    >
+      <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+        <div className="relative w-10 h-10 rounded-md bg-light-error text-light-on-error flex items-center justify-center shrink-0">
+          <span className="material-symbols-outlined text-[22px] animate-pulse">
+            notifications_active
+          </span>
+          <span className="absolute -top-1.5 -left-1.5 min-w-[20px] h-5 px-1 rounded-full bg-light-on-surface text-white font-mono text-[11px] font-bold flex items-center justify-center tabular-nums">
+            {stumbleAlerts.length}
+          </span>
+        </div>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <strong className="font-headline text-title-sm text-light-on-error-container">
+              إشعارات قسم التعثرات ({stumbleAlerts.length})
+            </strong>
+          </div>
+          <span className="text-body-sm opacity-95 block truncate mt-0.5">
+            {stumbleAlerts
+              .slice(0, 3)
+              .map((r) => r.name)
+              .join(' • ')}
+            {stumbleAlerts.length > 3 ? ` (+${stumbleAlerts.length - 3} أخرى)` : ''}
+          </span>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => handleNavigateTab('stumbles')}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-sm bg-light-error text-light-on-error font-label text-label-md hover:opacity-95"
+        >
+          <span className="material-symbols-outlined text-[18px]">trending_down</span>
+          <span>فتح قسم التعثرات</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setDismissedStumbleSig(stumbleAlertSig)}
+          aria-label="إخفاء الإشعار"
+          className="p-2 rounded-sm hover:bg-black/10"
+        >
+          <span className="material-symbols-outlined text-[18px]">close</span>
+        </button>
+      </div>
+    </div>
+  ) : undefined;
+
   return (
     <EduSupLayout
       currentUser={liveCurrentUser}
       complexName={complex?.name}
       activeTab={activeTab}
       delayedTransfersCount={delayedTransfersCount}
+      stumblesCount={stumbleAlerts.length}
+      topBanner={topStumbleBanner}
       title={pageTitle}
       subtitle={pageSubtitle}
       statusBadge={statusBadge}

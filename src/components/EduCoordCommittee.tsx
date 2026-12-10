@@ -598,8 +598,13 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
         : 'بدون أخطاء';
 
     const qLabel = `${activeUnit.label} • س${session.questionInUnit}: ${session.selectedPassage.label}`;
+    const qPreview = session.selectedPassage.words
+      .filter((w) => !(w.startsWith('﴿') && w.endsWith('﴾')))
+      .slice(0, 10)
+      .join(' ');
     const qEval: QuestionEvaluation = {
       questionLabel: qLabel,
+      ayahPreview: qPreview ? `﴿${qPreview}...﴾` : undefined,
       evaluator1Id: eval1.id,
       evaluator1Name: eval1.name,
       evaluator1MosqueId: eval1.mosqueId,
@@ -1173,7 +1178,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
                 </div>
 
                 {isActiveAsker && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                     {suggestions.map((s) => {
                       const picked = session.selectedPassage?.key === s.key;
                       return (
@@ -1182,13 +1187,21 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
                           type="button"
                           disabled={busy}
                           onClick={() => handlePickSuggestion(s)}
-                          className={`text-right p-2.5 rounded-sm border text-body-sm transition-colors ${
+                          className={`text-right p-3 rounded-sm border transition-colors flex flex-col gap-1 ${
                             picked
-                              ? 'border-light-primary bg-info-container/40 text-light-on-surface font-medium'
-                              : 'border-light-outline-variant bg-light-surface-container-low text-light-on-surface-variant hover:border-light-primary'
+                              ? 'border-light-primary bg-info-container/40 text-light-on-surface'
+                              : 'border-light-outline-variant bg-light-surface-container-low text-light-on-surface hover:border-light-primary'
                           }`}
                         >
-                          {s.previewLabel}
+                          <span className="font-label text-label-md text-light-primary">
+                            سورة {normalizeQuranHeading(s.surahName)} • آية {s.ayahNumber}
+                          </span>
+                          <span
+                            dir="rtl"
+                            className="font-quran text-lg sm:text-xl leading-[2.1] text-light-on-surface block"
+                          >
+                            {s.ayahSnippet}
+                          </span>
                         </button>
                       );
                     })}
@@ -1220,7 +1233,10 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
                       : `بانتظار اختيار ${session.activeAskerName} للسؤال...`}
                   </div>
                 ) : (
-                  <div className="font-quran text-2xl sm:text-[26px] text-light-on-surface select-none leading-[2.45]">
+                  <div
+                    dir="rtl"
+                    className="font-quran text-2xl sm:text-[26px] text-light-on-surface select-none leading-[2.45]"
+                  >
                     {session.selectedPassage.words.map((word, wIdx) => {
                       const isErr = session.errorWordIndices.includes(wIdx);
                       const isAyahMarker = word.startsWith('﴿') && word.endsWith('﴾');
@@ -1228,7 +1244,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
                         return (
                           <span
                             key={wIdx}
-                            className="inline-block mx-1 text-light-primary text-lg font-sans"
+                            className="inline-block mx-1.5 text-light-primary text-[0.85em]"
                           >
                             {word}
                           </span>

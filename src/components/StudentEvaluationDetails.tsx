@@ -45,6 +45,24 @@ const CriterionBadge: React.FC<{
   );
 };
 
+export const FormattedQuranText: React.FC<{ text: string }> = ({ text }) => {
+  const normalized = normalizeQuranHeading(text);
+  const parts = normalized.split(/(﴿[^﴾]*﴾)/g);
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.startsWith('﴿') && part.endsWith('﴾') ? (
+          <span key={i} className="font-quran text-[1.15em] leading-[2.05] text-light-on-surface inline-block mx-1">
+            {part}
+          </span>
+        ) : (
+          <React.Fragment key={i}>{part}</React.Fragment>
+        )
+      )}
+    </>
+  );
+};
+
 export const StudentEvaluationDetails: React.FC<StudentEvaluationDetailsProps> = ({ student }) => {
   const evaluations: QuestionEvaluation[] = student.examEvaluations || [];
 
@@ -63,15 +81,25 @@ export const StudentEvaluationDetails: React.FC<StudentEvaluationDetailsProps> =
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
                 <strong className="font-headline text-body-md text-light-on-surface">
                   س{idx + 1}:{' '}
-                  {normalizeQuranHeading(ev.questionLabel || student.examQuestions[idx]) ||
-                    'سؤال تقييم'}
+                  <FormattedQuranText
+                    text={ev.questionLabel || student.examQuestions[idx] || 'سؤال تقييم'}
+                  />
                 </strong>
                 {student.examMistakes[idx] && (
                   <span className="text-label-md font-label text-light-error bg-light-error/10 px-2 py-0.5 rounded-sm">
-                    ملاحظات التلاوة: {student.examMistakes[idx]}
+                    ملاحظات التلاوة: <FormattedQuranText text={student.examMistakes[idx]} />
                   </span>
                 )}
               </div>
+
+              {ev.ayahPreview && (
+                <div
+                  dir="rtl"
+                  className="font-quran text-lg sm:text-xl leading-[2.2] text-light-on-surface bg-light-surface-container-lowest/90 border border-light-outline-variant/70 rounded-sm px-3 py-1.5"
+                >
+                  {ev.ayahPreview}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* Evaluator 1 */}
@@ -135,7 +163,7 @@ export const StudentEvaluationDetails: React.FC<StudentEvaluationDetailsProps> =
 
               {ev.note && (
                 <p className="text-body-sm text-light-on-surface-variant bg-light-surface-container-lowest p-2.5 rounded-sm border border-light-outline-variant">
-                  ملاحظة السؤال: {ev.note}
+                  ملاحظة السؤال: <FormattedQuranText text={ev.note} />
                 </p>
               )}
             </article>
@@ -160,10 +188,10 @@ export const StudentEvaluationDetails: React.FC<StudentEvaluationDetailsProps> =
                     className="p-2.5 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-wrap items-center justify-between gap-2"
                   >
                     <span>
-                      س{idx + 1}: {normalizeQuranHeading(q)}
+                      س{idx + 1}: <FormattedQuranText text={q} />
                     </span>
                     <span className="text-light-primary font-label text-label-md">
-                      {errNote}
+                      <FormattedQuranText text={errNote} />
                     </span>
                   </div>
                 );

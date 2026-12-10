@@ -60,11 +60,11 @@
   --radius-full: 9999px;
 
   /* Font Families */
-  --font-display: "Rubik", sans-serif;
-  --font-headline: "Rubik", sans-serif;
-  --font-title: "Rubik", sans-serif;
-  --font-body: "Rubik", sans-serif;
-  --font-label: "Rubik", sans-serif;
+  --font-display: "Rubik", "Noto Naskh Arabic", "Amiri", sans-serif;
+  --font-headline: "Rubik", "Noto Naskh Arabic", "Amiri", sans-serif;
+  --font-title: "Rubik", "Noto Naskh Arabic", "Amiri", sans-serif;
+  --font-body: "Rubik", "Noto Naskh Arabic", "Amiri", sans-serif;
+  --font-label: "Rubik", "Noto Naskh Arabic", "Amiri", sans-serif;
   --font-mono: "Space Mono", monospace;
 
   /* Typography Scale */
@@ -152,8 +152,9 @@
 }
 
 .font-quran {
-  font-family: 'Amiri Quran', serif;
+  font-family: 'Amiri Quran', 'Scheherazade New', 'Amiri', 'Noto Naskh Arabic', serif;
   line-height: 2.35;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
 }
 
 @keyframes spinSmooth {

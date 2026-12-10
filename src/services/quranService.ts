@@ -28,6 +28,7 @@ export interface AdaptiveLengthInfo {
 export interface QuranQuestionSuggestion {
   key: string;
   previewLabel: string;
+  ayahSnippet: string;
   surahName: string;
   ayahNumber: number;
   page: number;
@@ -132,13 +133,17 @@ function canonicalSurahName(surahNumber: number): string {
   return getSurahMeta(surahNumber).name;
 }
 
-function buildFirstLinePreview(ayah: QuranAyahItem): string {
+function buildAyahSnippet(ayah: QuranAyahItem): string {
   const display = cleanAyahDisplayText(ayah);
   const words = toWords(display);
   const snippet = words.slice(0, 7).join(' ');
   const ellipsis = words.length > 7 ? '...' : '';
+  return `﴿${snippet}${ellipsis}﴾`;
+}
+
+function buildFirstLinePreview(ayah: QuranAyahItem): string {
   const cleanSurah = canonicalSurahName(ayah.surahNumber);
-  return `سورة ${cleanSurah} (آية ${ayah.numberInSurah}): ﴿${snippet}${ellipsis}﴾`;
+  return `سورة ${cleanSurah} (آية ${ayah.numberInSurah}): ${buildAyahSnippet(ayah)}`;
 }
 
 function buildPassageFromIndex(
@@ -397,6 +402,7 @@ export function buildSixQuestionSuggestions(
     return {
       key: `${a.surahNumber}:${a.numberInSurah}`,
       previewLabel: buildFirstLinePreview(a),
+      ayahSnippet: buildAyahSnippet(a),
       surahName: canonicalSurahName(a.surahNumber),
       ayahNumber: a.numberInSurah,
       page: a.page,

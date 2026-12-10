@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { normalizeQuranHeading } from '../data/madinahMushafData';
 import {
   createAccount,
   deleteAccount,
@@ -497,7 +498,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                       key={idx}
                       className="p-2.5 rounded bg-light-surface-container-low border border-light-outline-variant"
                     >
-                      س{idx + 1}: {q}
+                      س{idx + 1}: {normalizeQuranHeading(q)}
                     </div>
                   ))
                 )}

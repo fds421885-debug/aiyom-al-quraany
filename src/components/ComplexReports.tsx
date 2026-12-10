@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
+import { normalizeQuranHeading } from '../data/madinahMushafData';
 import {
   HalqaRecord,
   MosqueRecord,
@@ -155,12 +156,12 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
           [
             'الأسئلة التي اختبرها',
             selectedStudent.examQuestions.length > 0
-              ? selectedStudent.examQuestions.join(' ، ')
+              ? selectedStudent.examQuestions.map((q) => normalizeQuranHeading(q)).join(' ، ')
               : 'لا توجد أسئلة مسجلة',
           ],
           ...(selectedStudent.examEvaluations && selectedStudent.examEvaluations.length > 0
             ? selectedStudent.examEvaluations.map((ev, idx) => [
-                `تقييم س${idx + 1}: ${ev.questionLabel || ''}`,
+                `تقييم س${idx + 1}: ${normalizeQuranHeading(ev.questionLabel || '')}`,
                 `المقيم الأول (${ev.evaluator1Name || '—'}): ${
                   ev.evaluator1Scores.map((sc) => `${sc.criterionName} ${sc.score}/${sc.maxValue}`).join('، ') || '—'
                 } | المقيم الثاني (${ev.evaluator2Name || '—'}): ${
@@ -556,7 +557,7 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
                 <div>
                   <strong>الأسئلة المختبرة:</strong>{' '}
                   {selectedStudent.examQuestions.length > 0
-                    ? selectedStudent.examQuestions.join('، ')
+                    ? selectedStudent.examQuestions.map((q) => normalizeQuranHeading(q)).join('، ')
                     : 'لا توجد أسئلة مسجلة بعد'}
                 </div>
               </div>

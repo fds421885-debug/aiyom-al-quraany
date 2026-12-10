@@ -23,6 +23,7 @@ import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
 import { ModalShell } from './ModalShell';
+import { TeacherContactModal, TeacherContactTarget } from './TeacherContactModal';
 
 interface EduSupLiveOpsProps {
   complexId: string;
@@ -103,6 +104,7 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
   const [destKey, setDestKey] = useState('');
   const [assignedAdminId, setAssignedAdminId] = useState('');
   const [resolveDelayModal, setResolveDelayModal] = useState<StudentTransferRecord | null>(null);
+  const [contactTarget, setContactTarget] = useState<TeacherContactTarget | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const halqaCardRefs = useRef<Map<string, HTMLElement>>(new Map());
 
@@ -172,6 +174,7 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
         sahabaName: string;
         teacherId: string | null;
         teacherName: string;
+        teacherPhone: string | null;
         teacherMosque: string;
         activeRecitingStudent: UserProfile | null;
         students: UserProfile[];
@@ -193,6 +196,7 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
         sahabaName: t.temporaryHalqaName,
         teacherId: t.id,
         teacherName: t.name,
+        teacherPhone: t.phone || null,
         teacherMosque: t.mosqueId ? mosqueById.get(t.mosqueId)?.name || '' : '',
         activeRecitingStudent: activeStu,
         students: [],
@@ -224,6 +228,7 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
           sahabaName: hName,
           teacherId: t?.id || stu.temporaryTeacherId || null,
           teacherName: t?.name || 'غير محدد',
+          teacherPhone: t?.phone || null,
           teacherMosque: t?.mosqueId ? mosqueById.get(t.mosqueId)?.name || '' : '',
           activeRecitingStudent: activeStu,
           students: [],
@@ -725,6 +730,21 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setContactTarget({
+                            halqaLabel: `حلقة ${g.sahabaName}`,
+                            teacherName: g.teacherName,
+                            phone: g.teacherPhone,
+                            mosqueName: g.teacherMosque,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm border border-success/40 bg-success-container/70 text-on-success-container font-label text-label-sm hover:bg-success-container"
+                      >
+                        <span className="material-symbols-outlined text-[15px]">call</span>
+                        <span>تواصل مع المعلم</span>
+                      </button>
                       {pace && (
                         <span
                           className={`px-2 py-0.5 rounded-sm font-mono text-label-sm tabular-nums ${
@@ -991,6 +1011,21 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setContactTarget({
+                        halqaLabel: h.name,
+                        teacherName: teacher?.name || 'غير معين',
+                        phone: teacher?.phone,
+                        mosqueName: mosque?.name,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm border border-success/40 bg-success-container/70 text-on-success-container font-label text-label-sm hover:bg-success-container"
+                  >
+                    <span className="material-symbols-outlined text-[15px]">call</span>
+                    <span>تواصل مع المعلم</span>
+                  </button>
                   <span className="px-2.5 py-0.5 rounded-sm bg-success-container text-on-success-container font-mono text-label-sm tabular-nums">
                     المتوسط: {avgScore !== null ? `${avgScore}%` : '—'}
                   </span>
@@ -1286,6 +1321,8 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
             );
           })()}
       </ModalShell>
+
+      <TeacherContactModal target={contactTarget} onClose={() => setContactTarget(null)} />
     </div>
   );
 };

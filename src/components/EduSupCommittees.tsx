@@ -13,6 +13,7 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ModalShell } from './ModalShell';
+import { FormattedQuranText } from './StudentEvaluationDetails';
 
 interface EduSupCommitteesProps {
   complexId?: string;
@@ -472,9 +473,11 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
                   <div className="text-body-md">
                     <span className="font-label text-label-md text-light-primary">السؤال الحالي: </span>
                     <span>
-                      {detailCommittee.currentQuestion
-                        ? normalizeQuranHeading(detailCommittee.currentQuestion)
-                        : 'لم يُسجّل سؤال مطروح حالياً'}
+                      {detailCommittee.currentQuestion ? (
+                        <FormattedQuranText text={detailCommittee.currentQuestion} />
+                      ) : (
+                        'لم يُسجّل سؤال مطروح حالياً'
+                      )}
                     </span>
                   </div>
                   <div className="text-body-md">
@@ -495,7 +498,7 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
                           className="text-body-sm px-2.5 py-1.5 rounded bg-light-surface-container-lowest border border-light-outline-variant flex flex-wrap justify-between gap-2"
                         >
                           <span>
-                            س{idx + 1}: {normalizeQuranHeading(q)}
+                            س{idx + 1}: <FormattedQuranText text={q} />
                           </span>
                           <span className="text-light-primary">
                             {recitingStudent.examMistakes[idx] || 'مستمر'}

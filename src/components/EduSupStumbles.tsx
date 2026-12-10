@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { parseJuzCount } from '../data/sahabaNames';
 import { createLiveOperationalTask } from '../services/platformService';
 import {
   MosqueRecord,
@@ -10,16 +9,14 @@ import {
 } from '../types';
 import {
   CommitteeIdleBaselineEntry,
-  evaluateCommitteeIdleState,
+  HalqaStumbleRow,
+  evaluateComplexStumbles,
 } from '../utils/committeeIdleTracker';
-import {
-  HalqaPaceAnalysis,
-  analyzeQuranDayHalaqatPace,
-  formatMinutesDuration,
-} from '../utils/quranDayPaceAnalyzer';
+import { formatMinutesDuration } from '../utils/quranDayPaceAnalyzer';
 import { ToastMessage } from './AdminLayout';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
 import { ModalShell } from './ModalShell';
+import { TeacherContactModal, TeacherContactTarget } from './TeacherContactModal';
 
 interface EduSupStumblesProps {
   complexId: string;
@@ -34,27 +31,6 @@ interface EduSupStumblesProps {
   onGoToHalqa: (sahabaName: string) => void;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
-}
-
-interface HalqaStumbleRow {
-  key: string;
-  sahabaName?: string;
-  name: string;
-  teacherName: string;
-  mosqueName: string;
-  assignedCount: number;
-  testedCount: number;
-  waitingCount: number;
-  totalJuz: number;
-  progressPct: number;
-  idleMinutes: number;
-  isStalled: boolean;
-  isExcelling?: boolean;
-  isActivelyWorking?: boolean;
-  isClosed?: boolean;
-  waitingStudents: UserProfile[];
-  activeTask?: SupervisorTaskRecord;
-  paceAnalysis?: HalqaPaceAnalysis;
 }
 
 export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
@@ -75,268 +51,62 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
   const [dispatchTitle, setDispatchTitle] = useState('');
   const [dispatchNote, setDispatchNote] = useState('');
   const [sending, setSending] = useState(false);
+  const [contactTarget, setContactTarget] = useState<TeacherContactTarget | null>(null);
   const [localClockNowMs, setLocalClockNowMs] = useState<number>(() => Date.now());
   const commIdleTrackerRef = useRef<Map<string, CommitteeIdleBaselineEntry>>(new Map());
+  const halqaIdleTrackerRef = useRef<Map<string, CommitteeIdleBaselineEntry>>(new Map());
   const effectiveNowMs = Math.max(nowMs, localClockNowMs);
 
-  const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
-  const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
-  const teachers = useMemo(() => users.filter((u) => u.role === 'teacher'), [users]);
-  const students = useMemo(
+  const stumblesEval = useMemo(
     () =>
-      users.filter(
-        (u) => u.role === 'student' && u.tripApproved !== false && !u.returnedAt
-      ),
-    [users]
-  );
-
-  const scanSummary = useMemo(
-    () =>
-      analyzeQuranDayHalaqatPace({
-        schedule,
-        teachers,
-        students,
+      evaluateComplexStumbles({
         mosques,
+        committees,
+        users,
+        tasks,
+        schedule,
+        isLivePhase: phaseInfo.phase === 'live',
         nowMs: effectiveNowMs,
+        commIdleTracker: commIdleTrackerRef.current,
+        halqaIdleTracker: halqaIdleTrackerRef.current,
       }),
-    [schedule, teachers, students, mosques, effectiveNowMs]
+    [mosques, committees, users, tasks, schedule, phaseInfo.phase, effectiveNowMs]
   );
 
-  const activeTasksByHalqa = useMemo(() => {
-    const map = new Map<string, SupervisorTaskRecord>();
-    for (const t of tasks) {
-      if (t.status === 'done') continue;
-      if (t.targetHalqaName && !map.has(t.targetHalqaName)) {
-        map.set(t.targetHalqaName, t);
-      }
-    }
-    return map;
-  }, [tasks]);
-
-  const stumbleRows = useMemo(() => {
-    const groups = new Map<string, HalqaStumbleRow>();
-
-    // Group by temporary Sahaba halqa assigned in Quran Day allocation
-    for (const stu of students) {
-      const hName = stu.temporaryHalqaName?.trim();
-      if (!hName) continue;
-
-      let existing = groups.get(hName);
-      if (!existing) {
-        const tempTeacher = stu.temporaryTeacherId
-          ? userById.get(stu.temporaryTeacherId)
-          : undefined;
-        const mosqueName =
-          (tempTeacher?.mosqueId && mosqueById.get(tempTeacher.mosqueId)?.name) ||
-          'حلقة مجمعة';
-        const isTeacherActive = Boolean(tempTeacher?.activeRecitingStudentId);
-        const paceAnalysis = scanSummary.halqaBySahabaName.get(hName);
-        existing = {
-          key: `sahaba:${hName}`,
-          sahabaName: hName,
-          name: `حلقة ${hName}`,
-          teacherName: tempTeacher?.name || 'غير محدد',
-          mosqueName,
-          assignedCount: 0,
-          testedCount: 0,
-          waitingCount: 0,
-          totalJuz: 0,
-          progressPct: 0,
-          idleMinutes: 0,
-          isStalled: Boolean(paceAnalysis?.isStumbled),
-          isExcelling: Boolean(paceAnalysis?.isExcelling),
-          isActivelyWorking: isTeacherActive,
-          waitingStudents: [],
-          activeTask: activeTasksByHalqa.get(hName) || activeTasksByHalqa.get(`حلقة ${hName}`),
-          paceAnalysis,
-        };
-        groups.set(hName, existing);
-      }
-
-      existing.assignedCount += 1;
-      existing.totalJuz = Number(
-        (
-          existing.totalJuz +
-          (typeof stu.planPagesCount === 'number' && stu.planPagesCount > 0
-            ? stu.planPagesCount / 20
-            : parseJuzCount(stu.track))
-        ).toFixed(1)
-      );
-      if (
-        (stu.hasTested && stu.committeeTransferStatus !== 'returning') ||
-        stu.recitationStatus === 'سمّع كاملاً'
-      ) {
-        existing.testedCount += 1;
-      } else if (stu.committeeTransferStatus !== 'returning') {
-        existing.waitingCount += 1;
-        existing.waitingStudents.push(stu);
-      }
-    }
-
-    // Add live committee telemetry (start 2-min countdown from moment committee stopped!)
-    for (const comm of committees) {
-      const commStudents = students.filter(
-        (s) =>
-          s.quranCommitteeId === comm.id &&
-          s.committeeTransferStatus !== 'returning' &&
-          !(s.hasTested && s.failedParts && s.failedParts.length > 0)
-      );
-      const tested = commStudents.filter((s) => s.hasTested).length;
-      const waiting = commStudents.filter(
-        (s) =>
-          !s.hasTested &&
-          s.id !== comm.currentlyRecitingStudentId &&
-          s.committeeTransferStatus !== 'transferring' &&
-          (s.committeeTransferStatus === 'arrived' || s.recitationStatus === 'سمّع كاملاً')
-      );
-      const idleEval = evaluateCommitteeIdleState(
-        comm,
-        waiting.length > 0,
-        effectiveNowMs,
-        commIdleTrackerRef.current
-      );
-      const idleMins = idleEval.isIdleWaiting
-        ? Math.floor(idleEval.elapsedIdleMs / 60000)
-        : 0;
-      const isClosedComm = idleEval.isClosed;
-      const progressPct =
-        commStudents.length > 0 ? Math.round((tested / commStudents.length) * 100) : 0;
-
-      groups.set(`comm:${comm.id}`, {
-        key: `comm:${comm.id}`,
-        name: comm.name,
-        teacherName: comm.sheikhNames || 'أعضاء اللجنة',
-        mosqueName: (comm.mosqueId && mosqueById.get(comm.mosqueId)?.name) || 'المقر الرئيسي',
-        assignedCount: commStudents.length,
-        testedCount: tested,
-        waitingCount: waiting.length,
-        totalJuz: Number(
-          commStudents
-            .reduce(
-              (acc, s) =>
-                acc +
-                (typeof s.planPagesCount === 'number' && s.planPagesCount > 0
-                  ? s.planPagesCount / 20
-                  : parseJuzCount(s.track)),
-              0
-            )
-            .toFixed(1)
-        ),
-        progressPct,
-        idleMinutes: isClosedComm || idleEval.isActivelyWorking ? 0 : idleMins,
-        isStalled:
-          phaseInfo.phase === 'live' &&
-          !isClosedComm &&
-          idleEval.isOverTwoMinutes &&
-          waiting.length > 0,
-        isActivelyWorking: !isClosedComm && idleEval.isActivelyWorking,
-        isClosed: isClosedComm,
-        waitingStudents: waiting,
-        activeTask: activeTasksByHalqa.get(comm.name),
-      });
-    }
-
-    const rows = Array.from(groups.values()).map((r) => {
-      const pct =
-        r.assignedCount > 0 ? Math.round((r.testedCount / r.assignedCount) * 100) : 0;
-      const hasWaitingQueue = r.waitingCount > 0;
-      const isHalqaRow = r.key.startsWith('sahaba:');
-
-      // If another halqa is running smoothly (< 2 min/page), keep it marked healthy!
-      const paceStumbled = Boolean(r.paceAnalysis?.isStumbled);
-      const paceExcelling = Boolean(r.paceAnalysis?.isExcelling);
-
-      const stalled = isHalqaRow
-        ? paceStumbled ||
-          (!paceExcelling &&
-            !r.isActivelyWorking &&
-            hasWaitingQueue &&
-            phaseInfo.phase === 'live' &&
-            scanSummary.isFiveMinCheckActive &&
-            pct < 25)
-        : !r.isClosed && !r.isActivelyWorking && hasWaitingQueue && r.isStalled;
-
-      return {
-        ...r,
-        progressPct: pct,
-        isStalled: stalled,
-        activeTask: stalled || !r.isActivelyWorking ? r.activeTask : undefined,
-      };
-    });
-
-    // Rank: quarter-hour weakest & slow-pace stumbled first, then lowest pages/progress, excelling calm at bottom
-    return rows.sort((a, b) => {
-      if (a.isStalled !== b.isStalled) return a.isStalled ? -1 : 1;
-      if (Boolean(a.paceAnalysis?.isQuarterHourWeakest) !== Boolean(b.paceAnalysis?.isQuarterHourWeakest)) {
-        return a.paceAnalysis?.isQuarterHourWeakest ? -1 : 1;
-      }
-      if (Boolean(a.isExcelling) !== Boolean(b.isExcelling)) {
-        return a.isExcelling ? 1 : -1;
-      }
-      const pagesA = a.paceAnalysis?.totalPagesRecited ?? a.testedCount * 20;
-      const pagesB = b.paceAnalysis?.totalPagesRecited ?? b.testedCount * 20;
-      if (pagesA !== pagesB) return pagesA - pagesB;
-      if (a.progressPct !== b.progressPct) return a.progressPct - b.progressPct;
-      return b.waitingCount - a.waitingCount;
-    });
-  }, [
-    students,
-    committees,
-    userById,
-    mosqueById,
-    activeTasksByHalqa,
-    effectiveNowMs,
-    phaseInfo.phase,
-    scanSummary,
-  ]);
+  const { rows: stumbleRows, stalledRows, scanSummary, minRemainingMs } = stumblesEval;
 
   useEffect(() => {
-    if (phaseInfo.phase !== 'live') return;
-    let minRemainingMs: number | null = null;
-    for (const comm of committees) {
-      const waitingCount = students.filter(
-        (s) =>
-          s.quranCommitteeId === comm.id &&
-          s.committeeTransferStatus !== 'returning' &&
-          !(s.hasTested && s.failedParts && s.failedParts.length > 0) &&
-          !s.hasTested &&
-          s.id !== comm.currentlyRecitingStudentId &&
-          s.committeeTransferStatus !== 'transferring' &&
-          (s.committeeTransferStatus === 'arrived' || s.recitationStatus === 'سمّع كاملاً')
-      ).length;
-      const evalState = evaluateCommitteeIdleState(
-        comm,
-        waitingCount > 0,
-        effectiveNowMs,
-        commIdleTrackerRef.current
-      );
-      if (evalState.isIdleWaiting && !evalState.isOverTwoMinutes) {
-        if (minRemainingMs === null || evalState.remainingToAlertMs < minRemainingMs) {
-          minRemainingMs = evalState.remainingToAlertMs;
-        }
-      }
-    }
-    if (minRemainingMs !== null) {
-      const timerId = window.setTimeout(
-        () => setLocalClockNowMs(Date.now()),
-        Math.max(250, minRemainingMs + 150)
-      );
-      return () => window.clearTimeout(timerId);
-    }
-  }, [committees, students, effectiveNowMs, phaseInfo.phase]);
+    if (phaseInfo.phase !== 'live' || minRemainingMs === null) return;
+    const timerId = window.setTimeout(
+      () => setLocalClockNowMs(Date.now()),
+      Math.max(250, minRemainingMs + 150)
+    );
+    return () => window.clearTimeout(timerId);
+  }, [phaseInfo.phase, minRemainingMs]);
 
   const openDispatch = (row: HalqaStumbleRow) => {
     const nextWaiting = row.waitingStudents[0];
     setDispatchRow(row);
     setDispatchTitle(
-      nextWaiting
+      row.isIdleOverTwoMinutes
+        ? `متابعة توقف ${row.name} لأكثر من دقيقتين`
+        : nextWaiting
         ? `دعم عاجل ومتابعة أداء ${row.name}`
         : `متابعة تعثر سير التسميع في ${row.name}`
     );
     setDispatchNote(
-      row.paceAnalysis?.stumbleReason ||
+      row.alertReason ||
         `نسبة الإنجاز الحالية ${row.progressPct}% (${row.testedCount} من ${row.assignedCount}) مع ${row.waitingCount} طلاب في الانتظار.`
     );
+  };
+
+  const openContactForRow = (row: HalqaStumbleRow) => {
+    setContactTarget({
+      halqaLabel: row.name,
+      teacherName: row.teacherName,
+      phone: row.teacherPhone,
+      mosqueName: row.mosqueName,
+    });
   };
 
   const handleDispatchTask = async () => {
@@ -367,16 +137,125 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
     await onRefresh();
   };
 
-  const stalledTotal = stumbleRows.filter((r) => r.isStalled).length;
+  const stalledTotal = stalledRows.length;
 
   return (
     <div className="flex flex-col gap-5">
+      {/* Top Notifications Panel for Stumbles & >2-Minute Stops */}
+      <section
+        aria-label="إشعارات التعثرات وتوقف الحلقات واللجان"
+        className={`rounded-md border p-4 flex flex-col gap-3 ${
+          stalledTotal > 0
+            ? 'bg-light-error-container/55 border-light-error/45'
+            : 'bg-light-surface-container-lowest/95 border-light-outline-variant'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`w-10 h-10 rounded-md flex items-center justify-center shrink-0 ${
+                stalledTotal > 0
+                  ? 'bg-light-error text-light-on-error'
+                  : 'bg-success-container text-on-success-container'
+              }`}
+            >
+              <span
+                className={`material-symbols-outlined text-[21px] ${
+                  stalledTotal > 0 ? 'animate-pulse' : ''
+                }`}
+              >
+                {stalledTotal > 0 ? 'notifications_active' : 'notifications'}
+              </span>
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-headline text-title-md text-light-on-surface">
+                  إشعارات التعثرات وتوقف الحلقات واللجان
+                </h2>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full font-mono text-label-md font-bold tabular-nums ${
+                    stalledTotal > 0
+                      ? 'bg-light-error text-light-on-error'
+                      : 'bg-success-container text-on-success-container'
+                  }`}
+                >
+                  {stalledTotal}
+                </span>
+              </div>
+              <span className="text-body-sm text-light-on-surface-variant block">
+                {stalledTotal > 0
+                  ? 'يصدر الإشعار بعد مرور دقيقتين متواصلتين من التوقف مع وجود طلاب في الانتظار أو عند بطء متوسط الوجه.'
+                  : 'لا توجد إشعارات تعثر أو توقف تتجاوز دقيقتين حالياً — جميع الحلقات واللجان منتظمة.'}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void onRefresh()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm hover:border-light-primary shrink-0"
+          >
+            <span className="material-symbols-outlined text-[16px]">refresh</span>
+            <span>تحديث الإشعارات</span>
+          </button>
+        </div>
+
+        {stalledTotal > 0 && (
+          <div className="flex flex-col gap-2">
+            {stalledRows.map((row) => (
+              <div
+                key={`notif-${row.key}`}
+                className="rounded-sm bg-light-surface-container-lowest/95 border border-light-error/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <strong className="font-headline text-title-sm text-light-error">
+                      {row.name}
+                    </strong>
+                    <span className="text-body-sm text-light-on-surface-variant">
+                      • {row.teacherName} • في الانتظار:{' '}
+                      <strong className="font-mono tabular-nums">{row.waitingCount}</strong>
+                    </span>
+                  </div>
+                  {row.alertReason && (
+                    <span className="text-body-sm text-light-on-surface block mt-0.5">
+                      {row.alertReason}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openContactForRow(row)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-sm border border-success/40 bg-success-container/70 text-on-success-container font-label text-label-sm hover:bg-success-container"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">call</span>
+                    <span>تواصل مع المعلم</span>
+                  </button>
+                  {row.sahabaName && (
+                    <button
+                      type="button"
+                      onClick={() => onGoToHalqa(row.sahabaName!)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-sm bg-light-error text-light-on-error font-label text-label-sm hover:opacity-95"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">open_in_new</span>
+                      <span>الذهاب للحلقة</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* KPI Overview */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex items-center justify-between">
           <div>
             <span className="text-body-sm text-light-on-surface-variant block">
-              حلقات ذات تعثر أو بطء في الوجه
+              حلقات/لجان متعثرة أو متوقفة (&gt; دقيقتين)
             </span>
             <strong className="font-display text-display-md text-light-error tabular-nums">
               {stalledTotal}
@@ -443,8 +322,7 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
             psychology
           </span>
           <span>
-            يفحص النظام الذكي كل <strong>5 دقائق</strong> تقدم الأوجه وسرعة كل حلقة (المعيار:{' '}
-            <strong>أقل من دقيقتين للوجه</strong>)، وبعد <strong>15 دقيقة</strong> يقارن الحلقات متساوية العدد لرصد أضعفها وتسهيل نقل طلابها.
+            يُحتسب التوقف بعد <strong>دقيقتين متواصلتين</strong> من توقف الحلقة أو اللجنة مع وجود طلاب في الانتظار، ويفحص النظام كل <strong>5 دقائق</strong> سرعة الأوجه (المعيار: <strong>أقل من دقيقتين للوجه</strong>).
           </span>
         </div>
         <button
@@ -492,14 +370,24 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
                       <h3 className="font-headline text-title-md text-light-on-surface">
                         {row.name}
                       </h3>
+                      {row.isIdleOverTwoMinutes && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-light-error text-light-on-error font-label text-label-sm">
+                          توقف لأكثر من دقيقتين ({Math.max(2, row.idleMinutes)} د)
+                        </span>
+                      )}
                       {pace?.isQuarterHourWeakest && (
                         <span className="px-2.5 py-0.5 rounded-full bg-light-error text-light-on-error font-label text-label-sm">
                           أضعف حلقة (فحص الربع ساعة)
                         </span>
                       )}
-                      {row.isStalled && !pace?.isQuarterHourWeakest && (
+                      {row.isStalled && !row.isIdleOverTwoMinutes && !pace?.isQuarterHourWeakest && (
                         <span className="px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-md">
                           تعثر في الأداء (&gt; دقيقتين/وجه)
+                        </span>
+                      )}
+                      {!row.isStalled && row.idleRemainingSeconds !== null && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
+                          متوقفة مؤقتاً (تُحسب دقيقتان من التوقف)
                         </span>
                       )}
                       {row.isExcelling && !row.isStalled && (
@@ -552,14 +440,25 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
                       </div>
                     )}
 
-                    {pace?.stumbleReason && (
+                    {row.alertReason && (
                       <div className="mt-1.5 px-3 py-2 rounded-sm bg-light-error-container/75 text-light-on-error-container text-body-sm font-label">
-                        {pace.stumbleReason}
+                        {row.alertReason}
                       </div>
                     )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {(row.kind === 'halqa' || row.teacherPhone) && (
+                      <button
+                        type="button"
+                        onClick={() => openContactForRow(row)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] rounded-sm border border-success/40 bg-success-container/65 text-on-success-container font-label text-label-md hover:bg-success-container transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">call</span>
+                        <span>تواصل مع المعلم</span>
+                      </button>
+                    )}
+
                     {row.sahabaName && (
                       <button
                         type="button"
@@ -686,6 +585,8 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
           </div>
         </div>
       </ModalShell>
+
+      <TeacherContactModal target={contactTarget} onClose={() => setContactTarget(null)} />
     </div>
   );
 };

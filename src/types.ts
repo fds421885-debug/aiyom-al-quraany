@@ -75,6 +75,7 @@ export interface EvaluatorScoreEntry {
 
 export interface QuestionEvaluation {
   questionLabel: string;
+  ayahPreview?: string;
   evaluator1Id?: string;
   evaluator1Name?: string;
   evaluator1MosqueId?: string;

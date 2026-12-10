@@ -470,6 +470,10 @@ function parseExamEvaluations(raw: unknown): QuestionEvaluation[] {
           : typeof item.questionText === 'string' && item.questionText.trim()
           ? item.questionText
           : `السؤال ${idx + 1}`,
+      ayahPreview:
+        typeof item.ayahPreview === 'string' && item.ayahPreview.trim()
+          ? item.ayahPreview
+          : undefined,
       evaluator1Id: typeof item.evaluator1Id === 'string' ? item.evaluator1Id : undefined,
       evaluator1Name:
         typeof item.evaluator1Name === 'string' ? item.evaluator1Name : undefined,

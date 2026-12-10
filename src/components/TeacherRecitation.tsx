@@ -1056,8 +1056,7 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
               ) : (
                 <div
                   dir="rtl"
-                  style={{ fontFamily: "'Amiri Quran', 'Rubik', serif" }}
-                  className={`${fontSizeClass} text-[#1A1610] text-justify select-none`}
+                  className={`font-quran ${fontSizeClass} text-[#1A1610] text-justify select-none`}
                 >
                   {pageAyahs.map((ayah) => {
                     const key = `${ayah.surahNumber}:${ayah.numberInSurah}`;

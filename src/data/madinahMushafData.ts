@@ -240,7 +240,7 @@ export function normalizeQuranHeading(text?: string | null): string {
   for (const s of MADINAH_SURAHS) {
     const cleanTarget = s.name;
     // Strip tashkeel inside any "سورة <uthmani>" segment and compare
-    out = out.replace(/سورة\s+([^\(\)•—–:\d]+)/g, (full, candidate) => {
+    out = out.replace(/سورة\s+([^\(\)•—–:\d،,﴿]+)/g, (full, candidate) => {
       const candTrim = candidate.trim();
       const candNorm = stripArabicDiacriticsForMatch(candTrim).replace(/ه$/, 'ة');
       const targetNorm = stripArabicDiacriticsForMatch(cleanTarget).replace(/ه$/, 'ة');

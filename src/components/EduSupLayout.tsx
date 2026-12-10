@@ -9,6 +9,8 @@ interface EduSupLayoutProps {
   complexName?: string;
   activeTab: EduSupTab;
   delayedTransfersCount?: number;
+  stumblesCount?: number;
+  topBanner?: React.ReactNode;
   title: string;
   subtitle?: string;
   statusBadge?: React.ReactNode;
@@ -27,6 +29,8 @@ export const EduSupLayout: React.FC<EduSupLayoutProps> = ({
   complexName,
   activeTab,
   delayedTransfersCount = 0,
+  stumblesCount = 0,
+  topBanner,
   title,
   subtitle,
   statusBadge,
@@ -52,7 +56,12 @@ export const EduSupLayout: React.FC<EduSupLayoutProps> = ({
     { id: 'attendance', label: 'التحضير', icon: 'fact_check' },
     { id: 'approved_results', label: 'النتائج المعتمدة', icon: 'verified' },
     { id: 'criteria', label: 'معايير التقييم', icon: 'tune' },
-    { id: 'stumbles', label: 'المشاكل والتعثرات', icon: 'trending_down' },
+    {
+      id: 'stumbles',
+      label: 'المشاكل والتعثرات',
+      icon: 'trending_down',
+      badgeCount: stumblesCount,
+    },
     { id: 'members_perf', label: 'أداء الأعضاء', icon: 'analytics' },
     { id: 'teachers', label: 'المعلمون', icon: 'school' },
     { id: 'mosques', label: 'المساجد', icon: 'mosque' },
@@ -215,6 +224,7 @@ export const EduSupLayout: React.FC<EduSupLayoutProps> = ({
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto flex flex-col gap-6">
+          {topBanner}
           {schemaMissing && (
             <div
               role="alert"
