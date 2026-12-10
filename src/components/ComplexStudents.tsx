@@ -559,7 +559,9 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
               />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="font-label text-label-md">جوال ولي الأمر</span>
+              <span className="font-label text-label-md">
+                جوال ولي الأمر (يُفعّل حساب ولي الأمر تلقائياً للدخول برقم الجوال)
+              </span>
               <input
                 type="tel"
                 dir="ltr"
@@ -583,7 +585,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
               />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="font-label text-label-md">هوية ولي الأمر (اختياري)</span>
+              <span className="font-label text-label-md">هوية ولي الأمر (اختياري — الدخول بالجوال)</span>
               <input
                 type="text"
                 inputMode="numeric"

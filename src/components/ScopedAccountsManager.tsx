@@ -3,6 +3,7 @@ import {
   createAccount,
   deleteAccount,
   isUserOnlineAt,
+  isValidPhoneInput,
   updateAccount,
 } from '../services/platformService';
 import { HalqaRecord, MosqueRecord, ROLE_TO_LABEL, UserProfile, UserRole } from '../types';
@@ -182,7 +183,12 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
     setEditingUser(u);
     setFormRole(normalizeRole(u.role));
     setFormName(u.name);
-    setFormNationalId(u.nationalId);
+    setFormNationalId(
+      normalizeRole(u.role) === 'parent' &&
+        (u.nationalId.startsWith('05') || u.nationalId.startsWith('99'))
+        ? ''
+        : u.nationalId
+    );
     setFormAge(typeof u.age === 'number' ? String(u.age) : '');
     setFormPhone(u.phone || '');
     setFormParentPhone(u.parentPhone || '');
@@ -206,7 +212,22 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
       onShowToast({ type: 'error', text: 'يرجى كتابة الاسم الكامل.' });
       return;
     }
-    if (!/^\d{10}$/.test(cleanNid)) {
+    if (formRole === 'parent') {
+      if (!isValidPhoneInput(formPhone)) {
+        onShowToast({
+          type: 'error',
+          text: 'رقم الجوال إلزامي لولي الأمر (لتسجيل الدخول به).',
+        });
+        return;
+      }
+      if (cleanNid && !/^\d{10}$/.test(cleanNid)) {
+        onShowToast({
+          type: 'error',
+          text: 'في حال إدخال رقم الهوية يجب أن يتكون من 10 أرقام.',
+        });
+        return;
+      }
+    } else if (!/^\d{10}$/.test(cleanNid)) {
       onShowToast({ type: 'error', text: 'رقم الهوية يجب أن يتكون من 10 أرقام صحيحة.' });
       return;
     }
@@ -512,7 +533,14 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
                         </div>
                       </td>
                       <td className="py-3 px-3 font-mono tabular-nums text-light-on-surface" dir="ltr">
-                        {u.nationalId}
+                        {nr === 'parent' &&
+                        (u.nationalId.startsWith('05') || u.nationalId.startsWith('99')) ? (
+                          <span className="font-sans text-[12px] text-light-on-surface-variant">
+                            دخول بالجوال
+                          </span>
+                        ) : (
+                          u.nationalId
+                        )}
                       </td>
                       <td className="py-3 px-3">
                         <span
@@ -604,22 +632,39 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
               />
             </label>
 
-            <label className="flex flex-col gap-1">
-              <span className="font-label text-label-md text-light-on-surface">
-                رقم الهوية (10 أرقام) *
-              </span>
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={10}
-                required
-                dir="ltr"
-                value={formNationalId}
-                onChange={(e) => setFormNationalId(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                placeholder="10XXXXXXXX"
-                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono focus:border-light-primary focus:outline-none"
-              />
-            </label>
+            {formRole !== 'parent' ? (
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-md text-light-on-surface">
+                  رقم الهوية (10 أرقام) *
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={10}
+                  required
+                  dir="ltr"
+                  value={formNationalId}
+                  onChange={(e) => setFormNationalId(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  placeholder="10XXXXXXXX"
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono focus:border-light-primary focus:outline-none"
+                />
+              </label>
+            ) : (
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-md text-light-on-surface">
+                  رقم الجوال (لتسجيل الدخول) *
+                </span>
+                <input
+                  type="tel"
+                  required
+                  dir="ltr"
+                  value={formPhone}
+                  onChange={(e) => setFormPhone(e.target.value)}
+                  placeholder="05XXXXXXXX"
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono focus:border-light-primary focus:outline-none"
+                />
+              </label>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -641,52 +686,37 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
               </label>
             )}
 
-            <label className="flex flex-col gap-1">
-              <span className="font-label text-label-md text-light-on-surface">
-                {formRole === 'student' ? 'جوال الطالب (اختياري)' : 'رقم الجوال'}
-              </span>
-              <input
-                type="tel"
-                dir="ltr"
-                value={formPhone}
-                onChange={(e) => setFormPhone(e.target.value)}
-                placeholder="05XXXXXXXX"
-                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono focus:border-light-primary focus:outline-none"
-              />
-            </label>
-          </div>
-
-          {formRole === 'student' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {formRole !== 'parent' && (
               <label className="flex flex-col gap-1">
                 <span className="font-label text-label-md text-light-on-surface">
-                  جوال ولي الأمر
+                  {formRole === 'student' ? 'جوال الطالب (اختياري)' : 'رقم الجوال'}
                 </span>
                 <input
                   type="tel"
                   dir="ltr"
-                  value={formParentPhone}
-                  onChange={(e) => setFormParentPhone(e.target.value)}
+                  value={formPhone}
+                  onChange={(e) => setFormPhone(e.target.value)}
                   placeholder="05XXXXXXXX"
                   className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono focus:border-light-primary focus:outline-none"
                 />
               </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md text-light-on-surface">
-                  هوية ولي الأمر (اختياري)
-                </span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={10}
-                  dir="ltr"
-                  value={formParentNid}
-                  onChange={(e) => setFormParentNid(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                  placeholder="10XXXXXXXX"
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono focus:border-light-primary focus:outline-none"
-                />
-              </label>
-            </div>
+            )}
+          </div>
+
+          {formRole === 'student' && (
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-label-md text-light-on-surface">
+                جوال ولي الأمر (يُنشئ حساب ولي الأمر تلقائياً للدخول برقم الجوال)
+              </span>
+              <input
+                type="tel"
+                dir="ltr"
+                value={formParentPhone}
+                onChange={(e) => setFormParentPhone(e.target.value)}
+                placeholder="05XXXXXXXX"
+                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono focus:border-light-primary focus:outline-none"
+              />
+            </label>
           )}
 
           {!lockedMosqueId && (

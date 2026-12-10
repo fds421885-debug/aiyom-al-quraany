@@ -1,5 +1,9 @@
 import React, { useRef, useState } from 'react';
-import { authenticateByNationalId } from '../services/platformService';
+import {
+  authenticateByNationalId,
+  isValidPhoneInput,
+  normalizeArabicDigits,
+} from '../services/platformService';
 import { UserProfile } from '../types';
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import { SplashLoader } from './LoadingViews';
@@ -19,7 +23,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   initialError = null,
   onAuthenticated,
 }) => {
-  const [nationalId, setNationalId] = useState<string>(() => {
+  const [credential, setCredential] = useState<string>(() => {
     try {
       return localStorage.getItem('qd_remembered_id') || '';
     } catch {
@@ -37,13 +41,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const val = nationalId.trim();
+    const val = normalizeArabicDigits(credential).replace(/[\s-]/g, '').trim();
+    const isValidNid = /^\d{10}$/.test(val);
+    const isValidPhone = isValidPhoneInput(val);
 
-    if (!/^\d{10}$/.test(val)) {
+    if (!isValidNid && !isValidPhone) {
       setAlert({
         type: 'error',
-        title: 'رقم الهوية غير مكتمل',
-        message: 'يرجى إدخال رقم هوية صحيح مكون من 10 أرقام دون مسافات.',
+        title: 'بيانات الدخول غير مكتملة',
+        message:
+          'يرجى إدخال رقم هوية صحيح من 10 أرقام، أو رقم الجوال المسجل لولي الأمر (مثال: 05XXXXXXXX).',
       });
       return;
     }
@@ -92,7 +99,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {isLoading && (
         <SplashLoader
           overlay
-          statusMessage="جارٍ التحقق من الهوية ومزامنة بيانات الحساب..."
+          statusMessage="جارٍ التحقق من البيانات ومزامنة الحساب..."
           stepLabel="الخطوة 1 من 2"
           percent={65}
         />
@@ -116,7 +123,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
             verified_user
           </span>
-          <span>الدخول بالهوية الموثقة</span>
+          <span>الدخول بالهوية أو جوال ولي الأمر</span>
         </span>
       </header>
 
@@ -127,7 +134,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             مرحبًا بك في اليوم القرآني
           </h1>
           <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-            أدخل رقم الهوية الوطنية أو الإقامة لتسجيل الدخول والانتقال مباشرةً إلى الواجهة الخاصة بدورك.
+            أدخل رقم الهوية الوطنية أو الإقامة، ولولي الأمر أدخل رقم الجوال المسجل لتسجيل الدخول والانتقال مباشرةً إلى واجهتك.
           </p>
         </div>
 
@@ -153,7 +160,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         <form onSubmit={handleSubmit} className="flex flex-col gap-5" noValidate>
           <label className="flex flex-col gap-2">
             <span className="font-label text-label-lg text-light-on-surface">
-              رقم الهوية الوطنية / الإقامة
+              رقم الهوية الوطنية / الإقامة (ولولي الأمر: رقم الجوال)
             </span>
             <div className="relative flex items-center">
               <span
@@ -165,17 +172,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <input
                 ref={inputRef}
                 id="national-id-input"
-                type="text"
-                inputMode="numeric"
-                maxLength={10}
+                type="tel"
+                inputMode="tel"
+                maxLength={16}
                 autoComplete="off"
-                value={nationalId}
+                value={credential}
                 onChange={(e) => {
-                  const digitsOnly = e.target.value.replace(/[^\d]/g, '').slice(0, 10);
-                  setNationalId(digitsOnly);
+                  const clean = normalizeArabicDigits(e.target.value)
+                    .replace(/[^\d+]/g, '')
+                    .slice(0, 16);
+                  setCredential(clean);
                   if (alert) setAlert(null);
                 }}
-                placeholder="أدخل 10 أرقام"
+                placeholder="10 أرقام للهوية — أو 05XXXXXXXX لولي الأمر"
                 className="w-full rounded-sm border border-light-outline-variant bg-light-surface-container-lowest pr-11 pl-4 py-3 font-mono text-body-lg text-light-on-surface placeholder:font-body placeholder:text-body-md placeholder:text-light-on-surface-variant/70 focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary tabular-nums"
               />
             </div>
@@ -211,7 +220,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </span>
             )}
             <span className="font-label text-label-lg">
-              {isLoading ? 'جاري التحقق من الهوية...' : 'تسجيل الدخول'}
+              {isLoading ? 'جاري التحقق من البيانات...' : 'تسجيل الدخول'}
             </span>
             {!isLoading && (
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">

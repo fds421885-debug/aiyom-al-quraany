@@ -140,7 +140,7 @@ export default function App() {
         }
 
         const savedNid = sessionStorage.getItem(SESSION_KEY);
-        if (savedNid && /^\d{10}$/.test(savedNid)) {
+        if (savedNid && savedNid.replace(/\D/g, '').length >= 8) {
           const res = await authenticateByNationalId(savedNid);
           if (!active) return;
           if (res.user) {

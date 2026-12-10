@@ -50,9 +50,19 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
   onRefresh,
   onShowToast,
 }) => {
-  const [tripDir, setTripDir] = useState<TripDirection>(
-    phaseInfo.phase === 'ended' ? 'return' : 'go'
-  );
+  const busDirStorageKey = mosqueBus?.id
+    ? `qd_bus_dir_confirmed_${mosqueBus.id}`
+    : `qd_bus_dir_confirmed_mosque_${mosque.id}`;
+
+  const [confirmedTripDir, setConfirmedTripDir] = useState<TripDirection | null>(() => {
+    try {
+      const saved = localStorage.getItem(busDirStorageKey);
+      if (saved === 'go' || saved === 'return') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  });
   const [selectedIds, setSelectedIds] = useState<string[]>(preselectedStudentIds);
   const [busy, setBusy] = useState(false);
 
@@ -84,12 +94,46 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
   }, [preselectedStudentIds, onClearPreselected]);
 
   useEffect(() => {
-    if (mosqueBus?.tripDirection) {
-      setTripDir(mosqueBus.tripDirection);
-    } else if (phaseInfo.phase === 'ended') {
-      setTripDir('return');
+    try {
+      const saved = localStorage.getItem(busDirStorageKey);
+      if (saved === 'go' || saved === 'return') {
+        setConfirmedTripDir(saved);
+        return;
+      }
+    } catch {
+      // ignore storage errors
     }
-  }, [phaseInfo.phase, mosqueBus?.tripDirection]);
+    if (
+      mosqueBus &&
+      (mosqueBus.boardingStage === 'boarding' ||
+        mosqueBus.boardingStage === 'ready' ||
+        mosqueBus.status === 'في الطريق' ||
+        mosqueBus.status === 'وصل للمقر')
+    ) {
+      setConfirmedTripDir(mosqueBus.tripDirection || 'go');
+    } else {
+      setConfirmedTripDir(null);
+    }
+  }, [
+    busDirStorageKey,
+    mosqueBus,
+    mosqueBus?.boardingStage,
+    mosqueBus?.status,
+    mosqueBus?.tripDirection,
+  ]);
+
+  const busAlreadyActiveInTrip = Boolean(
+    mosqueBus &&
+      (mosqueBus.boardingStage === 'boarding' ||
+        mosqueBus.boardingStage === 'ready' ||
+        mosqueBus.status === 'في الطريق' ||
+        mosqueBus.status === 'وصل للمقر')
+  );
+  const activeSelectedTripDir: TripDirection | null =
+    confirmedTripDir || (busAlreadyActiveInTrip ? mosqueBus?.tripDirection || 'go' : null);
+  const tripDirectionConfirmed = activeSelectedTripDir !== null;
+  const tripDir: TripDirection =
+    activeSelectedTripDir || (phaseInfo.phase === 'ended' ? 'return' : 'go');
 
   useEffect(() => {
     if (mosqueBus && !busModalOpen) {
@@ -224,11 +268,25 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
   };
 
   const handleSwitchTripDirection = async (dir: TripDirection) => {
-    setTripDir(dir);
+    setConfirmedTripDir(dir);
+    try {
+      localStorage.setItem(busDirStorageKey, dir);
+    } catch {
+      // ignore storage errors
+    }
     if (mosqueBus) {
+      setBusy(true);
       await updateBusWorkflow(mosqueBus.id, { tripDirection: dir });
+      setBusy(false);
       await onRefresh();
     }
+    onShowToast({
+      type: 'success',
+      text:
+        dir === 'go'
+          ? 'تم تحديد رحلة الذهاب — يمكنك الآن تحديد مرحلة التعبئة للباص.'
+          : 'تم تحديد رحلة العودة — يمكنك الآن تحديد مرحلة التعبئة للباص.',
+    });
   };
 
   const handleAssignWithParent = async () => {
@@ -425,11 +483,24 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-headline text-headline-sm text-light-on-surface">
-              وجهة ومسار النقل — {mosque.name}
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-headline text-headline-sm text-light-on-surface">
+                وجهة ومسار النقل — {mosque.name}
+              </h2>
+              {!tripDirectionConfirmed ? (
+                <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container text-[11px] font-label">
+                  الخطوة 1: حدد نوع الرحلة أولاً (ذهاب أم عودة)
+                </span>
+              ) : (
+                <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-[11px] font-label">
+                  محدد: {activeSelectedTripDir === 'go' ? 'رحلة الذهاب' : 'رحلة العودة'}
+                </span>
+              )}
+            </div>
             <span className="text-body-sm text-light-on-surface-variant">
-              {tripDir === 'go'
+              {!tripDirectionConfirmed
+                ? 'اختر هل هذه رحلة الذهاب أم رحلة العودة أولاً لفتح خيارات تعبئة الباص.'
+                : activeSelectedTripDir === 'go'
                 ? `رحلة الذهاب: من ${mosque.name} إلى ${hostMosque.name}`
                 : `رحلة العودة: من ${hostMosque.name} إلى ${mosque.name}`}
             </span>
@@ -437,22 +508,24 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              disabled={busy}
               onClick={() => handleSwitchTripDirection('go')}
-              className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md transition-colors ${
-                tripDir === 'go'
+              className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md transition-colors disabled:opacity-60 ${
+                activeSelectedTripDir === 'go'
                   ? 'bg-light-primary text-light-on-primary'
-                  : 'bg-light-surface-container-low text-light-on-surface-variant'
+                  : 'border border-light-outline-variant bg-light-surface-container-low text-light-on-surface hover:border-light-primary'
               }`}
             >
               رحلة الذهاب
             </button>
             <button
               type="button"
+              disabled={busy}
               onClick={() => handleSwitchTripDirection('return')}
-              className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md transition-colors ${
-                tripDir === 'return'
+              className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md transition-colors disabled:opacity-60 ${
+                activeSelectedTripDir === 'return'
                   ? 'bg-light-primary text-light-on-primary'
-                  : 'bg-light-surface-container-low text-light-on-surface-variant'
+                  : 'border border-light-outline-variant bg-light-surface-container-low text-light-on-surface hover:border-light-primary'
               }`}
             >
               رحلة العودة
@@ -626,36 +699,52 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
 
         {mosqueBus && (() => {
           const boardingStageSelected =
-            mosqueBus.boardingStage === 'boarding' || mosqueBus.boardingStage === 'ready';
-          const isBoardingReady = mosqueBus.boardingStage === 'ready';
+            tripDirectionConfirmed &&
+            (mosqueBus.boardingStage === 'boarding' || mosqueBus.boardingStage === 'ready');
+          const isBoardingReady =
+            tripDirectionConfirmed && mosqueBus.boardingStage === 'ready';
 
           return (
             <>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Required Stage Selector: التعبئة vs عبوا وخلصوا (تم التعبئة) */}
-                <div className="p-4 rounded border border-light-outline-variant bg-light-surface-container-low/60 flex flex-col gap-3">
+                {/* Required Stage Selector: التعبئة vs عبوا وخلصوا (تم التعبئة) — Locked until trip direction is selected */}
+                <div
+                  className={`p-4 rounded border border-light-outline-variant bg-light-surface-container-low/60 flex flex-col gap-3 transition-opacity ${
+                    !tripDirectionConfirmed ? 'opacity-55 pointer-events-none select-none' : ''
+                  }`}
+                  aria-disabled={!tripDirectionConfirmed}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-label text-label-md text-light-on-surface">
-                      المرحلة الحالية للباص (مطلوب تحديدها أولاً)
+                      الخطوة 2: المرحلة الحالية للباص (مطلوب تحديدها أولاً)
                     </span>
-                    {!boardingStageSelected && (
+                    {!tripDirectionConfirmed ? (
+                      <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container text-[11px] font-label">
+                        مقفل حتى تحديد الذهاب/العودة
+                      </span>
+                    ) : !boardingStageSelected ? (
                       <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container text-[11px] font-label">
                         لم تُحدد المرحلة بعد
                       </span>
-                    )}
+                    ) : null}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      disabled={busy || mosqueBus.status === 'في الطريق' || mosqueBus.status === 'وصل للمقر'}
+                      disabled={
+                        !tripDirectionConfirmed ||
+                        busy ||
+                        mosqueBus.status === 'في الطريق' ||
+                        mosqueBus.status === 'وصل للمقر'
+                      }
                       onClick={() =>
                         handleBusWorkflow(
-                          { boardingStage: 'boarding' },
+                          { boardingStage: 'boarding', tripDirection: tripDir },
                           'الباص الآن في مرحلة التعبئة — يُقفل الانطلاق حتى يتم التعبئة.'
                         )
                       }
                       className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md disabled:opacity-50 ${
-                        mosqueBus.boardingStage === 'boarding'
+                        tripDirectionConfirmed && mosqueBus.boardingStage === 'boarding'
                           ? 'bg-warning text-white'
                           : 'border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container'
                       }`}
@@ -664,15 +753,15 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={!tripDirectionConfirmed || busy}
                       onClick={() =>
                         handleBusWorkflow(
-                          { boardingStage: 'ready' },
+                          { boardingStage: 'ready', tripDirection: tripDir },
                           'تم تأكيد التعبئة بالكامل — يمكنك الآن الانطلاق وفتح الملاحة.'
                         )
                       }
                       className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md disabled:opacity-50 ${
-                        mosqueBus.boardingStage === 'ready'
+                        tripDirectionConfirmed && mosqueBus.boardingStage === 'ready'
                           ? 'bg-success text-white'
                           : 'border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container'
                       }`}
@@ -690,7 +779,7 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
                   aria-disabled={!isBoardingReady}
                 >
                   <span className="font-label text-label-md text-light-on-surface">
-                    المرافقة والملاحة
+                    الخطوة 3: المرافقة والملاحة
                   </span>
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -738,12 +827,16 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
                   </span>
                   <div className="flex flex-col gap-1">
                     <strong className="font-headline text-title-sm">
-                      {!boardingStageSelected
+                      {!tripDirectionConfirmed
+                        ? 'حدد أولاً نوع الرحلة (رحلة الذهاب أم رحلة العودة)'
+                        : !boardingStageSelected
                         ? 'لوحة الباص مقفلة — حدد المرحلة الحالية للباص أولاً'
                         : 'الباص في مرحلة التعبئة الآن — جميع إجراءات الرحلة مقفلة'}
                     </strong>
                     <p className="text-body-sm">
-                      {!boardingStageSelected
+                      {!tripDirectionConfirmed
+                        ? 'لا يمكنك اختيار حالة التعبئة أو تنفيذ أي إجراء للباص قبل تحديد نوع الرحلة من الأعلى: هل هي «رحلة الذهاب» أم «رحلة العودة».'
+                        : !boardingStageSelected
                         ? 'اختر أولاً هل الباص في «التعبئة (لا زال يعبّي)» أم «تم التعبئة (عبوا وخلصوا)». لا يمكن تنفيذ أي إجراء للرحلة قبل تحديد المرحلة وإتمام التعبئة.'
                         : 'بينما الباص لا يزال في مرحلة التعبئة، لا يمكن المرافقة أو فتح الملاحة أو الانطلاق. بمجرد اكتمال ركوب الطلاب اضغط «تم التعبئة (عبوا وخلصوا)» ليظهر لك زر «انطلق».'}
                     </p>

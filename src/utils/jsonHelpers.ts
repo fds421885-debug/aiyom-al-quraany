@@ -1,5 +1,5 @@
 import { MosqueRecord, MosqueType, ROLE_TO_LABEL, UserProfile, UserRole } from '../types';
-import { categoryToRole } from '../services/platformService';
+import { categoryToRole, isValidPhoneInput } from '../services/platformService';
 
 export function downloadJsonFile(filename: string, payload: unknown): void {
   const json = JSON.stringify(payload, null, 2);
@@ -47,7 +47,6 @@ export const COMPLEX_JSON_SCHEMA = JSON.stringify(
     parents: [
       {
         name: 'اسم ولي الأمر',
-        nationalId: '1000000002',
         phone: '0500000002',
         childrenNames: 'عبد الله، عمر',
       },
@@ -56,10 +55,11 @@ export const COMPLEX_JSON_SCHEMA = JSON.stringify(
       {
         name: 'اسم الطالب',
         nationalId: '1000000003',
+        age: 13,
         phone: '0500000003',
         mosqueHalqa: 'جامع أبي بكر — حلقة الإتقان',
         track: '10 أجزاء',
-        parentNationalId: '1000000002',
+        parentPhone: '0500000002',
       },
     ],
   },
@@ -111,7 +111,6 @@ export const SECTION_JSON_SCHEMAS = {
     [
       {
         name: 'اسم ولي الأمر',
-        nationalId: '1000000000',
         phone: '0500000000',
         childrenNames: 'عبد الله، عمر',
       },
@@ -124,10 +123,11 @@ export const SECTION_JSON_SCHEMAS = {
       {
         name: 'اسم الطالب',
         nationalId: '1000000000',
+        age: 13,
         phone: '0500000000',
         mosqueHalqa: 'المسجد — الحلقة',
         track: '10 أجزاء',
-        parentNationalId: '1000000001',
+        parentPhone: '0500000001',
       },
     ],
     null,
@@ -178,7 +178,6 @@ export function exportComplexBackupPayload(
       .filter((u) => u.role === 'parent')
       .map((u) => ({
         name: u.name,
-        nationalId: u.nationalId,
         phone: u.phone || '',
         childrenNames: u.childrenNames || '',
       })),
@@ -187,10 +186,11 @@ export function exportComplexBackupPayload(
       .map((u) => ({
         name: u.name,
         nationalId: u.nationalId,
+        age: u.age ?? undefined,
         phone: u.phone || '',
         mosqueHalqa: u.halqaName || '',
         track: u.track || '',
-        parentNationalId: u.parentNationalId || '',
+        parentPhone: u.parentPhone || '',
       })),
   };
 }
@@ -270,7 +270,7 @@ export function parseParentsJson(raw: unknown) {
       role: 'parent' as UserRole,
       childrenNames: String(item.childrenNames || item.kids || '').trim(),
     }))
-    .filter((u) => u.name && /^\d{10}$/.test(u.nationalId));
+    .filter((u) => u.name && (/^\d{10}$/.test(u.nationalId) || isValidPhoneInput(u.phone)));
 }
 
 export function parseStudentsJson(raw: unknown) {
@@ -280,7 +280,12 @@ export function parseStudentsJson(raw: unknown) {
     .map((item) => ({
       name: String(item.name || '').trim(),
       nationalId: String(item.nationalId || item.nid || '').trim(),
+      age:
+        item.age !== undefined && item.age !== null && Number.isFinite(Number(item.age))
+          ? Math.round(Number(item.age))
+          : undefined,
       phone: String(item.phone || item.mobile || '').trim(),
+      parentPhone: String(item.parentPhone || item.parentMobile || '').trim(),
       role: 'student' as UserRole,
       halqaName: String(item.mosqueHalqa || item.halqa || item.mosque || '').trim(),
       track: String(item.track || '').trim(),

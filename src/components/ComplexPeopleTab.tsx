@@ -4,6 +4,7 @@ import {
   categoryToRole,
   createAccount,
   deleteAccount,
+  isValidPhoneInput,
   roleToSupervisorCategory,
   updateAccount,
 } from '../services/platformService';
@@ -59,7 +60,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
   const [supCategory, setSupCategory] = useState<SupervisorCategory>('مشرف تعليمي');
   const [halqaName, setHalqaName] = useState('');
   const [track, setTrack] = useState('');
-  const [parentNid, setParentNid] = useState('');
+  const [parentPhone, setParentPhone] = useState('');
   const [childrenNames, setChildrenNames] = useState('');
   const [supFilter, setSupFilter] = useState<'الكل' | SupervisorCategory>('الكل');
   const [busy, setBusy] = useState(false);
@@ -72,7 +73,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
   const [editCat, setEditCat] = useState<SupervisorCategory>('مشرف تعليمي');
   const [editHalqa, setEditHalqa] = useState('');
   const [editTrack, setEditTrack] = useState('');
-  const [editParentNid, setEditParentNid] = useState('');
+  const [editParentPhone, setEditParentPhone] = useState('');
   const [editKids, setEditKids] = useState('');
 
   // Delete modal
@@ -103,7 +104,22 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
   const handleAdd = async () => {
     const cleanName = name.trim();
     const cleanNid = nationalId.trim();
-    if (!cleanName || !/^\d{10}$/.test(cleanNid)) {
+    if (kind === 'parents') {
+      if (!cleanName || !isValidPhoneInput(phone)) {
+        onShowToast({
+          type: 'error',
+          text: 'يرجى كتابة اسم ولي الأمر ورقم الجوال (لتسجيل الدخول).',
+        });
+        return;
+      }
+      if (cleanNid && !/^\d{10}$/.test(cleanNid)) {
+        onShowToast({
+          type: 'error',
+          text: 'في حال إدخال رقم الهوية يجب أن يتكون من 10 أرقام صحيحة.',
+        });
+        return;
+      }
+    } else if (!cleanName || !/^\d{10}$/.test(cleanNid)) {
       onShowToast({ type: 'error', text: 'يرجى كتابة الاسم الكامل ورقم هوية من 10 أرقام.' });
       return;
     }
@@ -127,13 +143,13 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
       nationalId: cleanNid,
       age: kind === 'students' ? Number(studentAge) : null,
       phone,
+      parentPhone: kind === 'students' ? parentPhone.trim() : undefined,
       role,
       roleTitle: ROLE_TO_LABEL[role],
       complexId,
       assignedComplex: complexName,
       halqaName: kind === 'teachers' || kind === 'students' ? halqaName.trim() || 'غير محدد' : null,
       track: kind === 'students' ? track.trim() || '5 أجزاء' : null,
-      parentNationalId: kind === 'students' ? parentNid.trim() || null : null,
       childrenNames: kind === 'parents' ? childrenNames.trim() || '—' : null,
     });
     setBusy(false);
@@ -149,7 +165,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
     setPhone('');
     setHalqaName('');
     setTrack('');
-    setParentNid('');
+    setParentPhone('');
     setChildrenNames('');
     await onRefresh();
     onShowToast({ type: 'success', text: `تمت إضافة «${cleanName}» بنجاح.` });
@@ -158,18 +174,38 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
   const openEdit = (u: UserProfile) => {
     setEditing(u);
     setEditName(u.name);
-    setEditNid(u.nationalId);
+    setEditNid(
+      u.role === 'parent' && (u.nationalId.startsWith('05') || u.nationalId.startsWith('99'))
+        ? ''
+        : u.nationalId
+    );
     setEditPhone(u.phone || '');
     setEditCat(roleToSupervisorCategory(u.role) || 'مشرف تعليمي');
     setEditHalqa(u.halqaName || '');
     setEditTrack(u.track || '');
-    setEditParentNid(u.parentNationalId || '');
+    setEditParentPhone(u.parentPhone || '');
     setEditKids(u.childrenNames || '');
   };
 
   const handleSaveEdit = async () => {
     if (!editing) return;
-    if (!editName.trim() || !/^\d{10}$/.test(editNid.trim())) {
+    const cleanEditNid = editNid.trim();
+    if (kind === 'parents') {
+      if (!editName.trim() || !isValidPhoneInput(editPhone)) {
+        onShowToast({
+          type: 'error',
+          text: 'يرجى كتابة اسم ولي الأمر ورقم الجوال (لتسجيل الدخول).',
+        });
+        return;
+      }
+      if (cleanEditNid && !/^\d{10}$/.test(cleanEditNid)) {
+        onShowToast({
+          type: 'error',
+          text: 'رقم الهوية في حال إدخاله يجب أن يتكون من 10 أرقام.',
+        });
+        return;
+      }
+    } else if (!editName.trim() || !/^\d{10}$/.test(cleanEditNid)) {
       onShowToast({ type: 'error', text: 'يرجى كتابة الاسم ورقم هوية من 10 أرقام.' });
       return;
     }
@@ -180,13 +216,13 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
 
     const res = await updateAccount(editing.id, {
       name: editName,
-      nationalId: editNid,
+      nationalId: cleanEditNid,
       phone: editPhone,
+      parentPhone: kind === 'students' ? editParentPhone.trim() : undefined,
       role,
       roleTitle: ROLE_TO_LABEL[role],
       halqaName: kind === 'teachers' || kind === 'students' ? editHalqa.trim() || 'غير محدد' : undefined,
       track: kind === 'students' ? editTrack.trim() || '5 أجزاء' : undefined,
-      parentNationalId: kind === 'students' ? editParentNid.trim() || null : undefined,
       childrenNames: kind === 'parents' ? editKids.trim() || '—' : undefined,
     });
     setBusy(false);
@@ -243,7 +279,6 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
         'parents.json',
         filteredList.map((u) => ({
           name: u.name,
-          nationalId: u.nationalId,
           phone: u.phone || '',
           childrenNames: u.childrenNames || '',
         }))
@@ -258,7 +293,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
           phone: u.phone || '',
           mosqueHalqa: u.halqaName || '',
           track: u.track || '',
-          parentNationalId: u.parentNationalId || '',
+          parentPhone: u.parentPhone || '',
         }))
       );
       onShowToast({ type: 'success', text: 'تم تنزيل ملف JSON للطلاب.' });
@@ -436,20 +471,28 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
               className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
             />
           </label>
+          {kind !== 'parents' && (
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-label-md">رقم الهوية</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={10}
+                value={nationalId}
+                onChange={(e) => setNationalId(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
+                placeholder="10 أرقام"
+                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+              />
+            </label>
+          )}
           <label className="flex flex-col gap-1">
-            <span className="font-label text-label-md">رقم الهوية</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={10}
-              value={nationalId}
-              onChange={(e) => setNationalId(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
-              placeholder="10 أرقام"
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="font-label text-label-md">رقم الجوال</span>
+            <span className="font-label text-label-md">
+              {kind === 'parents'
+                ? 'رقم الجوال (لتسجيل الدخول) *'
+                : kind === 'students'
+                ? 'جوال الطالب (اختياري)'
+                : 'رقم الجوال'}
+            </span>
             <input
               type="tel"
               inputMode="tel"
@@ -462,19 +505,35 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
           </label>
 
           {kind === 'students' && (
-            <label className="flex flex-col gap-1">
-              <span className="font-label text-label-md">العمر (إلزامي) *</span>
-              <input
-                type="number"
-                min={4}
-                max={80}
-                required
-                value={studentAge}
-                onChange={(e) => setStudentAge(e.target.value)}
-                placeholder="مثال: 13"
-                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
-              />
-            </label>
+            <>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-md">جوال ولي الأمر</span>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  value={parentPhone}
+                  onChange={(e) =>
+                    setParentPhone(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))
+                  }
+                  placeholder="05xxxxxxxx"
+                  dir="ltr"
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-md">العمر (إلزامي) *</span>
+                <input
+                  type="number"
+                  min={4}
+                  max={80}
+                  required
+                  value={studentAge}
+                  onChange={(e) => setStudentAge(e.target.value)}
+                  placeholder="مثال: 13"
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+                />
+              </label>
+            </>
           )}
 
           {kind === 'supervisors' && (
@@ -551,8 +610,10 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
             <thead className="bg-light-surface-container-low border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
               <tr>
                 <th className="px-4 py-3 font-medium">الاسم</th>
-                <th className="px-4 py-3 font-medium">رقم الهوية</th>
-                <th className="px-4 py-3 font-medium">رقم الجوال</th>
+                {kind !== 'parents' && <th className="px-4 py-3 font-medium">رقم الهوية</th>}
+                <th className="px-4 py-3 font-medium">
+                  {kind === 'parents' ? 'رقم الجوال (للدخول)' : 'رقم الجوال'}
+                </th>
                 {kind === 'supervisors' && <th className="px-4 py-3 font-medium">الفئة</th>}
                 {(kind === 'teachers' || kind === 'students') && (
                   <th className="px-4 py-3 font-medium">المسجد / الحلقة</th>
@@ -573,7 +634,9 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                 filteredList.map((u) => (
                   <tr key={u.id}>
                     <td className="px-4 py-3 font-medium">{u.name}</td>
-                    <td className="px-4 py-3 font-mono tabular-nums">{u.nationalId}</td>
+                    {kind !== 'parents' && (
+                      <td className="px-4 py-3 font-mono tabular-nums">{u.nationalId}</td>
+                    )}
                     <td className="px-4 py-3 font-mono tabular-nums text-light-on-surface-variant">
                       {u.phone || '—'}
                     </td>
@@ -652,19 +715,23 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                   className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
                 />
               </label>
+              {kind !== 'parents' && (
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-md">رقم الهوية</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={editNid}
+                    onChange={(e) => setEditNid(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
+                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+                  />
+                </label>
+              )}
               <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md">رقم الهوية</span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={10}
-                  value={editNid}
-                  onChange={(e) => setEditNid(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md">رقم الجوال</span>
+                <span className="font-label text-label-md">
+                  {kind === 'parents' ? 'رقم الجوال (لتسجيل الدخول) *' : 'رقم الجوال'}
+                </span>
                 <input
                   type="tel"
                   inputMode="tel"
@@ -712,16 +779,19 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                     />
                   </label>
                   <label className="flex flex-col gap-1">
-                    <span className="font-label text-label-md">رقم هوية ولي الأمر (اختياري)</span>
+                    <span className="font-label text-label-md">
+                      جوال ولي الأمر (لتسجيل دخوله وتفعيل حسابه تلقائياً)
+                    </span>
                     <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={10}
-                      value={editParentNid}
+                      type="tel"
+                      inputMode="tel"
+                      value={editParentPhone}
                       onChange={(e) =>
-                        setEditParentNid(e.target.value.replace(/[^\d]/g, '').slice(0, 10))
+                        setEditParentPhone(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))
                       }
-                      className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+                      placeholder="05xxxxxxxx"
+                      dir="ltr"
+                      className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
                     />
                   </label>
                 </>

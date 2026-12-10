@@ -8,6 +8,7 @@ import {
   ensureDirectTokensForUsers,
   fetchAllAccounts,
   fetchComplexes,
+  isValidPhoneInput,
   updateAccount,
 } from '../services/platformService';
 import { ComplexRecord, ROLE_TO_LABEL, UserProfile, UserRole } from '../types';
@@ -203,7 +204,22 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   const handleAddAccount = async () => {
     const cleanName = name.trim();
     const cleanNid = nationalId.trim();
-    if (!cleanName || !/^\d{10}$/.test(cleanNid)) {
+    if (role === 'parent') {
+      if (!cleanName || !isValidPhoneInput(phone)) {
+        onShowToast({
+          type: 'error',
+          text: 'يرجى كتابة الاسم الكامل ورقم الجوال (لتسجيل دخول ولي الأمر).',
+        });
+        return;
+      }
+      if (cleanNid && !/^\d{10}$/.test(cleanNid)) {
+        onShowToast({
+          type: 'error',
+          text: 'في حال إدخال رقم الهوية لولي الأمر، يجب أن يتكون من 10 أرقام صحيحة.',
+        });
+        return;
+      }
+    } else if (!cleanName || !/^\d{10}$/.test(cleanNid)) {
       onShowToast({ type: 'error', text: 'يرجى كتابة الاسم ورقم هوية صحيح من 10 أرقام.' });
       return;
     }
@@ -251,7 +267,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   const openEdit = (a: UserProfile) => {
     setEditing(a);
     setEditName(a.name);
-    setEditNid(a.nationalId);
+    setEditNid(a.role === 'parent' && (a.nationalId.startsWith('05') || a.nationalId.startsWith('99')) ? '' : a.nationalId);
     setEditPhone(a.phone || '');
     setEditRole(a.role);
     setEditScope(
@@ -261,7 +277,23 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
 
   const handleSaveEdit = async () => {
     if (!editing) return;
-    if (!editName.trim() || !/^\d{10}$/.test(editNid.trim())) {
+    const cleanEditNid = editNid.trim();
+    if (editRole === 'parent') {
+      if (!editName.trim() || !isValidPhoneInput(editPhone)) {
+        onShowToast({
+          type: 'error',
+          text: 'يرجى كتابة الاسم الكامل ورقم الجوال (لتسجيل دخول ولي الأمر).',
+        });
+        return;
+      }
+      if (cleanEditNid && !/^\d{10}$/.test(cleanEditNid)) {
+        onShowToast({
+          type: 'error',
+          text: 'رقم الهوية في حال إدخاله يجب أن يتكون من 10 أرقام.',
+        });
+        return;
+      }
+    } else if (!editName.trim() || !/^\d{10}$/.test(cleanEditNid)) {
       onShowToast({ type: 'error', text: 'يرجى كتابة الاسم ورقم هوية من 10 أرقام.' });
       return;
     }
@@ -272,7 +304,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     setBusy(true);
     const res = await updateAccount(editing.id, {
       name: editName,
-      nationalId: editNid,
+      nationalId: cleanEditNid,
       phone: editPhone,
       role: editRole,
       roleTitle: ROLE_TO_LABEL[editRole],
@@ -429,19 +461,23 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="font-label text-label-md">رقم الهوية</span>
+            <span className="font-label text-label-md">
+              {role === 'parent' ? 'رقم الهوية (اختياري لولي الأمر)' : 'رقم الهوية'}
+            </span>
             <input
               type="text"
               inputMode="numeric"
               maxLength={10}
               value={nationalId}
               onChange={(e) => setNationalId(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
-              placeholder="10 أرقام"
+              placeholder={role === 'parent' ? 'يدخل برقم الجوال' : '10 أرقام'}
               className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="font-label text-label-md">رقم الجوال</span>
+            <span className="font-label text-label-md">
+              {role === 'parent' ? 'رقم الجوال (لتسجيل الدخول) *' : 'رقم الجوال'}
+            </span>
             <input
               type="tel"
               inputMode="tel"
@@ -602,7 +638,16 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-3 font-mono tabular-nums">{a.nationalId}</td>
+                    <td className="px-4 py-3 font-mono tabular-nums">
+                      {a.role === 'parent' &&
+                      (a.nationalId.startsWith('05') || a.nationalId.startsWith('99')) ? (
+                        <span className="text-body-sm font-sans text-light-on-surface-variant">
+                          دخول بالجوال
+                        </span>
+                      ) : (
+                        a.nationalId
+                      )}
+                    </td>
                     <td className="px-4 py-3 font-mono tabular-nums text-light-on-surface-variant">
                       {a.phone || '—'}
                     </td>
@@ -762,18 +807,23 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                 />
               </label>
               <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md">رقم الهوية</span>
+                <span className="font-label text-label-md">
+                  {editRole === 'parent' ? 'رقم الهوية (اختياري لولي الأمر)' : 'رقم الهوية'}
+                </span>
                 <input
                   type="text"
                   inputMode="numeric"
                   maxLength={10}
                   value={editNid}
                   onChange={(e) => setEditNid(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
+                  placeholder={editRole === 'parent' ? 'يدخل برقم الجوال' : '10 أرقام'}
                   className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
                 />
               </label>
               <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md">رقم الجوال</span>
+                <span className="font-label text-label-md">
+                  {editRole === 'parent' ? 'رقم الجوال (لتسجيل الدخول) *' : 'رقم الجوال'}
+                </span>
                 <input
                   type="tel"
                   inputMode="tel"

@@ -54,12 +54,57 @@ export interface ServiceResult<T = void> {
   schemaMissing?: boolean;
 }
 
+export function normalizeArabicDigits(raw: string | undefined | null): string {
+  return (raw || '')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+}
+
 export function normalizePhoneInput(raw: string | undefined | null): string {
-  return (raw || '').replace(/[^\d+]/g, '').trim();
+  return normalizeArabicDigits(raw).replace(/[^\d+]/g, '').trim();
+}
+
+export function normalizePhoneLookupKey(raw: string | undefined | null): string {
+  const digits = normalizeArabicDigits(raw).replace(/\D/g, '');
+  if (!digits) return '';
+  const no00 = digits.startsWith('00') ? digits.slice(2) : digits;
+  if (no00.startsWith('9665') && no00.length >= 12) {
+    return no00.slice(3, 12);
+  }
+  if (no00.startsWith('05') && no00.length >= 10) {
+    return no00.slice(1, 10);
+  }
+  if (no00.startsWith('5') && no00.length === 9) {
+    return no00;
+  }
+  if (no00.length >= 9) {
+    return no00.slice(-9);
+  }
+  return no00.length >= 8 ? no00 : '';
+}
+
+export function formatLocalPhoneDisplay(raw: string | undefined | null): string {
+  const digits = normalizeArabicDigits(raw).replace(/\D/g, '');
+  if (!digits) return '';
+  const no00 = digits.startsWith('00') ? digits.slice(2) : digits;
+  if (no00.startsWith('9665') && no00.length === 12) {
+    return `0${no00.slice(3)}`;
+  }
+  if (no00.startsWith('5') && no00.length === 9) {
+    return `0${no00}`;
+  }
+  if (no00.startsWith('05') && no00.length === 10) {
+    return no00;
+  }
+  return normalizePhoneInput(raw);
+}
+
+export function isValidPhoneInput(raw: string | undefined | null): boolean {
+  return normalizePhoneLookupKey(raw).length >= 8;
 }
 
 export function buildWhatsAppLink(phone: string | undefined | null): string {
-  const digits = (phone || '').replace(/\D/g, '');
+  const digits = normalizeArabicDigits(phone).replace(/\D/g, '');
   if (!digits) return '';
   if (digits.startsWith('05') && digits.length === 10) {
     return `https://wa.me/966${digits.slice(1)}`;
@@ -1184,12 +1229,310 @@ function mapDbIncident(i: DbIncidentRow): AdminIncidentRecord {
   };
 }
 
-export async function authenticateByNationalId(nationalId: string): Promise<AuthResult> {
-  const cleanId = nationalId.trim();
-  if (!/^\d{10}$/.test(cleanId)) {
+function allocateParentNationalId(
+  phone: string,
+  preferredNid: string | null | undefined,
+  usedNids: Set<string>
+): string {
+  const pref = normalizeArabicDigits(preferredNid).replace(/\D/g, '');
+  if (/^\d{10}$/.test(pref) && !usedNids.has(pref)) {
+    usedNids.add(pref);
+    return pref;
+  }
+  const localDigits = formatLocalPhoneDisplay(phone).replace(/\D/g, '');
+  if (/^\d{10}$/.test(localDigits) && !usedNids.has(localDigits)) {
+    usedNids.add(localDigits);
+    return localDigits;
+  }
+  const key = normalizePhoneLookupKey(phone);
+  if (key.length >= 9) {
+    const padded = key.slice(-9).padStart(10, '0');
+    if (/^\d{10}$/.test(padded) && !usedNids.has(padded)) {
+      usedNids.add(padded);
+      return padded;
+    }
+  }
+  for (let i = 0; i < 200; i++) {
+    const rnd = String(Math.floor(10000000 + Math.random() * 89999999));
+    const cand = `99${rnd}`;
+    if (!usedNids.has(cand)) {
+      usedNids.add(cand);
+      return cand;
+    }
+  }
+  const fallback = `99${String(Date.now()).slice(-8)}`;
+  usedNids.add(fallback);
+  return fallback;
+}
+
+const syncMissingParentsInFlight = new Map<string, Promise<UserProfile[]>>();
+
+async function executeSyncMissingParentAccounts(
+  complexId?: string | null
+): Promise<UserProfile[]> {
+  if (!supabase) return [];
+
+  let studentsQuery = supabase
+    .from('platform_users')
+    .select('*')
+    .eq('role', 'student')
+    .eq('is_trial', false);
+  if (complexId) {
+    studentsQuery = studentsQuery.eq('complex_id', complexId);
+  }
+
+  const [{ data: studentRows, error: stuErr }, { data: allUserRows, error: usrErr }] =
+    await Promise.all([
+      studentsQuery,
+      supabase
+        .from('platform_users')
+        .select('id, name, national_id, phone, role, complex_id, assigned_complex, mosque_id, children_names, is_active, is_trial')
+        .eq('is_trial', false),
+    ]);
+
+  if (stuErr || usrErr || !studentRows?.length) return [];
+
+  const allUsers = (allUserRows || []) as Array<Pick<
+    DbUserRow,
+    | 'id'
+    | 'name'
+    | 'national_id'
+    | 'phone'
+    | 'role'
+    | 'complex_id'
+    | 'assigned_complex'
+    | 'mosque_id'
+    | 'children_names'
+    | 'is_active'
+    | 'is_trial'
+  >>;
+
+  const usedNids = new Set<string>(allUsers.map((u) => u.national_id));
+  const parentByPhoneKey = new Map<string, (typeof allUsers)[number]>();
+  const parentByNid = new Map<string, (typeof allUsers)[number]>();
+
+  for (const u of allUsers) {
+    if (u.role !== 'parent') continue;
+    parentByNid.set(u.national_id, u);
+    const pk = normalizePhoneLookupKey(u.phone);
+    if (pk && !parentByPhoneKey.has(pk)) {
+      parentByPhoneKey.set(pk, u);
+    }
+    if (!pk && u.national_id.startsWith('05')) {
+      const nk = normalizePhoneLookupKey(u.national_id);
+      if (nk && !parentByPhoneKey.has(nk)) {
+        parentByPhoneKey.set(nk, u);
+      }
+    }
+  }
+
+  interface MissingParentGroup {
+    phoneKey: string;
+    displayPhone: string;
+    preferredNid: string;
+    complexId: string | null;
+    assignedComplex: string | null;
+    mosqueId: string | null;
+    children: DbUserRow[];
+  }
+
+  const groups = new Map<string, MissingParentGroup>();
+  const phoneBackfills: Array<{ id: string; phone: string }> = [];
+  const backfilledParentIds = new Set<string>();
+
+  for (const stu of studentRows as DbUserRow[]) {
+    const phoneKey = normalizePhoneLookupKey(stu.parent_phone);
+    const preferredNid = normalizeArabicDigits(stu.parent_national_id).replace(/\D/g, '');
+
+    // If an older parent account exists by parent_national_id without a phone number, backfill their phone so phone login works
+    if (phoneKey && /^\d{10}$/.test(preferredNid)) {
+      const existingByNid = parentByNid.get(preferredNid);
+      if (
+        existingByNid &&
+        !normalizePhoneLookupKey(existingByNid.phone) &&
+        !backfilledParentIds.has(existingByNid.id)
+      ) {
+        const displayPhone = formatLocalPhoneDisplay(stu.parent_phone);
+        if (displayPhone) {
+          backfilledParentIds.add(existingByNid.id);
+          phoneBackfills.push({ id: existingByNid.id, phone: displayPhone });
+          parentByPhoneKey.set(phoneKey, existingByNid);
+        }
+      }
+    }
+
+    if (phoneKey) {
+      if (parentByPhoneKey.has(phoneKey)) continue;
+      if (/^\d{10}$/.test(preferredNid) && parentByNid.has(preferredNid)) continue;
+
+      const gKey = `phone:${phoneKey}`;
+      const existingGroup = groups.get(gKey);
+      if (existingGroup) {
+        existingGroup.children.push(stu);
+        if (!existingGroup.complexId && stu.complex_id) {
+          existingGroup.complexId = stu.complex_id;
+          existingGroup.assignedComplex = stu.assigned_complex || existingGroup.assignedComplex;
+        }
+        if (!existingGroup.mosqueId && stu.mosque_id) {
+          existingGroup.mosqueId = stu.mosque_id;
+        }
+      } else {
+        groups.set(gKey, {
+          phoneKey,
+          displayPhone: formatLocalPhoneDisplay(stu.parent_phone),
+          preferredNid: /^\d{10}$/.test(preferredNid) ? preferredNid : '',
+          complexId: stu.complex_id || null,
+          assignedComplex: stu.assigned_complex || null,
+          mosqueId: stu.mosque_id || null,
+          children: [stu],
+        });
+      }
+    } else if (/^\d{10}$/.test(preferredNid)) {
+      if (parentByNid.has(preferredNid)) continue;
+      const gKey = `nid:${preferredNid}`;
+      const existingGroup = groups.get(gKey);
+      if (existingGroup) {
+        existingGroup.children.push(stu);
+      } else {
+        groups.set(gKey, {
+          phoneKey: '',
+          displayPhone: preferredNid.startsWith('05') ? preferredNid : '',
+          preferredNid,
+          complexId: stu.complex_id || null,
+          assignedComplex: stu.assigned_complex || null,
+          mosqueId: stu.mosque_id || null,
+          children: [stu],
+        });
+      }
+    }
+  }
+
+  for (const bf of phoneBackfills) {
+    await supabase.from('platform_users').update({ phone: bf.phone }).eq('id', bf.id);
+  }
+
+  if (groups.size === 0) return [];
+
+  const toInsert = Array.from(groups.values()).map((g) => {
+    const childNamesList = g.children.map((c) => c.name.trim()).filter(Boolean);
+    const firstNames = childNamesList.map((n) => n.split(/\s+/)[0]).filter(Boolean);
+    const parentName =
+      childNamesList.length === 1
+        ? `ولي أمر ${childNamesList[0]}`
+        : `ولي أمر: ${firstNames.slice(0, 3).join('، ')}`;
+    const nid = allocateParentNationalId(g.displayPhone, g.preferredNid || null, usedNids);
+
     return {
-      errorTitle: 'رقم الهوية غير مكتمل',
-      errorMessage: 'يرجى إدخال رقم هوية صحيح مكون من 10 أرقام دون مسافات.',
+      name: parentName,
+      national_id: nid,
+      phone: g.displayPhone,
+      role: 'parent' as UserRole,
+      role_title: ROLE_TO_LABEL.parent,
+      complex_id: g.complexId,
+      assigned_complex: g.assignedComplex,
+      mosque_id: g.mosqueId,
+      children_names: childNamesList.join('، ') || '—',
+      attendance_status: 'غائب',
+      arrival_method: 'لم يحضر بعد',
+      recitation_status: 'لم يبدأ',
+      has_tested: false,
+      exam_questions: [],
+      direct_token: generateDirectToken(),
+      is_trial: false,
+      is_active: true,
+    };
+  });
+
+  const createdUsers: UserProfile[] = [];
+  const batchRes = await supabase
+    .from('platform_users')
+    .insert(toInsert)
+    .select('*');
+
+  if (!batchRes.error && Array.isArray(batchRes.data)) {
+    for (const row of batchRes.data as DbUserRow[]) {
+      createdUsers.push(mapDbUser(row));
+    }
+  } else {
+    // Fallback item-by-item in case of a race condition on unique national_id
+    for (const payload of toInsert) {
+      const singleRes = await supabase
+        .from('platform_users')
+        .insert(payload)
+        .select('*')
+        .maybeSingle<DbUserRow>();
+      if (!singleRes.error && singleRes.data) {
+        createdUsers.push(mapDbUser(singleRes.data));
+      } else if (singleRes.error) {
+        const retryNid = allocateParentNationalId(payload.phone, null, usedNids);
+        const retryRes = await supabase
+          .from('platform_users')
+          .insert({ ...payload, national_id: retryNid })
+          .select('*')
+          .maybeSingle<DbUserRow>();
+        if (!retryRes.error && retryRes.data) {
+          createdUsers.push(mapDbUser(retryRes.data));
+        }
+      }
+    }
+  }
+
+  if (createdUsers.length > 0) {
+    const affectedComplexIds = new Set(
+      createdUsers.map((u) => u.complexId).filter((c): c is string => Boolean(c))
+    );
+    for (const cid of affectedComplexIds) {
+      broadcastComplexTableEvent(cid, 'platform_users', 'refresh');
+    }
+  }
+
+  return createdUsers;
+}
+
+export async function syncMissingParentAccounts(
+  complexId?: string | null
+): Promise<UserProfile[]> {
+  const key = complexId || '__ALL__';
+  const existing = syncMissingParentsInFlight.get(key);
+  if (existing) return existing;
+
+  const task = executeSyncMissingParentAccounts(complexId).finally(() => {
+    syncMissingParentsInFlight.delete(key);
+  });
+  syncMissingParentsInFlight.set(key, task);
+  return task;
+}
+
+export async function ensureParentAccountForStudent(
+  student: Pick<
+    UserProfile,
+    'name' | 'parentPhone' | 'parentNationalId' | 'complexId' | 'assignedComplex' | 'mosqueId'
+  >
+): Promise<UserProfile | null> {
+  if (!supabase) return null;
+  const phoneKey = normalizePhoneLookupKey(student.parentPhone);
+  const pNid = normalizeArabicDigits(student.parentNationalId).replace(/\D/g, '');
+  if (!phoneKey && !/^\d{10}$/.test(pNid)) return null;
+
+  const created = await syncMissingParentAccounts(student.complexId || undefined);
+  const matched = created.find(
+    (p) =>
+      (phoneKey && normalizePhoneLookupKey(p.phone) === phoneKey) ||
+      (pNid && p.nationalId === pNid)
+  );
+  return matched || null;
+}
+
+export async function authenticateByNationalId(credential: string): Promise<AuthResult> {
+  const cleanId = normalizeArabicDigits(credential).replace(/[\s-]/g, '').trim();
+  const isTenDigits = /^\d{10}$/.test(cleanId);
+  const phoneKey = normalizePhoneLookupKey(cleanId);
+
+  if (!isTenDigits && phoneKey.length < 8) {
+    return {
+      errorTitle: 'بيانات الدخول غير مكتملة',
+      errorMessage:
+        'يرجى إدخال رقم هوية صحيح من 10 أرقام، أو رقم الجوال المسجل لولي الأمر (مثال: 05XXXXXXXX).',
     };
   }
 
@@ -1200,31 +1543,97 @@ export async function authenticateByNationalId(nationalId: string): Promise<Auth
     };
   }
 
-  const { data: existingRow, error: lookupError } = await supabase
-    .from('platform_users')
-    .select('*')
-    .eq('national_id', cleanId)
-    .maybeSingle<DbUserRow>();
+  let existingRow: DbUserRow | null = null;
+  let lookupError: { message?: string; code?: string; details?: string; hint?: string } | null = null;
+
+  // 1) Try exact national_id match when 10 digits are entered (covers non-parents and legacy parent national IDs)
+  if (isTenDigits) {
+    const res = await supabase
+      .from('platform_users')
+      .select('*')
+      .eq('national_id', cleanId)
+      .maybeSingle<DbUserRow>();
+    existingRow = res.data || null;
+    lookupError = res.error;
+  }
+
+  // 2) Try parent account lookup by normalized phone number (supports 05..., 5..., 9665..., +9665...)
+  if (!lookupError && (!existingRow || existingRow.is_trial) && phoneKey.length >= 8) {
+    const parentRes = await supabase
+      .from('platform_users')
+      .select('*')
+      .eq('role', 'parent')
+      .eq('is_trial', false);
+
+    if (parentRes.error) {
+      lookupError = parentRes.error;
+    } else {
+      const parentRows = (parentRes.data || []) as DbUserRow[];
+      const matchedParents = parentRows.filter(
+        (r) =>
+          normalizePhoneLookupKey(r.phone) === phoneKey ||
+          (r.national_id.startsWith('05') && normalizePhoneLookupKey(r.national_id) === phoneKey)
+      );
+      existingRow =
+        matchedParents.find((r) => r.is_active) || matchedParents[0] || existingRow;
+    }
+  }
+
+  // 3) If still not found by parent account, check if an active student has this parent_phone and auto-create the parent account on the spot
+  if (!lookupError && (!existingRow || existingRow.is_trial) && phoneKey.length >= 8) {
+    const stuRes = await supabase
+      .from('platform_users')
+      .select('complex_id, parent_phone')
+      .eq('role', 'student')
+      .eq('is_trial', false);
+
+    if (!stuRes.error && stuRes.data) {
+      const matchedStudent = (
+        stuRes.data as Array<{ complex_id: string | null; parent_phone?: string | null }>
+      ).find((s) => normalizePhoneLookupKey(s.parent_phone) === phoneKey);
+
+      if (matchedStudent) {
+        await syncMissingParentAccounts(matchedStudent.complex_id || undefined);
+        const retryParentRes = await supabase
+          .from('platform_users')
+          .select('*')
+          .eq('role', 'parent')
+          .eq('is_trial', false);
+        if (!retryParentRes.error && retryParentRes.data) {
+          const matchedParents = (retryParentRes.data as DbUserRow[]).filter(
+            (r) => normalizePhoneLookupKey(r.phone) === phoneKey
+          );
+          existingRow = matchedParents.find((r) => r.is_active) || matchedParents[0] || null;
+        }
+      }
+    }
+  }
 
   if (lookupError) {
     return {
-      errorTitle: 'تعذر التحقق من الهوية',
+      errorTitle: 'تعذر التحقق من البيانات',
       errorMessage: formatDbError(lookupError, 'حدث خطأ أثناء الاتصال بقاعدة البيانات.'),
       schemaMissing: isSchemaError(lookupError),
     };
   }
 
   if (!existingRow || existingRow.is_trial) {
+    const looksLikePhone =
+      phoneKey.length >= 8 && (cleanId.startsWith('05') || cleanId.startsWith('5') || cleanId.startsWith('+') || cleanId.startsWith('966') || !isTenDigits);
     return {
-      errorTitle: 'الهوية غير مسجلة في المنصة',
-      errorMessage: `لم يُعثر على رقم الهوية ${cleanId} ضمن قوائم المستخدمين المسجلين. تواصل مع مدير النظام.`,
+      errorTitle: looksLikePhone
+        ? 'رقم الجوال غير مسجل لولي أمر'
+        : 'الهوية أو الجوال غير مسجل في المنصة',
+      errorMessage: looksLikePhone
+        ? `لم يُعثر على ولي أمر مسجل برقم الجوال ${cleanId}. تأكد من تسجيل الرقم في ملف الطالب أو تواصل مع إدارة المجمع.`
+        : `لم يُعثر على رقم الهوية أو الجوال ${cleanId} ضمن قوائم المستخدمين المسجلين. تواصل مع مدير النظام.`,
     };
   }
 
   if (!existingRow.is_active) {
     return {
       errorTitle: 'الحساب موقوف',
-      errorMessage: 'تم إيقاف صلاحية الدخول لهذا الرقم من قِبل مدير النظام.',
+      errorMessage: 'تم إيقاف صلاحية الدخول لهذا الحساب من قِبل مدير النظام.',
     };
   }
 
@@ -1730,6 +2139,34 @@ export async function deleteMosque(id: string): Promise<ServiceResult> {
   return {};
 }
 
+function hasStudentsMissingParents(rows: DbUserRow[]): boolean {
+  const parentPhoneKeys = new Set<string>();
+  const parentNids = new Set<string>();
+  for (const r of rows) {
+    if (r.role !== 'parent' || r.is_trial) continue;
+    parentNids.add(r.national_id);
+    const pk = normalizePhoneLookupKey(r.phone);
+    if (pk) parentPhoneKeys.add(pk);
+    if (!pk && r.national_id.startsWith('05')) {
+      const nk = normalizePhoneLookupKey(r.national_id);
+      if (nk) parentPhoneKeys.add(nk);
+    }
+  }
+  for (const s of rows) {
+    if (s.role !== 'student' || s.is_trial) continue;
+    const pk = normalizePhoneLookupKey(s.parent_phone);
+    const pNid = (s.parent_national_id || '').trim();
+    if (pk) {
+      if (!parentPhoneKeys.has(pk) && !(/^\d{10}$/.test(pNid) && parentNids.has(pNid))) {
+        return true;
+      }
+    } else if (/^\d{10}$/.test(pNid) && !parentNids.has(pNid)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function fetchAllAccounts(): Promise<ServiceResult<UserProfile[]>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const { data, error } = await supabase
@@ -1745,7 +2182,18 @@ export async function fetchAllAccounts(): Promise<ServiceResult<UserProfile[]>> 
     };
   }
 
-  return { data: ((data || []) as DbUserRow[]).map(mapDbUser) };
+  const rows = (data || []) as DbUserRow[];
+  let mapped = rows.map(mapDbUser);
+  if (hasStudentsMissingParents(rows)) {
+    const createdParents = await syncMissingParentAccounts();
+    if (createdParents.length > 0) {
+      const existingIds = new Set(mapped.map((u) => u.id));
+      const newOnes = createdParents.filter((p) => !existingIds.has(p.id));
+      mapped = [...newOnes, ...mapped];
+    }
+  }
+
+  return { data: mapped };
 }
 
 export async function fetchComplexUsers(complexId: string): Promise<ServiceResult<UserProfile[]>> {
@@ -1796,13 +2244,47 @@ export interface UpsertAccountInput {
 export async function createAccount(input: UpsertAccountInput): Promise<ServiceResult<UserProfile>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const cleanName = input.name.trim();
-  const cleanId = input.nationalId.trim();
-  const cleanPhone = normalizePhoneInput(input.phone);
+  let cleanId = normalizeArabicDigits(input.nationalId).replace(/\D/g, '').trim();
+  let cleanPhone = formatLocalPhoneDisplay(input.phone) || normalizePhoneInput(input.phone);
 
   if (!cleanName) return { error: 'يرجى كتابة الاسم الكامل.' };
-  if (!/^\d{10}$/.test(cleanId)) {
-    return { error: 'رقم الهوية يجب أن يتكون من 10 أرقام صحيحة.' };
+
+  if (input.role === 'parent') {
+    if (!cleanPhone && /^\d{10}$/.test(cleanId) && cleanId.startsWith('05')) {
+      cleanPhone = cleanId;
+    }
+    const phoneKey = normalizePhoneLookupKey(cleanPhone);
+    if (!phoneKey && !/^\d{10}$/.test(cleanId)) {
+      return { error: 'يرجى إدخال رقم جوال صحيح لولي الأمر (مثال: 05XXXXXXXX).' };
+    }
+    if (phoneKey) {
+      const { data: existingParents } = await supabase
+        .from('platform_users')
+        .select('id, phone')
+        .eq('role', 'parent')
+        .eq('is_trial', false);
+      const duplicateParent = (
+        (existingParents || []) as Array<{ id: string; phone?: string | null }>
+      ).find((p) => normalizePhoneLookupKey(p.phone) === phoneKey);
+      if (duplicateParent) {
+        return { error: 'رقم الجوال هذا مسجل مسبقاً لحساب ولي أمر آخر.' };
+      }
+    }
+    if (!/^\d{10}$/.test(cleanId)) {
+      const { data: existingNids } = await supabase
+        .from('platform_users')
+        .select('national_id');
+      const usedSet = new Set(
+        ((existingNids || []) as Array<{ national_id: string }>).map((r) => r.national_id)
+      );
+      cleanId = allocateParentNationalId(cleanPhone, null, usedSet);
+    }
+  } else {
+    if (!/^\d{10}$/.test(cleanId)) {
+      return { error: 'رقم الهوية يجب أن يتكون من 10 أرقام صحيحة.' };
+    }
   }
+
   if (input.role === 'student') {
     const parsedAge = Number(input.age);
     if (!Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 80) {
@@ -1842,7 +2324,8 @@ export async function createAccount(input: UpsertAccountInput): Promise<ServiceR
     insertPayload.age = Math.round(Number(input.age));
   }
   if (input.parentPhone !== undefined && input.parentPhone !== null) {
-    insertPayload.parent_phone = normalizePhoneInput(input.parentPhone);
+    insertPayload.parent_phone =
+      formatLocalPhoneDisplay(input.parentPhone) || normalizePhoneInput(input.parentPhone);
   }
 
   const { data, error } = await supabase
@@ -1866,6 +2349,11 @@ export async function createAccount(input: UpsertAccountInput): Promise<ServiceR
       label: mapped.name,
     });
   }
+
+  if (mapped.role === 'student' && (mapped.parentPhone || mapped.parentNationalId)) {
+    await ensureParentAccountForStudent(mapped);
+  }
+
   return { data: mapped };
 }
 
@@ -1882,17 +2370,31 @@ export async function updateAccount(
     patch.name = n;
   }
   if (input.nationalId !== undefined) {
-    const nid = input.nationalId.trim();
-    if (!/^\d{10}$/.test(nid)) {
-      return { error: 'رقم الهوية يجب أن يتكون من 10 أرقام صحيحة.' };
+    const nid = normalizeArabicDigits(input.nationalId).replace(/\D/g, '').trim();
+    if (input.role === 'parent') {
+      if (nid) {
+        if (!/^\d{10}$/.test(nid)) {
+          return { error: 'رقم الهوية يجب أن يتكون من 10 أرقام صحيحة.' };
+        }
+        patch.national_id = nid;
+      }
+    } else {
+      if (!/^\d{10}$/.test(nid)) {
+        return { error: 'رقم الهوية يجب أن يتكون من 10 أرقام صحيحة.' };
+      }
+      patch.national_id = nid;
     }
-    patch.national_id = nid;
   }
   if (input.phone !== undefined) {
-    patch.phone = normalizePhoneInput(input.phone);
+    const formattedPhone = formatLocalPhoneDisplay(input.phone) || normalizePhoneInput(input.phone);
+    if (input.role === 'parent' && !isValidPhoneInput(formattedPhone)) {
+      return { error: 'يرجى إدخال رقم جوال صحيح لولي الأمر (مثال: 05XXXXXXXX).' };
+    }
+    patch.phone = formattedPhone;
   }
   if (input.parentPhone !== undefined) {
-    patch.parent_phone = normalizePhoneInput(input.parentPhone);
+    patch.parent_phone =
+      formatLocalPhoneDisplay(input.parentPhone) || normalizePhoneInput(input.parentPhone);
   }
   if (input.age !== undefined) {
     patch.age =
@@ -1947,6 +2449,15 @@ export async function updateAccount(
       label: mapped.name,
     });
   }
+
+  if (
+    mapped.role === 'student' &&
+    (input.parentPhone !== undefined || input.parentNationalId !== undefined) &&
+    (mapped.parentPhone || mapped.parentNationalId)
+  ) {
+    await ensureParentAccountForStudent(mapped);
+  }
+
   return { data: mapped };
 }
 
@@ -2029,9 +2540,10 @@ export async function bulkImportComplexUsers(
   complexName: string,
   items: Array<{
     name: string;
-    nationalId: string;
+    nationalId?: string;
     age?: number | null;
     phone?: string;
+    parentPhone?: string;
     role: UserRole;
     halqaName?: string;
     track?: string;
@@ -2054,31 +2566,61 @@ export async function bulkImportComplexUsers(
     };
   }
 
+  const { data: existingNids } = await supabase.from('platform_users').select('national_id');
+  const usedNids = new Set(
+    ((existingNids || []) as Array<{ national_id: string }>).map((r) => r.national_id)
+  );
+
   const validRows = items
-    .filter((item) => item.name?.trim() && /^\d{10}$/.test((item.nationalId || '').trim()))
-    .map((item) => ({
-      name: item.name.trim(),
-      national_id: item.nationalId.trim(),
-      age:
-        item.age !== undefined && item.age !== null && Number.isFinite(Number(item.age))
-          ? Math.round(Number(item.age))
-          : null,
-      phone: normalizePhoneInput(item.phone),
-      role: item.role,
-      role_title: ROLE_TO_LABEL[item.role] || item.role,
-      complex_id: complexId,
-      assigned_complex: complexName,
-      halqa_name: item.halqaName?.trim() || null,
-      track: item.track?.trim() || null,
-      parent_national_id: item.parentNationalId?.trim() || null,
-      children_names: item.childrenNames?.trim() || null,
-      direct_token: generateDirectToken(),
-      is_trial: false,
-      is_active: true,
-    }));
+    .filter((item) => {
+      if (!item.name?.trim()) return false;
+      const nid = normalizeArabicDigits(item.nationalId).replace(/\D/g, '').trim();
+      if (item.role === 'parent') {
+        return /^\d{10}$/.test(nid) || isValidPhoneInput(item.phone);
+      }
+      return /^\d{10}$/.test(nid);
+    })
+    .map((item) => {
+      const cleanPhone =
+        formatLocalPhoneDisplay(item.phone) || normalizePhoneInput(item.phone);
+      const rawNid = normalizeArabicDigits(item.nationalId).replace(/\D/g, '').trim();
+      const resolvedNid =
+        item.role === 'parent'
+          ? /^\d{10}$/.test(rawNid)
+            ? rawNid
+            : allocateParentNationalId(cleanPhone, null, usedNids)
+          : rawNid;
+
+      return {
+        name: item.name.trim(),
+        national_id: resolvedNid,
+        age:
+          item.age !== undefined && item.age !== null && Number.isFinite(Number(item.age))
+            ? Math.round(Number(item.age))
+            : null,
+        phone: cleanPhone,
+        parent_phone: item.parentPhone
+          ? formatLocalPhoneDisplay(item.parentPhone) || normalizePhoneInput(item.parentPhone)
+          : '',
+        role: item.role,
+        role_title: ROLE_TO_LABEL[item.role] || item.role,
+        complex_id: complexId,
+        assigned_complex: complexName,
+        halqa_name: item.halqaName?.trim() || null,
+        track: item.track?.trim() || null,
+        parent_national_id: item.parentNationalId?.trim() || null,
+        children_names: item.childrenNames?.trim() || null,
+        direct_token: generateDirectToken(),
+        is_trial: false,
+        is_active: true,
+      };
+    });
 
   if (!validRows.length) {
-    return { error: 'لم يتم العثور على حسابات صالحة (تأكد من الاسم ورقم الهوية من 10 أرقام).' };
+    return {
+      error:
+        'لم يتم العثور على حسابات صالحة (تأكد من الاسم ورقم الهوية من 10 أرقام، أو رقم الجوال لأولياء الأمور).',
+    };
   }
 
   const { error } = await supabase
@@ -2086,6 +2628,8 @@ export async function bulkImportComplexUsers(
     .upsert(validRows, { onConflict: 'national_id' });
 
   if (error) return { error: formatDbError(error, 'تعذر استيراد السجلات.') };
+
+  await syncMissingParentAccounts(complexId);
   broadcastComplexTableEvent(complexId, 'platform_users', 'refresh');
   return { data: validRows.length };
 }
@@ -2301,7 +2845,16 @@ export async function fetchComplexWorkspaceSnapshot(
 
   const committees = ((committeesRes.data || []) as DbCommitteeRow[]).map(mapDbCommittee);
 
-  const rawUsers = ((usersRes.data || []) as DbUserRow[]).map(mapDbUser);
+  const rawDbUserRows = (usersRes.data || []) as DbUserRow[];
+  let rawUsers = rawDbUserRows.map(mapDbUser);
+  if (hasStudentsMissingParents(rawDbUserRows)) {
+    const createdParents = await syncMissingParentAccounts(complexId);
+    if (createdParents.length > 0) {
+      const existingIds = new Set(rawUsers.map((u) => u.id));
+      const newOnes = createdParents.filter((p) => !existingIds.has(p.id));
+      rawUsers = [...rawUsers, ...newOnes];
+    }
+  }
   const telemetryMap = await fetchComplexRecitationTelemetryMap(complexId);
   const users = rawUsers.map((u) => {
     const rawUserTel =
@@ -3444,7 +3997,7 @@ export function clearComplexLocalOperationalCaches(
     const stopKeys: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && k.startsWith('qd_stop_')) {
+      if (k && (k.startsWith('qd_stop_') || k.startsWith('qd_bus_dir_confirmed_'))) {
         stopKeys.push(k);
       }
     }
@@ -5859,6 +6412,8 @@ export async function createMosqueStudent(input: {
     id: mapped.id,
     record: mapped,
   });
+
+  await ensureParentAccountForStudent(mapped);
 
   return { data: mapped };
 }

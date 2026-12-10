@@ -4,6 +4,7 @@ import {
   createHalqaWithMembers,
   deleteAccount,
   deleteHalqaWithDisposition,
+  isValidPhoneInput,
   updateAccount,
   updateHalqaWithMembers,
 } from '../services/platformService';
@@ -279,7 +280,11 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
   const openEditMember = (u: UserProfile) => {
     setEditingMember(u);
     setMName(u.name);
-    setMNid(u.nationalId);
+    setMNid(
+      u.role === 'parent' && (u.nationalId.startsWith('05') || u.nationalId.startsWith('99'))
+        ? ''
+        : u.nationalId
+    );
     setMPhone(u.phone || '');
     setMAge(u.age ? String(u.age) : '');
     setMRole(u.role);
@@ -291,7 +296,23 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
   };
 
   const handleSaveMember = async () => {
-    if (!mName.trim() || !/^\d{10}$/.test(mNid.trim())) {
+    const cleanNid = mNid.trim();
+    if (mRole === 'parent') {
+      if (!mName.trim() || !isValidPhoneInput(mPhone)) {
+        onShowToast({
+          type: 'error',
+          text: 'يرجى إدخال اسم ولي الأمر ورقم الجوال (لتسجيل الدخول).',
+        });
+        return;
+      }
+      if (cleanNid && !/^\d{10}$/.test(cleanNid)) {
+        onShowToast({
+          type: 'error',
+          text: 'في حال إدخال رقم الهوية يجب أن يتكون من 10 أرقام.',
+        });
+        return;
+      }
+    } else if (!mName.trim() || !/^\d{10}$/.test(cleanNid)) {
       onShowToast({ type: 'error', text: 'يرجى إدخال الاسم الكامل ورقم هوية من 10 أرقام.' });
       return;
     }
@@ -437,8 +458,10 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
               ) : (
                 <tr>
                   <th className="px-4 py-3 font-medium">الاسم</th>
-                  <th className="px-4 py-3 font-medium">رقم الهوية</th>
-                  <th className="px-4 py-3 font-medium">الجوال</th>
+                  {activeTab !== 'parents' && <th className="px-4 py-3 font-medium">رقم الهوية</th>}
+                  <th className="px-4 py-3 font-medium">
+                    {activeTab === 'parents' ? 'رقم الجوال (للدخول)' : 'الجوال'}
+                  </th>
                   <th className="px-4 py-3 font-medium">
                     {activeTab === 'parents'
                       ? 'الأبناء'
@@ -515,7 +538,9 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                 tabUsers.map((u) => (
                   <tr key={u.id}>
                     <td className="px-4 py-3 font-medium">{u.name}</td>
-                    <td className="px-4 py-3 font-mono tabular-nums">{u.nationalId}</td>
+                    {activeTab !== 'parents' && (
+                      <td className="px-4 py-3 font-mono tabular-nums">{u.nationalId}</td>
+                    )}
                     <td className="px-4 py-3 font-mono tabular-nums text-light-on-surface-variant">
                       {u.phone || '—'}
                     </td>
@@ -913,19 +938,23 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                   className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
                 />
               </label>
+              {mRole !== 'parent' && (
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-md">رقم الهوية (10 أرقام)</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={mNid}
+                    onChange={(e) => setMNid(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
+                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+                  />
+                </label>
+              )}
               <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md">رقم الهوية (10 أرقام)</span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={10}
-                  value={mNid}
-                  onChange={(e) => setMNid(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md">رقم الجوال</span>
+                <span className="font-label text-label-md">
+                  {mRole === 'parent' ? 'رقم الجوال (لتسجيل الدخول) *' : 'رقم الجوال'}
+                </span>
                 <input
                   type="tel"
                   inputMode="tel"
