@@ -1,18 +1,25 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  STUDENT_TRANSFER_TIMEOUT_MS,
+  STUDENT_TRANSFER_TIMEOUT_REASON,
   claimSupervisorTaskAtomically,
+  getAdminPriorTaskFailure,
+  isStudentTransferTask,
   updateSupervisorTask,
 } from '../services/platformService';
-import { SupervisorTaskRecord, TaskType, UserProfile } from '../types';
+import { SupervisorTaskRecord, TaskFailureRecord, TaskType, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 
 interface AdminStaffTasksProps {
   currentUser: UserProfile;
   tasks: SupervisorTaskRecord[];
+  taskFailures?: TaskFailureRecord[];
   users: UserProfile[];
   dayEnded?: boolean;
+  nowMs?: number;
   onTaskUpsert?: (task: SupervisorTaskRecord) => void;
+  onSyncClock?: () => void;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
 }
@@ -44,12 +51,22 @@ const TASK_TYPE_LABEL: Record<TaskType, { label: string; badgeClass: string }> =
   },
 };
 
+function formatMmSs(ms: number): string {
+  const totalSecs = Math.max(0, Math.floor(ms / 1000));
+  const mins = Math.floor(totalSecs / 60);
+  const secs = totalSecs % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
   currentUser,
   tasks,
+  taskFailures = [],
   users,
   dayEnded = false,
+  nowMs = Date.now(),
   onTaskUpsert,
+  onSyncClock,
   onRefresh,
   onShowToast,
 }) => {
@@ -57,6 +74,11 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
   const [raceLostAlert, setRaceLostAlert] = useState<{
     title: string;
     takenByName?: string;
+  } | null>(null);
+  const [failedBlockAlert, setFailedBlockAlert] = useState<{
+    title: string;
+    reason: string;
+    kind: 'prior_ban' | 'timeout_now';
   } | null>(null);
   const claimingLockRef = useRef<Set<string>>(new Set());
 
@@ -67,6 +89,14 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
       tasks.find((t) => t.assignedToId === currentUser.id && t.status === 'doing') ||
       null,
     [tasks, currentUser.id]
+  );
+
+  const myFailures = useMemo(
+    () =>
+      taskFailures
+        .filter((f) => f.adminId === currentUser.id)
+        .sort((a, b) => new Date(b.failedAt).getTime() - new Date(a.failedAt).getTime()),
+    [taskFailures, currentUser.id]
   );
 
   const claimablePendingTasks = useMemo(
@@ -105,13 +135,49 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
 
   const handleClaim = async (task: SupervisorTaskRecord) => {
     if (dayEnded) return;
+
+    const priorFailure = getAdminPriorTaskFailure(task, currentUser.id, taskFailures);
+    if (priorFailure) {
+      setRaceLostAlert(null);
+      setFailedBlockAlert({
+        title: task.title,
+        reason: priorFailure.reason,
+        kind: 'prior_ban',
+      });
+      onShowToast({
+        type: 'error',
+        text: `ممنوع استلام هذه المهمة لأنك فشلت فيها سابقاً — السبب: ${priorFailure.reason}`,
+      });
+      return;
+    }
+
     if (claimingLockRef.current.has(task.id) || busyTaskId) return;
     claimingLockRef.current.add(task.id);
     setBusyTaskId(task.id);
     setRaceLostAlert(null);
+    setFailedBlockAlert(null);
 
     try {
       const res = await claimSupervisorTaskAtomically(task.id, currentUser.id);
+
+      if (res.failedPreviously) {
+        const reason = res.failureReason || STUDENT_TRANSFER_TIMEOUT_REASON;
+        setFailedBlockAlert({
+          title: task.title,
+          reason,
+          kind: 'prior_ban',
+        });
+        onShowToast({
+          type: 'error',
+          text:
+            res.error ||
+            `ممنوع استلام هذه المهمة لأنك فشلت فيها سابقاً — السبب: ${reason}`,
+        });
+        if (res.latestTask && onTaskUpsert) {
+          onTaskUpsert(res.latestTask);
+        }
+        return;
+      }
 
       if (res.conflict) {
         if (res.latestTask && onTaskUpsert) {
@@ -143,6 +209,7 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
       if (res.data && onTaskUpsert) {
         onTaskUpsert(res.data);
       }
+      onSyncClock?.();
       onShowToast({
         type: 'success',
         text: `تم استلام المهمة بنجاح: ${task.title}`,
@@ -159,6 +226,23 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
     const res = await updateSupervisorTask(task.id, { status: 'done' });
     setBusyTaskId(null);
 
+    if (res.failedTimeout) {
+      const reason = res.failureReason || STUDENT_TRANSFER_TIMEOUT_REASON;
+      setFailedBlockAlert({
+        title: task.title,
+        reason,
+        kind: 'timeout_now',
+      });
+      onShowToast({
+        type: 'error',
+        text:
+          res.error ||
+          `فشلت المهمة لأنه ${reason} — أُعيدت المهمة للبقية ومُنع عليك استلامها مجدداً.`,
+      });
+      await onRefresh();
+      return;
+    }
+
     if (res.error) {
       onShowToast({ type: 'error', text: res.error });
       return;
@@ -174,8 +258,51 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
     await onRefresh();
   };
 
+  const doingTransferRemainingMs = useMemo(() => {
+    if (!myDoingTask || !myDoingTask.claimedAt || !isStudentTransferTask(myDoingTask)) {
+      return null;
+    }
+    const elapsed = Math.max(0, nowMs - new Date(myDoingTask.claimedAt).getTime());
+    return Math.min(STUDENT_TRANSFER_TIMEOUT_MS, Math.max(0, STUDENT_TRANSFER_TIMEOUT_MS - elapsed));
+  }, [myDoingTask, nowMs]);
+
   return (
     <div className="flex flex-col gap-6">
+      <AnimatePresence>
+        {failedBlockAlert && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="bg-light-error-container text-light-on-error-container border-2 border-light-error/50 rounded-md p-4 flex items-center justify-between gap-3"
+          >
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+              <span className="material-symbols-outlined text-[24px] text-light-error shrink-0">
+                block
+              </span>
+              <div className="min-w-0">
+                <strong className="font-headline text-title-sm text-light-error block">
+                  {failedBlockAlert.kind === 'timeout_now'
+                    ? 'فشلت المهمة وسُحبت منك'
+                    : 'ممنوع استلام هذه المهمة — فشلت فيها سابقاً'}
+                </strong>
+                <span className="text-body-sm block mt-0.5">
+                  المهمة «{failedBlockAlert.title}» — <strong>السبب:</strong> {failedBlockAlert.reason}. أُعيدت المهمة لإداري آخر وممنوع عليك استلامها مجدداً.
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFailedBlockAlert(null)}
+              className="p-1 rounded-sm hover:bg-black/10 shrink-0"
+              aria-label="إغلاق التنبيه"
+            >
+              <span className="material-symbols-outlined text-[18px]">close</span>
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <AnimatePresence>
         {raceLostAlert && (
           <motion.div
@@ -217,6 +344,19 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
             <span className="font-label text-label-md flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-warning animate-pulse" />
               <span>مهمتك الجارية حالياً</span>
+              {doingTransferRemainingMs !== null && (
+                <span
+                  className={`px-2.5 py-0.5 rounded-full font-mono text-[12px] tabular-nums ${
+                    doingTransferRemainingMs <= 60_000
+                      ? 'bg-light-error text-light-on-error'
+                      : 'bg-light-surface-container-lowest/90 text-light-on-surface'
+                  }`}
+                >
+                  {doingTransferRemainingMs > 0
+                    ? `متبقي ${formatMmSs(doingTransferRemainingMs)} / 04:00`
+                    : 'انتهت مهلة الـ 4 دقائق'}
+                </span>
+              )}
             </span>
             <h2 className="font-headline text-headline-sm">{myDoingTask.title}</h2>
             {myDoingTask.description && (
@@ -250,7 +390,7 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
             المهام اللحظية المتاحة للاستلام ({claimablePendingTasks.length})
           </h2>
           <span className="text-body-sm text-light-on-surface-variant">
-            الأولوية للأسرع — فور استلام أي إداري للمهمة تختفي من هنا وتُقفل باسمه فوراً
+            الأولوية للأسرع — مهمات نقل الطالب لها مهلة 4 دقائق كحد أقصى
           </span>
         </div>
 
@@ -293,6 +433,11 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
                   : undefined;
                 const isDirectToMe = task.assignedToId === currentUser.id;
                 const isBusy = busyTaskId !== null;
+                const priorFailure = getAdminPriorTaskFailure(task, currentUser.id, taskFailures);
+                const otherAdminFailed =
+                  !priorFailure &&
+                  ((task.failedAttempts || []).some((f) => f.adminId !== currentUser.id) ||
+                    taskFailures.some((f) => f.taskId === task.id && f.adminId !== currentUser.id));
 
                 return (
                   <motion.div
@@ -302,10 +447,12 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.9, y: -8 }}
                     transition={{ duration: 0.18, ease: 'easeOut' }}
-                    className={`bg-light-surface-container-lowest/95 border rounded-md p-4 sm:p-5 flex flex-col justify-between gap-4 ${
-                      isDirectToMe
-                        ? 'border-light-primary/60 ring-1 ring-light-primary/20'
-                        : 'border-light-outline-variant'
+                    className={`border rounded-md p-4 sm:p-5 flex flex-col justify-between gap-4 ${
+                      priorFailure
+                        ? 'bg-light-error-container/25 border-light-error/50'
+                        : isDirectToMe
+                          ? 'bg-light-surface-container-lowest/95 border-light-primary/60 ring-1 ring-light-primary/20'
+                          : 'bg-light-surface-container-lowest/95 border-light-outline-variant'
                     }`}
                   >
                     <div className="flex flex-col gap-2">
@@ -319,6 +466,16 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
                           {isDirectToMe && (
                             <span className="px-2.5 py-0.5 rounded-full font-label text-[12px] bg-light-primary/15 text-light-primary">
                               مُسنَدة لك
+                            </span>
+                          )}
+                          {priorFailure && (
+                            <span className="px-2.5 py-0.5 rounded-full font-label text-[12px] bg-light-error text-light-on-error">
+                              فشل — ممنوع استلامها
+                            </span>
+                          )}
+                          {otherAdminFailed && (
+                            <span className="px-2.5 py-0.5 rounded-full font-label text-[12px] bg-warning-container text-on-warning-container">
+                              أُعيدت لنقل الطالب مجدداً
                             </span>
                           )}
                         </div>
@@ -337,6 +494,12 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
                         <p className="text-body-md text-light-on-surface-variant">
                           {task.description}
                         </p>
+                      )}
+
+                      {priorFailure && (
+                        <div className="px-3 py-2 rounded-sm bg-light-error-container text-light-on-error-container border border-light-error/35 text-body-sm font-label">
+                          فشلت في هذه المهمة سابقاً — السبب: {priorFailure.reason}
+                        </div>
                       )}
 
                       {(task.targetHalqaName || targetStu) && (
@@ -361,15 +524,21 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
 
                     <button
                       type="button"
-                      disabled={Boolean(myDoingTask) || isBusy}
+                      disabled={!priorFailure && (Boolean(myDoingTask) || isBusy)}
                       onClick={() => handleClaim(task)}
-                      className="w-full py-2.5 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                      className={`w-full py-2.5 min-h-[44px] rounded-sm font-label text-label-md transition-colors ${
+                        priorFailure
+                          ? 'bg-light-error-container text-light-error border border-light-error/45 hover:bg-light-error/15 cursor-pointer'
+                          : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed'
+                      }`}
                     >
-                      {busyTaskId === task.id
-                        ? 'جارٍ حجز المهمة...'
-                        : myDoingTask
-                          ? 'أنهِ مهمتك الحالية أولاً'
-                          : 'استلام المهمة'}
+                      {priorFailure
+                        ? 'فشلت فيها سابقاً — اضغط لعرض السبب'
+                        : busyTaskId === task.id
+                          ? 'جارٍ حجز المهمة...'
+                          : myDoingTask
+                            ? 'أنهِ مهمتك الحالية أولاً'
+                            : 'استلام المهمة'}
                     </button>
                   </motion.div>
                 );
@@ -378,6 +547,40 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
           </div>
         )}
       </section>
+
+      {myFailures.length > 0 && (
+        <section className="bg-light-error-container/25 border border-light-error/40 rounded-md p-4 sm:p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-headline text-title-md text-light-error flex items-center gap-2">
+              <span className="material-symbols-outlined text-[20px]">error</span>
+              <span>مهامي الفاشلة في نقل الطلاب ({myFailures.length})</span>
+            </h3>
+            <span className="px-2.5 py-0.5 rounded-full bg-light-error text-light-on-error font-label text-label-sm">
+              فشل
+            </span>
+          </div>
+          <div className="flex flex-col gap-2">
+            {myFailures.map((f) => (
+              <div
+                key={f.id}
+                className="px-3.5 py-2.5 rounded-sm bg-light-error-container/60 border border-light-error/35 flex flex-wrap items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <strong className="block font-label text-label-md text-light-error">
+                    {f.taskTitle}
+                  </strong>
+                  <span className="block text-body-sm text-light-on-error-container">
+                    السبب: {f.reason}
+                  </span>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full bg-light-error text-light-on-error font-label text-label-sm shrink-0">
+                  فشل
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Tasks Taken / In Progress by Other Admins — Immediately Visible */}
       <AnimatePresence>

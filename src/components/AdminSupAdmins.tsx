@@ -1,6 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { buildWhatsAppLink, isUserOnlineAt } from '../services/platformService';
-import { MosqueRecord, SupervisorTaskRecord, UserProfile } from '../types';
+import {
+  STUDENT_TRANSFER_TIMEOUT_MS,
+  buildWhatsAppLink,
+  isStudentTransferTask,
+  isUserOnlineAt,
+} from '../services/platformService';
+import { MosqueRecord, SupervisorTaskRecord, TaskFailureRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
 import { AppSelect } from './AppSelect';
@@ -9,22 +14,40 @@ interface AdminSupAdminsProps {
   mosques: MosqueRecord[];
   users: UserProfile[];
   tasks: SupervisorTaskRecord[];
+  taskFailures?: TaskFailureRecord[];
   phaseInfo: QuranDayPhaseInfo;
   nowMs?: number;
   onShowToast: (toast: ToastMessage) => void;
+}
+
+function formatMmSs(ms: number): string {
+  const totalSecs = Math.max(0, Math.floor(ms / 1000));
+  const mins = Math.floor(totalSecs / 60);
+  const secs = totalSecs % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function formatDurationSeconds(secs: number): string {
+  const safe = Math.max(1, Math.round(secs));
+  if (safe < 60) return `${safe} ث`;
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return `${mins} د ${rem} ث`;
 }
 
 export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
   mosques,
   users,
   tasks,
+  taskFailures = [],
   phaseInfo,
-  nowMs,
+  nowMs = Date.now(),
   onShowToast,
 }) => {
   const [search, setSearch] = useState('');
   const [mosqueFilter, setMosqueFilter] = useState('');
   const [expandedAdminIds, setExpandedAdminIds] = useState<Set<string>>(new Set());
+  const [expandedFailIds, setExpandedFailIds] = useState<Set<string>>(new Set());
 
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m.name])), [mosques]);
   const admins = useMemo(() => users.filter((u) => u.role === 'admin_staff'), [users]);
@@ -64,6 +87,15 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
 
   const toggleExpandDone = (adminId: string) => {
     setExpandedAdminIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(adminId)) next.delete(adminId);
+      else next.add(adminId);
+      return next;
+    });
+  };
+
+  const toggleExpandFailed = (adminId: string) => {
+    setExpandedFailIds((prev) => {
       const next = new Set(prev);
       if (next.has(adminId)) next.delete(adminId);
       else next.add(adminId);
@@ -176,14 +208,23 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
             const doneTasks = tasks.filter(
               (t) => t.assignedToId === admin.id && t.status === 'done'
             );
+            const adminFailures = taskFailures
+              .filter((f) => f.adminId === admin.id)
+              .sort((a, b) => new Date(b.failedAt).getTime() - new Date(a.failedAt).getTime());
             const sharePct =
               totalComplexDone > 0
                 ? Math.round((doneTasks.length / totalComplexDone) * 100)
                 : 0;
             const isExpanded = expandedAdminIds.has(admin.id);
+            const isFailExpanded = expandedFailIds.has(admin.id);
             const visibleDone = isExpanded ? doneTasks : doneTasks.slice(0, 2);
+            const visibleFailures = isFailExpanded ? adminFailures : adminFailures.slice(0, 3);
             const waUrl = buildWhatsAppLink(admin.phone);
             const adminOnline = isUserOnlineAt(admin, nowMs);
+            const doingElapsedMs =
+              doingTask && doingTask.claimedAt && isStudentTransferTask(doingTask)
+                ? Math.max(0, nowMs - new Date(doingTask.claimedAt).getTime())
+                : null;
 
             return (
               <article
@@ -290,11 +331,22 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
                     </div>
 
                     {doingTask ? (
-                      <div className="flex flex-col gap-0.5">
+                      <div className="flex flex-col gap-1">
                         <span className="font-label text-label-md text-light-primary flex items-center gap-1.5">
                           <span className="material-symbols-outlined text-[16px]">task_alt</span>
                           <span>{doingTask.title}</span>
                         </span>
+                        {doingElapsedMs !== null && (
+                          <span
+                            className={`self-start px-2 py-0.5 rounded-full font-mono text-[11px] tabular-nums ${
+                              doingElapsedMs >= STUDENT_TRANSFER_TIMEOUT_MS - 60_000
+                                ? 'bg-light-error text-light-on-error'
+                                : 'bg-light-surface-container-lowest text-light-on-surface'
+                            }`}
+                          >
+                            مضى {formatMmSs(doingElapsedMs)} / 04:00
+                          </span>
+                        )}
                         {doingTask.description && (
                           <p className="text-body-sm text-light-on-surface-variant line-clamp-2">
                             {doingTask.description}
@@ -373,6 +425,59 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
                       </span>
                     )}
                   </div>
+
+                  {/* Failed Transfer Tasks List for this Admin */}
+                  {adminFailures.length > 0 && (
+                    <div className="p-3 rounded-sm border border-light-error/45 bg-light-error-container/35 flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-label-sm font-label text-light-error flex items-center gap-1">
+                          <span className="material-symbols-outlined text-[15px]">cancel</span>
+                          <span>المهام الفاشلة ({adminFailures.length})</span>
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-label text-[11px]">
+                          فشل
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-1.5">
+                        {visibleFailures.map((f) => (
+                          <div
+                            key={f.id}
+                            className="p-2 rounded-sm bg-light-error-container/70 border border-light-error/30 flex flex-col gap-0.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <strong className="text-body-sm font-label text-light-error truncate">
+                                {f.taskTitle}
+                              </strong>
+                              <span className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error text-[10px] font-label shrink-0">
+                                فشل
+                              </span>
+                            </div>
+                            <span className="text-[12px] font-label text-light-on-error-container">
+                              السبب: {f.reason}
+                            </span>
+                            <span className="text-[11px] font-mono tabular-nums text-light-on-error-container/80">
+                              المدة المستغرقة: {formatDurationSeconds(f.durationSeconds)} •{' '}
+                              {new Date(f.failedAt).toLocaleTimeString('ar-SA', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                        ))}
+                        {adminFailures.length > 3 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleExpandFailed(admin.id)}
+                            className="self-start text-[12px] font-label text-light-error hover:underline pt-0.5 cursor-pointer"
+                          >
+                            {isFailExpanded
+                              ? 'إخفاء القائمة'
+                              : `عرض الكل (+${adminFailures.length - 3})`}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </article>
             );

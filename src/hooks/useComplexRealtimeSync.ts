@@ -11,6 +11,7 @@ import {
   fetchComplexIncidentsOnly,
   fetchComplexMosquesOnly,
   fetchComplexScheduleOnly,
+  fetchComplexTasksAndFailuresOnly,
   fetchComplexTasksOnly,
   fetchComplexTransfersOnly,
   fetchComplexUsersOnly,
@@ -36,6 +37,7 @@ import {
   QuranDayScheduleRecord,
   StudentTransferRecord,
   SupervisorTaskRecord,
+  TaskFailureRecord,
   TransportBusRecord,
   UserProfile,
 } from '../types';
@@ -62,6 +64,7 @@ export interface UseComplexRealtimeSyncOptions {
   setSchedule?: Dispatch<SetStateAction<QuranDayScheduleRecord | null>>;
   setBuses?: Dispatch<SetStateAction<TransportBusRecord[]>>;
   setTasks?: Dispatch<SetStateAction<SupervisorTaskRecord[]>>;
+  setTaskFailures?: Dispatch<SetStateAction<TaskFailureRecord[]>>;
   setIncidents?: Dispatch<SetStateAction<AdminIncidentRecord[]>>;
   setTransfers?: Dispatch<SetStateAction<StudentTransferRecord[]>>;
   setCriteria?: Dispatch<SetStateAction<EvaluationCriterionRecord[]>>;
@@ -203,6 +206,7 @@ export function useComplexRealtimeSync({
   setSchedule,
   setBuses,
   setTasks,
+  setTaskFailures,
   setIncidents,
   setTransfers,
   setCriteria,
@@ -301,7 +305,7 @@ export function useComplexRealtimeSync({
 
     const applyTaskUpsert = (task: SupervisorTaskRecord, sourceLabel?: string) => {
       if (!setTasks) return;
-      const sig = `task:${task.id}:${task.status}:${task.assignedToId || ''}:${task.title}`;
+      const sig = `task:${task.id}:${task.status}:${task.assignedToId || ''}:${task.failedAttempts?.length || 0}:${task.title}`;
       if (isDupSig(sig)) return;
 
       const isForMeOrOpen =
@@ -321,6 +325,19 @@ export function useComplexRealtimeSync({
 
       triggerSync(syncTitle, task.title);
       setTasks((prev) => upsertById(prev, task, true));
+
+      if (setTaskFailures && task.failedAttempts && task.failedAttempts.length > 0) {
+        setTaskFailures((prev) => {
+          const map = new Map<string, TaskFailureRecord>();
+          for (const item of [...task.failedAttempts!, ...prev]) {
+            const key = `${item.taskId}::${item.adminId}::${item.claimedAt}`;
+            if (!map.has(key)) map.set(key, item);
+          }
+          return Array.from(map.values()).sort(
+            (a, b) => new Date(b.failedAt).getTime() - new Date(a.failedAt).getTime()
+          );
+        });
+      }
 
       if (isForMeOrOpen && onTaskClaimableRef.current) {
         onTaskClaimableRef.current(task);
@@ -657,10 +674,18 @@ export function useComplexRealtimeSync({
     };
 
     const refreshTableByName = (table: SyncTableName) => {
-      if (table === 'supervisor_tasks' && setTasks) {
+      if (table === 'supervisor_tasks' && (setTasks || setTaskFailures)) {
         scheduleTableFetch('tasks', 'تحديث جدول المهام...', 'تم تحديث المهام لحظياً', async () => {
-          const res = await fetchComplexTasksOnly(cid);
-          if (res.data) setTasks(res.data);
+          if (setTaskFailures) {
+            const res = await fetchComplexTasksAndFailuresOnly(cid);
+            if (res.data) {
+              setTasks?.(res.data.tasks);
+              setTaskFailures(res.data.taskFailures);
+            }
+          } else if (setTasks) {
+            const res = await fetchComplexTasksOnly(cid);
+            if (res.data) setTasks(res.data);
+          }
         });
       } else if (table === 'platform_users' && setUsers) {
         scheduleTableFetch(
@@ -1110,6 +1135,7 @@ export function useComplexRealtimeSync({
         (payload) => {
           const nextEpoch = (payload.new as { value?: string } | null)?.value;
           clearComplexLocalOperationalCaches(cid, nextEpoch);
+          setTaskFailures?.([]);
           if (onRefreshAllRef.current) {
             void onRefreshAllRef.current();
           } else {
@@ -1128,6 +1154,18 @@ export function useComplexRealtimeSync({
         },
         () => {
           refreshTableByName('quran_day_schedules');
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'app_settings',
+          filter: `key=eq.supervisor_task_failures:${cid}`,
+        },
+        () => {
+          refreshTableByName('supervisor_tasks');
         }
       )
       .subscribe((status) => {
@@ -1234,6 +1272,7 @@ export function useComplexRealtimeSync({
 
         if (msg.label === 'day_reset') {
           clearComplexLocalOperationalCaches(cid);
+          setTaskFailures?.([]);
           if (onRefreshAllRef.current) {
             void onRefreshAllRef.current();
             return;
@@ -1264,6 +1303,7 @@ export function useComplexRealtimeSync({
     setSchedule,
     setBuses,
     setTasks,
+    setTaskFailures,
     setIncidents,
     setTransfers,
     setCriteria,

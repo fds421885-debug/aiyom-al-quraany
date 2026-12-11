@@ -3,8 +3,11 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
 import {
+  STUDENT_TRANSFER_TIMEOUT_MS,
+  failTimedOutTransferTask,
   fetchComplexWorkspaceSnapshot,
   finalizeEndedQuranDayTasks,
+  isStudentTransferTask,
   resolveManagerComplex,
 } from '../services/platformService';
 import {
@@ -18,6 +21,7 @@ import {
   QuranDayScheduleRecord,
   StudentTransferRecord,
   SupervisorTaskRecord,
+  TaskFailureRecord,
   TransportBusRecord,
   UserProfile,
 } from '../types';
@@ -55,6 +59,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   const [schedule, setSchedule] = useState<QuranDayScheduleRecord | null>(null);
   const [buses, setBuses] = useState<TransportBusRecord[]>([]);
   const [tasks, setTasks] = useState<SupervisorTaskRecord[]>([]);
+  const [taskFailures, setTaskFailures] = useState<TaskFailureRecord[]>([]);
   const [incidents, setIncidents] = useState<AdminIncidentRecord[]>([]);
   const [transfers, setTransfers] = useState<StudentTransferRecord[]>([]);
   const [activeArchive, setActiveArchive] = useState<QuranDayArchiveRecord | null>(null);
@@ -73,17 +78,26 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
 
   const endedCleanupKeyRef = useRef<string | null>(null);
   const endedCleanupInFlightRef = useRef(false);
+  const transferTimeoutTriggeredRef = useRef<Set<string>>(new Set());
   const autoEndContextRef = useRef<{
     complexId?: string;
     activeArchiveId?: string | null;
     refresh?: () => Promise<void>;
   }>({});
 
+  const hasActiveTransferTask = useMemo(
+    () =>
+      !activeArchive &&
+      tasks.some((t) => t.status === 'doing' && Boolean(t.claimedAt) && isStudentTransferTask(t)),
+    [activeArchive, tasks]
+  );
+
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
     schedule,
     activeArchive,
     latestArchive,
+    forceFastTick: hasActiveTransferTask,
     triggerSync,
     completeSync,
     onAutoTransition: (nextPhase) => {
@@ -132,6 +146,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
       setSchedule(snap.data.schedule);
       setBuses(snap.data.buses);
       setTasks(snap.data.tasks);
+      setTaskFailures(snap.data.taskFailures || []);
       setIncidents(snap.data.incidents);
       setTransfers(snap.data.transfers || []);
       setActiveArchive(snap.data.activeArchive || null);
@@ -143,6 +158,67 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   useEffect(() => {
     loadWorkspace();
   }, [loadWorkspace]);
+
+  const activeTransferWatchKey = useMemo(
+    () =>
+      tasks
+        .filter((t) => t.status === 'doing' && Boolean(t.claimedAt) && isStudentTransferTask(t))
+        .map((t) => `${t.id}:${t.claimedAt}`)
+        .join('|'),
+    [tasks]
+  );
+
+  useEffect(() => {
+    if (activeTransferWatchKey) {
+      setNowMs(Date.now());
+    }
+  }, [activeTransferWatchKey, setNowMs]);
+
+  // Supervisor-side safety sweep: enforce 4-minute student transfer limit even if admin closed their browser
+  useEffect(() => {
+    if (activeArchive || !complex?.id) return;
+
+    let minRemainingMs: number | null = null;
+    for (const t of tasks) {
+      if (t.status !== 'doing' || !t.claimedAt || !t.assignedToId || !isStudentTransferTask(t)) {
+        continue;
+      }
+      const claimedMs = new Date(t.claimedAt).getTime();
+      if (!Number.isFinite(claimedMs)) continue;
+
+      const elapsedMs = nowMs - claimedMs;
+      if (elapsedMs < STUDENT_TRANSFER_TIMEOUT_MS) {
+        const rem = STUDENT_TRANSFER_TIMEOUT_MS - elapsedMs;
+        if (minRemainingMs === null || rem < minRemainingMs) {
+          minRemainingMs = rem;
+        }
+        continue;
+      }
+
+      const key = `${t.id}::${t.assignedToId}::${t.claimedAt}`;
+      if (transferTimeoutTriggeredRef.current.has(key)) continue;
+      transferTimeoutTriggeredRef.current.add(key);
+
+      void failTimedOutTransferTask({
+        taskId: t.id,
+        complexId: t.complexId,
+        adminId: t.assignedToId,
+        claimedAt: t.claimedAt,
+      }).then((res) => {
+        if (!res.alreadyHandled) {
+          void loadWorkspace();
+        }
+      });
+    }
+
+    if (minRemainingMs !== null) {
+      const timerId = window.setTimeout(
+        () => setNowMs(Date.now()),
+        Math.max(200, minRemainingMs + 60)
+      );
+      return () => window.clearTimeout(timerId);
+    }
+  }, [activeArchive, complex?.id, tasks, nowMs, loadWorkspace, setNowMs]);
 
   autoEndContextRef.current = {
     complexId: complex?.id,
@@ -188,6 +264,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
     setSchedule,
     setBuses,
     setTasks,
+    setTaskFailures,
     setIncidents,
     setTransfers,
     refreshKey: `${activeTab}:${activeArchive?.id || ''}`,
@@ -373,6 +450,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
                 mosques={displayMosques}
                 users={displayUsers}
                 tasks={activeArchive ? [] : tasks}
+                taskFailures={activeArchive ? [] : taskFailures}
                 phaseInfo={phaseInfo}
                 nowMs={nowMs}
                 onShowToast={setToast}
@@ -437,6 +515,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
                 mosques={displayMosques}
                 users={displayUsers}
                 tasks={activeArchive ? [] : tasks}
+                taskFailures={activeArchive ? [] : taskFailures}
                 dayEnded={!activeArchive && phaseInfo.phase === 'ended'}
                 nowMs={nowMs}
                 onRefresh={loadWorkspace}

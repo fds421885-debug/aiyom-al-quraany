@@ -3,10 +3,15 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
 import {
+  STUDENT_TRANSFER_TIMEOUT_MS,
+  STUDENT_TRANSFER_TIMEOUT_REASON,
   claimSupervisorTaskAtomically,
   createLiveOperationalTask,
+  failTimedOutTransferTask,
   fetchComplexWorkspaceSnapshot,
   finalizeEndedQuranDayTasks,
+  getAdminPriorTaskFailure,
+  isStudentTransferTask,
   resolveManagerComplex,
   updateSupervisorTask,
 } from '../services/platformService';
@@ -27,6 +32,7 @@ import {
   QuranDayScheduleRecord,
   StudentTransferRecord,
   SupervisorTaskRecord,
+  TaskFailureRecord,
   TransportBusRecord,
   UserProfile,
 } from '../types';
@@ -67,8 +73,10 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   const [latestArchive, setLatestArchive] = useState<QuranDayArchiveRecord | null>(null);
   const [buses, setBuses] = useState<TransportBusRecord[]>([]);
   const [tasks, setTasks] = useState<SupervisorTaskRecord[]>([]);
+  const [taskFailures, setTaskFailures] = useState<TaskFailureRecord[]>([]);
   const [incidents, setIncidents] = useState<AdminIncidentRecord[]>([]);
   const [transfers, setTransfers] = useState<StudentTransferRecord[]>([]);
+  const [timedOutFailureNotice, setTimedOutFailureNotice] = useState<TaskFailureRecord | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [schemaMissing, setSchemaMissing] = useState(false);
@@ -86,6 +94,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
 
   const idleAutoDispatchedRef = useRef<Set<string>>(new Set());
   const idleAutoResolvingRef = useRef<Set<string>>(new Set());
+  const transferTimeoutTriggeredRef = useRef<Set<string>>(new Set());
   const commIdleTrackerRef = useRef<Map<string, CommitteeIdleBaselineEntry>>(new Map());
   const halqaIdleTrackerRef = useRef<Map<string, CommitteeIdleBaselineEntry>>(new Map());
   const bannerClaimLockRef = useRef<Set<string>>(new Set());
@@ -96,11 +105,18 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     activeArchiveId?: string | null;
     refresh?: () => Promise<void>;
   }>({});
+  const hasActiveTransferTask = useMemo(
+    () =>
+      !activeArchive &&
+      tasks.some((t) => t.status === 'doing' && Boolean(t.claimedAt) && isStudentTransferTask(t)),
+    [activeArchive, tasks]
+  );
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
     schedule,
     activeArchive,
     latestArchive,
+    forceFastTick: hasActiveTransferTask,
     triggerSync,
     completeSync,
     onAutoTransition: (nextPhase) => {
@@ -151,11 +167,12 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
       setLatestArchive(snap.data.latestArchive || null);
       setBuses(snap.data.buses);
       setTasks(snap.data.tasks);
+      setTaskFailures(snap.data.taskFailures || []);
       setIncidents(snap.data.incidents);
       setTransfers(snap.data.transfers || []);
       setNowMs(Date.now());
     }
-  }, [currentUser]);
+  }, [currentUser, setNowMs]);
 
   useEffect(() => {
     loadWorkspace();
@@ -214,6 +231,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     setSchedule,
     setBuses,
     setTasks,
+    setTaskFailures,
     setIncidents,
     setTransfers,
     refreshKey: `${activeTab}-${activeArchive?.id || 'live'}`,
@@ -230,6 +248,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   const displayUsers = activeArchive ? activeArchive.users : users;
   const displayBuses = activeArchive ? [] : buses;
   const displayTasks = activeArchive ? [] : tasks;
+  const displayTaskFailures = activeArchive ? [] : taskFailures;
   const displayIncidents = activeArchive ? [] : incidents;
   const displayTransfers = activeArchive ? [] : transfers;
   const displaySchedule = activeArchive ? null : schedule;
@@ -243,6 +262,75 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
       ) || currentUser,
     [displayUsers, currentUser]
   );
+
+  // Enforce strict 4-minute transfer task timeout automatically
+  useEffect(() => {
+    if (activeArchive || !complex?.id) return;
+
+    let minRemainingMs: number | null = null;
+
+    for (const t of tasks) {
+      if (t.status !== 'doing' || !t.claimedAt || !t.assignedToId || !isStudentTransferTask(t)) {
+        continue;
+      }
+      const claimedMs = new Date(t.claimedAt).getTime();
+      if (!Number.isFinite(claimedMs)) continue;
+
+      const elapsedMs = nowMs - claimedMs;
+      if (elapsedMs < STUDENT_TRANSFER_TIMEOUT_MS) {
+        const rem = STUDENT_TRANSFER_TIMEOUT_MS - elapsedMs;
+        if (minRemainingMs === null || rem < minRemainingMs) {
+          minRemainingMs = rem;
+        }
+        continue;
+      }
+
+      const key = `${t.id}::${t.assignedToId}::${t.claimedAt}`;
+      if (transferTimeoutTriggeredRef.current.has(key)) continue;
+      transferTimeoutTriggeredRef.current.add(key);
+
+      void failTimedOutTransferTask({
+        taskId: t.id,
+        complexId: t.complexId,
+        adminId: t.assignedToId,
+        claimedAt: t.claimedAt,
+      }).then((res) => {
+        if (!res.alreadyHandled) {
+          if (t.assignedToId === liveCurrentUser.id) {
+            const notice: TaskFailureRecord = res.failureRecord || {
+              id: `local_${t.id}_${Date.now()}`,
+              complexId: t.complexId,
+              taskId: t.id,
+              taskTitle: t.title,
+              taskType: t.taskType || 'committee_transfer',
+              targetStudentId: t.targetStudentId ?? null,
+              targetHalqaName: t.targetHalqaName ?? null,
+              adminId: liveCurrentUser.id,
+              adminName: liveCurrentUser.name,
+              claimedAt: t.claimedAt!,
+              failedAt: new Date().toISOString(),
+              durationSeconds: Math.round(elapsedMs / 1000),
+              reason: STUDENT_TRANSFER_TIMEOUT_REASON,
+            };
+            setTimedOutFailureNotice(notice);
+            setToast({
+              type: 'error',
+              text: `فشلت المهمة لأنه ${STUDENT_TRANSFER_TIMEOUT_REASON} — أُعيدت المهمة للإداريين ومُنع عليك استلامها مجدداً.`,
+            });
+          }
+          void loadWorkspace();
+        }
+      });
+    }
+
+    if (minRemainingMs !== null) {
+      const timerId = window.setTimeout(
+        () => setNowMs(Date.now()),
+        Math.max(200, minRemainingMs + 60)
+      );
+      return () => window.clearTimeout(timerId);
+    }
+  }, [activeArchive, complex?.id, tasks, nowMs, liveCurrentUser.id, liveCurrentUser.name, loadWorkspace, setNowMs]);
 
   const isDistributionConfirmed = Boolean(displaySchedule?.distributionConfirmed);
 
@@ -505,6 +593,12 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     [displayTasks, liveCurrentUser.id]
   );
 
+  useEffect(() => {
+    if (myDoingTask?.id && myDoingTask.claimedAt) {
+      setNowMs(Date.now());
+    }
+  }, [myDoingTask?.id, myDoingTask?.claimedAt, setNowMs]);
+
   const claimablePendingTasks = useMemo(
     () =>
       displayTasks
@@ -525,8 +619,22 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
 
   const activeAlertTask = useMemo(() => {
     if (myDoingTask || activeArchive || phaseInfo.phase === 'ended') return null;
-    return claimablePendingTasks.find((t) => !dismissedTaskIds.has(t.id)) || null;
-  }, [claimablePendingTasks, dismissedTaskIds, myDoingTask, activeArchive, phaseInfo.phase]);
+    return (
+      claimablePendingTasks.find(
+        (t) =>
+          !dismissedTaskIds.has(t.id) &&
+          !getAdminPriorTaskFailure(t, liveCurrentUser.id, displayTaskFailures)
+      ) || null
+    );
+  }, [
+    claimablePendingTasks,
+    dismissedTaskIds,
+    myDoingTask,
+    activeArchive,
+    phaseInfo.phase,
+    liveCurrentUser.id,
+    displayTaskFailures,
+  ]);
 
   const upsertTaskInState = useCallback((task: SupervisorTaskRecord) => {
     setTasks((prev) => {
@@ -541,6 +649,15 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   }, []);
 
   const handleBannerClaimTask = async (task: SupervisorTaskRecord) => {
+    const priorFailure = getAdminPriorTaskFailure(task, liveCurrentUser.id, displayTaskFailures);
+    if (priorFailure) {
+      setToast({
+        type: 'error',
+        text: `ممنوع استلام هذه المهمة لأنك فشلت فيها سابقاً — السبب: ${priorFailure.reason}`,
+      });
+      return;
+    }
+
     if (bannerClaimLockRef.current.has(task.id) || bannerClaimingId) return;
     const currentTask = tasks.find((t) => t.id === task.id);
     if (
@@ -559,6 +676,16 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     setBannerClaimingId(task.id);
     try {
       const res = await claimSupervisorTaskAtomically(task.id, liveCurrentUser.id);
+
+      if (res.failedPreviously) {
+        setToast({
+          type: 'error',
+          text:
+            res.error ||
+            `ممنوع استلام هذه المهمة لأنك فشلت فيها سابقاً — السبب: ${res.failureReason || STUDENT_TRANSFER_TIMEOUT_REASON}`,
+        });
+        return;
+      }
 
       if (res.conflict) {
         if (res.latestTask) {
@@ -583,6 +710,8 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
       if (res.data) {
         upsertTaskInState(res.data);
       }
+      setTimedOutFailureNotice(null);
+      setNowMs(Date.now());
       setActiveTab('live_tasks');
       setToast({
         type: 'success',
@@ -606,6 +735,32 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     setCompletingLockedTask(true);
     const res = await updateSupervisorTask(myDoingTask.id, { status: 'done' });
     setCompletingLockedTask(false);
+    if (res.failedTimeout) {
+      const notice: TaskFailureRecord = res.failureRecord || {
+        id: `timeout_${myDoingTask.id}_${Date.now()}`,
+        complexId: myDoingTask.complexId,
+        taskId: myDoingTask.id,
+        taskTitle: myDoingTask.title,
+        taskType: myDoingTask.taskType || 'committee_transfer',
+        targetStudentId: myDoingTask.targetStudentId ?? null,
+        targetHalqaName: myDoingTask.targetHalqaName ?? null,
+        adminId: liveCurrentUser.id,
+        adminName: liveCurrentUser.name,
+        claimedAt: myDoingTask.claimedAt || new Date().toISOString(),
+        failedAt: new Date().toISOString(),
+        durationSeconds: 241,
+        reason: res.failureReason || STUDENT_TRANSFER_TIMEOUT_REASON,
+      };
+      setTimedOutFailureNotice(notice);
+      setToast({
+        type: 'error',
+        text:
+          res.error ||
+          `فشلت المهمة لأنه ${STUDENT_TRANSFER_TIMEOUT_REASON} — أُعيدت المهمة للإداريين ومُنع عليك استلامها مجدداً.`,
+      });
+      await loadWorkspace();
+      return;
+    }
     if (res.error) {
       setToast({ type: 'error', text: res.error });
       return;
@@ -1019,9 +1174,12 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                 <AdminStaffTasks
                   currentUser={liveCurrentUser}
                   tasks={displayTasks}
+                  taskFailures={displayTaskFailures}
                   users={displayUsers}
                   dayEnded={!activeArchive && phaseInfo.phase === 'ended'}
+                  nowMs={nowMs}
                   onTaskUpsert={upsertTaskInState}
+                  onSyncClock={() => setNowMs(Date.now())}
                   onRefresh={loadWorkspace}
                   onShowToast={setToast}
                 />
@@ -1031,6 +1189,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                 <AdminStaffHistory
                   currentUserId={liveCurrentUser.id}
                   tasks={displayTasks}
+                  taskFailures={displayTaskFailures}
                 />
               )}
 
@@ -1110,15 +1269,41 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                 </div>
               )}
               {myDoingTask.claimedAt && (
-                <div>
-                  <span className="text-light-on-surface-variant">وقت الاستلام: </span>
-                  <span className="font-mono tabular-nums">
-                    {new Date(myDoingTask.claimedAt).toLocaleTimeString('ar-SA', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                      second: '2-digit',
-                    })}
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-light-on-surface-variant">وقت الاستلام: </span>
+                    <span className="font-mono tabular-nums">
+                      {new Date(myDoingTask.claimedAt).toLocaleTimeString('ar-SA', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                  {isStudentTransferTask(myDoingTask) && (() => {
+                    const elapsedMs = Math.max(
+                      0,
+                      nowMs - new Date(myDoingTask.claimedAt!).getTime()
+                    );
+                    const remMs = Math.min(
+                      STUDENT_TRANSFER_TIMEOUT_MS,
+                      Math.max(0, STUDENT_TRANSFER_TIMEOUT_MS - elapsedMs)
+                    );
+                    const totalSecs = Math.floor(remMs / 1000);
+                    const mm = String(Math.floor(totalSecs / 60)).padStart(2, '0');
+                    const ss = String(totalSecs % 60).padStart(2, '0');
+                    return (
+                      <span
+                        className={`px-2.5 py-1 rounded-full font-mono text-label-sm tabular-nums ${
+                          remMs <= 60_000
+                            ? 'bg-light-error text-light-on-error animate-pulse'
+                            : 'bg-warning-container text-on-warning-container'
+                        }`}
+                      >
+                        المتبقي قبل الفشل: {mm}:{ss} / 04:00
+                      </span>
+                    );
+                  })()}
                 </div>
               )}
             </div>
@@ -1134,6 +1319,52 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                 {completingLockedTask ? 'جارٍ الإغلاق...' : 'تم — إنهاء المهمة وإلغاء القفل'}
               </span>
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Explicit Timeout Failure Dialog when a transfer task exceeded 4 minutes */}
+      {!activeArchive && !myDoingTask && timedOutFailureNotice && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          dir="rtl"
+          className="fixed inset-0 z-50 bg-light-on-surface/55 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="bg-light-surface-container-lowest border-2 border-light-error rounded-md max-w-md w-full p-6 shadow-2xl flex flex-col gap-4 text-center">
+            <div className="w-14 h-14 mx-auto rounded-full bg-light-error-container text-light-error flex items-center justify-center">
+              <span className="material-symbols-outlined text-[30px]">timer_off</span>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <span className="self-center px-3 py-0.5 rounded-full bg-light-error text-light-on-error font-label text-label-md">
+                فشلت المهمة
+              </span>
+              <h2 className="font-headline text-headline-sm text-light-error">
+                فشلت المهمة لأنه استغرق أكثر من 4 دقائق في نقل الطالب
+              </h2>
+              <p className="text-body-md text-light-on-surface-variant">
+                المهمة «{timedOutFailureNotice.taskTitle}» سُحبت منك وأُعيدت لإداريين آخرين لإتمام نقل الطالب، وسُجّلت في سجلك بحالة «فشل» وممنوع استلامها مجدداً.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setTimedOutFailureNotice(null);
+                  setActiveTab('history');
+                }}
+                className="px-4 py-2.5 rounded-sm border border-light-error/45 text-light-error font-label text-label-md hover:bg-light-error-container/40 cursor-pointer"
+              >
+                عرض في سجل مهامي
+              </button>
+              <button
+                type="button"
+                onClick={() => setTimedOutFailureNotice(null)}
+                className="px-5 py-2.5 rounded-sm bg-light-error text-light-on-error font-label text-label-md hover:opacity-95 cursor-pointer"
+              >
+                حسناً
+              </button>
+            </div>
           </div>
         </div>
       )}

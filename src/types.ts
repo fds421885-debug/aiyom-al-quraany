@@ -355,6 +355,22 @@ export interface TransportBusRecord {
   createdAt: string;
 }
 
+export interface TaskFailureRecord {
+  id: string;
+  complexId: string;
+  taskId: string;
+  taskTitle: string;
+  taskType?: TaskType;
+  targetStudentId?: string | null;
+  targetHalqaName?: string | null;
+  adminId: string;
+  adminName: string;
+  claimedAt: string;
+  failedAt: string;
+  durationSeconds: number;
+  reason: string;
+}
+
 export interface SupervisorTaskRecord {
   id: string;
   complexId: string;
@@ -368,6 +384,7 @@ export interface SupervisorTaskRecord {
   createdById?: string | null;
   claimedAt?: string | null;
   completedAt?: string | null;
+  failedAttempts?: TaskFailureRecord[];
   createdAt: string;
 }
 

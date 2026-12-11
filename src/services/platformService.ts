@@ -32,6 +32,7 @@ import {
   SUPERVISOR_CATEGORY_TO_ROLE,
   SupervisorCategory,
   SupervisorTaskRecord,
+  TaskFailureRecord,
   TaskStatus,
   TaskType,
   TransportAssignmentType,
@@ -310,6 +311,7 @@ interface DbTaskRow {
   created_by_id: string | null;
   claimed_at: string | null;
   completed_at: string | null;
+  failed_attempts?: unknown;
   created_at: string;
 }
 
@@ -833,6 +835,69 @@ function mapDbSchedule(s: DbScheduleRow): QuranDayScheduleRecord {
   };
 }
 
+function parseTaskFailureArray(raw: unknown): TaskFailureRecord[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item) => ({
+      id: String(item.id || `${item.taskId || ''}:${item.adminId || ''}:${item.claimedAt || item.failedAt || ''}`),
+      complexId: String(item.complexId || ''),
+      taskId: String(item.taskId || ''),
+      taskTitle: String(item.taskTitle || ''),
+      taskType: (item.taskType as TaskType) || 'general',
+      targetStudentId: item.targetStudentId ? String(item.targetStudentId) : null,
+      targetHalqaName: item.targetHalqaName ? String(item.targetHalqaName) : null,
+      adminId: String(item.adminId || ''),
+      adminName: String(item.adminName || 'إداري'),
+      claimedAt: String(item.claimedAt || item.failedAt || new Date().toISOString()),
+      failedAt: String(item.failedAt || new Date().toISOString()),
+      durationSeconds: Number(item.durationSeconds) || 240,
+      reason: String(item.reason || 'استغرق أكثر من 4 دقائق في نقل الطالب'),
+    }))
+    .filter((item) => Boolean(item.taskId && item.adminId));
+}
+
+function mergeTaskFailures(
+  baseTasks: SupervisorTaskRecord[],
+  extraFailures: TaskFailureRecord[]
+): { tasks: SupervisorTaskRecord[]; taskFailures: TaskFailureRecord[] } {
+  const byDedup = new Map<string, TaskFailureRecord>();
+  const addFailure = (f: TaskFailureRecord) => {
+    const key = `${f.taskId}::${f.adminId}::${f.claimedAt || f.failedAt}`;
+    if (!byDedup.has(key)) {
+      byDedup.set(key, f);
+    }
+  };
+  for (const t of baseTasks) {
+    for (const f of t.failedAttempts || []) {
+      addFailure(f);
+    }
+  }
+  for (const f of extraFailures) {
+    addFailure(f);
+  }
+
+  const allFailures = Array.from(byDedup.values()).sort(
+    (a, b) => new Date(b.failedAt).getTime() - new Date(a.failedAt).getTime()
+  );
+
+  const byTaskId = new Map<string, TaskFailureRecord[]>();
+  for (const f of allFailures) {
+    const arr = byTaskId.get(f.taskId) || [];
+    arr.push(f);
+    byTaskId.set(f.taskId, arr);
+  }
+
+  const enrichedTasks = baseTasks.map((t) => {
+    const attached = byTaskId.get(t.id) || [];
+    return attached.length > 0 || (t.failedAttempts && t.failedAttempts.length > 0)
+      ? { ...t, failedAttempts: attached }
+      : t;
+  });
+
+  return { tasks: enrichedTasks, taskFailures: allFailures };
+}
+
 function mapDbTask(t: DbTaskRow): SupervisorTaskRecord {
   return {
     id: t.id,
@@ -847,6 +912,7 @@ function mapDbTask(t: DbTaskRow): SupervisorTaskRecord {
     createdById: t.created_by_id,
     claimedAt: t.claimed_at,
     completedAt: t.completed_at,
+    failedAttempts: parseTaskFailureArray(t.failed_attempts),
     createdAt: t.created_at,
   };
 }
@@ -868,6 +934,7 @@ export function mapRealtimeTaskRow(raw: unknown): SupervisorTaskRecord | null {
     created_by_id: r.created_by_id ?? null,
     claimed_at: r.claimed_at ?? null,
     completed_at: r.completed_at ?? null,
+    failed_attempts: r.failed_attempts,
     created_at: r.created_at || new Date().toISOString(),
   });
 }
@@ -2647,6 +2714,7 @@ export interface ComplexWorkspaceSnapshot {
   schedule: QuranDayScheduleRecord | null;
   buses: TransportBusRecord[];
   tasks: SupervisorTaskRecord[];
+  taskFailures?: TaskFailureRecord[];
   incidents: AdminIncidentRecord[];
   criteria: EvaluationCriterionRecord[];
   transfers: StudentTransferRecord[];
@@ -2733,6 +2801,7 @@ export async function fetchComplexWorkspaceSnapshot(
     archivesRes,
     resetEpochSettingRes,
     distConfirmedSettingRes,
+    taskFailuresSettingRes,
   ] = await Promise.all([
     supabase.from('complexes').select('*').eq('id', complexId).maybeSingle<DbComplexRow>(),
     supabase.from('mosques').select('*').eq('complex_id', complexId).order('created_at', { ascending: true }),
@@ -2789,6 +2858,11 @@ export async function fetchComplexWorkspaceSnapshot(
       .from('app_settings')
       .select('value')
       .eq('key', `complex_dist_confirmed:${complexId}`)
+      .maybeSingle<{ value: string }>(),
+    supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', `supervisor_task_failures:${complexId}`)
       .maybeSingle<{ value: string }>(),
   ]);
 
@@ -2928,9 +3002,26 @@ export async function fetchComplexWorkspaceSnapshot(
     ? ((busesRes.data || []) as DbBusRow[]).map(mapDbBus)
     : [];
 
-  const tasks: SupervisorTaskRecord[] = !tasksRes.error
+  const rawTasks: SupervisorTaskRecord[] = !tasksRes.error
     ? ((tasksRes.data || []) as DbTaskRow[]).map(mapDbTask)
     : [];
+
+  let settingFailures: TaskFailureRecord[] = [];
+  if (taskFailuresSettingRes.data?.value) {
+    try {
+      settingFailures = parseTaskFailureArray(JSON.parse(taskFailuresSettingRes.data.value));
+      try {
+        localStorage.setItem(`qd_task_failures_${complexId}`, JSON.stringify(settingFailures));
+      } catch {
+        // ignore
+      }
+    } catch {
+      settingFailures = [];
+    }
+  } else if (taskFailuresSettingRes.error) {
+    settingFailures = readLocalTaskFailures(complexId);
+  }
+  const { tasks, taskFailures } = mergeTaskFailures(rawTasks, settingFailures);
 
   const incidents: AdminIncidentRecord[] = !incidentsRes.error
     ? ((incidentsRes.data || []) as DbIncidentRow[]).map(mapDbIncident)
@@ -2975,6 +3066,7 @@ export async function fetchComplexWorkspaceSnapshot(
       schedule,
       buses,
       tasks,
+      taskFailures,
       incidents,
       criteria,
       transfers,
@@ -2985,17 +3077,29 @@ export async function fetchComplexWorkspaceSnapshot(
   };
 }
 
+export async function fetchComplexTasksAndFailuresOnly(
+  complexId: string
+): Promise<ServiceResult<{ tasks: SupervisorTaskRecord[]; taskFailures: TaskFailureRecord[] }>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const [tasksRes, settingFailures] = await Promise.all([
+    supabase
+      .from('supervisor_tasks')
+      .select('*')
+      .eq('complex_id', complexId)
+      .order('created_at', { ascending: false }),
+    fetchComplexTaskFailuresOnly(complexId),
+  ]);
+  if (tasksRes.error) return { error: formatDbError(tasksRes.error, 'تعذر تحديث المهام.') };
+  const rawTasks = ((tasksRes.data || []) as DbTaskRow[]).map(mapDbTask);
+  return { data: mergeTaskFailures(rawTasks, settingFailures) };
+}
+
 export async function fetchComplexTasksOnly(
   complexId: string
 ): Promise<ServiceResult<SupervisorTaskRecord[]>> {
-  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
-  const { data, error } = await supabase
-    .from('supervisor_tasks')
-    .select('*')
-    .eq('complex_id', complexId)
-    .order('created_at', { ascending: false });
-  if (error) return { error: formatDbError(error, 'تعذر تحديث المهام.') };
-  return { data: ((data || []) as DbTaskRow[]).map(mapDbTask) };
+  const res = await fetchComplexTasksAndFailuresOnly(complexId);
+  if (res.error) return { error: res.error };
+  return { data: res.data?.tasks || [] };
 }
 
 export async function fetchComplexBusesOnly(
@@ -3991,6 +4095,7 @@ export function clearComplexLocalOperationalCaches(
   try {
     localStorage.setItem(`qd_dist_confirmed_${complexId}`, '0');
     localStorage.removeItem(`qd_telemetry_${complexId}`);
+    localStorage.removeItem(`qd_task_failures_${complexId}`);
     if (resetEpoch) {
       localStorage.setItem(`qd_reset_epoch_${complexId}`, resetEpoch);
     }
@@ -4191,6 +4296,10 @@ export async function resetQuranDayOperationalState(
       .from('app_settings')
       .delete()
       .eq('key', `complex_recitation_telemetry:${complexId}`),
+    supabase
+      .from('app_settings')
+      .delete()
+      .eq('key', `supervisor_task_failures:${complexId}`),
     supabase.from('app_settings').upsert(
       [
         {
@@ -5415,7 +5524,14 @@ export async function updateSupervisorTask(
     title?: string;
     description?: string;
   }
-): Promise<ServiceResult<SupervisorTaskRecord>> {
+): Promise<
+  ServiceResult<SupervisorTaskRecord> & {
+    failedTimeout?: boolean;
+    failedPreviously?: boolean;
+    failureReason?: string;
+    failureRecord?: TaskFailureRecord;
+  }
+> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
   const { data: existingTask, error: fetchTaskErr } = await supabase
@@ -5431,6 +5547,54 @@ export async function updateSupervisorTask(
     };
   }
 
+  // Enforce strict 4-minute limit on student transfer tasks even when the admin presses "تم"
+  if (
+    input.status === 'done' &&
+    existingTask.status === 'doing' &&
+    existingTask.claimed_at &&
+    existingTask.assigned_to_id &&
+    isStudentTransferTask({
+      taskType: existingTask.task_type,
+      targetStudentId: existingTask.target_student_id,
+      title: existingTask.title,
+    })
+  ) {
+    const claimedMs = new Date(existingTask.claimed_at).getTime();
+    if (Number.isFinite(claimedMs) && Date.now() - claimedMs > STUDENT_TRANSFER_TIMEOUT_MS) {
+      const failRes = await failTimedOutTransferTask({
+        taskId,
+        complexId: existingTask.complex_id,
+        adminId: existingTask.assigned_to_id,
+        claimedAt: existingTask.claimed_at,
+        forceImmediate: true,
+      });
+      return {
+        data: failRes.data,
+        failedTimeout: true,
+        failureRecord: failRes.failureRecord,
+        failureReason: STUDENT_TRANSFER_TIMEOUT_REASON,
+        error: `فشلت المهمة لأنه ${STUDENT_TRANSFER_TIMEOUT_REASON} — أُعيدت المهمة للإداريين ومُنع من استلامها مجدداً.`,
+      };
+    }
+  }
+
+  // Enforce strict ban if supervisor tries to directly assign/claim a re-queued task back to an admin who already failed it
+  if (input.status === 'doing' && input.assignedToId) {
+    const existingFailures = await fetchComplexTaskFailuresOnly(existingTask.complex_id);
+    const priorFailure = getAdminPriorTaskFailure(
+      mapDbTask(existingTask),
+      input.assignedToId,
+      existingFailures
+    );
+    if (priorFailure) {
+      return {
+        failedPreviously: true,
+        failureReason: priorFailure.reason,
+        error: `ممنوع إسناد أو استلام هذه المهمة لهذا الإداري لأنه فشل فيها سابقاً — السبب: ${priorFailure.reason}`,
+      };
+    }
+  }
+
   const patch: Record<string, unknown> = {};
   const nowIso = new Date().toISOString();
   if (input.title !== undefined) {
@@ -5444,6 +5608,8 @@ export async function updateSupervisorTask(
     patch.status = input.status;
     if (input.status === 'doing') {
       patch.claimed_at = nowIso;
+    } else if (input.status === 'pending') {
+      patch.claimed_at = null;
     } else if (input.status === 'done') {
       patch.completed_at = nowIso;
     }
@@ -7656,6 +7822,288 @@ export async function recordEarlyStudentReturn(input: {
   return {};
 }
 
+export const STUDENT_TRANSFER_TIMEOUT_MS = 4 * 60 * 1000;
+export const STUDENT_TRANSFER_TIMEOUT_REASON = 'استغرق أكثر من 4 دقائق في نقل الطالب';
+
+export function isStudentTransferTask(task: {
+  taskType?: TaskType | null;
+  targetStudentId?: string | null;
+  title?: string | null;
+}): boolean {
+  const tType = task.taskType || 'general';
+  if (tType === 'idle_sheikh' || tType === 'teacher_request') return false;
+  if (
+    tType === 'committee_transfer' ||
+    tType === 'late_student' ||
+    tType === 'early_return_replace'
+  ) {
+    return true;
+  }
+  const title = (task.title || '').trim();
+  if (
+    task.targetStudentId &&
+    (title.includes('نقل') ||
+      title.includes('توجيه طالب') ||
+      title.includes('إحضار') ||
+      title.includes('إرجاع'))
+  ) {
+    return true;
+  }
+  return title.includes('نقل') && title.includes('طالب');
+}
+
+function readLocalTaskFailures(complexId: string): TaskFailureRecord[] {
+  try {
+    const raw = localStorage.getItem(`qd_task_failures_${complexId}`);
+    if (!raw) return [];
+    return parseTaskFailureArray(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalTaskFailures(complexId: string, list: TaskFailureRecord[]): void {
+  try {
+    localStorage.setItem(`qd_task_failures_${complexId}`, JSON.stringify(list));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function fetchComplexTaskFailuresOnly(
+  complexId: string
+): Promise<TaskFailureRecord[]> {
+  if (!supabase || !complexId) return readLocalTaskFailures(complexId);
+  const { data, error } = await supabase
+    .from('app_settings')
+    .select('value')
+    .eq('key', `supervisor_task_failures:${complexId}`)
+    .maybeSingle<{ value: string }>();
+
+  if (error) {
+    return readLocalTaskFailures(complexId);
+  }
+  if (!data?.value) {
+    writeLocalTaskFailures(complexId, []);
+    return [];
+  }
+  try {
+    const parsed = parseTaskFailureArray(JSON.parse(data.value));
+    writeLocalTaskFailures(complexId, parsed);
+    return parsed;
+  } catch {
+    return [];
+  }
+}
+
+async function appendComplexTaskFailure(
+  complexId: string,
+  failure: TaskFailureRecord,
+  existingTaskRow?: DbTaskRow
+): Promise<TaskFailureRecord[]> {
+  const currentList = await fetchComplexTaskFailuresOnly(complexId);
+  const dedupKey = `${failure.taskId}::${failure.adminId}::${failure.claimedAt}`;
+  const alreadyExists = currentList.some(
+    (f) => `${f.taskId}::${f.adminId}::${f.claimedAt}` === dedupKey
+  );
+  const nextList = alreadyExists ? currentList : [failure, ...currentList];
+  writeLocalTaskFailures(complexId, nextList);
+
+  if (supabase) {
+    await supabase.from('app_settings').upsert(
+      {
+        key: `supervisor_task_failures:${complexId}`,
+        value: JSON.stringify(nextList),
+        description: `Failed admin transfer task attempts for complex ${complexId}`,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'key' }
+    );
+
+    const existingOnRow = parseTaskFailureArray(existingTaskRow?.failed_attempts);
+    const mergedRowList = existingOnRow.some(
+      (f) => `${f.taskId}::${f.adminId}::${f.claimedAt}` === dedupKey
+    )
+      ? existingOnRow
+      : [failure, ...existingOnRow];
+
+    const colPatchRes = await supabase
+      .from('supervisor_tasks')
+      .update({ failed_attempts: mergedRowList })
+      .eq('id', failure.taskId);
+    if (colPatchRes.error && !isSchemaError(colPatchRes.error)) {
+      // Ignore optional column errors gracefully; app_settings remains authoritative
+    }
+  }
+
+  return nextList;
+}
+
+export function getAdminPriorTaskFailure(
+  task: {
+    id: string;
+    taskType?: TaskType | null;
+    targetStudentId?: string | null;
+    targetHalqaName?: string | null;
+    title?: string | null;
+    failedAttempts?: TaskFailureRecord[];
+  },
+  adminId: string,
+  allFailures: TaskFailureRecord[] = []
+): TaskFailureRecord | null {
+  if (!adminId) return null;
+  const candidates = [...(task.failedAttempts || []), ...allFailures];
+  const direct = candidates.find((f) => f.adminId === adminId && f.taskId === task.id);
+  return direct || null;
+}
+
+export async function failTimedOutTransferTask(input: {
+  taskId: string;
+  complexId?: string;
+  adminId?: string | null;
+  claimedAt?: string | null;
+  reason?: string;
+  forceImmediate?: boolean;
+}): Promise<
+  ServiceResult<SupervisorTaskRecord> & {
+    failureRecord?: TaskFailureRecord;
+    alreadyHandled?: boolean;
+  }
+> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const { data: existingRow, error: fetchErr } = await supabase
+    .from('supervisor_tasks')
+    .select('*')
+    .eq('id', input.taskId)
+    .maybeSingle<DbTaskRow>();
+
+  if (fetchErr || !existingRow) {
+    return { alreadyHandled: true };
+  }
+
+  if (existingRow.status !== 'doing' || !existingRow.assigned_to_id || !existingRow.claimed_at) {
+    return { alreadyHandled: true, data: mapDbTask(existingRow) };
+  }
+
+  if (input.adminId && existingRow.assigned_to_id !== input.adminId) {
+    return { alreadyHandled: true, data: mapDbTask(existingRow) };
+  }
+  if (input.claimedAt && existingRow.claimed_at !== input.claimedAt) {
+    return { alreadyHandled: true, data: mapDbTask(existingRow) };
+  }
+
+  if (
+    !isStudentTransferTask({
+      taskType: existingRow.task_type,
+      targetStudentId: existingRow.target_student_id,
+      title: existingRow.title,
+    })
+  ) {
+    return { alreadyHandled: true, data: mapDbTask(existingRow) };
+  }
+
+  const claimedMs = new Date(existingRow.claimed_at).getTime();
+  const elapsedMs = Date.now() - claimedMs;
+  if (!input.forceImmediate && (!Number.isFinite(claimedMs) || elapsedMs < STUDENT_TRANSFER_TIMEOUT_MS - 300)) {
+    return { alreadyHandled: true, data: mapDbTask(existingRow) };
+  }
+
+  const failingAdminId = existingRow.assigned_to_id;
+  const failingClaimedAt = existingRow.claimed_at;
+  const nowIso = new Date().toISOString();
+
+  const { data: adminRow } = await supabase
+    .from('platform_users')
+    .select('name')
+    .eq('id', failingAdminId)
+    .maybeSingle<{ name: string }>();
+
+  // Atomic conditional reset back to 'pending' so ONLY ONE client creates the failure record and re-queues the task
+  const { data: resetRow, error: resetErr } = await supabase
+    .from('supervisor_tasks')
+    .update({
+      status: 'pending',
+      assigned_to_id: null,
+      claimed_at: null,
+    })
+    .eq('id', existingRow.id)
+    .eq('status', 'doing')
+    .eq('assigned_to_id', failingAdminId)
+    .eq('claimed_at', failingClaimedAt)
+    .select('*')
+    .maybeSingle<DbTaskRow>();
+
+  if (resetErr) {
+    return {
+      error: formatDbError(resetErr, 'تعذر تحديث حالة المهمة بعد انتهاء الوقت.'),
+      schemaMissing: isSchemaError(resetErr),
+    };
+  }
+
+  if (!resetRow) {
+    // Another browser tab already revoked this timed-out task milliseconds earlier
+    return { alreadyHandled: true };
+  }
+
+  // Release transfer ownership back to open queue while student remains 'transferring'
+  if (existingRow.target_student_id || existingRow.task_type === 'committee_transfer') {
+    const { data: releasedTransfers } = await supabase
+      .from('student_transfers')
+      .update({ admin_staff_id: null })
+      .eq('complex_id', existingRow.complex_id)
+      .eq('status', 'transferring')
+      .eq('admin_staff_id', failingAdminId)
+      .or(
+        existingRow.target_student_id
+          ? `task_id.eq.${existingRow.id},student_id.eq.${existingRow.target_student_id}`
+          : `task_id.eq.${existingRow.id}`
+      )
+      .select('*');
+
+    for (const tr of (releasedTransfers || []) as DbTransferRow[]) {
+      const mappedTr = mapDbTransfer(tr);
+      broadcastComplexTableEvent(mappedTr.complexId, 'student_transfers', 'upsert', {
+        id: mappedTr.id,
+        record: mappedTr,
+      });
+    }
+  }
+
+  const failureRecord: TaskFailureRecord = {
+    id: `tf_${existingRow.id}_${failingAdminId}_${Date.now()}`,
+    complexId: existingRow.complex_id,
+    taskId: existingRow.id,
+    taskTitle: existingRow.title,
+    taskType: existingRow.task_type || 'committee_transfer',
+    targetStudentId: existingRow.target_student_id ?? null,
+    targetHalqaName: existingRow.target_halqa_name ?? null,
+    adminId: failingAdminId,
+    adminName: adminRow?.name || 'إداري بالمجمع',
+    claimedAt: failingClaimedAt,
+    failedAt: nowIso,
+    durationSeconds: Math.max(241, Math.round(Math.max(elapsedMs, STUDENT_TRANSFER_TIMEOUT_MS) / 1000)),
+    reason: input.reason || STUDENT_TRANSFER_TIMEOUT_REASON,
+  };
+
+  const allComplexFailures = await appendComplexTaskFailure(
+    existingRow.complex_id,
+    failureRecord,
+    resetRow
+  );
+
+  const mappedTask = mapDbTask(resetRow);
+  mappedTask.failedAttempts = allComplexFailures.filter((f) => f.taskId === mappedTask.id);
+
+  broadcastComplexTaskEvent(mappedTask.complexId, 'upsert', { task: mappedTask });
+  broadcastComplexTableEvent(mappedTask.complexId, 'supervisor_tasks', 'refresh');
+
+  return {
+    data: mappedTask,
+    failureRecord,
+  };
+}
+
 export async function claimSupervisorTaskAtomically(
   taskId: string,
   adminId: string
@@ -7664,6 +8112,8 @@ export async function claimSupervisorTaskAtomically(
     conflict?: boolean;
     takenByName?: string;
     latestTask?: SupervisorTaskRecord;
+    failedPreviously?: boolean;
+    failureReason?: string;
   }
 > {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
@@ -7720,15 +8170,31 @@ export async function claimSupervisorTaskAtomically(
     return { error: 'لديك مهمة قيد التنفيذ حالياً. يرجى إنهاؤها أولاً.' };
   }
 
-  // Check if another admin is already actively executing a transfer for the exact same student
+  // Check if another admin is already actively executing a transfer for the exact same student OR this admin failed it previously
   const { data: previewRow } = await supabase
     .from('supervisor_tasks')
-    .select('id, complex_id, task_type, target_student_id, assigned_to_id, status')
+    .select('*')
     .eq('id', taskId)
     .maybeSingle<DbTaskRow>();
 
   if (!previewRow) {
     return { conflict: true, error: 'هذه المهمة لم تعد متاحة.' };
+  }
+
+  const existingFailures = await fetchComplexTaskFailuresOnly(previewRow.complex_id);
+  const mappedPreview = mapDbTask(previewRow);
+  const priorFailure = getAdminPriorTaskFailure(mappedPreview, adminId, existingFailures);
+  if (priorFailure) {
+    return {
+      conflict: true,
+      failedPreviously: true,
+      failureReason: priorFailure.reason,
+      latestTask: {
+        ...mappedPreview,
+        failedAttempts: existingFailures.filter((f) => f.taskId === mappedPreview.id),
+      },
+      error: `ممنوع استلام هذه المهمة لأنك فشلت فيها سابقاً — السبب: ${priorFailure.reason}`,
+    };
   }
 
   if (await isQuranDayEndedForComplex(previewRow.complex_id)) {

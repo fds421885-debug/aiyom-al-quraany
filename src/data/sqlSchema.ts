@@ -204,6 +204,7 @@ CREATE TABLE IF NOT EXISTS public.supervisor_tasks (
   created_by_id UUID REFERENCES public.platform_users(id) ON DELETE SET NULL,
   claimed_at TIMESTAMPTZ,
   completed_at TIMESTAMPTZ,
+  failed_attempts JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -309,6 +310,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quran_committees_unique_name_per_complex
 ALTER TABLE public.supervisor_tasks ADD COLUMN IF NOT EXISTS task_type TEXT NOT NULL DEFAULT 'general';
 ALTER TABLE public.supervisor_tasks ADD COLUMN IF NOT EXISTS target_halqa_name TEXT;
 ALTER TABLE public.supervisor_tasks ADD COLUMN IF NOT EXISTS target_student_id UUID;
+ALTER TABLE public.supervisor_tasks ADD COLUMN IF NOT EXISTS failed_attempts JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS parent_phone TEXT NOT NULL DEFAULT '';
