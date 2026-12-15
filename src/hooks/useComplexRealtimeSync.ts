@@ -138,9 +138,6 @@ const SIGNIFICANT_USER_COLUMNS = [
   'outside_exam_score',
   'is_online',
   'is_active',
-  'live_lat',
-  'live_lng',
-  'live_location_updated_at',
 ];
 
 const SIGNIFICANT_BUS_COLUMNS = [
@@ -393,7 +390,7 @@ export function useComplexRealtimeSync({
         applyUserDelete(user.id);
         return;
       }
-      const sig = `user:${user.id}:${user.name}:${user.phone || ''}:${user.parentPhone || ''}:${user.parentNationalId || ''}:${user.role}:${user.track || ''}:${user.planMode || ''}:${user.planApprovalStatus || ''}:${user.planRejectionNote || ''}:${user.planStartSurah ?? ''}-${user.planStartAyah ?? ''}:${user.planEndSurah ?? ''}-${user.planEndAyah ?? ''}:${user.planStartPage ?? ''}-${user.planEndPage ?? ''}:${user.planPagesCount ?? ''}:${user.recitationStopPage ?? ''}:${user.recitationStopSurah ?? ''}-${user.recitationStopAyah ?? ''}:${user.activeRecitingSurah || ''}:${user.activeRecitingPage ?? ''}:${user.attendanceStatus}:${user.tripStatus}:${user.transportAssignment}:${user.temporaryHalqaName || ''}:${user.temporaryTeacherId || ''}:${user.lateDelivered ? '1' : '0'}:${user.returnedAt || ''}:${user.recitationStatus}:${user.hasTested ? '1' : '0'}:${user.failedParts?.join('|') || ''}:${user.examScore ?? ''}:${user.examQuestions.length}:${user.activeRecitingStudentId || ''}:${user.recitationTelemetry?.updatedAt || ''}:${user.recitationTelemetry?.totalPagesRecited ?? ''}:${user.isOnline ? '1' : '0'}:${user.mosqueId || ''}:${user.halqaId || ''}:${user.quranCommitteeId || ''}:${user.assignedCommittee || ''}:${user.committeeTransferStatus || ''}:${user.liveLat ?? ''},${user.liveLng ?? ''}`;
+      const sig = `user:${user.id}:${user.name}:${user.phone || ''}:${user.parentPhone || ''}:${user.parentNationalId || ''}:${user.role}:${user.track || ''}:${user.planMode || ''}:${user.planApprovalStatus || ''}:${user.planRejectionNote || ''}:${user.planStartSurah ?? ''}-${user.planStartAyah ?? ''}:${user.planEndSurah ?? ''}-${user.planEndAyah ?? ''}:${user.planStartPage ?? ''}-${user.planEndPage ?? ''}:${user.planPagesCount ?? ''}:${user.recitationStopPage ?? ''}:${user.recitationStopSurah ?? ''}-${user.recitationStopAyah ?? ''}:${user.activeRecitingSurah || ''}:${user.activeRecitingPage ?? ''}:${user.attendanceStatus}:${user.tripStatus}:${user.transportAssignment}:${user.temporaryHalqaName || ''}:${user.temporaryTeacherId || ''}:${user.lateDelivered ? '1' : '0'}:${user.returnedAt || ''}:${user.recitationStatus}:${user.hasTested ? '1' : '0'}:${user.failedParts?.join('|') || ''}:${user.examScore ?? ''}:${user.examQuestions.length}:${user.activeRecitingStudentId || ''}:${user.recitationTelemetry?.updatedAt || ''}:${user.recitationTelemetry?.totalPagesRecited ?? ''}:${user.isOnline ? '1' : '0'}:${user.mosqueId || ''}:${user.halqaId || ''}:${user.quranCommitteeId || ''}:${user.assignedCommittee || ''}:${user.committeeTransferStatus || ''}`;
       if (silent) {
         setUsers((prev) => upsertById(prev, user));
         return;
@@ -408,11 +405,11 @@ export function useComplexRealtimeSync({
       );
     };
 
-    const applyBusUpsert = (bus: TransportBusRecord, silentGpsOnly = false) => {
+    const applyBusUpsert = (bus: TransportBusRecord, silent = false) => {
       if (!setBuses) return;
-      const sig = `bus:${bus.id}:${bus.status}:${bus.boardingStage || ''}:${bus.tripDirection || ''}:${bus.isAccompanied ? '1' : '0'}:${bus.passengerIds.join(',')}:${bus.driverName}:${bus.currentLat ?? ''},${bus.currentLng ?? ''}`;
+      const sig = `bus:${bus.id}:${bus.status}:${bus.boardingStage || ''}:${bus.tripDirection || ''}:${bus.isAccompanied ? '1' : '0'}:${bus.passengerIds.join(',')}:${bus.driverName}`;
       setBuses((prev) => upsertById(prev, bus));
-      if (silentGpsOnly) return;
+      if (silent) return;
       if (isDupSig(sig, 900)) return;
       flashSync(
         'تحديث حالة الباصات والنقل...',
@@ -446,9 +443,9 @@ export function useComplexRealtimeSync({
       if (isDupSig(sig)) return;
       setIncidents((prev) => upsertById(prev, inc, true));
       flashSync(
-        inc.solved ? 'تحديث معالجة بلاغ...' : 'بلاغ ميداني جديد...',
+        inc.solved ? 'تحديث معالجة تعثر...' : 'تعثر ميداني جديد...',
         inc.title,
-        'تم تحديث البلاغات لحظياً',
+        'تم تحديث التعثرات لحظياً',
         inc.title
       );
     };
@@ -460,9 +457,9 @@ export function useComplexRealtimeSync({
         queueMicrotask(() => {
           if (!isDupSig(`inc-del:${incId}`)) {
             flashSync(
-              'تحديث البلاغات الميدانية...',
-              'إزالة بلاغ',
-              'تم تحديث البلاغات لحظياً',
+              'تحديث التعثرات الميدانية...',
+              'إزالة تعثر',
+              'تم تحديث التعثرات لحظياً',
               'تمت المزامنة بدون تحديث الصفحة'
             );
           }
@@ -723,8 +720,8 @@ export function useComplexRealtimeSync({
       } else if (table === 'admin_incidents' && setIncidents) {
         scheduleTableFetch(
           'incidents',
-          'تحديث البلاغات الميدانية...',
-          'تم تحديث البلاغات لحظياً',
+          'تحديث التعثرات الميدانية...',
+          'تم تحديث التعثرات لحظياً',
           async () => {
             const res = await fetchComplexIncidentsOnly(cid);
             if (res.data) setIncidents(res.data);
@@ -876,14 +873,14 @@ export function useComplexRealtimeSync({
           } else {
             const mapped = mapRealtimeBusRow(payload.new);
             if (mapped) {
-              const gpsOnly =
+              const noMaterialChange =
                 payload.eventType === 'UPDATE' &&
                 !rowColumnsChanged(
                   (payload.old as Record<string, unknown> | null) || null,
                   (payload.new as Record<string, unknown> | null) || null,
                   SIGNIFICANT_BUS_COLUMNS
                 );
-              applyBusUpsert(mapped, gpsOnly);
+              applyBusUpsert(mapped, noMaterialChange);
               return;
             }
           }
@@ -1176,6 +1173,18 @@ export function useComplexRealtimeSync({
           schema: 'public',
           table: 'app_settings',
           filter: `key=eq.supervisor_task_failures:${cid}`,
+        },
+        () => {
+          refreshTableByName('supervisor_tasks');
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'app_settings',
+          filter: `key=eq.supervisor_task_durations:${cid}`,
         },
         () => {
           refreshTableByName('supervisor_tasks');

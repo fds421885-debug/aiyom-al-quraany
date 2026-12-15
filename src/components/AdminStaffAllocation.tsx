@@ -83,7 +83,10 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
   );
 
   const presentStudents = useMemo(
-    () => allApprovedStudents.filter((s) => s.attendanceStatus === 'حاضر'),
+    () =>
+      allApprovedStudents.filter(
+        (s) => s.attendanceStatus === 'حاضر' || s.attendanceStatus === 'متأخر'
+      ),
     [allApprovedStudents]
   );
 
@@ -97,7 +100,10 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
     [allUsers]
   );
   const presentTeachers = useMemo(
-    () => allTeachers.filter((t) => t.attendanceStatus === 'حاضر'),
+    () =>
+      allTeachers.filter(
+        (t) => t.attendanceStatus === 'حاضر' || t.attendanceStatus === 'متأخر'
+      ),
     [allTeachers]
   );
 
@@ -126,7 +132,7 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
     () =>
       mosqueStudents.filter(
         (s) =>
-          s.attendanceStatus === 'حاضر' &&
+          (s.attendanceStatus === 'حاضر' || s.attendanceStatus === 'متأخر') &&
           Boolean(s.temporaryHalqaName) &&
           !s.lateDelivered &&
           !s.returnedAt
@@ -853,7 +859,8 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
               </span>
               <div className="flex flex-wrap gap-2">
                 {unassignedTeachers.map((t) => {
-                  const isPresent = t.attendanceStatus === 'حاضر';
+                  const isPresent =
+                    t.attendanceStatus === 'حاضر' || t.attendanceStatus === 'متأخر';
                   const mName = t.mosqueId ? mosqueById.get(t.mosqueId)?.name || '' : '';
                   return (
                     <div
@@ -870,7 +877,7 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
                       </span>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[11px] font-label ${
-                          isPresent
+                          t.attendanceStatus === 'حاضر'
                             ? 'bg-success-container text-on-success-container'
                             : 'bg-warning-container text-on-warning-container'
                         }`}
@@ -901,7 +908,8 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
               </span>
               <div className="flex flex-wrap gap-2">
                 {unassignedCoordinators.map((coord) => {
-                  const isPresent = coord.attendanceStatus === 'حاضر';
+                  const isPresent =
+                    coord.attendanceStatus === 'حاضر' || coord.attendanceStatus === 'متأخر';
                   const mName = coord.mosqueId ? mosqueById.get(coord.mosqueId)?.name || '' : '';
                   return (
                     <div

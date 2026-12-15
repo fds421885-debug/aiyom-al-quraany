@@ -863,8 +863,8 @@ export const LiveBusRouteMapModal: React.FC<{
     mosques[0] ||
     null;
 
-  const originLat = bus.currentLat ?? originMosque?.latitude ?? null;
-  const originLng = bus.currentLng ?? originMosque?.longitude ?? null;
+  const originLat = originMosque?.latitude ?? null;
+  const originLng = originMosque?.longitude ?? null;
   const destLat = hostMosque?.latitude ?? null;
   const destLng = hostMosque?.longitude ?? null;
 
@@ -889,7 +889,7 @@ export const LiveBusRouteMapModal: React.FC<{
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
           <div>
             <h2 className="font-headline text-headline-sm text-light-on-surface">
-              متابعة رحلة الباص: {bus.name}
+              مسار رحلة الباص: {bus.name}
             </h2>
             <span className="text-body-sm text-light-on-surface-variant">
               السائق: {bus.driverName} • الحالة الحالية: {bus.status}
@@ -909,7 +909,7 @@ export const LiveBusRouteMapModal: React.FC<{
           <div className="p-3 rounded bg-light-surface-container-low border border-light-outline-variant">
             <span className="text-light-on-surface-variant block">نقطة الانطلاق</span>
             <strong className="text-light-primary">
-              {originMosque?.name || 'موقع الباص المسجل'}
+              {originMosque?.name || 'موقع مسجد الباص'}
             </strong>
           </div>
           <div className="p-3 rounded bg-light-surface-container-low border border-light-outline-variant">
@@ -1019,7 +1019,6 @@ interface GenericTripCanvasProps {
   destLng: number;
   originTitle: string;
   destTitle: string;
-  liveGpsCoords?: { lat: number; lng: number } | null;
   height?: string;
   onRouteComputed: (summary: RouteSummary | null, errorMsg: string) => void;
 }
@@ -1032,7 +1031,6 @@ const GenericTripCanvas: React.FC<GenericTripCanvasProps> = ({
   destLng,
   originTitle,
   destTitle,
-  liveGpsCoords,
   height = '300px',
   onRouteComputed,
 }) => {
@@ -1046,11 +1044,10 @@ const GenericTripCanvas: React.FC<GenericTripCanvasProps> = ({
 
   const [originMarkerRef, originMarker] = useAdvancedMarkerRef();
   const [destMarkerRef, destMarker] = useAdvancedMarkerRef();
-  const [gpsMarkerRef, gpsMarker] = useAdvancedMarkerRef();
-  const [openPin, setOpenPin] = useState<'origin' | 'dest' | 'gps' | null>(null);
+  const [openPin, setOpenPin] = useState<'origin' | 'dest' | null>(null);
 
-  const effectiveOriginLat = liveGpsCoords?.lat ?? originLat;
-  const effectiveOriginLng = liveGpsCoords?.lng ?? originLng;
+  const effectiveOriginLat = originLat;
+  const effectiveOriginLng = originLng;
   const originKey = `${effectiveOriginLat.toFixed(4)},${effectiveOriginLng.toFixed(4)}`;
   const destKey = `${destLat.toFixed(4)},${destLng.toFixed(4)}`;
 
@@ -1160,26 +1157,6 @@ const GenericTripCanvas: React.FC<GenericTripCanvasProps> = ({
         </InfoWindow>
       )}
 
-      {liveGpsCoords && (
-        <>
-          <AdvancedMarker
-            ref={gpsMarkerRef}
-            position={liveGpsCoords}
-            title="الموقع المباشر الآن"
-            onClick={() => setOpenPin(openPin === 'gps' ? null : 'gps')}
-          >
-            <Pin background="#C46B00" borderColor="#FFFFFF" glyphColor="#FFFFFF" />
-          </AdvancedMarker>
-          {openPin === 'gps' && (
-            <InfoWindow anchor={gpsMarker} onCloseClick={() => setOpenPin(null)}>
-              <div className="text-right text-body-sm p-1">
-                <strong className="block text-warning">الموقع الحي المباشر (GPS)</strong>
-              </div>
-            </InfoWindow>
-          )}
-        </>
-      )}
-
       <AdvancedMarker
         ref={destMarkerRef}
         position={{ lat: destLat, lng: destLng }}
@@ -1207,7 +1184,6 @@ export interface LiveTripNavigationCardProps {
   destLat?: number | null;
   destLng?: number | null;
   destTitle: string;
-  liveGpsCoords?: { lat: number; lng: number } | null;
   language?: string;
   height?: string;
   labels?: {
@@ -1238,7 +1214,6 @@ export const LiveTripNavigationCard: React.FC<LiveTripNavigationCardProps> = ({
   destLat,
   destLng,
   destTitle,
-  liveGpsCoords,
   language = 'ar',
   height = '300px',
   labels,
@@ -1253,10 +1228,9 @@ export const LiveTripNavigationCard: React.FC<LiveTripNavigationCardProps> = ({
   const [summary, setSummary] = useState<RouteSummary | null>(null);
   const [routeError, setRouteError] = useState('');
 
-  const effectiveOrigLat = liveGpsCoords?.lat ?? originLat ?? DEFAULT_RIYADH_CENTER.lat;
-  const effectiveOrigLng = liveGpsCoords?.lng ?? originLng ?? DEFAULT_RIYADH_CENTER.lng;
-  const hasOrigin =
-    liveGpsCoords != null || (originLat != null && originLng != null);
+  const effectiveOrigLat = originLat ?? DEFAULT_RIYADH_CENTER.lat;
+  const effectiveOrigLng = originLng ?? DEFAULT_RIYADH_CENTER.lng;
+  const hasOrigin = originLat != null && originLng != null;
   const hasDest = destLat != null && destLng != null;
 
   const googleMapsDirUrl = hasDest
@@ -1304,7 +1278,6 @@ export const LiveTripNavigationCard: React.FC<LiveTripNavigationCardProps> = ({
                 destLng={destLng!}
                 originTitle={originTitle}
                 destTitle={destTitle}
-                liveGpsCoords={liveGpsCoords}
                 height={height}
                 onRouteComputed={(res, err) => {
                   setSummary(res);

@@ -8,6 +8,7 @@ interface ComplexDashboardProps {
   mosques: MosqueRecord[];
   committees: QuranCommitteeRecord[];
   users: UserProfile[];
+  scopeLabel?: 'complex' | 'mosque';
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
 }
@@ -18,6 +19,7 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
   mosques,
   committees,
   users,
+  scopeLabel = 'complex',
 }) => {
   const mosqueMap = useMemo(() => new Map(mosques.map((m) => [m.id, m.name])), [mosques]);
 
@@ -35,34 +37,80 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
     return users.filter((u) => staffRoles.has(u.role));
   }, [users]);
 
-  const presentStudents = useMemo(
+  const onTimeStudents = useMemo(
     () => students.filter((s) => s.attendanceStatus === 'حاضر'),
     [students]
   );
-  const presentTeachers = useMemo(
+  const lateStudents = useMemo(
+    () => students.filter((s) => s.attendanceStatus === 'متأخر'),
+    [students]
+  );
+  const arrivedStudents = useMemo(
+    () =>
+      students.filter(
+        (s) => s.attendanceStatus === 'حاضر' || s.attendanceStatus === 'متأخر'
+      ),
+    [students]
+  );
+  const absentStudentsCount = Math.max(0, students.length - arrivedStudents.length);
+
+  const onTimeTeachers = useMemo(
     () => teachers.filter((t) => t.attendanceStatus === 'حاضر'),
     [teachers]
   );
-  const presentStaff = useMemo(
+  const lateTeachers = useMemo(
+    () => teachers.filter((t) => t.attendanceStatus === 'متأخر'),
+    [teachers]
+  );
+  const arrivedTeachers = useMemo(
+    () =>
+      teachers.filter(
+        (t) => t.attendanceStatus === 'حاضر' || t.attendanceStatus === 'متأخر'
+      ),
+    [teachers]
+  );
+
+  const onTimeStaff = useMemo(
     () => staff.filter((s) => s.attendanceStatus === 'حاضر'),
+    [staff]
+  );
+  const lateStaff = useMemo(
+    () => staff.filter((s) => s.attendanceStatus === 'متأخر'),
+    [staff]
+  );
+  const arrivedStaff = useMemo(
+    () =>
+      staff.filter(
+        (s) => s.attendanceStatus === 'حاضر' || s.attendanceStatus === 'متأخر'
+      ),
     [staff]
   );
 
   const testedCount = useMemo(
-    () => presentStudents.filter((s) => s.hasTested).length,
-    [presentStudents]
+    () => arrivedStudents.filter((s) => s.hasTested).length,
+    [arrivedStudents]
   );
 
-  const attPct = students.length > 0 ? Math.round((presentStudents.length / students.length) * 100) : 0;
-  const attPctExact =
-    students.length > 0 ? ((presentStudents.length / students.length) * 100).toFixed(1) : '0';
-  const absentPctExact = students.length > 0 ? (100 - Number(attPctExact)).toFixed(1) : '0';
+  const pctNum = (part: number, total: number) =>
+    total > 0 ? Number(((part / total) * 100).toFixed(1)) : 0;
+
+  const arrivedPct = students.length > 0 ? Math.round((arrivedStudents.length / students.length) * 100) : 0;
+  const onTimePctExact = pctNum(onTimeStudents.length, students.length);
+  const latePctExact = pctNum(lateStudents.length, students.length);
+  const absentPctExact =
+    students.length > 0
+      ? Number(Math.max(0, 100 - onTimePctExact - latePctExact).toFixed(1))
+      : 0;
+
+  const teacherLatePctExact = pctNum(lateTeachers.length, teachers.length);
+  const staffLatePctExact = pctNum(lateStaff.length, staff.length);
 
   const testedPct =
-    presentStudents.length > 0 ? Math.round((testedCount / presentStudents.length) * 100) : 0;
-  const waitingPct = presentStudents.length > 0 ? 100 - testedPct : 0;
+    arrivedStudents.length > 0 ? Math.round((testedCount / arrivedStudents.length) * 100) : 0;
+  const waitingPct = arrivedStudents.length > 0 ? 100 - testedPct : 0;
 
-  const attOffset = CIRCUMFERENCE - (CIRCUMFERENCE * attPct) / 100;
+  const onTimeArcLen = (CIRCUMFERENCE * onTimePctExact) / 100;
+  const lateArcLen = (CIRCUMFERENCE * latePctExact) / 100;
   const testedOffset = CIRCUMFERENCE - (CIRCUMFERENCE * testedPct) / 100;
 
   const topStudents = useMemo(() => {
@@ -77,20 +125,24 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
       {/* Live Attendance KPIs */}
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <LiveUpdatePulse
-          watch={`${presentStudents.length}-${students.length}`}
+          watch={`${onTimeStudents.length}-${lateStudents.length}-${students.length}`}
           className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-4 transition-shadow"
         >
           <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md text-light-on-surface-variant">
-              الطلاب الحاضرون حالياً
+              الطلاب الحاضرون والمتأخرون
             </span>
             <strong className="font-display text-display-lg-mobile sm:text-display-lg text-light-primary tabular-nums">
-              <LiveAnimatedNumber value={presentStudents.length} />{' '}
+              <LiveAnimatedNumber value={arrivedStudents.length} />{' '}
               <span className="text-body-md font-normal text-light-on-surface-variant">
                 / <LiveAnimatedNumber value={students.length} />
               </span>
             </strong>
-            <span className="text-body-sm text-success">حضور ميداني موثق</span>
+            <span className="text-body-sm text-light-on-surface-variant tabular-nums">
+              <span className="text-success font-medium">حاضر {onTimeStudents.length} ({onTimePctExact}%)</span>
+              {' · '}
+              <span className="text-warning font-medium">متأخر {lateStudents.length} ({latePctExact}%)</span>
+            </span>
           </div>
           <span className="w-12 h-12 rounded-md bg-info-container text-on-info-container flex items-center justify-center shrink-0">
             <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
@@ -100,20 +152,28 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
         </LiveUpdatePulse>
 
         <LiveUpdatePulse
-          watch={`${presentTeachers.length}-${teachers.length}`}
+          watch={`${onTimeTeachers.length}-${lateTeachers.length}-${teachers.length}`}
           className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-4 transition-shadow"
         >
           <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md text-light-on-surface-variant">
-              المعلمون الحاضرون حالياً
+              المعلمون الحاضرون والمتأخرون
             </span>
             <strong className="font-display text-display-lg-mobile sm:text-display-lg text-light-primary tabular-nums">
-              <LiveAnimatedNumber value={presentTeachers.length} />{' '}
+              <LiveAnimatedNumber value={arrivedTeachers.length} />{' '}
               <span className="text-body-md font-normal text-light-on-surface-variant">
                 / <LiveAnimatedNumber value={teachers.length} />
               </span>
             </strong>
-            <span className="text-body-sm text-success">مباشرون في اللجان</span>
+            <span className="text-body-sm text-light-on-surface-variant tabular-nums">
+              <span className="text-success font-medium">
+                حاضر {onTimeTeachers.length} ({pctNum(onTimeTeachers.length, teachers.length)}%)
+              </span>
+              {' · '}
+              <span className="text-warning font-medium">
+                متأخر {lateTeachers.length} ({teacherLatePctExact}%)
+              </span>
+            </span>
           </div>
           <span className="w-12 h-12 rounded-md bg-success-container text-on-success-container flex items-center justify-center shrink-0">
             <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
@@ -123,20 +183,28 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
         </LiveUpdatePulse>
 
         <LiveUpdatePulse
-          watch={`${presentStaff.length}-${staff.length}`}
+          watch={`${onTimeStaff.length}-${lateStaff.length}-${staff.length}`}
           className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-4 transition-shadow"
         >
           <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md text-light-on-surface-variant">
-              المشرفون والمنسقون الحاضرون
+              المشرفون والمنسقون
             </span>
             <strong className="font-display text-display-lg-mobile sm:text-display-lg text-light-primary tabular-nums">
-              <LiveAnimatedNumber value={presentStaff.length} />{' '}
+              <LiveAnimatedNumber value={arrivedStaff.length} />{' '}
               <span className="text-body-md font-normal text-light-on-surface-variant">
                 / <LiveAnimatedNumber value={staff.length} />
               </span>
             </strong>
-            <span className="text-body-sm text-light-on-surface-variant">إشراف تعليمي وإداري</span>
+            <span className="text-body-sm text-light-on-surface-variant tabular-nums">
+              <span className="text-success font-medium">
+                حاضر {onTimeStaff.length} ({pctNum(onTimeStaff.length, staff.length)}%)
+              </span>
+              {' · '}
+              <span className="text-warning font-medium">
+                متأخر {lateStaff.length} ({staffLatePctExact}%)
+              </span>
+            </span>
           </div>
           <span className="w-12 h-12 rounded-md bg-warning-container text-on-warning-container flex items-center justify-center shrink-0">
             <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
@@ -150,22 +218,26 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
       <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Attendance Donut */}
         <LiveUpdatePulse
-          watch={`${presentStudents.length}-${students.length}`}
+          watch={`${onTimeStudents.length}-${lateStudents.length}-${students.length}`}
           className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-3.5 sm:gap-5"
         >
           <div className="flex flex-col gap-2 min-w-0">
             <h2 className="font-headline text-headline-sm text-light-on-surface">
-              نسبة الطلاب الذين حضروا
+              نسب الحضور والتأخر والغياب
             </h2>
-            <p className="text-body-md text-light-on-surface-variant">
-              <LiveAnimatedNumber value={presentStudents.length} className="font-mono" /> طالباً حاضراً
-              من أصل <LiveAnimatedNumber value={students.length} className="font-mono" /> مسجلين في
-              المجمع
+            <p className="text-body-md text-light-on-surface-variant tabular-nums">
+              <LiveAnimatedNumber value={arrivedStudents.length} className="font-mono" /> طالباً من أصل{' '}
+              <LiveAnimatedNumber value={students.length} className="font-mono" /> (حاضر{' '}
+              {onTimeStudents.length} · متأخر {lateStudents.length} · غائب {absentStudentsCount})
             </p>
-            <div className="flex flex-wrap gap-3 text-body-sm pt-1">
+            <div className="flex flex-wrap gap-x-3.5 gap-y-1.5 text-body-sm pt-1 tabular-nums">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-light-primary" />
-                حاضر ({attPctExact}%)
+                حاضر ({onTimePctExact}%)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-warning" />
+                متأخر ({latePctExact}%)
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-light-surface-container-highest" />
@@ -176,28 +248,42 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
           <div className="relative w-24 h-24 sm:w-28 sm:h-28 shrink-0 flex items-center justify-center">
             <svg viewBox="0 0 120 120" className="w-24 h-24 sm:w-28 sm:h-28 -rotate-90" aria-hidden="true">
               <circle cx="60" cy="60" r="46" fill="none" stroke="#E1E3E3" strokeWidth="14" />
-              <circle
-                cx="60"
-                cy="60"
-                r="46"
-                fill="none"
-                stroke="#004352"
-                strokeWidth="14"
-                strokeDasharray={CIRCUMFERENCE}
-                strokeDashoffset={attOffset}
-                strokeLinecap="round"
-                className="transition-all duration-700 ease-out"
-              />
+              {onTimeArcLen > 0 && (
+                <circle
+                  cx="60"
+                  cy="60"
+                  r="46"
+                  fill="none"
+                  stroke="#004352"
+                  strokeWidth="14"
+                  strokeDasharray={`${onTimeArcLen} ${CIRCUMFERENCE}`}
+                  strokeDashoffset={0}
+                  className="transition-all duration-700 ease-out"
+                />
+              )}
+              {lateArcLen > 0 && (
+                <circle
+                  cx="60"
+                  cy="60"
+                  r="46"
+                  fill="none"
+                  stroke="#D97706"
+                  strokeWidth="14"
+                  strokeDasharray={`${lateArcLen} ${CIRCUMFERENCE}`}
+                  strokeDashoffset={-onTimeArcLen}
+                  className="transition-all duration-700 ease-out"
+                />
+              )}
             </svg>
             <span className="absolute font-headline text-title-md text-light-primary tabular-nums">
-              <LiveAnimatedNumber value={attPct} suffix="%" />
+              <LiveAnimatedNumber value={arrivedPct} suffix="%" />
             </span>
           </div>
         </LiveUpdatePulse>
 
         {/* Tested Donut */}
         <LiveUpdatePulse
-          watch={`${testedCount}-${presentStudents.length}`}
+          watch={`${testedCount}-${arrivedStudents.length}`}
           className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-3.5 sm:gap-5"
         >
           <div className="flex flex-col gap-2 min-w-0">
@@ -206,7 +292,7 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
             </h2>
             <p className="text-body-md text-light-on-surface-variant">
               <LiveAnimatedNumber value={testedCount} className="font-mono" /> طالباً أتموا الاختبار
-              من أصل <LiveAnimatedNumber value={presentStudents.length} className="font-mono" /> حاضراً
+              من أصل <LiveAnimatedNumber value={arrivedStudents.length} className="font-mono" /> حاضراً ومتأخراً
             </p>
             <div className="flex flex-wrap gap-3 text-body-sm pt-1">
               <span className="inline-flex items-center gap-1.5">
@@ -266,7 +352,9 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
                 {topStudents.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="px-4 py-8 text-center text-light-on-surface-variant">
-                      لم تُرصد درجات اختبارات لطلاب هذا المجمع بعد.
+                      {scopeLabel === 'mosque'
+                        ? 'لم تُرصد درجات اختبارات لطلاب هذا المسجد بعد.'
+                        : 'لم تُرصد درجات اختبارات لطلاب هذا المجمع بعد.'}
                     </td>
                   </tr>
                 ) : (
@@ -345,7 +433,8 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
                           {c.sheikhNames || '—'}
                         </td>
                         <td className="px-4 py-3">
-                          {(c.mosqueId && mosqueMap.get(c.mosqueId)) || 'مقر المجمع الرئيسي'}
+                          {(c.mosqueId && mosqueMap.get(c.mosqueId)) ||
+                            (scopeLabel === 'mosque' ? 'مقر المسجد' : 'مقر المجمع الرئيسي')}
                         </td>
                         <td className="px-4 py-3">
                           <LiveUpdatePulse as="span" watch={statusLabel} className="inline-block rounded-full">

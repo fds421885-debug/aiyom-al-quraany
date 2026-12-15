@@ -168,36 +168,37 @@ export function parseJuzCount(track?: string | null): number {
   return 5;
 }
 
-export const GHAZAWAT_COMMITTEE_NAMES: string[] = [
-  'لجنة غزوة بدر الكبرى',
-  'لجنة غزوة أحد',
-  'لجنة غزوة الخندق (الأحزاب)',
-  'لجنة غزوة خيبر',
-  'لجنة غزوة فتح مكة',
-  'لجنة غزوة حنين',
-  'لجنة غزوة تبوك',
-  'لجنة غزوة مؤتة',
-  'لجنة صلح الحديبية',
-  'لجنة غزوة بني قينقاع',
-  'لجنة غزوة بني النضير',
-  'لجنة غزوة بني قريظة',
-  'لجنة غزوة ذات الرقاع',
-  'لجنة غزوة دومة الجندل',
-  'لجنة غزوة الطائف',
-  'لجنة غزوة بدر الآخرة',
-  'لجنة غزوة حمراء الأسد',
-  'لجنة غزوة السويق',
-  'لجنة غزوة المريسيع',
-  'لجنة غزوة ذي قرد',
-  'لجنة غزوة بحران',
-  'لجنة غزوة ودان (الأبواء)',
-  'لجنة غزوة بواط',
-  'لجنة غزوة العشيرة',
-  'لجنة غزوة بني سليم',
-  'لجنة غزوة ذي أمر',
-  'لجنة غزوة بني لحيان',
-  'لجنة غزوة قرقرة الكدر',
+export const FOUR_IMAMS_COMMITTEE_NAMES: string[] = [
+  'لجنة الإمام أبو حنيفة',
+  'لجنة الإمام مالك',
+  'لجنة الإمام الشافعي',
+  'لجنة الإمام أحمد بن حنبل',
 ];
+
+export function pickNextImamCommitteeName(usedNames: Set<string>): string {
+  for (const name of FOUR_IMAMS_COMMITTEE_NAMES) {
+    if (!usedNames.has(name.trim().toLowerCase())) {
+      usedNames.add(name.trim().toLowerCase());
+      return name;
+    }
+  }
+  let round = 2;
+  while (round < 200) {
+    for (const base of FOUR_IMAMS_COMMITTEE_NAMES) {
+      const candidate = `${base} (${round})`;
+      if (!usedNames.has(candidate.toLowerCase())) {
+        usedNames.add(candidate.toLowerCase());
+        return candidate;
+      }
+    }
+    round++;
+  }
+  const fallback = `لجنة الإمام (${usedNames.size + 1})`;
+  usedNames.add(fallback.toLowerCase());
+  return fallback;
+}
+
+export const GHAZAWAT_COMMITTEE_NAMES: string[] = FOUR_IMAMS_COMMITTEE_NAMES;
 
 export interface ParsedTrackPlan {
   mode: 'juz' | 'pages';

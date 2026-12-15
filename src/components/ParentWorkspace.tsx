@@ -4,7 +4,10 @@ import { getSurahMeta } from '../data/madinahMushafData';
 import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
 import {
+  buildTelLink,
+  buildWhatsAppLink,
   fetchComplexWorkspaceSnapshot,
+  normalizePhoneLookupKey,
   resolveManagerComplex,
   setParentChildTransportChoice,
   updateStudentTripProgress,
@@ -52,7 +55,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
   );
   const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
   const [trackedTripChildId, setTrackedTripChildId] = useState<string | null>(null);
-  const [liveCoords, setLiveCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [adminContactOpen, setAdminContactOpen] = useState(false);
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { phaseInfo } = useLiveQuranDayClock({
     schedule,
@@ -116,19 +119,33 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
   const mosqueById = useMemo(() => new Map(displayMosques.map((m) => [m.id, m])), [displayMosques]);
 
   const children = useMemo(() => {
-    const normalizePhone = (p?: string) => (p || '').replace(/\D/g, '').slice(-9);
-    const parentPhoneTail = normalizePhone(currentUser.phone);
+    const parentPhoneKey = normalizePhoneLookupKey(currentUser.phone);
     return displayUsers.filter((u) => {
       if (u.role !== 'student') return false;
       if (currentUser.nationalId && u.parentNationalId?.trim() === currentUser.nationalId.trim()) {
         return true;
       }
-      if (parentPhoneTail && parentPhoneTail.length >= 8) {
-        return normalizePhone(u.parentPhone) === parentPhoneTail;
+      if (parentPhoneKey && parentPhoneKey.length >= 7) {
+        return normalizePhoneLookupKey(u.parentPhone) === parentPhoneKey;
       }
       return false;
     });
   }, [displayUsers, currentUser.nationalId, currentUser.phone]);
+
+  const mosqueAdminsForChildren = useMemo(() => {
+    const childMosqueIds = new Set(
+      children.map((c) => c.mosqueId).filter((id): id is string => Boolean(id))
+    );
+    if (childMosqueIds.size === 0 && currentUser.mosqueId) {
+      childMosqueIds.add(currentUser.mosqueId);
+    }
+    const allAdminStaff = displayUsers.filter((u) => u.role === 'admin_staff');
+    const mosqueMatched =
+      childMosqueIds.size > 0
+        ? allAdminStaff.filter((u) => u.mosqueId && childMosqueIds.has(u.mosqueId))
+        : allAdminStaff;
+    return mosqueMatched.length > 0 ? mosqueMatched : allAdminStaff;
+  }, [children, currentUser.mosqueId, displayUsers]);
 
   const isChildNominated = (c: UserProfile) =>
     c.planApprovalStatus === 'approved' && c.tripApproved !== false && !c.returnedAt;
@@ -181,16 +198,12 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
           : 'بانتظار الانطلاق';
 
       if (isBus && bus) {
-        const hasGps = bus.currentLat != null && bus.currentLng != null;
         return {
           mode: 'bus' as const,
           title: bus.name,
           subtitle: bus.driverName ? `السائق: ${bus.driverName}` : 'باص نقل الجامع',
           phone: bus.driverPhone || c.companionPhone || '',
           status: effectiveStatus,
-          hasLiveGps: hasGps,
-          liveCoords: hasGps ? { lat: bus.currentLat!, lng: bus.currentLng! } : null,
-          lastUpdatedAt: null as string | null,
           originMosque: childOriginMosque,
           sameTripSiblings: children.filter(
             (s) => isChildNominated(s) && bus.passengerIds.includes(s.id)
@@ -201,18 +214,12 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
       if (isStaff) {
         const escortName = c.companionName || companionUser?.name || 'أحد الكادر التعليمي';
         const escortRole = companionUser?.roleTitle || 'الكادر التعليمي / مرافق';
-        const hasGps = companionUser?.liveLat != null && companionUser?.liveLng != null;
         return {
           mode: 'staff' as const,
           title: escortName,
           subtitle: escortRole,
           phone: c.companionPhone || companionUser?.phone || '',
           status: effectiveStatus,
-          hasLiveGps: hasGps,
-          liveCoords: hasGps
-            ? { lat: companionUser!.liveLat!, lng: companionUser!.liveLng! }
-            : null,
-          lastUpdatedAt: companionUser?.liveLocationUpdatedAt || null,
           originMosque: childOriginMosque,
           sameTripSiblings: c.companionUserId
             ? children.filter(
@@ -228,9 +235,6 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
         subtitle: 'بانتظار تعيين الباص أو المرافق من المشرف الإداري',
         phone: c.companionPhone || '',
         status: effectiveStatus,
-        hasLiveGps: false,
-        liveCoords: null,
-        lastUpdatedAt: null as string | null,
         originMosque: childOriginMosque,
         sameTripSiblings: [c],
       };
@@ -256,18 +260,6 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
         c.tripStatus === 'عاد' ||
         c.attendanceStatus === 'حاضر'
     );
-
-  // Watch browser GPS while parent is driving their children to the host mosque
-  useEffect(() => {
-    if (!anySelfInTransit) return;
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
-    const watchId = navigator.geolocation.watchPosition(
-      (pos) => setLiveCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      () => undefined,
-      { enableHighAccuracy: true, maximumAge: 10000 }
-    );
-    return () => navigator.geolocation.clearWatch(watchId);
-  }, [anySelfInTransit]);
 
   const hostMosque = useMemo(() => {
     const targetHostId = activeArchive
@@ -486,7 +478,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
       type: 'success',
       text:
         nextStatus === 'في الطريق'
-          ? 'تم تسجيل انطلاق رحلتك — جارٍ التتبع حتى الوصول للجامع.'
+          ? 'تم تسجيل انطلاق رحلتك إلى الجامع المستضيف.'
           : 'وصلت بحمد الله — تم تسجيل وصول أبنائك وإشعار الإداري.',
     });
     await loadData();
@@ -527,6 +519,14 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
           <span className={`px-3 py-1 rounded-full font-label text-label-md whitespace-nowrap ${phaseInfo.badgeClass}`}>
             {phaseInfo.badgeText}
           </span>
+          <button
+            type="button"
+            onClick={() => setAdminContactOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container shrink-0 transition-colors"
+          >
+            <span className="material-symbols-outlined text-[18px]">support_agent</span>
+            <span>تواصل مع الإداري</span>
+          </button>
           <button
             type="button"
             onClick={onLogout}
@@ -614,8 +614,8 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                         {(() => {
                           const info = resolveChildTripDetails(inTransitMosqueChildren[0]);
                           return info.mode === 'bus'
-                            ? `عبر ${info.title} (${info.subtitle}) — يمكنك متابعة المسار والوقت المتوقع للوصول مباشرة.`
-                            : `برفقة ${info.title} (${info.subtitle}) — يمكنك متابعة الرحلة على الخريطة مباشرة.`;
+                            ? `عبر ${info.title} (${info.subtitle}) — يمكنك معاينة المسار والوقت المتوقع للوصول.`
+                            : `برفقة ${info.title} (${info.subtitle}) — يمكنك معاينة مسار الرحلة على الخريطة.`;
                         })()}
                       </p>
                     </div>
@@ -625,8 +625,8 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                     onClick={() => setTrackedTripChildId(inTransitMosqueChildren[0].id)}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-sm bg-success text-white font-label text-label-md hover:opacity-95 shrink-0 w-full sm:w-auto justify-center"
                   >
-                    <span className="material-symbols-outlined text-[18px]">my_location</span>
-                    <span>تتبع الرحلة على الخريطة</span>
+                    <span className="material-symbols-outlined text-[18px]">map</span>
+                    <span>مسار الرحلة على الخريطة</span>
                   </button>
                 </motion.section>
               )}
@@ -729,10 +729,11 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                             المرافق / التواصل:{' '}
                             <strong className="text-light-on-surface">{escort.label}</strong>
                           </span>
-                          {escort.phone && (
+                          {buildTelLink(escort.phone) && (
                             <a
-                              href={`tel:${escort.phone}`}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-info-container text-on-info-container font-mono text-[12px] hover:opacity-90"
+                              href={buildTelLink(escort.phone)}
+                              dir="ltr"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-info-container text-on-info-container font-mono text-[12px] tabular-nums hover:opacity-90"
                             >
                               <span className="material-symbols-outlined text-[13px]">call</span>
                               <span>{escort.phone}</span>
@@ -762,7 +763,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                                       {tripInfo.mode === 'bus' ? 'directions_bus' : 'route'}
                                     </span>
                                   )}
-                                  <span>{isMoving ? 'تتبع الرحلة مباشرة' : 'تتبع الرحلة'}</span>
+                                  <span>{isMoving ? 'مسار الرحلة الحالية' : 'عرض مسار الرحلة'}</span>
                                 </button>
                               );
                             })()}
@@ -860,7 +861,6 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                         destLat={hostMosque.latitude}
                         destLng={hostMosque.longitude}
                         destTitle={hostMosque.name}
-                        liveGpsCoords={liveCoords}
                         height="240px"
                         onStartTrip={() => handleSelfTripProgress('في الطريق')}
                         onArriveTrip={() => handleSelfTripProgress('وصل للمقر')}
@@ -908,7 +908,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
         open={trackedTripChild !== null}
         onClose={() => setTrackedTripChildId(null)}
         title={
-          trackedTripChild ? `تتبع رحلة: ${trackedTripChild.name}` : 'تتبع الرحلة المباشر'
+          trackedTripChild ? `مسار رحلة: ${trackedTripChild.name}` : 'مسار الرحلة'
         }
         subtitle={
           trackedTripChild
@@ -1014,9 +1014,9 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                     >
                       {info.status}
                     </span>
-                    {info.phone && (
+                    {buildTelLink(info.phone) && (
                       <a
-                        href={`tel:${info.phone}`}
+                        href={buildTelLink(info.phone)}
                         className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container"
                       >
                         <span className="material-symbols-outlined text-[15px]">call</span>
@@ -1041,7 +1041,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                   </div>
                 )}
 
-                {/* Live GPS Status Note */}
+                {/* Trip Status Note */}
                 {arrived ? (
                   <div className="p-3 rounded-sm bg-success-container/70 border border-success/30 text-on-success-container text-body-sm flex items-center gap-2">
                     <span className="material-symbols-outlined text-[19px]">check_circle</span>
@@ -1058,26 +1058,6 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                       .
                     </span>
                   </div>
-                ) : info.hasLiveGps ? (
-                  <div className="p-3 rounded-sm bg-success-container/50 border border-success/25 text-on-success-container text-body-sm flex items-center justify-between gap-2 flex-wrap">
-                    <span className="inline-flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-success animate-pulse" />
-                      <strong>
-                        {info.mode === 'bus'
-                          ? 'بث موقع الباص المباشر (GPS) فعّال — يتحدث تلقائياً'
-                          : 'بث موقع المرافق المباشر (GPS) فعّال — يتحدث تلقائياً'}
-                      </strong>
-                    </span>
-                    {info.lastUpdatedAt && (
-                      <span className="font-mono text-[12px] opacity-85">
-                        آخر تحديث:{' '}
-                        {new Date(info.lastUpdatedAt).toLocaleTimeString('ar-SA', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </span>
-                    )}
-                  </div>
                 ) : (
                   <div className="p-3 rounded-sm bg-info-container/45 border border-light-primary/20 text-light-on-surface text-body-sm flex items-center gap-2">
                     <span className="material-symbols-outlined text-[19px] text-light-primary">
@@ -1085,28 +1065,21 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                     </span>
                     <span>
                       {inTransit
-                        ? 'الرحلة في الطريق — يُعرض المسار من مسجد الانطلاق، وسيظهر الدبوس الحي تلقائياً بمجرد مشاركة GPS من جهاز السائق أو المرافق.'
+                        ? 'الرحلة في الطريق الآن إلى الجامع المستضيف — يمكنك معاينة المسار وزمن الوصول أدناه.'
                         : 'لم تنطلق الرحلة بعد — يمكنك معاينة المسار المتوقع وزمن الوصول التقديري للجامع المستضيف أدناه.'}
                     </span>
                   </div>
                 )}
 
-                {/* Read-only Live Map */}
+                {/* Route Preview on Google Maps */}
                 <LiveTripNavigationCard
                   mapElementId={`parent-track-child-${trackedTripChild.id}`}
                   originLat={info.originMosque?.latitude ?? null}
                   originLng={info.originMosque?.longitude ?? null}
-                  originTitle={
-                    info.hasLiveGps
-                      ? info.mode === 'bus'
-                        ? `الموقع الحي للباص (${info.title})`
-                        : `الموقع الحي للمرافق (${info.title})`
-                      : info.originMosque?.name || 'مسجد الانطلاق'
-                  }
+                  originTitle={info.originMosque?.name || 'مسجد الانطلاق'}
                   destLat={hostMosque?.latitude ?? null}
                   destLng={hostMosque?.longitude ?? null}
                   destTitle={hostMosque?.name || 'الجامع المستضيف'}
-                  liveGpsCoords={arrived ? null : info.liveCoords}
                   height="280px"
                   labels={{
                     openExternal: 'فتح المسار في خرائط Google',
@@ -1183,6 +1156,80 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
             <StudentEvaluationDetails student={selectedChild} />
           </div>
         )}
+      </ModalShell>
+      {/* Parent Header Modal: Contact Mosque Admin Staff */}
+      <ModalShell
+        open={adminContactOpen}
+        onClose={() => setAdminContactOpen(false)}
+        title="تواصل مع الإداري الميداني لمسجدك"
+        subtitle="بيانات الإداريين المسؤولين عن مسجد أبنائك للتواصل السريع عبر الاتصال أو الواتساب"
+        maxWidthClass="max-w-lg"
+      >
+        <div className="flex flex-col gap-3">
+          {mosqueAdminsForChildren.length === 0 ? (
+            <div className="p-5 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-center text-body-md text-light-on-surface-variant">
+              لم يُسجَّل إداري ميداني مرتبط بمسجد أبنائك حالياً.
+            </div>
+          ) : (
+            mosqueAdminsForChildren.map((admin) => {
+              const mosqueName = admin.mosqueId
+                ? mosqueById.get(admin.mosqueId)?.name || 'مسجدك'
+                : 'المسجد';
+              const waHref = buildWhatsAppLink(admin.phone);
+              const telHref = buildTelLink(admin.phone);
+              return (
+                <div
+                  key={admin.id}
+                  className="p-3.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <strong className="font-headline text-title-sm text-light-on-surface block truncate">
+                      {admin.name}
+                    </strong>
+                    <span className="text-body-sm text-light-on-surface-variant block">
+                      {mosqueName} • إداري المسجد
+                    </span>
+                    {admin.phone && (
+                      <span
+                        dir="ltr"
+                        className="font-mono text-body-sm text-light-primary tabular-nums block mt-0.5"
+                      >
+                        {admin.phone}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {waHref && (
+                      <a
+                        href={waHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-sm bg-success text-white font-label text-label-md hover:opacity-90"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">chat</span>
+                        <span>واتساب</span>
+                      </a>
+                    )}
+                    {telHref && (
+                      <a
+                        href={telHref}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">call</span>
+                        <span>اتصال</span>
+                      </a>
+                    )}
+                    {!waHref && !telHref && (
+                      <span className="text-body-sm text-light-on-surface-variant">
+                        رقم الجوال غير مسجل
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
       </ModalShell>
       <LiveSyncToast state={syncState} />
     </div>

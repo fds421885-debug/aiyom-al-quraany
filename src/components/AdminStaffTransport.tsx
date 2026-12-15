@@ -18,6 +18,7 @@ import { AppSelect } from './AppSelect';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
 import { LiveTripNavigationCard } from './GoogleMapsWidgets';
 import { ModalShell } from './ModalShell';
+import { PhoneInput } from './PhoneInput';
 
 interface AdminStaffTransportProps {
   complexId: string;
@@ -215,7 +216,13 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
   const waitingReplacementOptions = useMemo(
     () =>
       mosqueStudents
-        .filter((s) => s.id !== earlyStudentId && !s.returnedAt && s.attendanceStatus === 'حاضر' && !s.hasTested)
+        .filter(
+          (s) =>
+            s.id !== earlyStudentId &&
+            !s.returnedAt &&
+            (s.attendanceStatus === 'حاضر' || s.attendanceStatus === 'متأخر') &&
+            !s.hasTested
+        )
         .map((s) => ({
           value: s.id,
           label: s.name,
@@ -226,10 +233,15 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
 
   const deliveryStats = useMemo(() => {
     const arrivedNotAttended = approvedStudents.filter(
-      (s) => s.tripStatus === 'وصل للمقر' && s.attendanceStatus !== 'حاضر'
+      (s) =>
+        s.tripStatus === 'وصل للمقر' &&
+        s.attendanceStatus !== 'حاضر' &&
+        s.attendanceStatus !== 'متأخر'
     ).length;
     const arrivedAndAttended = approvedStudents.filter(
-      (s) => s.attendanceStatus === 'حاضر' && !s.returnedAt
+      (s) =>
+        (s.attendanceStatus === 'حاضر' || s.attendanceStatus === 'متأخر') &&
+        !s.returnedAt
     ).length;
     const onTheWay = approvedStudents.filter((s) => s.tripStatus === 'في الطريق').length;
     const waitingDeparture = approvedStudents.filter(
@@ -679,7 +691,7 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
                 <span className="px-2 py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-[11px] font-label">
                   {mosqueBus.isAccompanied === false ? 'غير مرافق (رابط سائق)' : 'مرافق (إشراف إداري)'}
                 </span>
-                {(mosqueBus.currentLat != null || mapOrigin.latitude != null) && (
+                {mapOrigin.latitude != null && (
                   <span className="px-2 py-0.5 rounded-sm bg-success-container/70 text-on-success-container text-[11px] font-label inline-flex items-center gap-1">
                     <span className="material-symbols-outlined text-[13px]">location_on</span>
                     <span>الموقع والخريطة مفعّلان</span>
@@ -845,17 +857,12 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
               ) : mosqueBus.isAccompanied !== false ? (
                 <LiveTripNavigationCard
                   mapElementId={`admin-staff-bus-map-${mosqueBus.id}-${tripDir}`}
-                  originLat={mosqueBus.currentLat ?? mapOrigin.latitude ?? mosque.latitude ?? null}
-                  originLng={mosqueBus.currentLng ?? mapOrigin.longitude ?? mosque.longitude ?? null}
+                  originLat={mapOrigin.latitude ?? mosque.latitude ?? null}
+                  originLng={mapOrigin.longitude ?? mosque.longitude ?? null}
                   originTitle={mapOrigin.name}
-                  destLat={mapDest.latitude ?? mosqueBus.currentLat ?? mapOrigin.latitude ?? null}
-                  destLng={mapDest.longitude ?? mosqueBus.currentLng ?? mapOrigin.longitude ?? null}
+                  destLat={mapDest.latitude ?? mapOrigin.latitude ?? null}
+                  destLng={mapDest.longitude ?? mapOrigin.longitude ?? null}
                   destTitle={mapDest.name}
-                  liveGpsCoords={
-                    mosqueBus.currentLat != null && mosqueBus.currentLng != null
-                      ? { lat: mosqueBus.currentLat, lng: mosqueBus.currentLng }
-                      : null
-                  }
                   busy={busy}
                   tripStarted={mosqueBus.status === 'في الطريق'}
                   tripArrived={mosqueBus.status === 'وصل للمقر'}
@@ -879,7 +886,7 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <strong className="font-label text-label-md text-light-primary block">
-                        رابط بوابة السائق الخارجية (يدعم 100 لغة + تتبع GPS)
+                        رابط بوابة السائق الخارجية (يدعم 100 لغة + خرائط Google)
                       </strong>
                       <span className="text-body-sm text-light-on-surface-variant">
                         يفتح بدون تسجيل دخول وينتهي تلقائياً بعد 60 ثانية من ضغط السائق على «تم».
@@ -1130,13 +1137,10 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
           </div>
           <div>
             <label className="block font-label text-label-md mb-1">رقم تواصل السائق *</label>
-            <input
-              type="tel"
+            <PhoneInput
               value={driverPhone}
-              onChange={(e) => setDriverPhone(e.target.value)}
+              onChange={setDriverPhone}
               placeholder="05xxxxxxxx"
-              className="w-full h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-mono text-body-md"
-              dir="ltr"
             />
           </div>
         </div>

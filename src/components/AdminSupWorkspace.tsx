@@ -85,10 +85,15 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
     refresh?: () => Promise<void>;
   }>({});
 
-  const hasActiveTransferTask = useMemo(
+  const hasActiveDoingTask = useMemo(
     () =>
       !activeArchive &&
-      tasks.some((t) => t.status === 'doing' && Boolean(t.claimedAt) && isStudentTransferTask(t)),
+      tasks.some(
+        (t) =>
+          t.status === 'doing' &&
+          Boolean(t.claimedAt) &&
+          (isStudentTransferTask(t) || Boolean(t.durationMinutes))
+      ),
     [activeArchive, tasks]
   );
 
@@ -97,7 +102,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
     schedule,
     activeArchive,
     latestArchive,
-    forceFastTick: hasActiveTransferTask,
+    forceFastTick: hasActiveDoingTask,
     triggerSync,
     completeSync,
     onAutoTransition: (nextPhase) => {
@@ -227,14 +232,14 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   };
 
   useEffect(() => {
-    if (phaseInfo.phase !== 'ended') {
+    if (phaseInfo.phase === 'live') {
       endedCleanupKeyRef.current = null;
       return;
     }
     if (activeArchive || !complex?.id) return;
-    const hasPending = tasks.some((t) => t.status === 'pending');
-    const scheduleKey = schedule?.endsAt || 'ended';
-    if (!hasPending && endedCleanupKeyRef.current === scheduleKey) return;
+    const hasActiveTasks = tasks.some((t) => t.status === 'pending' || t.status === 'doing');
+    const scheduleKey = `${phaseInfo.phase}:${schedule?.endsAt || 'outside'}`;
+    if (!hasActiveTasks && endedCleanupKeyRef.current === scheduleKey) return;
     if (endedCleanupInFlightRef.current) return;
 
     endedCleanupInFlightRef.current = true;
@@ -242,7 +247,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
       .then((res) => {
         endedCleanupKeyRef.current = scheduleKey;
         if (res.data && res.data.deletedPendingCount > 0) {
-          setTasks((prev) => prev.filter((t) => t.status !== 'pending'));
+          setTasks((prev) => prev.filter((t) => t.status === 'done'));
           void loadWorkspace();
         }
       })
@@ -286,6 +291,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
 
   const handleNavigateTab = (tab: AdminSupTab) => {
     if (tab === activeTab) return;
+    setCreateIncidentModalOpen(false);
     setTabSwitching(true);
     setActiveTab(tab);
     window.setTimeout(() => setTabSwitching(false), 180);
@@ -298,17 +304,19 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   const complexName = complex?.name || liveCurrentUser.assignedComplex || 'مجمعك القرآني';
 
   const openIncidentsCount = useMemo(() => {
+    if (activeArchive) return 0;
     const list = computeUnifiedIncidents({
       buses,
       mosques,
       users,
       tasks,
+      taskFailures,
       schedule,
       incidents,
       nowMs,
     });
     return list.filter((i) => !i.solved).length;
-  }, [buses, mosques, users, tasks, schedule, incidents, nowMs]);
+  }, [activeArchive, buses, mosques, users, tasks, taskFailures, schedule, incidents, nowMs]);
 
   const statusBadge = (
     <span className={`px-3 py-1 rounded-full font-label text-label-md shrink-0 whitespace-nowrap ${phaseInfo.badgeClass}`}>
@@ -317,7 +325,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   );
 
   let pageTitle = `${complexName} — لوحة المشرف الإداري`;
-  let pageSubtitle: string | undefined = 'متابعة الحضور المباشر والإداريين والنقل والبلاغات';
+  let pageSubtitle: string | undefined = 'متابعة الحضور المباشر والإداريين والنقل والتعثرات';
   let headerAction: React.ReactNode = undefined;
 
   if (activeTab === 'admins') {
@@ -328,8 +336,8 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
     pageSubtitle = 'إضافة وتعديل وحذف الطلاب والمعلمين والإداريين والمنسقين التعليميين';
     headerAction = undefined;
   } else if (activeTab === 'fleets') {
-    pageTitle = 'الباصات والنقل — المتابعة والمسار الحي';
-    pageSubtitle = 'إدارة الباصات والركاب وتتبع مسار الرحلات وزمن الوصول المتوقع';
+    pageTitle = 'الباصات والنقل — المسار والمعلومات الحية';
+    pageSubtitle = 'إدارة الباصات والركاب وعرض مسار الرحلات وزمن الوصول المتوقع';
   } else if (activeTab === 'attendance') {
     pageTitle = 'التحضير — الطلاب والمعلمون والإداريون';
     pageSubtitle = 'تحضير الطلاب والمعلمين والإداريين في المجمع';
@@ -346,8 +354,8 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
       </button>
     );
   } else if (activeTab === 'incidents') {
-    pageTitle = 'البلاغات — التنبيهات التلقائية والبلاغات الميدانية';
-    pageSubtitle = 'تأخر تعبئة الباصات أو الوصول، المهام غير المستلمة، ومعالجة المشكلات الميدانية';
+    pageTitle = 'التعثرات — التنبيهات التلقائية والتعثرات الميدانية';
+    pageSubtitle = 'رصد تأخر نقل الطلاب لأكثر من 3 دقائق، وتأخر الباصات، والمهام المتجاوزة للمهلة';
     headerAction = activeArchive ? undefined : (
       <button
         type="button"
@@ -355,7 +363,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container shrink-0"
       >
         <span className="material-symbols-outlined text-[18px]">add_alert</span>
-        <span>بلاغ ميداني</span>
+        <span>تسجيل تعثر</span>
       </button>
     );
   } else if (activeTab === 'tasks') {
@@ -398,7 +406,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
       title={pageTitle}
       subtitle={
         activeTab === 'home' && activeTransfersCount > 0
-          ? `متابعة الحضور المباشر والإداريين والنقل والبلاغات (${activeTransfersCount} نقل طالب جارٍ)`
+          ? `متابعة الحضور المباشر والإداريين والنقل والتعثرات (${activeTransfersCount} نقل طالب جارٍ)`
           : pageSubtitle
       }
       statusBadge={statusBadge}
@@ -483,6 +491,8 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
                 restrictSupervisorsToAdminsOnly={true}
                 allowUnnominateStudents={!activeArchive}
                 complexId={complex.id}
+                markerRole="admin_supervisor"
+                markerUserId={liveCurrentUser.id}
                 recordedByName={liveCurrentUser.name}
                 onPendingCountChange={setAttendancePendingCount}
                 onRefresh={loadWorkspace}
@@ -497,8 +507,10 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
                 buses={activeArchive ? [] : buses}
                 users={displayUsers}
                 tasks={activeArchive ? [] : tasks}
+                taskFailures={activeArchive ? [] : taskFailures}
                 schedule={activeArchive ? null : schedule}
                 incidents={activeArchive ? [] : incidents}
+                isQuranDayLive={!activeArchive && phaseInfo.phase === 'live'}
                 nowMs={nowMs}
                 createModalOpen={createIncidentModalOpen}
                 onOpenCreateModal={() => setCreateIncidentModalOpen(true)}
@@ -516,7 +528,7 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
                 users={displayUsers}
                 tasks={activeArchive ? [] : tasks}
                 taskFailures={activeArchive ? [] : taskFailures}
-                dayEnded={!activeArchive && phaseInfo.phase === 'ended'}
+                dayEnded={!activeArchive && phaseInfo.phase !== 'live'}
                 nowMs={nowMs}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}

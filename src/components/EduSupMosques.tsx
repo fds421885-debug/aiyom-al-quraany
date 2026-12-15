@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { buildWhatsAppLink } from '../services/platformService';
+import { buildTelLink, buildWhatsAppLink } from '../services/platformService';
 import { HalqaRecord, MosqueRecord, UserProfile } from '../types';
 import { ModalShell } from './ModalShell';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
@@ -243,13 +243,15 @@ export const EduSupMosques: React.FC<EduSupMosquesProps> = ({
                     <span>واتساب</span>
                   </a>
                 )}
-                <a
-                  href={`tel:${selectedTeacher.phone}`}
-                  className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
-                >
-                  <span className="material-symbols-outlined text-[18px]">call</span>
-                  <span>اتصال</span>
-                </a>
+                {buildTelLink(selectedTeacher.phone) && (
+                  <a
+                    href={buildTelLink(selectedTeacher.phone)}
+                    className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">call</span>
+                    <span>اتصال</span>
+                  </a>
+                )}
               </div>
             )}
           </div>

@@ -60,30 +60,35 @@ export const AdminStaffIncidents: React.FC<AdminStaffIncidentsProps> = ({
     }
 
     setSending(true);
-    const res = await createAdminIncident({
-      complexId,
-      type: cat.type,
-      severityLabel: cat.label,
-      title: finalTitle,
-      subLabel: `${mosque.name} • ${currentUser.name}`,
-      description: description.trim(),
-      contactName: currentUser.name,
-      contactPhone: currentUser.phone || '',
-    });
-    setSending(false);
+    try {
+      const res = await createAdminIncident({
+        complexId,
+        type: cat.type,
+        severityLabel: cat.label,
+        title: finalTitle,
+        subLabel: `${mosque.name} • ${currentUser.name}`,
+        description: description.trim(),
+        contactName: currentUser.name,
+        contactPhone: currentUser.phone || '',
+      });
 
-    if (res.error) {
-      onShowToast({ type: 'error', text: res.error });
-      return;
+      if (res.error) {
+        onShowToast({ type: 'error', text: res.error });
+        return;
+      }
+
+      onShowToast({
+        type: 'success',
+        text: 'تم رفع التعثر إلى المشرف الإداري للمتابعة.',
+      });
+      setCustomTitle('');
+      setDescription('');
+      await onRefresh();
+    } catch {
+      onShowToast({ type: 'error', text: 'حدث خطأ أثناء إرسال التعثر للمشرف الإداري.' });
+    } finally {
+      setSending(false);
     }
-
-    onShowToast({
-      type: 'success',
-      text: 'تم رفع البلاغ إلى المشرف الإداري للمتابعة.',
-    });
-    setCustomTitle('');
-    setDescription('');
-    await onRefresh();
   };
 
   return (
@@ -91,10 +96,10 @@ export const AdminStaffIncidents: React.FC<AdminStaffIncidentsProps> = ({
       {/* Create Incident Form */}
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5">
         <h2 className="font-headline text-headline-sm text-light-on-surface mb-1">
-          رفع بلاغ ميداني للمشرف الإداري
+          رفع تعثر أو بلاغ ميداني للمشرف الإداري
         </h2>
         <p className="text-body-sm text-light-on-surface-variant mb-4">
-          يصل البلاغ مباشرة لقسم البلاغات لدى المشرف الإداري للمجمع.
+          يصل التنبيه مباشرة لقسم التعثرات لدى المشرف الإداري للمجمع.
         </p>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">

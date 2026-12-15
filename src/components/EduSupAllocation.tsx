@@ -87,7 +87,10 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
   );
 
   const presentStudents = useMemo(
-    () => allApprovedStudents.filter((s) => s.attendanceStatus === 'حاضر'),
+    () =>
+      allApprovedStudents.filter(
+        (s) => s.attendanceStatus === 'حاضر' || s.attendanceStatus === 'متأخر'
+      ),
     [allApprovedStudents]
   );
 
@@ -97,7 +100,10 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
   );
 
   const presentTeachers = useMemo(
-    () => allTeachers.filter((t) => t.attendanceStatus === 'حاضر'),
+    () =>
+      allTeachers.filter(
+        (t) => t.attendanceStatus === 'حاضر' || t.attendanceStatus === 'متأخر'
+      ),
     [allTeachers]
   );
 
@@ -355,7 +361,7 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
         type: commRes.data.suspended > 0 ? 'warning' : 'success',
         text:
           commRes.data.suspended > 0
-            ? `تم توزيع ${res.data} طالباً على الحلقات وتشكيل ${commRes.data.created} لجنة غزوات (${commRes.data.suspended} لجنة معلّقة لنقص منسق ثانٍ).`
+            ? `تم توزيع ${res.data} طالباً على الحلقات وتشكيل ${commRes.data.created} لجنة اختبارات (${commRes.data.suspended} لجنة معلّقة لنقص منسق ثانٍ).`
             : `تم توزيع ${res.data} طالباً على الحلقات وتشكيل ${commRes.data.created} لجنة اختبارات تلقائياً وتحديث الواجهات لحظياً.`,
       });
     } else {
@@ -520,7 +526,9 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
               (u) => u.mosqueId === m.id && u.role === 'admin_staff'
             );
             const mStudents = allApprovedStudents.filter((u) => u.mosqueId === m.id);
-            const presentMStudents = mStudents.filter((u) => u.attendanceStatus === 'حاضر');
+            const presentMStudents = mStudents.filter(
+              (u) => u.attendanceStatus === 'حاضر' || u.attendanceStatus === 'متأخر'
+            );
             const expanded = Boolean(expandedMosques[m.id]);
 
             return (
@@ -556,7 +564,8 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
                     ) : (
                       <div className="flex flex-wrap gap-1.5">
                         {coords.map((c) => {
-                          const arrived = c.attendanceStatus === 'حاضر';
+                          const arrived =
+                            c.attendanceStatus === 'حاضر' || c.attendanceStatus === 'متأخر';
                           return (
                             <div
                               key={c.id}
@@ -589,7 +598,8 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
                     ) : (
                       <div className="flex flex-wrap gap-1.5">
                         {admins.map((a) => {
-                          const arrived = a.attendanceStatus === 'حاضر';
+                          const arrived =
+                            a.attendanceStatus === 'حاضر' || a.attendanceStatus === 'متأخر';
                           return (
                             <div
                               key={a.id}
@@ -640,7 +650,8 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
                     ) : (
                       <div className="flex flex-wrap gap-1.5">
                         {(expanded ? mStudents : mStudents.slice(0, 8)).map((s) => {
-                          const arrived = s.attendanceStatus === 'حاضر';
+                          const arrived =
+                            s.attendanceStatus === 'حاضر' || s.attendanceStatus === 'متأخر';
                           const isAllocated = Boolean(s.temporaryTeacherId || s.temporaryHalqaName);
                           return (
                             <div

@@ -20,21 +20,34 @@ type HistoryRow =
   | {
       kind: 'done';
       id: string;
-      timestamp: string;
+      claimedAt?: string | null;
+      completedAt: string;
       taskType: TaskType;
       title: string;
       description?: string;
       durationSeconds: number | null;
+      durationMinutes?: number | null;
     }
   | {
       kind: 'failed';
       id: string;
-      timestamp: string;
+      claimedAt?: string | null;
+      completedAt: string;
       taskType: TaskType;
       title: string;
       reason: string;
       durationSeconds: number;
     };
+
+function formatClockHHmm(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
+}
 
 export const AdminStaffHistory: React.FC<AdminStaffHistoryProps> = ({
   currentUserId,
@@ -66,11 +79,13 @@ export const AdminStaffHistory: React.FC<AdminStaffHistoryProps> = ({
         return {
           kind: 'done' as const,
           id: `done:${t.id}`,
-          timestamp: t.completedAt || t.createdAt,
+          claimedAt: t.claimedAt || null,
+          completedAt: t.completedAt || t.createdAt,
           taskType: t.taskType || 'general',
           title: t.title,
           description: t.description,
           durationSeconds: secs,
+          durationMinutes: t.durationMinutes ?? null,
         };
       });
 
@@ -79,7 +94,8 @@ export const AdminStaffHistory: React.FC<AdminStaffHistoryProps> = ({
       .map((f) => ({
         kind: 'failed' as const,
         id: `fail:${f.id}`,
-        timestamp: f.failedAt || f.claimedAt,
+        claimedAt: f.claimedAt || null,
+        completedAt: f.failedAt || f.claimedAt,
         taskType: f.taskType || 'committee_transfer',
         title: f.taskTitle,
         reason: f.reason,
@@ -87,7 +103,7 @@ export const AdminStaffHistory: React.FC<AdminStaffHistoryProps> = ({
       }));
 
     const merged = [...doneRows, ...failedRows].sort(
-      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+      (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
     );
 
     return {
@@ -105,7 +121,7 @@ export const AdminStaffHistory: React.FC<AdminStaffHistoryProps> = ({
             سجل مهامي المنجزة والفاشلة
           </h2>
           <span className="text-body-sm text-light-on-surface-variant">
-            كافة المهام اللحظية التي استلمتها وأتممتها أو التي فشلت فيها لتجاوز المدة المحددة
+            توثيق ساعة ودقيقة الاستلام وساعة ودقيقة التسليم والمدة المستغرقة لكل مهمة
           </span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -125,7 +141,8 @@ export const AdminStaffHistory: React.FC<AdminStaffHistoryProps> = ({
           <table className="w-full text-right">
             <thead className="bg-light-surface-container-low border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
               <tr>
-                <th className="px-4 py-3 font-medium">الوقت</th>
+                <th className="px-4 py-3 font-medium">وقت الاستلام</th>
+                <th className="px-4 py-3 font-medium">وقت التسليم</th>
                 <th className="px-4 py-3 font-medium">النوع</th>
                 <th className="px-4 py-3 font-medium">المهمة / السبب</th>
                 <th className="px-4 py-3 font-medium">مدة التنفيذ</th>
@@ -135,7 +152,7 @@ export const AdminStaffHistory: React.FC<AdminStaffHistoryProps> = ({
             <tbody className="divide-y divide-light-outline-variant text-body-md">
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-10 text-center text-light-on-surface-variant">
+                  <td colSpan={6} className="px-4 py-10 text-center text-light-on-surface-variant">
                     لا توجد مهام مسجلة لك بعد في هذا اليوم القرآني.
                   </td>
                 </tr>
@@ -147,10 +164,10 @@ export const AdminStaffHistory: React.FC<AdminStaffHistoryProps> = ({
                       className="bg-light-error-container/40 text-light-on-error-container"
                     >
                       <td className="px-4 py-3 font-mono tabular-nums text-body-sm">
-                        {new Date(row.timestamp).toLocaleTimeString('ar-SA', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+                        <span dir="ltr">{formatClockHHmm(row.claimedAt)}</span>
+                      </td>
+                      <td className="px-4 py-3 font-mono tabular-nums text-body-sm">
+                        <span dir="ltr">{formatClockHHmm(row.completedAt)}</span>
                       </td>
                       <td className="px-4 py-3 text-body-sm">
                         <span className="px-2.5 py-0.5 rounded bg-light-error-container border border-light-error/30 font-label">
@@ -176,11 +193,11 @@ export const AdminStaffHistory: React.FC<AdminStaffHistoryProps> = ({
                     </tr>
                   ) : (
                     <tr key={row.id}>
+                      <td className="px-4 py-3 font-mono tabular-nums text-body-sm text-light-primary">
+                        <span dir="ltr">{formatClockHHmm(row.claimedAt)}</span>
+                      </td>
                       <td className="px-4 py-3 font-mono tabular-nums text-body-sm text-light-on-surface-variant">
-                        {new Date(row.timestamp).toLocaleTimeString('ar-SA', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+                        <span dir="ltr">{formatClockHHmm(row.completedAt)}</span>
                       </td>
                       <td className="px-4 py-3 text-body-sm">
                         <span className="px-2.5 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant">
@@ -198,7 +215,12 @@ export const AdminStaffHistory: React.FC<AdminStaffHistoryProps> = ({
                         )}
                       </td>
                       <td className="px-4 py-3 font-mono tabular-nums text-body-sm">
-                        {formatSeconds(row.durationSeconds)}
+                        <span>{formatSeconds(row.durationSeconds)}</span>
+                        {row.durationMinutes && (
+                          <span className="block text-[11px] text-light-on-surface-variant">
+                            المهلة: {row.durationMinutes} د
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-md">

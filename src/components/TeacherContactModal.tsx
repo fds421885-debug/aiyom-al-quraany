@@ -1,5 +1,5 @@
 import React from 'react';
-import { buildWhatsAppLink, normalizePhoneInput } from '../services/platformService';
+import { buildTelLink, buildWhatsAppLink, normalizePhoneInput } from '../services/platformService';
 import { ModalShell } from './ModalShell';
 
 export interface TeacherContactTarget {
@@ -20,6 +20,7 @@ export const TeacherContactModal: React.FC<TeacherContactModalProps> = ({
 }) => {
   const normalizedPhone = normalizePhoneInput(target?.phone);
   const whatsappHref = buildWhatsAppLink(target?.phone);
+  const telHref = buildTelLink(target?.phone);
   const hasPhone = Boolean(normalizedPhone);
 
   return (
@@ -72,14 +73,16 @@ export const TeacherContactModal: React.FC<TeacherContactModalProps> = ({
                   <span>واتساب</span>
                 </a>
               )}
-              <a
-                href={`tel:${normalizedPhone}`}
-                onClick={onClose}
-                className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors"
-              >
-                <span className="material-symbols-outlined text-[20px]">call</span>
-                <span>اتصال مباشر</span>
-              </a>
+              {telHref && (
+                <a
+                  href={telHref}
+                  onClick={onClose}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[20px]">call</span>
+                  <span>اتصال مباشر</span>
+                </a>
+              )}
             </div>
           ) : (
             <div className="p-3.5 rounded-sm bg-warning-container/65 border border-warning/30 text-on-warning-container text-body-sm flex items-start gap-2">

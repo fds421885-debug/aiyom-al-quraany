@@ -20,6 +20,7 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
 import { AppSelect } from './AppSelect';
+import { PhoneInput } from './PhoneInput';
 
 interface ComplexMosqueDetailProps {
   complexId: string;
@@ -467,7 +468,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                       ? 'الأبناء'
                       : activeTab === 'students'
                       ? 'الحلقة / المسار'
-                      : 'التفاصيل / الحالة'}
+                      : 'الوظيفة'}
                   </th>
                   <th className="px-4 py-3 font-medium">إجراءات</th>
                 </tr>
@@ -951,20 +952,17 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                   />
                 </label>
               )}
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">
                   {mRole === 'parent' ? 'رقم الجوال (لتسجيل الدخول) *' : 'رقم الجوال'}
                 </span>
-                <input
-                  type="tel"
-                  inputMode="tel"
+                <PhoneInput
                   value={mPhone}
-                  onChange={(e) => setMPhone(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))}
+                  onChange={setMPhone}
                   placeholder="05xxxxxxxx"
-                  dir="ltr"
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
+                  required={mRole === 'parent'}
                 />
-              </label>
+              </div>
               {activeTab === 'students' && (
                 <label className="flex flex-col gap-1">
                   <span className="font-label text-label-md">العمر (إلزامي للتوزيع المتقارب) *</span>

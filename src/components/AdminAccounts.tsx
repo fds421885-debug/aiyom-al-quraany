@@ -17,6 +17,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { AppSelect } from './AppSelect';
+import { PhoneInput } from './PhoneInput';
 
 interface AdminAccountsProps {
   linksModalOpen: boolean;
@@ -474,20 +475,17 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
               className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
             />
           </label>
-          <label className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1">
             <span className="font-label text-label-md">
               {role === 'parent' ? 'رقم الجوال (لتسجيل الدخول) *' : 'رقم الجوال'}
             </span>
-            <input
-              type="tel"
-              inputMode="tel"
+            <PhoneInput
               value={phone}
-              onChange={(e) => setPhone(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))}
+              onChange={setPhone}
               placeholder="05xxxxxxxx"
-              dir="ltr"
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
+              required={role === 'parent'}
             />
-          </label>
+          </div>
           <div className="flex flex-col gap-1">
             <span className="font-label text-label-md">الدور</span>
             <AppSelect
@@ -820,20 +818,17 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                   className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
                 />
               </label>
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">
                   {editRole === 'parent' ? 'رقم الجوال (لتسجيل الدخول) *' : 'رقم الجوال'}
                 </span>
-                <input
-                  type="tel"
-                  inputMode="tel"
+                <PhoneInput
                   value={editPhone}
-                  onChange={(e) => setEditPhone(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))}
+                  onChange={setEditPhone}
                   placeholder="05xxxxxxxx"
-                  dir="ltr"
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
+                  required={editRole === 'parent'}
                 />
-              </label>
+              </div>
               <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">الدور</span>
                 <AppSelect

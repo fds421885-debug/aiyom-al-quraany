@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  buildTelLink,
   createMosqueStudent,
   deleteAccount,
   updateAccount,
@@ -8,6 +9,7 @@ import { HalqaRecord, MosqueRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
 import { ModalShell } from './ModalShell';
+import { PhoneInput } from './PhoneInput';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
 
 interface TeacherStudentsProps {
@@ -298,16 +300,14 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
             </label>
           )}
 
-          <label className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1">
             <span className="font-label text-label-md">رقم جوال ولي الأمر (اختياري)</span>
-            <input
-              type="tel"
+            <PhoneInput
               value={fParentPhone}
-              onChange={(e) => setFParentPhone(e.target.value)}
+              onChange={setFParentPhone}
               placeholder="05XXXXXXXX"
-              className="rounded-sm border border-light-outline-variant px-3 py-2 font-mono text-body-md"
             />
-          </label>
+          </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-light-outline-variant">
             <button
@@ -370,10 +370,11 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
               </div>
               <div className="p-3 rounded-sm bg-light-surface-container-low border border-light-outline-variant">
                 <span className="text-light-on-surface-variant block">جوال ولي الأمر</span>
-                {statsStudent.parentPhone ? (
+                {buildTelLink(statsStudent.parentPhone) ? (
                   <a
-                    href={`tel:${statsStudent.parentPhone}`}
-                    className="font-mono text-body-sm text-light-primary underline"
+                    href={buildTelLink(statsStudent.parentPhone)}
+                    dir="ltr"
+                    className="font-mono text-body-sm text-light-primary underline tabular-nums inline-block"
                   >
                     {statsStudent.parentPhone}
                   </a>

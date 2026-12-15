@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { DRIVER_LANGUAGES, getDriverUiCopy } from '../data/driverLanguages';
 import { useAutoRefreshOnReturn } from '../hooks/useAutoRefreshOnReturn';
 import { supabase } from '../lib/supabase';
@@ -22,12 +22,9 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({ token }) => {
   const [errorMsg, setErrorMsg] = useState('');
   const [context, setContext] = useState<DriverPortalContext | null>(null);
   const [langCode, setLangCode] = useState('ar');
-  const [liveGps, setLiveGps] = useState<{ lat: number; lng: number } | null>(null);
-  const [gpsStatusText, setGpsStatusText] = useState('');
   const [submittingArrival, setSubmittingArrival] = useState(false);
   const [thankYouSecondsLeft, setThankYouSecondsLeft] = useState<number | null>(null);
   const [expiredLocked, setExpiredLocked] = useState(false);
-  const lastUploadedRef = useRef(0);
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
   const selectedLang = useMemo(
@@ -68,10 +65,6 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({ token }) => {
         } else {
           setExpiredLocked(true);
         }
-      }
-
-      if (res.data.bus.currentLat != null && res.data.bus.currentLng != null) {
-        setLiveGps({ lat: res.data.bus.currentLat, lng: res.data.bus.currentLng });
       }
     },
     []
@@ -192,63 +185,9 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({ token }) => {
     return () => window.clearTimeout(timer);
   }, [thankYouSecondsLeft]);
 
-  // Real GPS position broadcaster while portal is open & valid
-  useEffect(() => {
-    if (!context || expiredLocked || thankYouSecondsLeft !== null) return;
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGpsStatusText('GPS غير مدعوم في هذا المتصفح');
-      return;
-    }
-
-    const watchId = navigator.geolocation.watchPosition(
-      async (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        setLiveGps({ lat, lng });
-        setGpsStatusText(`${lat}, ${lng}`);
-
-        const now = Date.now();
-        if (now - lastUploadedRef.current >= 8000) {
-          lastUploadedRef.current = now;
-          const res = await updateDriverLocationAndArrival(token, { lat, lng });
-          if (res.data?.expired) {
-            setExpiredLocked(true);
-          }
-        }
-      },
-      () => {
-        setGpsStatusText('يرجى السماح بالوصول إلى الموقع الجغرافي (GPS)');
-      },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 }
-    );
-
-    return () => {
-      navigator.geolocation.clearWatch(watchId);
-    };
-  }, [context, expiredLocked, thankYouSecondsLeft, token]);
-
-  const handleManualGpsShare = () => {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        setLiveGps({ lat, lng });
-        setGpsStatusText(`${lat}, ${lng}`);
-        await updateDriverLocationAndArrival(token, { lat, lng });
-      },
-      () => {
-        setGpsStatusText('تعذر التقاط موقع GPS حالياً');
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
-  };
-
   const handleConfirmArrival = async () => {
     setSubmittingArrival(true);
     const res = await updateDriverLocationAndArrival(token, {
-      lat: liveGps?.lat,
-      lng: liveGps?.lng,
       markArrived: true,
     });
     setSubmittingArrival(false);
@@ -378,14 +317,6 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({ token }) => {
                 {context.destinationMosque?.address || context.destinationMosque?.location || ''}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={handleManualGpsShare}
-              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-sm bg-info-container text-on-info-container font-label text-label-md"
-            >
-              <span className="material-symbols-outlined text-[18px]">my_location</span>
-              <span>GPS: {gpsStatusText || copy.updateGpsBtn}</span>
-            </button>
           </div>
 
           <LiveTripNavigationCard
@@ -396,7 +327,6 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({ token }) => {
             destLat={context.destinationMosque?.latitude ?? null}
             destLng={context.destinationMosque?.longitude ?? null}
             destTitle={context.destinationMosque?.name || 'الوجهة'}
-            liveGpsCoords={liveGps}
             language={selectedLang.code}
             height="340px"
             labels={{

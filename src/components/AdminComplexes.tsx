@@ -16,6 +16,7 @@ import { LiveAnimatedNumber } from './LiveAnimatedNumber';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { AppSelect } from './AppSelect';
+import { PhoneInput } from './PhoneInput';
 
 interface AdminComplexesProps {
   createModalOpen: boolean;
@@ -419,16 +420,10 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
                       placeholder="رقم الهوية (10 أرقام)"
                       className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
                     />
-                    <input
-                      type="tel"
-                      inputMode="tel"
+                    <PhoneInput
                       value={inlineMgrPhone}
-                      onChange={(e) =>
-                        setInlineMgrPhone(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))
-                      }
+                      onChange={setInlineMgrPhone}
                       placeholder="الجوال (05xxxxxxxx)"
-                      dir="ltr"
-                      className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
                     />
                   </div>
                   <div className="flex justify-end gap-2">

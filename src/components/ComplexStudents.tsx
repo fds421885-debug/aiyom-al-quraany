@@ -17,6 +17,7 @@ import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
 import { ModalShell } from './ModalShell';
+import { PhoneInput } from './PhoneInput';
 
 interface ComplexStudentsProps {
   complexId?: string;
@@ -366,7 +367,8 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                         غائب
                       </span>
                     )}
-                    {mode === 'inside' && s.attendanceStatus === 'حاضر' && (
+                    {mode === 'inside' &&
+                      (s.attendanceStatus === 'حاضر' || s.attendanceStatus === 'متأخر') && (
                       <span className="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container text-label-md">
                         {committeeObj
                           ? `${committeeObj.name}${
@@ -558,32 +560,26 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                 className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
               />
             </label>
-            <label className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1">
               <span className="font-label text-label-md">
                 جوال ولي الأمر (يُفعّل حساب ولي الأمر تلقائياً للدخول برقم الجوال)
               </span>
-              <input
-                type="tel"
-                dir="ltr"
+              <PhoneInput
                 value={newParentPhone}
-                onChange={(e) => setNewParentPhone(e.target.value)}
+                onChange={setNewParentPhone}
                 placeholder="05XXXXXXXX"
-                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
               />
-            </label>
+            </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1">
               <span className="font-label text-label-md">جوال الطالب (اختياري)</span>
-              <input
-                type="tel"
-                dir="ltr"
+              <PhoneInput
                 value={newPhone}
-                onChange={(e) => setNewPhone(e.target.value)}
+                onChange={setNewPhone}
                 placeholder="05XXXXXXXX"
-                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
               />
-            </label>
+            </div>
             <label className="flex flex-col gap-1">
               <span className="font-label text-label-md">هوية ولي الأمر (اختياري — الدخول بالجوال)</span>
               <input
@@ -714,26 +710,22 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                     className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
                   />
                 </label>
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="font-label text-label-md">جوال الطالب</span>
-                  <input
-                    type="tel"
-                    dir="ltr"
+                  <PhoneInput
                     value={editPhone}
-                    onChange={(e) => setEditPhone(e.target.value)}
-                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
+                    onChange={setEditPhone}
+                    placeholder="05XXXXXXXX"
                   />
-                </label>
-                <label className="flex flex-col gap-1">
+                </div>
+                <div className="flex flex-col gap-1">
                   <span className="font-label text-label-md">جوال ولي الأمر</span>
-                  <input
-                    type="tel"
-                    dir="ltr"
+                  <PhoneInput
                     value={editParentPhone}
-                    onChange={(e) => setEditParentPhone(e.target.value)}
-                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
+                    onChange={setEditParentPhone}
+                    placeholder="05XXXXXXXX"
                   />
-                </label>
+                </div>
               </div>
 
               <label className="flex flex-col gap-1">

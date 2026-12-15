@@ -303,8 +303,8 @@ export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
                 </h2>
                 <LiveTripNavigationCard
                   mapElementId={`companion-trip-map-${currentUser.id}`}
-                  originLat={activeBus?.currentLat ?? userMosque?.latitude ?? null}
-                  originLng={activeBus?.currentLng ?? userMosque?.longitude ?? null}
+                  originLat={userMosque?.latitude ?? null}
+                  originLng={userMosque?.longitude ?? null}
                   originTitle={
                     activeBus
                       ? `${activeBus.name} (${activeBus.status})`
@@ -313,11 +313,6 @@ export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
                   destLat={hostMosque.latitude ?? null}
                   destLng={hostMosque.longitude ?? null}
                   destTitle={hostMosque.name}
-                  liveGpsCoords={
-                    activeBus?.currentLat != null && activeBus?.currentLng != null
-                      ? { lat: activeBus.currentLat, lng: activeBus.currentLng }
-                      : null
-                  }
                   height="300px"
                   busy={busy}
                   onStartTrip={

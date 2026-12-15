@@ -58,6 +58,16 @@ function formatMmSs(ms: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function formatClockHHmm(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
+}
+
 export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
   currentUser,
   tasks,
@@ -86,9 +96,10 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
 
   const myDoingTask = useMemo(
     () =>
-      tasks.find((t) => t.assignedToId === currentUser.id && t.status === 'doing') ||
-      null,
-    [tasks, currentUser.id]
+      dayEnded
+        ? null
+        : tasks.find((t) => t.assignedToId === currentUser.id && t.status === 'doing') || null,
+    [tasks, currentUser.id, dayEnded]
   );
 
   const myFailures = useMemo(
@@ -118,18 +129,20 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
 
   const othersTasks = useMemo(
     () =>
-      tasks
-        .filter(
-          (t) =>
-            t.assignedToId &&
-            t.assignedToId !== currentUser.id &&
-            (dayEnded ? t.status === 'doing' : t.status === 'doing' || t.status === 'pending')
-        )
-        .sort(
-          (a, b) =>
-            new Date(b.claimedAt || b.createdAt).getTime() -
-            new Date(a.claimedAt || a.createdAt).getTime()
-        ),
+      dayEnded
+        ? []
+        : tasks
+            .filter(
+              (t) =>
+                t.assignedToId &&
+                t.assignedToId !== currentUser.id &&
+                (t.status === 'doing' || t.status === 'pending')
+            )
+            .sort(
+              (a, b) =>
+                new Date(b.claimedAt || b.createdAt).getTime() -
+                new Date(a.claimedAt || a.createdAt).getTime()
+            ),
     [tasks, currentUser.id, dayEnded]
   );
 
@@ -266,6 +279,26 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
     return Math.min(STUDENT_TRANSFER_TIMEOUT_MS, Math.max(0, STUDENT_TRANSFER_TIMEOUT_MS - elapsed));
   }, [myDoingTask, nowMs]);
 
+  const doingCustomDurationInfo = useMemo(() => {
+    if (
+      !myDoingTask ||
+      !myDoingTask.claimedAt ||
+      !myDoingTask.durationMinutes ||
+      myDoingTask.durationMinutes <= 0 ||
+      isStudentTransferTask(myDoingTask)
+    ) {
+      return null;
+    }
+    const limitMs = myDoingTask.durationMinutes * 60_000;
+    const elapsedMs = Math.max(0, nowMs - new Date(myDoingTask.claimedAt).getTime());
+    return {
+      durationMinutes: myDoingTask.durationMinutes,
+      elapsedMs,
+      remainingMs: Math.max(0, limitMs - elapsedMs),
+      overdue: elapsedMs > limitMs,
+    };
+  }, [myDoingTask, nowMs]);
+
   return (
     <div className="flex flex-col gap-6">
       <AnimatePresence>
@@ -341,9 +374,14 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
       {myDoingTask && (
         <section className="bg-warning-container text-on-warning-container border border-warning/40 rounded-md p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-col gap-1">
-            <span className="font-label text-label-md flex items-center gap-2">
+            <span className="font-label text-label-md flex flex-wrap items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-warning animate-pulse" />
               <span>مهمتك الجارية حالياً</span>
+              {myDoingTask.claimedAt && (
+                <span className="px-2 py-0.5 rounded bg-light-surface-container-lowest/90 text-light-on-surface text-[12px] tabular-nums">
+                  استلمتها الساعة <span dir="ltr" className="font-mono">{formatClockHHmm(myDoingTask.claimedAt)}</span>
+                </span>
+              )}
               {doingTransferRemainingMs !== null && (
                 <span
                   className={`px-2.5 py-0.5 rounded-full font-mono text-[12px] tabular-nums ${
@@ -355,6 +393,19 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
                   {doingTransferRemainingMs > 0
                     ? `متبقي ${formatMmSs(doingTransferRemainingMs)} / 04:00`
                     : 'انتهت مهلة الـ 4 دقائق'}
+                </span>
+              )}
+              {doingCustomDurationInfo && (
+                <span
+                  className={`px-2.5 py-0.5 rounded-full font-mono text-[12px] tabular-nums ${
+                    doingCustomDurationInfo.overdue
+                      ? 'bg-light-error text-light-on-error'
+                      : 'bg-light-surface-container-lowest/90 text-light-on-surface'
+                  }`}
+                >
+                  {doingCustomDurationInfo.overdue
+                    ? `تجاوز المهلة (${doingCustomDurationInfo.durationMinutes} د)`
+                    : `متبقي ${formatMmSs(doingCustomDurationInfo.remainingMs)} / ${String(doingCustomDurationInfo.durationMinutes).padStart(2, '0')}:00`}
                 </span>
               )}
             </span>
@@ -400,14 +451,10 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
               lock_clock
             </span>
             <h3 className="font-headline text-title-md text-light-on-surface">
-              {myDoingTask || othersTasks.length > 0
-                ? 'انتهى اليوم القرآني — تم إغلاق وحذف باقي المهام غير المستلمة'
-                : 'انتهى اليوم القرآني — أُغلقت وحُذفت جميع المهام المتبقية'}
+              خارج وقت اليوم القرآني — تم إيقاف وإلغاء جميع المهام الحالية
             </h3>
             <p className="text-body-md text-light-on-surface-variant max-w-lg">
-              {myDoingTask || othersTasks.length > 0
-                ? 'يجب على كل إداري لديه مهمة قيد التنفيذ الآن إتمام مهمته الجارية، بينما أُغلقت وحُذفت كافة المهام المتبقية ولن تُقبل أي مهام جديدة حتى بدء يوم قرآني جديد.'
-                : 'لا توجد مهام متبقية مفتوحة الآن؛ وعند بدء يوم قرآني جديد سيبدأ كل شيء من الصفر.'}
+              لا توجد مهام نشطة خارج وقت اليوم القرآني؛ وعند بدء يوم قرآني جديد سيبدأ العمل من الصفر مع حفظ سجل مهامك المنجزة السابقة.
             </p>
           </div>
         ) : claimablePendingTasks.length === 0 ? (
@@ -478,12 +525,14 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
                               أُعيدت لنقل الطالب مجدداً
                             </span>
                           )}
+                          {task.durationMinutes && (
+                            <span className="px-2.5 py-0.5 rounded-full font-mono text-[11px] tabular-nums bg-light-surface-container-low border border-light-outline-variant text-light-primary">
+                              المهلة: {task.durationMinutes} د
+                            </span>
+                          )}
                         </div>
-                        <span className="text-body-sm font-mono tabular-nums text-light-on-surface-variant">
-                          {new Date(task.createdAt).toLocaleTimeString('ar-SA', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                        <span dir="ltr" className="text-body-sm font-mono tabular-nums text-light-on-surface-variant">
+                          {formatClockHHmm(task.createdAt)}
                         </span>
                       </div>
 
@@ -674,10 +723,7 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
                           </div>
                           {t.claimedAt && (
                             <span className="text-[11px] font-mono tabular-nums text-light-on-surface-variant">
-                              {new Date(t.claimedAt).toLocaleTimeString('ar-SA', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
+                              استلمها <span dir="ltr">{formatClockHHmm(t.claimedAt)}</span>
                             </span>
                           )}
                         </div>

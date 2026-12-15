@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  buildTelLink,
   buildWhatsAppLink,
   createHalqaWithMembers,
   createMosqueStudent,
@@ -15,6 +16,7 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ModalShell } from './ModalShell';
+import { PhoneInput } from './PhoneInput';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
 
 interface EduCoordHalaqatProps {
@@ -507,17 +509,15 @@ export const EduCoordHalaqat: React.FC<EduCoordHalaqatProps> = ({
                 className="min-h-[42px] rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
               />
             </label>
-            <label className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1">
               <span className="font-label text-label-md">جوال ولي الأمر *</span>
-              <input
-                type="tel"
+              <PhoneInput
                 value={sParentPhone}
-                onChange={(e) => setSParentPhone(e.target.value)}
+                onChange={setSParentPhone}
                 placeholder="05xxxxxxxx"
-                dir="ltr"
-                className="min-h-[42px] rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+                required
               />
-            </label>
+            </div>
           </div>
 
           <label className="flex flex-col gap-1">
@@ -653,13 +653,15 @@ export const EduCoordHalaqat: React.FC<EduCoordHalaqatProps> = ({
                 </div>
                 {t.phone && (
                   <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <a
-                      href={`tel:${t.phone}`}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-light-outline-variant font-label text-label-md text-light-primary"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">call</span>
-                      <span dir="ltr">{t.phone}</span>
-                    </a>
+                    {buildTelLink(t.phone) && (
+                      <a
+                        href={buildTelLink(t.phone)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-light-outline-variant font-label text-label-md text-light-primary"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">call</span>
+                        <span dir="ltr" className="tabular-nums">{t.phone}</span>
+                      </a>
+                    )}
                     {wa && (
                       <a
                         href={wa}

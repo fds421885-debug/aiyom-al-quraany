@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAutoRefreshOnReturn } from '../hooks/useAutoRefreshOnReturn';
 import { supabase } from '../lib/supabase';
 import {
+  buildTelLink,
   fetchComplexWorkspaceSnapshot,
   resolveManagerComplex,
-  updateEscortLiveLocation,
   updateStudentTripProgress,
 } from '../services/platformService';
 import {
@@ -31,8 +31,6 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
   const [confirmedIds, setConfirmedIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
-  const [liveCoords, setLiveCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const lastGpsUploadRef = useRef<number>(0);
 
   const loadEscortData = useCallback(async () => {
     if (currentUser.role === 'system_admin') return;
@@ -213,27 +211,6 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
     accompaniedStudents.length > 0 &&
     accompaniedStudents.every((s) => s.tripStatus === 'وصل للمقر' || s.tripStatus === 'عاد');
 
-  // Watch & broadcast browser GPS while escort trip is in transit (even if modal is collapsed)
-  useEffect(() => {
-    if (!anyInTransit || isParent || currentUser.role === 'system_admin') return;
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
-    const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        setLiveCoords({ lat, lng });
-        const now = Date.now();
-        if (now - lastGpsUploadRef.current >= 8000) {
-          lastGpsUploadRef.current = now;
-          void updateEscortLiveLocation({ userId: currentUser.id, lat, lng });
-        }
-      },
-      () => undefined,
-      { enableHighAccuracy: true, maximumAge: 8000, timeout: 12000 }
-    );
-    return () => navigator.geolocation.clearWatch(watchId);
-  }, [anyInTransit, isParent, currentUser.id, currentUser.role]);
-
   useEffect(() => {
     if (modalOpen) {
       setConfirmedIds((prev) =>
@@ -275,19 +252,9 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
       setStatusMessage(res.error);
       return;
     }
-    if (nextStatus === 'في الطريق' && liveCoords) {
-      lastGpsUploadRef.current = Date.now();
-      void updateEscortLiveLocation({
-        userId: currentUser.id,
-        lat: liveCoords.lat,
-        lng: liveCoords.lng,
-      });
-    } else if (nextStatus === 'وصل للمقر') {
-      void updateEscortLiveLocation({ userId: currentUser.id, lat: null, lng: null });
-    }
     setStatusMessage(
       nextStatus === 'في الطريق'
-        ? 'تم الانطلاق — جارٍ بث موقعك الحي وتتبع الرحلة لولي الأمر والإداري حتى الوصول للمقر.'
+        ? 'تم تسجيل الانطلاق وإبلاغ ولي الأمر والإداري حتى الوصول للمقر.'
         : 'تم تأكيد الوصول للمقر بنجاح وإبلاغ إداري المسجد للتحضير.'
     );
     await loadEscortData();
@@ -300,7 +267,7 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
   const bannerText = isParent
     ? `متابعة مرافقة أبنائك (${countLabel}) — اضغط لمعرفة المرافق ورقم التواصل`
     : anyInTransit
-    ? `رحلة نشطة: معك ${countLabel} في الطريق الآن — اضغط لمتابعة التتبع أو تأكيد الوصول`
+    ? `رحلة نشطة: معك ${countLabel} في الطريق الآن — اضغط لمتابعة الرحلة أو تأكيد الوصول`
     : allArrived
     ? `تم إيصال مرافقيك (${countLabel}) إلى المقر — اضغط لعرض التفاصيل`
     : `معك طلاب مرافقون في الذهاب والعودة (${countLabel}) — اضغط هنا لمعرفة مرافقيك`;
@@ -360,7 +327,7 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
         subtitle={
           isParent
             ? 'يمكنك التواصل مباشرة مع المرافق أو السائق ومتابعة حالة الرحلة لحظياً.'
-            : 'تأكد من وجود جميع الطلاب معك ثم اضغط «تأكيد» ثم «انطلاق» لتفعيل التتبع حتى الوصول.'
+            : 'تأكد من وجود جميع الطلاب معك ثم اضغط «تأكيد» ثم «انطلاق» لإبلاغ ولي الأمر حتى الوصول.'
         }
         maxWidthClass="max-w-2xl"
       >
@@ -425,9 +392,9 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    {(isParent ? escortPhone : stu.parentPhone) && (
+                    {buildTelLink(isParent ? escortPhone : stu.parentPhone) && (
                       <a
-                        href={`tel:${isParent ? escortPhone : stu.parentPhone}`}
+                        href={buildTelLink(isParent ? escortPhone : stu.parentPhone)}
                         onClick={(e) => e.stopPropagation()}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-info-container text-on-info-container font-label text-label-sm hover:opacity-90"
                       >
@@ -466,7 +433,7 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
             </div>
           )}
 
-          {/* Live Map Tracking when host mosque coordinates are set */}
+          {/* Google Maps Route when host mosque coordinates are set */}
           {hostMosque &&
             hostMosque.latitude != null &&
             hostMosque.longitude != null &&
@@ -479,7 +446,6 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
                 destLat={hostMosque.latitude}
                 destLng={hostMosque.longitude}
                 destTitle={hostMosque.name}
-                liveGpsCoords={liveCoords}
                 height="220px"
                 onStartTrip={() => handleTripUpdate('في الطريق')}
                 onArriveTrip={() => handleTripUpdate('وصل للمقر')}

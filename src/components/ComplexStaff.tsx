@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  buildTelLink,
   buildWhatsAppLink,
   createAccount,
   deleteAccount,
@@ -9,6 +10,7 @@ import { MosqueRecord, UserProfile, UserRole } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect, AppSelectOption } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
+import { PhoneInput } from './PhoneInput';
 
 interface ComplexStaffProps {
   complexId: string;
@@ -262,6 +264,14 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                 واتساب
               </a>
             )}
+            {buildTelLink(u.phone) && (
+              <a
+                href={buildTelLink(u.phone)}
+                className="text-light-primary font-label text-label-sm hover:underline"
+              >
+                اتصال
+              </a>
+            )}
             <button
               type="button"
               onClick={() => openEdit(u)}
@@ -321,17 +331,14 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
             />
           </label>
 
-          <label className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1">
             <span className="font-label text-label-md">رقم الجوال / الهاتف</span>
-            <input
-              type="tel"
+            <PhoneInput
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
+              onChange={setPhone}
               placeholder="05xxxxxxxx"
-              dir="ltr"
-              className="h-10 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 text-body-md font-mono"
             />
-          </label>
+          </div>
 
           <div className="flex flex-col gap-1">
             <span className="font-label text-label-md">الصفة *</span>
@@ -508,16 +515,14 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                   />
                 </label>
 
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="font-label text-label-md">رقم الجوال / الهاتف</span>
-                  <input
-                    type="tel"
+                  <PhoneInput
                     value={editPhone}
-                    onChange={(e) => setEditPhone(e.target.value)}
-                    dir="ltr"
-                    className="h-10 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 text-body-md font-mono"
+                    onChange={setEditPhone}
+                    placeholder="05xxxxxxxx"
                   />
-                </label>
+                </div>
               </div>
 
               <div className="flex flex-col gap-1">

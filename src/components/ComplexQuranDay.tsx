@@ -591,6 +591,7 @@ interface ComplexQuranDayProps {
   selectedArchiveId?: string | null;
   archiveSwitching?: boolean;
   onSelectArchive?: (archiveId: string | null) => void | Promise<void>;
+  onOpenAllDaysSummary?: () => void;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
 }
@@ -604,6 +605,7 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
   selectedArchiveId = null,
   archiveSwitching = false,
   onSelectArchive,
+  onOpenAllDaysSummary,
   onRefresh,
   onShowToast,
 }) => {
@@ -829,7 +831,7 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
             {selectedHostMosque &&
               (selectedHostMosque.latitude === null || selectedHostMosque.latitude === undefined) && (
                 <span className="text-body-sm text-warning">
-                  تنبيه: هذا المسجد لم يُحدد موقعه على خرائط Google بعد — حدده من قسم المساجد لتفعيل تتبع مسار الباصات إليه.
+                  تنبيه: هذا المسجد لم يُحدد موقعه على خرائط Google بعد — حدده من قسم المساجد لتفعيل عرض مسار الباصات إليه على الخريطة.
                 </span>
               )}
           </div>
@@ -969,9 +971,21 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
               يمكنك إرجاع بيانات أي يوم قرآني سابق لتظهر عند جميع مستخدمي المجمع (المشرفين والمعلمين والطلاب وأولياء الأمور) دون حذف بيانات آخر يوم
             </p>
           </div>
-          <span className="px-3 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-label text-label-sm tabular-nums">
-            {archives.length} {archives.length === 1 ? 'يوم' : 'أيام'}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenAllDaysSummary && (
+              <button
+                type="button"
+                onClick={onOpenAllDaysSummary}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-info-container text-on-info-container font-label text-label-sm hover:opacity-90"
+              >
+                <span className="material-symbols-outlined text-[16px]">analytics</span>
+                <span>إحصائية جميع الأيام القرآنية</span>
+              </button>
+            )}
+            <span className="px-3 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-label text-label-sm tabular-nums">
+              {archives.length} {archives.length === 1 ? 'يوم' : 'أيام'}
+            </span>
+          </div>
         </div>
 
         {archives.length === 0 ? (

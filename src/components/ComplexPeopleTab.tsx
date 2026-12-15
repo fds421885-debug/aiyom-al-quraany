@@ -26,6 +26,7 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
 import { AppSelect } from './AppSelect';
+import { PhoneInput } from './PhoneInput';
 
 type PeopleSectionKind = 'supervisors' | 'teachers' | 'parents' | 'students';
 
@@ -485,7 +486,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
               />
             </label>
           )}
-          <label className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1">
             <span className="font-label text-label-md">
               {kind === 'parents'
                 ? 'رقم الجوال (لتسجيل الدخول) *'
@@ -493,33 +494,24 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                 ? 'جوال الطالب (اختياري)'
                 : 'رقم الجوال'}
             </span>
-            <input
-              type="tel"
-              inputMode="tel"
+            <PhoneInput
               value={phone}
-              onChange={(e) => setPhone(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))}
+              onChange={setPhone}
               placeholder="05xxxxxxxx"
-              dir="ltr"
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
+              required={kind === 'parents'}
             />
-          </label>
+          </div>
 
           {kind === 'students' && (
             <>
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">جوال ولي الأمر</span>
-                <input
-                  type="tel"
-                  inputMode="tel"
+                <PhoneInput
                   value={parentPhone}
-                  onChange={(e) =>
-                    setParentPhone(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))
-                  }
+                  onChange={setParentPhone}
                   placeholder="05xxxxxxxx"
-                  dir="ltr"
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
                 />
-              </label>
+              </div>
               <label className="flex flex-col gap-1">
                 <span className="font-label text-label-md">العمر (إلزامي) *</span>
                 <input
@@ -728,20 +720,17 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                   />
                 </label>
               )}
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">
                   {kind === 'parents' ? 'رقم الجوال (لتسجيل الدخول) *' : 'رقم الجوال'}
                 </span>
-                <input
-                  type="tel"
-                  inputMode="tel"
+                <PhoneInput
                   value={editPhone}
-                  onChange={(e) => setEditPhone(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))}
+                  onChange={setEditPhone}
                   placeholder="05xxxxxxxx"
-                  dir="ltr"
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
+                  required={kind === 'parents'}
                 />
-              </label>
+              </div>
 
               {kind === 'supervisors' && (
                 <div className="flex flex-col gap-1">
@@ -778,22 +767,16 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                       className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
                     />
                   </label>
-                  <label className="flex flex-col gap-1">
+                  <div className="flex flex-col gap-1">
                     <span className="font-label text-label-md">
                       جوال ولي الأمر (لتسجيل دخوله وتفعيل حسابه تلقائياً)
                     </span>
-                    <input
-                      type="tel"
-                      inputMode="tel"
+                    <PhoneInput
                       value={editParentPhone}
-                      onChange={(e) =>
-                        setEditParentPhone(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))
-                      }
+                      onChange={setEditParentPhone}
                       placeholder="05xxxxxxxx"
-                      dir="ltr"
-                      className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md text-right"
                     />
-                  </label>
+                  </div>
                 </>
               )}
 

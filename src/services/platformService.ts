@@ -1,5 +1,18 @@
-import { GHAZAWAT_COMMITTEE_NAMES, SAHABA_HALQA_NAMES, parseJuzCount } from '../data/sahabaNames';
+import {
+  FOUR_IMAMS_COMMITTEE_NAMES,
+  SAHABA_HALQA_NAMES,
+  parseJuzCount,
+  pickNextImamCommitteeName,
+} from '../data/sahabaNames';
 import { supabase } from '../lib/supabase';
+import {
+  buildPhoneLookupKey,
+  buildTelHref,
+  buildWhatsAppHref,
+  isValidInternationalPhone,
+  normalizeInternationalPhone,
+  toLatinDigits,
+} from '../utils/phoneUtils';
 import {
   AdminIncidentRecord,
   AttendanceStatus,
@@ -56,64 +69,31 @@ export interface ServiceResult<T = void> {
 }
 
 export function normalizeArabicDigits(raw: string | undefined | null): string {
-  return (raw || '')
-    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+  return toLatinDigits(raw);
 }
 
-export function normalizePhoneInput(raw: string | undefined | null): string {
-  return normalizeArabicDigits(raw).replace(/[^\d+]/g, '').trim();
+export function normalizePhoneInput(raw: string | undefined | null, defaultCountryIso = 'SA'): string {
+  return normalizeInternationalPhone(raw, defaultCountryIso);
 }
 
 export function normalizePhoneLookupKey(raw: string | undefined | null): string {
-  const digits = normalizeArabicDigits(raw).replace(/\D/g, '');
-  if (!digits) return '';
-  const no00 = digits.startsWith('00') ? digits.slice(2) : digits;
-  if (no00.startsWith('9665') && no00.length >= 12) {
-    return no00.slice(3, 12);
-  }
-  if (no00.startsWith('05') && no00.length >= 10) {
-    return no00.slice(1, 10);
-  }
-  if (no00.startsWith('5') && no00.length === 9) {
-    return no00;
-  }
-  if (no00.length >= 9) {
-    return no00.slice(-9);
-  }
-  return no00.length >= 8 ? no00 : '';
+  return buildPhoneLookupKey(raw);
 }
 
 export function formatLocalPhoneDisplay(raw: string | undefined | null): string {
-  const digits = normalizeArabicDigits(raw).replace(/\D/g, '');
-  if (!digits) return '';
-  const no00 = digits.startsWith('00') ? digits.slice(2) : digits;
-  if (no00.startsWith('9665') && no00.length === 12) {
-    return `0${no00.slice(3)}`;
-  }
-  if (no00.startsWith('5') && no00.length === 9) {
-    return `0${no00}`;
-  }
-  if (no00.startsWith('05') && no00.length === 10) {
-    return no00;
-  }
-  return normalizePhoneInput(raw);
+  return normalizeInternationalPhone(raw, 'SA');
 }
 
 export function isValidPhoneInput(raw: string | undefined | null): boolean {
-  return normalizePhoneLookupKey(raw).length >= 8;
+  return isValidInternationalPhone(raw);
 }
 
 export function buildWhatsAppLink(phone: string | undefined | null): string {
-  const digits = normalizeArabicDigits(phone).replace(/\D/g, '');
-  if (!digits) return '';
-  if (digits.startsWith('05') && digits.length === 10) {
-    return `https://wa.me/966${digits.slice(1)}`;
-  }
-  if (digits.startsWith('5') && digits.length === 9) {
-    return `https://wa.me/966${digits}`;
-  }
-  return `https://wa.me/${digits}`;
+  return buildWhatsAppHref(phone);
+}
+
+export function buildTelLink(phone: string | undefined | null): string {
+  return buildTelHref(phone);
 }
 
 interface DbUserRow {
@@ -160,9 +140,6 @@ interface DbUserRow {
   companion_name?: string | null;
   companion_phone?: string | null;
   trip_status?: StudentTripStatus | null;
-  live_lat?: number | null;
-  live_lng?: number | null;
-  live_location_updated_at?: string | null;
   delivery_verified_at?: string | null;
   returned_at?: string | null;
   returned_with?: string | null;
@@ -293,8 +270,6 @@ interface DbBusRow {
   status_updated_at?: string | null;
   filling_started_at?: string | null;
   departed_at?: string | null;
-  current_lat?: number | null;
-  current_lng?: number | null;
   created_at: string;
 }
 
@@ -311,6 +286,8 @@ interface DbTaskRow {
   created_by_id: string | null;
   claimed_at: string | null;
   completed_at: string | null;
+  duration_minutes?: number | null;
+  due_at?: string | null;
   failed_attempts?: unknown;
   created_at: string;
 }
@@ -628,9 +605,6 @@ function mapDbUser(row: DbUserRow): UserProfile {
     childrenNames: row.children_names ?? undefined,
     tripApproved: row.trip_approved ?? true,
     transportAssignment: row.transport_assignment || 'unassigned',
-    liveLat: typeof row.live_lat === 'number' ? row.live_lat : null,
-    liveLng: typeof row.live_lng === 'number' ? row.live_lng : null,
-    liveLocationUpdatedAt: row.live_location_updated_at ?? null,
     companionUserId: row.companion_user_id ?? null,
     companionName: row.companion_name ?? '',
     companionPhone: row.companion_phone ?? '',
@@ -705,8 +679,6 @@ function mapDbBus(b: DbBusRow): TransportBusRecord {
     statusUpdatedAt: b.status_updated_at || b.created_at,
     fillingStartedAt: b.filling_started_at ?? null,
     departedAt: b.departed_at ?? null,
-    currentLat: b.current_lat ?? null,
-    currentLng: b.current_lng ?? null,
     createdAt: b.created_at,
   };
 }
@@ -901,7 +873,121 @@ function mergeTaskFailures(
   return { tasks: enrichedTasks, taskFailures: allFailures };
 }
 
+function readLocalTaskDurations(complexId: string): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(`qd_task_durations_${complexId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) out[k] = Math.round(n);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalTaskDurations(complexId: string, map: Record<string, number>): void {
+  try {
+    localStorage.setItem(`qd_task_durations_${complexId}`, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function fetchComplexTaskDurationsOnly(complexId: string): Promise<Record<string, number>> {
+  if (!supabase || !complexId) return readLocalTaskDurations(complexId);
+  const { data, error } = await supabase
+    .from('app_settings')
+    .select('value')
+    .eq('key', `supervisor_task_durations:${complexId}`)
+    .maybeSingle<{ value: string }>();
+
+  if (error) return readLocalTaskDurations(complexId);
+  if (!data?.value) {
+    writeLocalTaskDurations(complexId, {});
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(data.value);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) out[k] = Math.round(n);
+    }
+    writeLocalTaskDurations(complexId, out);
+    return out;
+  } catch {
+    return readLocalTaskDurations(complexId);
+  }
+}
+
+async function saveTaskDurationEntry(
+  complexId: string,
+  taskId: string,
+  durationMinutes: number | null | undefined
+): Promise<void> {
+  if (!complexId || !taskId) return;
+  const current = await fetchComplexTaskDurationsOnly(complexId);
+  const next = { ...current };
+  if (durationMinutes && Number.isFinite(durationMinutes) && durationMinutes > 0) {
+    next[taskId] = Math.round(durationMinutes);
+  } else {
+    delete next[taskId];
+  }
+  writeLocalTaskDurations(complexId, next);
+  if (supabase) {
+    await supabase.from('app_settings').upsert(
+      {
+        key: `supervisor_task_durations:${complexId}`,
+        value: JSON.stringify(next),
+        description: `Supervisor task durations for complex ${complexId}`,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'key' }
+    );
+  }
+}
+
+function computeTaskDueAt(claimedAt: string | null | undefined, durationMinutes: number | null | undefined): string | null {
+  if (!claimedAt || !durationMinutes || !Number.isFinite(durationMinutes) || durationMinutes <= 0) {
+    return null;
+  }
+  const claimedMs = new Date(claimedAt).getTime();
+  if (!Number.isFinite(claimedMs)) return null;
+  return new Date(claimedMs + Math.round(durationMinutes) * 60 * 1000).toISOString();
+}
+
+function mergeTaskDurations(
+  tasks: SupervisorTaskRecord[],
+  durationsMap: Record<string, number>
+): SupervisorTaskRecord[] {
+  return tasks.map((t) => {
+    const resolvedDuration =
+      typeof t.durationMinutes === 'number' && t.durationMinutes > 0
+        ? t.durationMinutes
+        : durationsMap[t.id] ?? null;
+    const resolvedDueAt = t.dueAt || computeTaskDueAt(t.claimedAt, resolvedDuration);
+    if (resolvedDuration === (t.durationMinutes ?? null) && resolvedDueAt === (t.dueAt ?? null)) {
+      return t;
+    }
+    return {
+      ...t,
+      durationMinutes: resolvedDuration,
+      dueAt: resolvedDueAt,
+    };
+  });
+}
+
 function mapDbTask(t: DbTaskRow): SupervisorTaskRecord {
+  const localDur =
+    typeof t.duration_minutes === 'number' && Number.isFinite(t.duration_minutes) && t.duration_minutes > 0
+      ? Math.round(t.duration_minutes)
+      : readLocalTaskDurations(t.complex_id)[t.id] ?? null;
   return {
     id: t.id,
     complexId: t.complex_id,
@@ -915,6 +1001,8 @@ function mapDbTask(t: DbTaskRow): SupervisorTaskRecord {
     createdById: t.created_by_id,
     claimedAt: t.claimed_at,
     completedAt: t.completed_at,
+    durationMinutes: localDur,
+    dueAt: t.due_at || computeTaskDueAt(t.claimed_at, localDur),
     failedAttempts: parseTaskFailureArray(t.failed_attempts),
     createdAt: t.created_at,
   };
@@ -937,6 +1025,8 @@ export function mapRealtimeTaskRow(raw: unknown): SupervisorTaskRecord | null {
     created_by_id: r.created_by_id ?? null,
     claimed_at: r.claimed_at ?? null,
     completed_at: r.completed_at ?? null,
+    duration_minutes: typeof r.duration_minutes === 'number' ? r.duration_minutes : null,
+    due_at: r.due_at ?? null,
     failed_attempts: r.failed_attempts,
     created_at: r.created_at || new Date().toISOString(),
   });
@@ -991,9 +1081,6 @@ export function mapRealtimeUserRow(raw: unknown): UserProfile | null {
     companion_name: r.companion_name ?? '',
     companion_phone: r.companion_phone ?? '',
     trip_status: r.trip_status ?? 'بانتظار الانطلاق',
-    live_lat: r.live_lat ?? null,
-    live_lng: r.live_lng ?? null,
-    live_location_updated_at: r.live_location_updated_at ?? null,
     delivery_verified_at: r.delivery_verified_at ?? null,
     returned_at: r.returned_at ?? null,
     returned_with: r.returned_with ?? '',
@@ -1042,8 +1129,6 @@ export function mapRealtimeBusRow(raw: unknown): TransportBusRecord | null {
     status_updated_at: r.status_updated_at ?? null,
     filling_started_at: r.filling_started_at ?? null,
     departed_at: r.departed_at ?? null,
-    current_lat: r.current_lat ?? null,
-    current_lng: r.current_lng ?? null,
     created_at: r.created_at || new Date().toISOString(),
   });
 }
@@ -1309,7 +1394,7 @@ function allocateParentNationalId(
     usedNids.add(pref);
     return pref;
   }
-  const localDigits = formatLocalPhoneDisplay(phone).replace(/\D/g, '');
+  const localDigits = normalizePhoneInput(phone).replace(/\D/g, '').slice(-10);
   if (/^\d{10}$/.test(localDigits) && !usedNids.has(localDigits)) {
     usedNids.add(localDigits);
     return localDigits;
@@ -1422,7 +1507,7 @@ async function executeSyncMissingParentAccounts(
         !normalizePhoneLookupKey(existingByNid.phone) &&
         !backfilledParentIds.has(existingByNid.id)
       ) {
-        const displayPhone = formatLocalPhoneDisplay(stu.parent_phone);
+        const displayPhone = normalizePhoneInput(stu.parent_phone);
         if (displayPhone) {
           backfilledParentIds.add(existingByNid.id);
           phoneBackfills.push({ id: existingByNid.id, phone: displayPhone });
@@ -1449,7 +1534,7 @@ async function executeSyncMissingParentAccounts(
       } else {
         groups.set(gKey, {
           phoneKey,
-          displayPhone: formatLocalPhoneDisplay(stu.parent_phone),
+          displayPhone: normalizePhoneInput(stu.parent_phone),
           preferredNid: /^\d{10}$/.test(preferredNid) ? preferredNid : '',
           complexId: stu.complex_id || null,
           assignedComplex: stu.assigned_complex || null,
@@ -1689,7 +1774,8 @@ export async function authenticateByNationalId(credential: string): Promise<Auth
 
   if (!existingRow || existingRow.is_trial) {
     const looksLikePhone =
-      phoneKey.length >= 8 && (cleanId.startsWith('05') || cleanId.startsWith('5') || cleanId.startsWith('+') || cleanId.startsWith('966') || !isTenDigits);
+      phoneKey.length >= 8 &&
+      (cleanId.startsWith('0') || cleanId.startsWith('+') || cleanId.startsWith('966') || !isTenDigits);
     return {
       errorTitle: looksLikePhone
         ? 'رقم الجوال غير مسجل لولي أمر'
@@ -2315,13 +2401,13 @@ export async function createAccount(input: UpsertAccountInput): Promise<ServiceR
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const cleanName = input.name.trim();
   let cleanId = normalizeArabicDigits(input.nationalId).replace(/\D/g, '').trim();
-  let cleanPhone = formatLocalPhoneDisplay(input.phone) || normalizePhoneInput(input.phone);
+  let cleanPhone = normalizePhoneInput(input.phone);
 
   if (!cleanName) return { error: 'يرجى كتابة الاسم الكامل.' };
 
   if (input.role === 'parent') {
-    if (!cleanPhone && /^\d{10}$/.test(cleanId) && cleanId.startsWith('05')) {
-      cleanPhone = cleanId;
+    if (!cleanPhone && /^\d{10}$/.test(cleanId) && cleanId.startsWith('0')) {
+      cleanPhone = normalizePhoneInput(cleanId);
     }
     const phoneKey = normalizePhoneLookupKey(cleanPhone);
     if (!phoneKey && !/^\d{10}$/.test(cleanId)) {
@@ -2394,8 +2480,7 @@ export async function createAccount(input: UpsertAccountInput): Promise<ServiceR
     insertPayload.age = Math.round(Number(input.age));
   }
   if (input.parentPhone !== undefined && input.parentPhone !== null) {
-    insertPayload.parent_phone =
-      formatLocalPhoneDisplay(input.parentPhone) || normalizePhoneInput(input.parentPhone);
+    insertPayload.parent_phone = normalizePhoneInput(input.parentPhone);
   }
 
   const { data, error } = await supabase
@@ -2456,15 +2541,14 @@ export async function updateAccount(
     }
   }
   if (input.phone !== undefined) {
-    const formattedPhone = formatLocalPhoneDisplay(input.phone) || normalizePhoneInput(input.phone);
+    const formattedPhone = normalizePhoneInput(input.phone);
     if (input.role === 'parent' && !isValidPhoneInput(formattedPhone)) {
       return { error: 'يرجى إدخال رقم جوال صحيح لولي الأمر (مثال: 05XXXXXXXX).' };
     }
     patch.phone = formattedPhone;
   }
   if (input.parentPhone !== undefined) {
-    patch.parent_phone =
-      formatLocalPhoneDisplay(input.parentPhone) || normalizePhoneInput(input.parentPhone);
+    patch.parent_phone = normalizePhoneInput(input.parentPhone);
   }
   if (input.age !== undefined) {
     patch.age =
@@ -2651,8 +2735,7 @@ export async function bulkImportComplexUsers(
       return /^\d{10}$/.test(nid);
     })
     .map((item) => {
-      const cleanPhone =
-        formatLocalPhoneDisplay(item.phone) || normalizePhoneInput(item.phone);
+      const cleanPhone = normalizePhoneInput(item.phone);
       const rawNid = normalizeArabicDigits(item.nationalId).replace(/\D/g, '').trim();
       const resolvedNid =
         item.role === 'parent'
@@ -2669,9 +2752,7 @@ export async function bulkImportComplexUsers(
             ? Math.round(Number(item.age))
             : null,
         phone: cleanPhone,
-        parent_phone: item.parentPhone
-          ? formatLocalPhoneDisplay(item.parentPhone) || normalizePhoneInput(item.parentPhone)
-          : '',
+        parent_phone: item.parentPhone ? normalizePhoneInput(item.parentPhone) : '',
         role: item.role,
         role_title: ROLE_TO_LABEL[item.role] || item.role,
         complex_id: complexId,
@@ -2805,6 +2886,7 @@ export async function fetchComplexWorkspaceSnapshot(
     resetEpochSettingRes,
     distConfirmedSettingRes,
     taskFailuresSettingRes,
+    taskDurationsSettingRes,
   ] = await Promise.all([
     supabase.from('complexes').select('*').eq('id', complexId).maybeSingle<DbComplexRow>(),
     supabase.from('mosques').select('*').eq('complex_id', complexId).order('created_at', { ascending: true }),
@@ -2866,6 +2948,11 @@ export async function fetchComplexWorkspaceSnapshot(
       .from('app_settings')
       .select('value')
       .eq('key', `supervisor_task_failures:${complexId}`)
+      .maybeSingle<{ value: string }>(),
+    supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', `supervisor_task_durations:${complexId}`)
       .maybeSingle<{ value: string }>(),
   ]);
 
@@ -3010,8 +3097,31 @@ export async function fetchComplexWorkspaceSnapshot(
     ? ((busesRes.data || []) as DbBusRow[]).map(mapDbBus)
     : [];
 
+  let settingDurations: Record<string, number> = {};
+  if (taskDurationsSettingRes.data?.value) {
+    try {
+      const parsed = JSON.parse(taskDurationsSettingRes.data.value);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+          const n = Number(v);
+          if (Number.isFinite(n) && n > 0) settingDurations[k] = Math.round(n);
+        }
+        writeLocalTaskDurations(complexId, settingDurations);
+      }
+    } catch {
+      settingDurations = {};
+    }
+  } else if (taskDurationsSettingRes.error) {
+    settingDurations = readLocalTaskDurations(complexId);
+  } else {
+    writeLocalTaskDurations(complexId, {});
+  }
+
   const rawTasks: SupervisorTaskRecord[] = !tasksRes.error
-    ? ((tasksRes.data || []) as DbTaskRow[]).map(mapDbTask)
+    ? mergeTaskDurations(
+        ((tasksRes.data || []) as DbTaskRow[]).map(mapDbTask),
+        settingDurations
+      )
     : [];
 
   let settingFailures: TaskFailureRecord[] = [];
@@ -3089,16 +3199,20 @@ export async function fetchComplexTasksAndFailuresOnly(
   complexId: string
 ): Promise<ServiceResult<{ tasks: SupervisorTaskRecord[]; taskFailures: TaskFailureRecord[] }>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
-  const [tasksRes, settingFailures] = await Promise.all([
+  const [tasksRes, settingFailures, settingDurations] = await Promise.all([
     supabase
       .from('supervisor_tasks')
       .select('*')
       .eq('complex_id', complexId)
       .order('created_at', { ascending: false }),
     fetchComplexTaskFailuresOnly(complexId),
+    fetchComplexTaskDurationsOnly(complexId),
   ]);
   if (tasksRes.error) return { error: formatDbError(tasksRes.error, 'تعذر تحديث المهام.') };
-  const rawTasks = ((tasksRes.data || []) as DbTaskRow[]).map(mapDbTask);
+  const rawTasks = mergeTaskDurations(
+    ((tasksRes.data || []) as DbTaskRow[]).map(mapDbTask),
+    settingDurations
+  );
   return { data: mergeTaskFailures(rawTasks, settingFailures) };
 }
 
@@ -3536,7 +3650,7 @@ export async function createQuranCommittee(input: {
   const cleanName = input.name.trim();
   if (!cleanName) return { error: 'يرجى إدخال اسم اللجنة.' };
 
-  // Prevent duplicate committee name (Ghazwa name) within the same complex
+  // Prevent duplicate committee name within the same complex
   const { data: existingCommittees } = await supabase
     .from('quran_committees')
     .select('id, name')
@@ -3546,7 +3660,7 @@ export async function createQuranCommittee(input: {
       (ec) => (ec.name || '').trim().toLowerCase() === cleanName.toLowerCase()
     )
   ) {
-    return { error: `اسم اللجنة «${cleanName}» مستخدم بالفعل في لجنة أخرى. يمنع تكرار اسم الغزوة.` };
+    return { error: `اسم اللجنة «${cleanName}» مستخدم بالفعل في لجنة أخرى. يمنع تكرار اسم اللجنة.` };
   }
 
   const { data, error } = await supabase
@@ -3945,7 +4059,9 @@ export async function archiveCurrentQuranDay(
       : snap.schedule?.hostMosqueId ?? null;
 
   const students = snap.users.filter((u) => u.role === 'student');
-  const presentStudents = students.filter((s) => s.attendanceStatus === 'حاضر');
+  const presentStudents = students.filter(
+    (s) => s.attendanceStatus === 'حاضر' || s.attendanceStatus === 'متأخر'
+  );
   const testedStudents = students.filter(
     (s) => s.hasTested || (s.examScore !== null && s.examScore !== undefined)
   );
@@ -3959,7 +4075,9 @@ export async function archiveCurrentQuranDay(
         )
       : null;
   const presentTeachers = snap.users.filter(
-    (u) => u.role === 'teacher' && u.attendanceStatus === 'حاضر'
+    (u) =>
+      u.role === 'teacher' &&
+      (u.attendanceStatus === 'حاضر' || u.attendanceStatus === 'متأخر')
   ).length;
 
   const hasDayActivity =
@@ -4109,6 +4227,7 @@ export function clearComplexLocalOperationalCaches(
     localStorage.setItem(`qd_dist_confirmed_${complexId}`, '0');
     localStorage.removeItem(`qd_telemetry_${complexId}`);
     localStorage.removeItem(`qd_task_failures_${complexId}`);
+    localStorage.removeItem(`qd_task_durations_${complexId}`);
     if (resetEpoch) {
       localStorage.setItem(`qd_reset_epoch_${complexId}`, resetEpoch);
     }
@@ -4186,9 +4305,6 @@ export async function resetQuranDayOperationalState(
         companion_user_id: null,
         companion_name: '',
         companion_phone: '',
-        live_lat: null,
-        live_lng: null,
-        live_location_updated_at: null,
         recitation_stop_surah: null,
         recitation_stop_ayah: null,
         recitation_stop_page: null,
@@ -4359,6 +4475,10 @@ export async function resetQuranDayOperationalState(
       .from('app_settings')
       .delete()
       .eq('key', `supervisor_task_failures:${complexId}`),
+    supabase
+      .from('app_settings')
+      .delete()
+      .eq('key', `supervisor_task_durations:${complexId}`),
     supabase.from('app_settings').upsert(
       [
         {
@@ -4736,8 +4856,6 @@ export async function createTransportBus(input: {
   boardingStage?: 'idle' | 'boarding' | 'ready';
   status: BusStatus;
   passengerIds?: string[];
-  currentLat?: number | null;
-  currentLng?: number | null;
 }): Promise<ServiceResult<TransportBusRecord>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const cleanName = input.name.trim();
@@ -4768,8 +4886,6 @@ export async function createTransportBus(input: {
     status_updated_at: nowIso,
     filling_started_at: input.status === 'توّه يعبّي' ? nowIso : null,
     departed_at: input.status === 'في الطريق' ? nowIso : null,
-    current_lat: input.currentLat ?? null,
-    current_lng: input.currentLng ?? null,
   };
 
   let res = await supabase
@@ -4791,8 +4907,6 @@ export async function createTransportBus(input: {
         status_updated_at: nowIso,
         filling_started_at: input.status === 'توّه يعبّي' ? nowIso : null,
         departed_at: input.status === 'في الطريق' ? nowIso : null,
-        current_lat: input.currentLat ?? null,
-        current_lng: input.currentLng ?? null,
       })
       .select('*')
       .single<DbBusRow>();
@@ -4841,8 +4955,6 @@ export async function updateTransportBus(
     mosqueId?: string | null;
     status?: BusStatus;
     passengerIds?: string[];
-    currentLat?: number | null;
-    currentLng?: number | null;
   }
 ): Promise<ServiceResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
@@ -4883,8 +4995,6 @@ export async function updateTransportBus(
     }
   }
   if (input.passengerIds !== undefined) patch.passenger_ids = input.passengerIds;
-  if (input.currentLat !== undefined) patch.current_lat = input.currentLat;
-  if (input.currentLng !== undefined) patch.current_lng = input.currentLng;
 
   const { data: updated, error } = await supabase
     .from('transport_buses')
@@ -4934,21 +5044,29 @@ export async function deleteTransportBus(busId: string): Promise<ServiceResult> 
   return {};
 }
 
-export async function isQuranDayEndedForComplex(complexId: string): Promise<boolean> {
+export async function isQuranDayLiveForComplex(complexId: string): Promise<boolean> {
   if (!supabase || !complexId) return false;
   const { data: sched } = await supabase
     .from('quran_day_schedules')
-    .select('ends_at')
+    .select('starts_at, ends_at')
     .eq('complex_id', complexId)
-    .maybeSingle<{ ends_at: string }>();
-  return Boolean(sched && new Date(sched.ends_at).getTime() <= Date.now());
+    .maybeSingle<{ starts_at: string; ends_at: string }>();
+  if (!sched) return false;
+  const nowMs = Date.now();
+  const startMs = new Date(sched.starts_at).getTime();
+  const endMs = new Date(sched.ends_at).getTime();
+  return Number.isFinite(startMs) && Number.isFinite(endMs) && nowMs >= startMs && nowMs < endMs;
+}
+
+export async function isQuranDayEndedForComplex(complexId: string): Promise<boolean> {
+  if (!supabase || !complexId) return false;
+  return !(await isQuranDayLiveForComplex(complexId));
 }
 
 /**
- * Immediately upon Quran Day ending (or after each active 'doing' task wraps up):
- * - Keeps active 'doing' tasks so every admin finishes the task they already started.
- * - Immediately closes & deletes all remaining 'pending' (unclaimed) tasks.
- * - Cleans up orphaned pending student_transfers tied to deleted tasks without touching active 'doing' transfers.
+ * Outside the live Quran Day window (before start, ended, or unscheduled):
+ * - Immediately stops & removes ALL operational 'pending' and 'doing' tasks (preserving completed 'done' tasks & historical failures).
+ * - Cleans up active 'transferring' rows in student_transfers and resets students stuck in 'transferring'/'returning' to 'idle'.
  */
 export async function finalizeEndedQuranDayTasks(
   complexId: string
@@ -4962,90 +5080,72 @@ export async function finalizeEndedQuranDayTasks(
     return { data: { deletedPendingCount: 0, remainingDoingCount: 0 } };
   }
 
-  const ended = await isQuranDayEndedForComplex(complexId);
-  if (!ended) {
+  const isLive = await isQuranDayLiveForComplex(complexId);
+  if (isLive) {
     return { data: { deletedPendingCount: 0, remainingDoingCount: 0 } };
   }
 
-  const { data: allTasks } = await supabase
+  const { data: activeTasks } = await supabase
     .from('supervisor_tasks')
-    .select('id, status, target_student_id')
-    .eq('complex_id', complexId);
+    .select('id, status')
+    .eq('complex_id', complexId)
+    .in('status', ['pending', 'doing']);
 
-  const rows = (allTasks || []) as Array<{
-    id: string;
-    status: TaskStatus;
-    target_student_id: string | null;
-  }>;
+  const activeRows = (activeTasks || []) as Array<{ id: string; status: TaskStatus }>;
+  const activeTaskIds = activeRows.map((r) => r.id);
+  let deletedCount = 0;
 
-  const pendingIds = rows.filter((r) => r.status === 'pending').map((r) => r.id);
-  const doingRows = rows.filter((r) => r.status === 'doing');
-  const activeDoingStudentIds = new Set(
-    doingRows.map((r) => r.target_student_id).filter(Boolean) as string[]
-  );
+  if (activeTaskIds.length > 0) {
+    // Detach any completed student_transfers FK reference before deleting active tasks
+    await supabase
+      .from('student_transfers')
+      .update({ task_id: null })
+      .in('task_id', activeTaskIds);
 
-  let deletedPendingCount = 0;
-
-  if (pendingIds.length > 0) {
     const { data: deletedRows, error: delErr } = await supabase
       .from('supervisor_tasks')
       .delete()
-      .in('id', pendingIds)
-      .eq('status', 'pending')
+      .in('id', activeTaskIds)
+      .in('status', ['pending', 'doing'])
       .select('id');
 
     if (!delErr) {
-      deletedPendingCount = (deletedRows || []).length || pendingIds.length;
-      for (const taskId of pendingIds) {
+      deletedCount = (deletedRows || []).length || activeTaskIds.length;
+      for (const taskId of activeTaskIds) {
         broadcastComplexTaskEvent(complexId, 'delete', { taskId });
       }
       broadcastComplexTableEvent(complexId, 'supervisor_tasks', 'refresh');
     }
   }
 
-  // Clean up any unclaimed / orphaned 'transferring' transfers not backed by an active 'doing' task
+  // Stop & remove any open 'transferring' transfers and reset students stuck in transit
   const { data: openTransfers } = await supabase
     .from('student_transfers')
-    .select('id, student_id, task_id, admin_staff_id')
+    .select('id, student_id')
     .eq('complex_id', complexId)
     .eq('status', 'transferring');
 
-  const activeDoingTaskIds = new Set(doingRows.map((r) => r.id));
-
-  const orphanTransfers = ((openTransfers || []) as Array<{
-    id: string;
-    student_id: string;
-    task_id: string | null;
-    admin_staff_id: string | null;
-  }>).filter(
-    (tr) =>
-      !activeDoingStudentIds.has(tr.student_id) &&
-      (!tr.task_id || !activeDoingTaskIds.has(tr.task_id))
-  );
-
-  if (orphanTransfers.length > 0) {
-    const orphanIds = orphanTransfers.map((tr) => tr.id);
-    const orphanStudentIds = Array.from(new Set(orphanTransfers.map((tr) => tr.student_id)));
-    await supabase.from('student_transfers').delete().in('id', orphanIds);
-    for (const trId of orphanIds) {
+  const openList = (openTransfers || []) as Array<{ id: string; student_id: string }>;
+  if (openList.length > 0) {
+    const trIds = openList.map((tr) => tr.id);
+    await supabase.from('student_transfers').delete().in('id', trIds);
+    for (const trId of trIds) {
       broadcastComplexTableEvent(complexId, 'student_transfers', 'delete', { id: trId });
     }
     broadcastComplexTableEvent(complexId, 'student_transfers', 'refresh');
-
-    if (orphanStudentIds.length > 0) {
-      await supabase
-        .from('platform_users')
-        .update({ committee_transfer_status: 'idle' })
-        .in('id', orphanStudentIds)
-        .in('committee_transfer_status', ['transferring', 'returning']);
-      broadcastComplexTableEvent(complexId, 'platform_users', 'refresh');
-    }
   }
+
+  await supabase
+    .from('platform_users')
+    .update({ committee_transfer_status: 'idle' })
+    .eq('complex_id', complexId)
+    .in('committee_transfer_status', ['transferring', 'returning']);
+  broadcastComplexTableEvent(complexId, 'platform_users', 'refresh');
 
   return {
     data: {
-      deletedPendingCount,
-      remainingDoingCount: doingRows.length,
+      deletedPendingCount: deletedCount,
+      remainingDoingCount: 0,
     },
   };
 }
@@ -5057,40 +5157,74 @@ export async function createSupervisorTask(input: {
   assignedToId?: string | null;
   createdById?: string | null;
   status?: TaskStatus;
+  durationMinutes?: number | null;
 }): Promise<ServiceResult<SupervisorTaskRecord>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const title = input.title.trim();
   if (!title) return { error: 'يرجى كتابة عنوان المهمة.' };
 
-  if (await isQuranDayEndedForComplex(input.complexId)) {
-    return { error: 'انتهى اليوم القرآني — تم إغلاق إسناد المهام الجديدة.' };
+  if (!(await isQuranDayLiveForComplex(input.complexId))) {
+    return { error: 'خارج وقت اليوم القرآني — جميع المهام متوقفة حالياً حتى بدء اليوم القرآني.' };
   }
 
-  const status = input.status || (input.assignedToId ? 'pending' : 'pending');
+  const normalizedDuration =
+    input.durationMinutes !== undefined &&
+    input.durationMinutes !== null &&
+    Number.isFinite(Number(input.durationMinutes)) &&
+    Number(input.durationMinutes) > 0
+      ? Math.round(Number(input.durationMinutes))
+      : null;
+
+  const status = input.status || 'pending';
   const nowIso = new Date().toISOString();
-  const { data, error } = await supabase
+  const dueAtIso = status === 'doing' ? computeTaskDueAt(nowIso, normalizedDuration) : null;
+
+  const fullInsert: Record<string, unknown> = {
+    complex_id: input.complexId,
+    title,
+    description: input.description?.trim() || '',
+    assigned_to_id: input.assignedToId || null,
+    created_by_id: input.createdById || null,
+    status,
+    claimed_at: status === 'doing' ? nowIso : null,
+    completed_at: status === 'done' ? nowIso : null,
+  };
+  if (normalizedDuration !== null) {
+    fullInsert.duration_minutes = normalizedDuration;
+    fullInsert.due_at = dueAtIso;
+  }
+
+  let res = await supabase
     .from('supervisor_tasks')
-    .insert({
-      complex_id: input.complexId,
-      title,
-      description: input.description?.trim() || '',
-      assigned_to_id: input.assignedToId || null,
-      created_by_id: input.createdById || null,
-      status,
-      claimed_at: status === 'doing' ? nowIso : null,
-      completed_at: status === 'done' ? nowIso : null,
-    })
+    .insert(fullInsert)
     .select('*')
     .single<DbTaskRow>();
 
-  if (error || !data) {
+  if (res.error && isSchemaError(res.error)) {
+    const { duration_minutes: _d, due_at: _due, ...fallbackInsert } = fullInsert;
+    res = await supabase
+      .from('supervisor_tasks')
+      .insert(fallbackInsert)
+      .select('*')
+      .single<DbTaskRow>();
+  }
+
+  if (res.error || !res.data) {
     return {
-      error: formatDbError(error, 'تعذر إنشاء المهمة.'),
-      schemaMissing: isSchemaError(error),
+      error: formatDbError(res.error, 'تعذر إنشاء المهمة.'),
+      schemaMissing: isSchemaError(res.error),
     };
   }
 
-  const mapped = mapDbTask(data);
+  if (normalizedDuration !== null) {
+    await saveTaskDurationEntry(input.complexId, res.data.id, normalizedDuration);
+  }
+
+  const mapped: SupervisorTaskRecord = {
+    ...mapDbTask(res.data),
+    durationMinutes: normalizedDuration ?? mapDbTask(res.data).durationMinutes ?? null,
+    dueAt: dueAtIso || mapDbTask(res.data).dueAt || null,
+  };
   broadcastComplexTaskEvent(mapped.complexId, 'upsert', { task: mapped });
   return { data: mapped };
 }
@@ -5725,6 +5859,14 @@ export async function updateSupervisorTask(
     }
   }
 
+  // Block claiming/starting tasks outside live Quran Day
+  if (input.status === 'doing' && !(await isQuranDayLiveForComplex(existingTask.complex_id))) {
+    await finalizeEndedQuranDayTasks(existingTask.complex_id);
+    return {
+      error: 'خارج وقت اليوم القرآني — تم إيقاف المهام الحالية حتى بدء اليوم القرآني.',
+    };
+  }
+
   // Enforce strict ban if supervisor tries to directly assign/claim a re-queued task back to an admin who already failed it
   if (input.status === 'doing' && input.assignedToId) {
     const existingFailures = await fetchComplexTaskFailuresOnly(existingTask.complex_id);
@@ -5741,6 +5883,12 @@ export async function updateSupervisorTask(
       };
     }
   }
+
+  const resolvedDurationsMap = await fetchComplexTaskDurationsOnly(existingTask.complex_id);
+  const existingDuration =
+    typeof existingTask.duration_minutes === 'number' && existingTask.duration_minutes > 0
+      ? Math.round(existingTask.duration_minutes)
+      : resolvedDurationsMap[taskId] ?? null;
 
   const patch: Record<string, unknown> = {};
   const nowIso = new Date().toISOString();
@@ -5932,7 +6080,14 @@ export async function updateSupervisorTask(
     };
   }
 
-  const mapped = mapDbTask(data);
+  const mappedBase = mapDbTask(data);
+  const durations = await fetchComplexTaskDurationsOnly(mappedBase.complexId);
+  const resolvedDuration = mappedBase.durationMinutes ?? durations[mappedBase.id] ?? null;
+  const mapped: SupervisorTaskRecord = {
+    ...mappedBase,
+    durationMinutes: resolvedDuration,
+    dueAt: mappedBase.dueAt || computeTaskDueAt(mappedBase.claimedAt, resolvedDuration),
+  };
   broadcastComplexTaskEvent(mapped.complexId, 'upsert', { task: mapped });
 
   if (input.status === 'done' && (await isQuranDayEndedForComplex(mapped.complexId))) {
@@ -5974,7 +6129,7 @@ export async function createAdminIncident(input: {
 }): Promise<ServiceResult<AdminIncidentRecord>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const title = input.title.trim();
-  if (!title) return { error: 'يرجى إدخال عنوان البلاغ.' };
+  if (!title) return { error: 'يرجى إدخال عنوان التعثر.' };
 
   const { data, error } = await supabase
     .from('admin_incidents')
@@ -5994,7 +6149,7 @@ export async function createAdminIncident(input: {
 
   if (error || !data) {
     return {
-      error: formatDbError(error, 'تعذر تسجيل البلاغ.'),
+      error: formatDbError(error, 'تعذر تسجيل التعثر.'),
       schemaMissing: isSchemaError(error),
     };
   }
@@ -6024,14 +6179,18 @@ export async function resolveAdminIncident(input: {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
   const nowIso = new Date().toISOString();
+  const safeTitle = (input.title || '').trim() || 'تعثر ميداني';
+  const safeResolutionNote = input.resolutionNote?.trim() || 'تمت المعالجة';
+  const safeAssignedAdminId = input.assignedAdminId || null;
+  const safeContactPhone = normalizePhoneInput(input.contactPhone);
 
   if (input.incidentId && !input.incidentId.startsWith('auto:')) {
     const { data, error } = await supabase
       .from('admin_incidents')
       .update({
         solved: true,
-        assigned_admin_id: input.assignedAdminId || null,
-        resolution_note: input.resolutionNote?.trim() || 'تمت المعالجة',
+        assigned_admin_id: safeAssignedAdminId,
+        resolution_note: safeResolutionNote,
         solved_at: nowIso,
       })
       .eq('id', input.incidentId)
@@ -6040,7 +6199,7 @@ export async function resolveAdminIncident(input: {
 
     if (error || !data) {
       return {
-        error: formatDbError(error, 'تعذر إغلاق البلاغ.'),
+        error: formatDbError(error, 'تعذر إغلاق التعثر.'),
         schemaMissing: isSchemaError(error),
       };
     }
@@ -6053,36 +6212,115 @@ export async function resolveAdminIncident(input: {
   }
 
   if (input.sourceKey) {
-    const { data, error } = await supabase
+    // Note: idx_admin_incidents_complex_source_key is a partial unique index (WHERE source_key IS NOT NULL),
+    // so PostgREST .upsert({ onConflict: 'complex_id,source_key' }) triggers Postgres error 42P10.
+    // Query then update/insert avoids partial-index ON CONFLICT failures cleanly.
+    const { data: existingRow, error: lookupError } = await supabase
       .from('admin_incidents')
-      .upsert(
-        {
-          complex_id: input.complexId,
-          type: input.type,
-          severity_label: input.severityLabel,
-          title: input.title,
-          sub_label: input.subLabel,
-          description: input.description,
-          contact_name: input.contactName,
-          contact_phone: normalizePhoneInput(input.contactPhone),
-          source_key: input.sourceKey,
+      .select('id')
+      .eq('complex_id', input.complexId)
+      .eq('source_key', input.sourceKey)
+      .maybeSingle<{ id: string }>();
+
+    if (lookupError) {
+      return {
+        error: formatDbError(lookupError, 'تعذر التحقق من سجل التعثر.'),
+        schemaMissing: isSchemaError(lookupError),
+      };
+    }
+
+    if (existingRow?.id) {
+      const { data, error } = await supabase
+        .from('admin_incidents')
+        .update({
+          type: input.type || 'field_issues',
+          severity_label: input.severityLabel || 'متابعة',
+          title: safeTitle,
+          sub_label: input.subLabel || '',
+          description: input.description || '',
+          contact_name: input.contactName || '',
+          contact_phone: safeContactPhone,
           solved: true,
-          assigned_admin_id: input.assignedAdminId || null,
-          resolution_note: input.resolutionNote?.trim() || 'تمت المعالجة',
+          assigned_admin_id: safeAssignedAdminId,
+          resolution_note: safeResolutionNote,
           solved_at: nowIso,
-        },
-        { onConflict: 'complex_id,source_key' }
-      )
+        })
+        .eq('id', existingRow.id)
+        .select('*')
+        .single<DbIncidentRow>();
+
+      if (error || !data) {
+        return {
+          error: formatDbError(error, 'تعذر تحديث حل التعثر.'),
+          schemaMissing: isSchemaError(error),
+        };
+      }
+      const mapped = mapDbIncident(data);
+      broadcastComplexTableEvent(mapped.complexId, 'admin_incidents', 'upsert', {
+        id: mapped.id,
+        record: mapped,
+      });
+      return { data: mapped };
+    }
+
+    const insertPayload = {
+      complex_id: input.complexId,
+      type: input.type || 'field_issues',
+      severity_label: input.severityLabel || 'متابعة',
+      title: safeTitle,
+      sub_label: input.subLabel || '',
+      description: input.description || '',
+      contact_name: input.contactName || '',
+      contact_phone: safeContactPhone,
+      source_key: input.sourceKey,
+      solved: true,
+      assigned_admin_id: safeAssignedAdminId,
+      resolution_note: safeResolutionNote,
+      solved_at: nowIso,
+    };
+
+    const insertRes = await supabase
+      .from('admin_incidents')
+      .insert(insertPayload)
       .select('*')
       .single<DbIncidentRow>();
 
-    if (error || !data) {
+    if (insertRes.error?.code === '23505') {
+      const { data: retryData, error: retryErr } = await supabase
+        .from('admin_incidents')
+        .update({
+          solved: true,
+          assigned_admin_id: safeAssignedAdminId,
+          resolution_note: safeResolutionNote,
+          solved_at: nowIso,
+        })
+        .eq('complex_id', input.complexId)
+        .eq('source_key', input.sourceKey)
+        .select('*')
+        .single<DbIncidentRow>();
+
+      if (retryErr || !retryData) {
+        return {
+          error: formatDbError(retryErr, 'تعذر حفظ حل التعثر.'),
+          schemaMissing: isSchemaError(retryErr),
+        };
+      }
+      const mapped = mapDbIncident(retryData);
+      broadcastComplexTableEvent(mapped.complexId, 'admin_incidents', 'upsert', {
+        id: mapped.id,
+        record: mapped,
+      });
+      return { data: mapped };
+    }
+
+    if (insertRes.error || !insertRes.data) {
       return {
-        error: formatDbError(error, 'تعذر حفظ حل البلاغ.'),
-        schemaMissing: isSchemaError(error),
+        error: formatDbError(insertRes.error, 'تعذر حفظ حل التعثر.'),
+        schemaMissing: isSchemaError(insertRes.error),
       };
     }
-    const mapped = mapDbIncident(data);
+
+    const mapped = mapDbIncident(insertRes.data);
     broadcastComplexTableEvent(mapped.complexId, 'admin_incidents', 'upsert', {
       id: mapped.id,
       record: mapped,
@@ -6094,16 +6332,16 @@ export async function resolveAdminIncident(input: {
     .from('admin_incidents')
     .insert({
       complex_id: input.complexId,
-      type: input.type,
-      severity_label: input.severityLabel,
-      title: input.title,
-      sub_label: input.subLabel,
-      description: input.description,
-      contact_name: input.contactName,
-      contact_phone: normalizePhoneInput(input.contactPhone),
+      type: input.type || 'field_issues',
+      severity_label: input.severityLabel || 'متابعة',
+      title: safeTitle,
+      sub_label: input.subLabel || '',
+      description: input.description || '',
+      contact_name: input.contactName || '',
+      contact_phone: safeContactPhone,
       solved: true,
-      assigned_admin_id: input.assignedAdminId || null,
-      resolution_note: input.resolutionNote?.trim() || 'تمت المعالجة',
+      assigned_admin_id: safeAssignedAdminId,
+      resolution_note: safeResolutionNote,
       solved_at: nowIso,
     })
     .select('*')
@@ -6111,7 +6349,7 @@ export async function resolveAdminIncident(input: {
 
   if (error || !data) {
     return {
-      error: formatDbError(error, 'تعذر حفظ حل البلاغ.'),
+      error: formatDbError(error, 'تعذر حفظ حل التعثر.'),
       schemaMissing: isSchemaError(error),
     };
   }
@@ -6123,11 +6361,161 @@ export async function resolveAdminIncident(input: {
   return { data: mapped };
 }
 
-export async function batchUpdateAttendance(
-  updates: Array<{ userId: string; attendanceStatus: AttendanceStatus }>
-): Promise<ServiceResult> {
+export interface LateTeacherArrivalResult {
+  teacherId: string;
+  teacherName: string;
+  sahabaName: string;
+  movedCount: number;
+  totalJuz: number;
+  studentNames: string[];
+  error?: string;
+}
+
+export interface LateCoordArrivalResult {
+  coordinatorId: string;
+  coordinatorName: string;
+  committeeName: string;
+  mode: 'paired' | 'solo';
+  movedStudents: number;
+  studentNames: string[];
+  error?: string;
+}
+
+export interface LateStudentArrivalResult {
+  studentId: string;
+  studentName: string;
+  sahabaName: string;
+  teacherId: string;
+  teacherName: string;
+  mosqueId?: string;
+  halqaName?: string;
+  autoTaskCreated: boolean;
+}
+
+export interface LateArrivalBatchSummary {
+  teachers: LateTeacherArrivalResult[];
+  coordinators: LateCoordArrivalResult[];
+  students: LateStudentArrivalResult[];
+}
+
+export async function dispatchLateStudentTaskToAdmins(input: {
+  complexId: string;
+  studentId: string;
+  studentName: string;
+  studentHalqaId?: string | null;
+  sahabaName: string;
+  teacherId: string;
+  teacherName: string;
+  createdById?: string | null;
+}): Promise<ServiceResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
-  if (updates.length === 0) return {};
+  const nowIso = new Date().toISOString();
+
+  let upd = await supabase
+    .from('platform_users')
+    .update({
+      committee_transfer_status: 'transferring',
+      late_delivered: false,
+      delivery_verified_at: nowIso,
+    })
+    .eq('id', input.studentId)
+    .select('*')
+    .maybeSingle<DbUserRow>();
+
+  if (upd.error && isSchemaError(upd.error)) {
+    upd = await supabase
+      .from('platform_users')
+      .update({
+        late_delivered: false,
+        delivery_verified_at: nowIso,
+      })
+      .eq('id', input.studentId)
+      .select('*')
+      .maybeSingle<DbUserRow>();
+  }
+
+  if (upd.data) {
+    const mapped = mapDbUser(upd.data);
+    broadcastComplexTableEvent(mapped.complexId, 'platform_users', 'upsert', {
+      id: mapped.id,
+      record: mapped,
+    });
+  }
+
+  const targetHalqaLabel = `حلقة ${input.sahabaName}`;
+  const { data: taskRow } = await supabase
+    .from('supervisor_tasks')
+    .insert({
+      complex_id: input.complexId,
+      title: `نقل طالب متأخر: ${input.studentName}`,
+      description: `حضر الطالب المتأخر «${input.studentName}» وتم إسناده إلى ${targetHalqaLabel} (الشيخ ${input.teacherName}) — يرجى اصطحابه للحلقة.`,
+      task_type: 'late_student',
+      target_halqa_name: targetHalqaLabel,
+      target_student_id: input.studentId,
+      status: 'pending',
+      created_by_id: input.createdById || null,
+    })
+    .select('*')
+    .maybeSingle<DbTaskRow>();
+
+  if (taskRow) {
+    const mappedTask = mapDbTask(taskRow);
+    broadcastComplexTaskEvent(mappedTask.complexId, 'upsert', { task: mappedTask });
+  }
+
+  await closeOpenStudentTransfers(input.complexId, input.studentId, nowIso);
+
+  const { data: trRow } = await supabase
+    .from('student_transfers')
+    .insert({
+      complex_id: input.complexId,
+      student_id: input.studentId,
+      from_halqa_id: input.studentHalqaId || null,
+      to_halqa_id: null,
+      teacher_id: input.teacherId,
+      task_id: taskRow?.id || null,
+      status: 'transferring',
+      requested_at: nowIso,
+    })
+    .select('*')
+    .maybeSingle<DbTransferRow>();
+
+  if (trRow) {
+    const mappedTr = mapDbTransfer(trRow);
+    broadcastComplexTableEvent(mappedTr.complexId, 'student_transfers', 'upsert', {
+      id: mappedTr.id,
+      record: mappedTr,
+    });
+  }
+
+  return {};
+}
+
+export async function batchUpdateAttendance(
+  updates: Array<{ userId: string; attendanceStatus: AttendanceStatus }>,
+  options?: {
+    complexId?: string;
+    markerRole?: UserRole;
+    markerUserId?: string;
+  }
+): Promise<ServiceResult<LateArrivalBatchSummary>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const emptySummary: LateArrivalBatchSummary = {
+    teachers: [],
+    coordinators: [],
+    students: [],
+  };
+  if (updates.length === 0) return { data: emptySummary };
+
+  const targetIds = updates.map((u) => u.userId);
+  const { data: beforeRows } = await supabase
+    .from('platform_users')
+    .select('*')
+    .in('id', targetIds);
+  const beforeMap = new Map<string, UserProfile>();
+  for (const r of (beforeRows || []) as DbUserRow[]) {
+    beforeMap.set(r.id, mapDbUser(r));
+  }
 
   const groups: Record<AttendanceStatus, string[]> = {
     'حاضر': [],
@@ -6140,6 +6528,8 @@ export async function batchUpdateAttendance(
   }
 
   const affectedComplexIds = new Set<string>();
+  if (options?.complexId) affectedComplexIds.add(options.complexId);
+
   for (const status of ['حاضر', 'متأخر', 'غائب'] as AttendanceStatus[]) {
     const ids = groups[status];
     if (ids.length === 0) continue;
@@ -6158,10 +6548,236 @@ export async function batchUpdateAttendance(
       if (row.complex_id) affectedComplexIds.add(row.complex_id);
     }
   }
+
+  // Detect live-day late arrivals (marked 'حاضر' or 'متأخر')
+  const arrivedItems = updates.filter(
+    (item) => item.attendanceStatus === 'حاضر' || item.attendanceStatus === 'متأخر'
+  );
+
+  if (arrivedItems.length > 0 && affectedComplexIds.size > 0) {
+    for (const cid of Array.from(affectedComplexIds)) {
+      const [{ data: schedRow }, { data: complexUserRows }, { data: commRows }, { data: mosqueRows }] =
+        await Promise.all([
+          supabase
+            .from('quran_day_schedules')
+            .select('*')
+            .eq('complex_id', cid)
+            .maybeSingle<DbScheduleRow>(),
+          supabase
+            .from('platform_users')
+            .select('*')
+            .eq('complex_id', cid),
+          supabase
+            .from('quran_committees')
+            .select('*')
+            .eq('complex_id', cid),
+          supabase
+            .from('mosques')
+            .select('*')
+            .eq('complex_id', cid),
+        ]);
+
+      const nowMs = Date.now();
+      const isLiveSchedule =
+        Boolean(schedRow) &&
+        nowMs >= new Date(schedRow!.starts_at).getTime() &&
+        nowMs <= new Date(schedRow!.ends_at).getTime();
+
+      if (!isLiveSchedule) continue;
+
+      let workingUsers = ((complexUserRows || []) as DbUserRow[]).map(mapDbUser);
+      let workingCommittees = ((commRows || []) as DbCommitteeRow[]).map(mapDbCommittee);
+      const mosques = ((mosqueRows || []) as DbMosqueRow[]).map(mapDbMosque);
+
+      const distributionStarted =
+        workingUsers.some(
+          (u) => u.role === 'student' && !u.returnedAt && Boolean(u.temporaryTeacherId)
+        ) ||
+        workingUsers.some(
+          (u) => u.role === 'teacher' && Boolean(u.temporaryHalqaName)
+        ) ||
+        workingCommittees.length > 0;
+
+      if (!distributionStarted) continue;
+
+      // 1. Arrived Teachers (marked حاضر or متأخر and not yet assigned active students)
+      for (const item of arrivedItems) {
+        const beforeUser = beforeMap.get(item.userId);
+        const liveTeacher = workingUsers.find((u) => u.id === item.userId);
+        if (!liveTeacher || liveTeacher.complexId !== cid || liveTeacher.role !== 'teacher') {
+          continue;
+        }
+        const wasAbsent = !beforeUser || beforeUser.attendanceStatus === 'غائب';
+        const alreadyHasStudents = workingUsers.some(
+          (s) => s.role === 'student' && s.temporaryTeacherId === liveTeacher.id && !s.returnedAt
+        );
+        if (!alreadyHasStudents && (wasAbsent || !liveTeacher.temporaryHalqaName)) {
+          const workingStudents = workingUsers.filter(
+            (u) => u.role === 'student' && u.tripApproved !== false && !u.returnedAt
+          );
+          const workingTeachers = workingUsers.filter((u) => u.role === 'teacher');
+          const res = await assignStudentsToNewlyArrivedTeacher({
+            complexId: cid,
+            arrivingTeacher: { ...liveTeacher, attendanceStatus: item.attendanceStatus },
+            allStudents: workingStudents,
+            allTeachers: workingTeachers,
+            createdById: options?.markerUserId || null,
+          });
+          if (res.data) {
+            emptySummary.teachers.push({
+              teacherId: liveTeacher.id,
+              teacherName: liveTeacher.name,
+              sahabaName: res.data.sahabaName,
+              movedCount: res.data.movedCount,
+              totalJuz: res.data.totalJuz,
+              studentNames: res.data.studentNames,
+            });
+            const { data: refreshed } = await supabase
+              .from('platform_users')
+              .select('*')
+              .eq('complex_id', cid);
+            if (refreshed) {
+              workingUsers = (refreshed as DbUserRow[]).map(mapDbUser);
+            }
+          } else if (res.error) {
+            emptySummary.teachers.push({
+              teacherId: liveTeacher.id,
+              teacherName: liveTeacher.name,
+              sahabaName: liveTeacher.temporaryHalqaName || '—',
+              movedCount: 0,
+              totalJuz: 0,
+              studentNames: [],
+              error: res.error,
+            });
+          }
+        }
+      }
+
+      // 2. Arrived Educational Coordinators (marked حاضر or متأخر and not in an active committee)
+      for (const item of arrivedItems) {
+        const beforeUser = beforeMap.get(item.userId);
+        const liveCoord = workingUsers.find((u) => u.id === item.userId);
+        if (
+          !liveCoord ||
+          liveCoord.complexId !== cid ||
+          (liveCoord.role !== 'edu_coordinator' && liveCoord.role !== 'coordinator')
+        ) {
+          continue;
+        }
+        const wasAbsent = !beforeUser || beforeUser.attendanceStatus === 'غائب';
+        const alreadyInActiveCommittee = workingCommittees.some(
+          (c) =>
+            c.supervisorDecision !== 'closed' &&
+            ((c.memberIds || []).includes(liveCoord.id) || c.id === liveCoord.quranCommitteeId)
+        );
+        if (!alreadyInActiveCommittee && (wasAbsent || !liveCoord.quranCommitteeId)) {
+          const res = await assignNewlyArrivedCoordinatorToCommittee({
+            complexId: cid,
+            arrivingCoordinator: { ...liveCoord, attendanceStatus: item.attendanceStatus },
+            allUsers: workingUsers,
+            existingCommittees: workingCommittees,
+            mosques,
+            createdById: options?.markerUserId || null,
+          });
+          if (res.data) {
+            emptySummary.coordinators.push({
+              coordinatorId: liveCoord.id,
+              coordinatorName: liveCoord.name,
+              committeeName: res.data.committeeName,
+              mode: res.data.mode,
+              movedStudents: res.data.movedStudents,
+              studentNames: res.data.studentNames,
+            });
+            const [{ data: refUsers }, { data: refComms }] = await Promise.all([
+              supabase.from('platform_users').select('*').eq('complex_id', cid),
+              supabase.from('quran_committees').select('*').eq('complex_id', cid),
+            ]);
+            if (refUsers) workingUsers = (refUsers as DbUserRow[]).map(mapDbUser);
+            if (refComms) workingCommittees = (refComms as DbCommitteeRow[]).map(mapDbCommittee);
+          } else if (res.error) {
+            emptySummary.coordinators.push({
+              coordinatorId: liveCoord.id,
+              coordinatorName: liveCoord.name,
+              committeeName: '—',
+              mode: 'solo',
+              movedStudents: 0,
+              studentNames: [],
+              error: res.error,
+            });
+          }
+        }
+      }
+
+      // 3. Arrived Unallocated Students (marked حاضر or متأخر without an assigned halqa yet)
+      for (const item of arrivedItems) {
+        const beforeUser = beforeMap.get(item.userId);
+        const liveStu = workingUsers.find((u) => u.id === item.userId);
+        if (
+          !liveStu ||
+          liveStu.complexId !== cid ||
+          liveStu.role !== 'student' ||
+          liveStu.tripApproved === false ||
+          liveStu.returnedAt
+        ) {
+          continue;
+        }
+        const wasAbsent = !beforeUser || beforeUser.attendanceStatus === 'غائب';
+        const hasNoHalqa = !liveStu.temporaryHalqaName && !liveStu.temporaryTeacherId;
+        if (!hasNoHalqa && !wasAbsent) continue;
+        if (!hasNoHalqa) continue;
+
+        const workingApprovedStudents = workingUsers.filter(
+          (u) => u.role === 'student' && u.tripApproved !== false && !u.returnedAt
+        );
+        const presentTeachers = workingUsers.filter(
+          (u) =>
+            u.role === 'teacher' &&
+            (u.attendanceStatus === 'حاضر' || u.attendanceStatus === 'متأخر')
+        );
+        if (presentTeachers.length === 0) continue;
+
+        const isAdminStaff = options?.markerRole === 'admin_staff';
+        const res = await assignSingleLateStudent({
+          complexId: cid,
+          student: { ...liveStu, attendanceStatus: item.attendanceStatus },
+          allStudents: workingApprovedStudents,
+          presentTeachers,
+          keepAttendanceStatus: item.attendanceStatus,
+          markTransferring: false,
+        });
+
+        if (res.data) {
+          emptySummary.students.push({
+            studentId: liveStu.id,
+            studentName: liveStu.name,
+            sahabaName: res.data.sahabaName,
+            teacherId: res.data.teacherId,
+            teacherName: res.data.teacherName,
+            mosqueId: liveStu.mosqueId,
+            halqaName: liveStu.halqaName,
+            autoTaskCreated: !isAdminStaff,
+          });
+          // Update workingUsers in-memory so the next student balances cleanly against this assignment
+          workingUsers = workingUsers.map((u) =>
+            u.id === liveStu.id
+              ? {
+                  ...u,
+                  attendanceStatus: item.attendanceStatus,
+                  temporaryHalqaName: res.data!.sahabaName,
+                  temporaryTeacherId: res.data!.teacherId,
+                  assignedCommittee: `حلقة ${res.data!.sahabaName}`,
+                }
+              : u
+          );
+        }
+      }
+    }
+  }
+
   affectedComplexIds.forEach((cid) => {
     broadcastComplexTableEvent(cid, 'platform_users', 'refresh');
   });
-  return {};
+  return { data: emptySummary };
 }
 
 export function categoryToRole(cat: string): UserRole {
@@ -6942,8 +7558,6 @@ export async function updateBusWorkflow(
     isAccompanied?: boolean;
     tripDirection?: TripDirection;
     action?: 'depart' | 'arrive';
-    lat?: number | null;
-    lng?: number | null;
     regenerateToken?: boolean;
   }
 ): Promise<ServiceResult<TransportBusRecord>> {
@@ -6998,8 +7612,6 @@ export async function updateBusWorkflow(
       patch.status = 'توّه يعبّي';
     }
   }
-  if (input.lat !== undefined) patch.current_lat = input.lat;
-  if (input.lng !== undefined) patch.current_lng = input.lng;
 
   if (input.action === 'depart') {
     if (currentBus.boarding_stage !== 'ready' && input.boardingStage !== 'ready') {
@@ -7127,7 +7739,7 @@ export async function authenticateDriverByToken(
 
 export async function updateDriverLocationAndArrival(
   token: string,
-  input: { lat?: number; lng?: number; markArrived?: boolean }
+  input: { markArrived?: boolean }
 ): Promise<ServiceResult<{ expiresAt?: string | null; expired?: boolean }>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
@@ -7150,8 +7762,6 @@ export async function updateDriverLocationAndArrival(
 
   const nowIso = new Date().toISOString();
   const patch: Record<string, unknown> = { status_updated_at: nowIso };
-  if (input.lat !== undefined) patch.current_lat = input.lat;
-  if (input.lng !== undefined) patch.current_lng = input.lng;
 
   let expiresAt: string | null = busRow.driver_link_expires_at || null;
   if (input.markArrived) {
@@ -7171,7 +7781,7 @@ export async function updateDriverLocationAndArrival(
     .maybeSingle<DbBusRow>();
 
   if (error) {
-    return { error: formatDbError(error, 'تعذر تحديث الموقع.') };
+    return { error: formatDbError(error, 'تعذر تحديث حالة الباص.') };
   }
 
   if (updatedBus) {
@@ -7236,40 +7846,6 @@ export async function updateStudentTripProgress(input: {
   return {};
 }
 
-export async function updateEscortLiveLocation(input: {
-  userId: string;
-  lat: number | null;
-  lng: number | null;
-}): Promise<ServiceResult> {
-  if (!supabase || !input.userId) return {};
-  const nowIso = input.lat != null && input.lng != null ? new Date().toISOString() : null;
-  const { data: updatedUser, error } = await supabase
-    .from('platform_users')
-    .update({
-      live_lat: input.lat,
-      live_lng: input.lng,
-      live_location_updated_at: nowIso,
-    })
-    .eq('id', input.userId)
-    .select('*')
-    .maybeSingle<DbUserRow>();
-
-  if (error) {
-    if (isSchemaError(error)) {
-      return {};
-    }
-    return { error: formatDbError(error, 'تعذر تحديث الموقع المباشر للمرافق.') };
-  }
-  if (updatedUser) {
-    const mapped = mapDbUser(updatedUser);
-    broadcastComplexTableEvent(mapped.complexId, 'platform_users', 'upsert', {
-      id: mapped.id,
-      record: mapped,
-    });
-  }
-  return {};
-}
-
 export async function setMosqueAttendanceFinalized(
   mosqueId: string,
   finalized: boolean
@@ -7305,14 +7881,16 @@ export async function runJuzBalancedAllocation(input: {
 }): Promise<ServiceResult<number>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
-  const eligibleTeachers = input.teachers.filter((t) => t.attendanceStatus === 'حاضر');
+  const eligibleTeachers = input.teachers.filter(
+    (t) => t.attendanceStatus === 'حاضر' || t.attendanceStatus === 'متأخر'
+  );
   if (eligibleTeachers.length === 0) {
     return { error: 'لا يوجد معلمون حاضرون حالياً لإجراء التوزيع.' };
   }
 
   const eligibleStudents = input.students.filter(
     (s) =>
-      s.attendanceStatus === 'حاضر' &&
+      (s.attendanceStatus === 'حاضر' || s.attendanceStatus === 'متأخر') &&
       s.tripApproved !== false &&
       !s.returnedAt
   );
@@ -7589,14 +8167,46 @@ export async function assignStudentsToNewlyArrivedTeacher(input: {
   allStudents: UserProfile[];
   allTeachers: UserProfile[];
   createdById?: string | null;
-}): Promise<ServiceResult<{ sahabaName: string; movedCount: number; totalJuz: number }>> {
+}): Promise<
+  ServiceResult<{
+    sahabaName: string;
+    movedCount: number;
+    totalJuz: number;
+    studentNames: string[];
+  }>
+> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
-  // Ensure teacher is marked present
-  if (input.arrivingTeacher.attendanceStatus !== 'حاضر') {
+  const targetTeacherStatus: AttendanceStatus =
+    input.arrivingTeacher.attendanceStatus === 'متأخر' ? 'متأخر' : 'حاضر';
+
+  const activeAssigned = input.allStudents.filter(
+    (s) => s.temporaryTeacherId && !s.returnedAt
+  );
+  const usedSahaba = new Set<string>([
+    ...activeAssigned.map((s) => s.temporaryHalqaName || '').filter(Boolean),
+    ...input.allTeachers.map((t) => t.temporaryHalqaName || '').filter(Boolean),
+  ]);
+  const existingForTeacher = activeAssigned.filter(
+    (s) => s.temporaryTeacherId === input.arrivingTeacher.id
+  );
+  const sahabaName =
+    existingForTeacher.find((s) => s.temporaryHalqaName)?.temporaryHalqaName ||
+    input.arrivingTeacher.temporaryHalqaName ||
+    SAHABA_HALQA_NAMES.find((n) => !usedSahaba.has(n)) ||
+    SAHABA_HALQA_NAMES[usedSahaba.size % SAHABA_HALQA_NAMES.length];
+
+  const teacherPatch: Record<string, unknown> = {};
+  if (input.arrivingTeacher.attendanceStatus === 'غائب') {
+    teacherPatch.attendance_status = targetTeacherStatus;
+  }
+  if (!input.arrivingTeacher.temporaryHalqaName || input.arrivingTeacher.temporaryHalqaName !== sahabaName) {
+    teacherPatch.temporary_halqa_name = sahabaName;
+  }
+  if (Object.keys(teacherPatch).length > 0) {
     const { data: tRow } = await supabase
       .from('platform_users')
-      .update({ attendance_status: 'حاضر' })
+      .update(teacherPatch)
       .eq('id', input.arrivingTeacher.id)
       .select('*')
       .maybeSingle<DbUserRow>();
@@ -7609,64 +8219,98 @@ export async function assignStudentsToNewlyArrivedTeacher(input: {
     }
   }
 
-  const activeAssigned = input.allStudents.filter(
-    (s) => s.temporaryTeacherId && !s.returnedAt
-  );
-  const usedSahaba = new Set<string>(
-    activeAssigned.map((s) => s.temporaryHalqaName || '').filter(Boolean)
-  );
-  const existingForTeacher = activeAssigned.filter(
-    (s) => s.temporaryTeacherId === input.arrivingTeacher.id
-  );
-  const sahabaName =
-    existingForTeacher.find((s) => s.temporaryHalqaName)?.temporaryHalqaName ||
-    input.arrivingTeacher.temporaryHalqaName ||
-    SAHABA_HALQA_NAMES.find((n) => !usedSahaba.has(n)) ||
-    SAHABA_HALQA_NAMES[usedSahaba.size % SAHABA_HALQA_NAMES.length];
-
-  if (!input.arrivingTeacher.temporaryHalqaName || input.arrivingTeacher.temporaryHalqaName !== sahabaName) {
-    await supabase
-      .from('platform_users')
-      .update({ temporary_halqa_name: sahabaName })
-      .eq('id', input.arrivingTeacher.id);
-  }
-
   if (existingForTeacher.length > 0) {
     const juz = existingForTeacher.reduce((acc, s) => acc + parseJuzCount(s.track), 0);
-    return { data: { sahabaName, movedCount: 0, totalJuz: juz } };
+    return {
+      data: {
+        sahabaName,
+        movedCount: 0,
+        totalJuz: juz,
+        studentNames: existingForTeacher.map((s) => s.name),
+      },
+    };
   }
 
-  // Group current Sahaba buckets by teacher across the entire complex
-  const bucketMap = new Map<string, { teacherName: string; juz: number; students: UserProfile[] }>();
+  // Group current Sahaba buckets by teacher across the entire complex, tracking achievement progress
+  const bucketMap = new Map<
+    string,
+    {
+      teacherName: string;
+      totalJuz: number;
+      remainingJuz: number;
+      completedCount: number;
+      totalCount: number;
+      students: UserProfile[];
+    }
+  >();
+
   for (const s of activeAssigned) {
     const tid = s.temporaryTeacherId!;
     if (tid === input.arrivingTeacher.id) continue;
     if (!bucketMap.has(tid)) {
       const tObj = input.allTeachers.find((t) => t.id === tid);
-      bucketMap.set(tid, { teacherName: tObj?.name || 'معلم', juz: 0, students: [] });
+      bucketMap.set(tid, {
+        teacherName: tObj?.name || 'معلم',
+        totalJuz: 0,
+        remainingJuz: 0,
+        completedCount: 0,
+        totalCount: 0,
+        students: [],
+      });
     }
     const b = bucketMap.get(tid)!;
-    b.juz += parseJuzCount(s.track);
+    const stuJuz = parseJuzCount(s.track);
+    const isFinished =
+      Boolean(s.hasTested) ||
+      s.recitationStatus === 'سمّع كاملاً' ||
+      s.committeeTransferStatus === 'arrived';
+
+    b.totalJuz += stuJuz;
+    b.totalCount += 1;
+    if (isFinished) {
+      b.completedCount += 1;
+    } else {
+      b.remainingJuz += stuJuz;
+    }
     b.students.push(s);
   }
 
   const activeBuckets = Array.from(bucketMap.entries());
   if (activeBuckets.length === 0) {
-    return { error: 'لا توجد حلقات يوم قرآني مفعّلة حالياً لإعادة توزيع طلاب منها.' };
+    return { error: 'تم تعيين اسم الحلقة بنجاح، ولا توجد حلقات أخرى مفعّلة حالياً لسحب طلاب منها.' };
   }
 
-  const totalJuzAll = activeBuckets.reduce((acc, [, b]) => acc + b.juz, 0);
+  const totalRemainingJuz = activeBuckets.reduce((acc, [, b]) => acc + b.remainingJuz, 0);
+  const totalUnrecitedCount = activeBuckets.reduce(
+    (acc, [, b]) =>
+      acc +
+      b.students.filter((s) => !s.hasTested && s.recitationStatus === 'لم يبدأ').length,
+    0
+  );
   const targetTeacherCount = activeBuckets.length + 1;
-  const targetAvgJuz = Math.max(1, totalJuzAll / targetTeacherCount);
-  const maxTakeCount = Math.max(1, Math.floor(activeAssigned.length / targetTeacherCount));
+  const fairRemainingJuz = Math.max(1, totalRemainingJuz / targetTeacherCount);
+  // Give the newly arrived fresh teacher slightly MORE than fair average (+18%) without overloading
+  const desiredSlightlyHigherJuz = fairRemainingJuz * 1.18;
+  const maxTakeCount = Math.max(
+    1,
+    Math.min(Math.ceil(totalUnrecitedCount / targetTeacherCount) + 1, totalUnrecitedCount)
+  );
 
   let acquiredJuz = 0;
   let movedCount = 0;
+  const movedNames: string[] = [];
   const pickedIds = new Set<string>();
 
-  for (let round = 0; round < maxTakeCount && acquiredJuz < targetAvgJuz * 0.92; round++) {
-    // Sort source teachers by heaviest Juz load first
-    activeBuckets.sort(([, a], [, b]) => b.juz - a.juz);
+  for (let round = 0; round < maxTakeCount && acquiredJuz < desiredSlightlyHigherJuz; round++) {
+    // Rank donor halaqat by LEAST-PROGRESSED first (lowest achievement ratio, then highest remaining unrecited Juz)
+    activeBuckets.sort(([, a], [, b]) => {
+      const ratioA = a.totalCount > 0 ? a.completedCount / a.totalCount : 1;
+      const ratioB = b.totalCount > 0 ? b.completedCount / b.totalCount : 1;
+      if (Math.abs(ratioA - ratioB) > 0.08) return ratioA - ratioB;
+      if (b.remainingJuz !== a.remainingJuz) return b.remainingJuz - a.remainingJuz;
+      return b.students.length - a.students.length;
+    });
+
     let pickedThisRound: UserProfile | null = null;
     let sourceBucket: (typeof activeBuckets)[number][1] | null = null;
 
@@ -7676,14 +8320,33 @@ export async function assignStudentsToNewlyArrivedTeacher(input: {
           !pickedIds.has(s.id) &&
           !s.hasTested &&
           s.recitationStatus === 'لم يبدأ' &&
+          s.committeeTransferStatus !== 'transferring' &&
+          s.committeeTransferStatus !== 'returning' &&
           (!input.arrivingTeacher.halqaId || s.halqaId !== input.arrivingTeacher.halqaId)
       );
-      const remainingCount = bucket.students.filter((s) => !pickedIds.has(s.id)).length;
-      if (transferable.length > 0 && remainingCount >= 2) {
-        // Prefer student whose Juz brings acquiredJuz closest to targetAvgJuz without overshooting wildly
+      const remainingUnrecitedInDonor = bucket.students.filter(
+        (s) => !pickedIds.has(s.id) && !s.hasTested && s.recitationStatus !== 'سمّع كاملاً'
+      ).length;
+
+      // Ensure donor halqa retains at least 1 active/unrecited student so we don't empty it
+      if (transferable.length > 0 && remainingUnrecitedInDonor >= 2) {
+        // Prefer cross-mosque students first and student whose Juz lands right around or slightly above fair target
         transferable.sort((a, b) => {
-          const scoreA = Math.abs(acquiredJuz + parseJuzCount(a.track) - targetAvgJuz);
-          const scoreB = Math.abs(acquiredJuz + parseJuzCount(b.track) - targetAvgJuz);
+          const crossA =
+            input.arrivingTeacher.mosqueId && a.mosqueId === input.arrivingTeacher.mosqueId
+              ? 1
+              : 0;
+          const crossB =
+            input.arrivingTeacher.mosqueId && b.mosqueId === input.arrivingTeacher.mosqueId
+              ? 1
+              : 0;
+          if (crossA !== crossB) return crossA - crossB;
+          const scoreA = Math.abs(
+            acquiredJuz + parseJuzCount(a.track) - desiredSlightlyHigherJuz
+          );
+          const scoreB = Math.abs(
+            acquiredJuz + parseJuzCount(b.track) - desiredSlightlyHigherJuz
+          );
           return scoreA - scoreB;
         });
         pickedThisRound = transferable[0];
@@ -7695,7 +8358,7 @@ export async function assignStudentsToNewlyArrivedTeacher(input: {
     if (!pickedThisRound || !sourceBucket) break;
     pickedIds.add(pickedThisRound.id);
     const stuJuz = parseJuzCount(pickedThisRound.track);
-    sourceBucket.juz -= stuJuz;
+    sourceBucket.remainingJuz = Math.max(0, sourceBucket.remainingJuz - stuJuz);
     acquiredJuz += stuJuz;
 
     const nowIso = new Date().toISOString();
@@ -7728,6 +8391,7 @@ export async function assignStudentsToNewlyArrivedTeacher(input: {
 
     if (!upd.error && upd.data) {
       movedCount++;
+      movedNames.push(pickedThisRound.name);
       const mapped = mapDbUser(upd.data);
       broadcastComplexTableEvent(mapped.complexId, 'platform_users', 'upsert', {
         id: mapped.id,
@@ -7787,14 +8451,14 @@ export async function assignStudentsToNewlyArrivedTeacher(input: {
     }
   }
 
-  if (movedCount === 0) {
-    return {
-      error:
-        'جميع الطلاب المتاحين إما بدؤوا التسميع أو يخصون نفس حلقة المعلم الأساسية أو الحلقات تحتوي على طالب واحد فقط.',
-    };
-  }
-
-  return { data: { sahabaName, movedCount, totalJuz: acquiredJuz } };
+  return {
+    data: {
+      sahabaName,
+      movedCount,
+      totalJuz: acquiredJuz,
+      studentNames: movedNames,
+    },
+  };
 }
 
 export async function assignSingleLateStudent(input: {
@@ -7803,13 +8467,17 @@ export async function assignSingleLateStudent(input: {
   allStudents: UserProfile[];
   presentTeachers: UserProfile[];
   markTransferring?: boolean;
+  keepAttendanceStatus?: AttendanceStatus;
 }): Promise<ServiceResult<{ sahabaName: string; teacherName: string; teacherId: string }>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
-  if (input.presentTeachers.length === 0) {
+  const activeTeachers = input.presentTeachers.filter(
+    (t) => t.attendanceStatus === 'حاضر' || t.attendanceStatus === 'متأخر'
+  );
+  if (activeTeachers.length === 0) {
     return { error: 'لا يوجد معلمون حاضرون متاحون حالياً.' };
   }
 
-  const teacherStats = input.presentTeachers.map((teacher, idx) => {
+  const teacherStats = activeTeachers.map((teacher, idx) => {
     const currentAssigned = input.allStudents.filter(
       (s) => s.temporaryTeacherId === teacher.id && !s.returnedAt
     );
@@ -7817,7 +8485,10 @@ export async function assignSingleLateStudent(input: {
       teacher.temporaryHalqaName ||
       currentAssigned.find((s) => s.temporaryHalqaName)?.temporaryHalqaName ||
       SAHABA_HALQA_NAMES[idx % SAHABA_HALQA_NAMES.length];
-    const juzSum = currentAssigned.reduce((sum, s) => sum + parseJuzCount(s.track), 0);
+    const remainingAssigned = currentAssigned.filter(
+      (s) => !s.hasTested && s.recitationStatus !== 'سمّع كاملاً'
+    );
+    const juzSum = remainingAssigned.reduce((sum, s) => sum + parseJuzCount(s.track), 0);
     const ages = currentAssigned
       .map((s) => s.age)
       .filter((a): a is number => typeof a === 'number' && Number.isFinite(a));
@@ -7862,8 +8533,12 @@ export async function assignSingleLateStudent(input: {
   }
 
   const nowIso = new Date().toISOString();
+  const nextAttStatus: AttendanceStatus =
+    input.keepAttendanceStatus ||
+    (input.student.attendanceStatus === 'متأخر' ? 'متأخر' : 'حاضر');
+
   const basePatch: Record<string, unknown> = {
-    attendance_status: 'حاضر',
+    attendance_status: nextAttStatus,
     temporary_halqa_name: chosen.sahabaName,
     temporary_teacher_id: chosen.teacher.id,
     assigned_committee: `حلقة ${chosen.sahabaName}`,
@@ -8444,11 +9119,11 @@ export async function claimSupervisorTaskAtomically(
     };
   }
 
-  if (await isQuranDayEndedForComplex(previewRow.complex_id)) {
+  if (!(await isQuranDayLiveForComplex(previewRow.complex_id))) {
     await finalizeEndedQuranDayTasks(previewRow.complex_id);
     return {
       conflict: true,
-      error: 'انتهى اليوم القرآني — تم إغلاق وحذف المهام غير المستلمة.',
+      error: 'خارج وقت اليوم القرآني — تم إيقاف المهام الحالية حتى بدء اليوم القرآني.',
     };
   }
 
@@ -8495,6 +9170,12 @@ export async function claimSupervisorTaskAtomically(
   }
 
   const nowIso = new Date().toISOString();
+  const durationsMap = await fetchComplexTaskDurationsOnly(previewRow.complex_id);
+  const taskDuration =
+    typeof previewRow.duration_minutes === 'number' && previewRow.duration_minutes > 0
+      ? Math.round(previewRow.duration_minutes)
+      : durationsMap[taskId] ?? null;
+  const computedDueAt = computeTaskDueAt(nowIso, taskDuration);
 
   // 1. Atomic conditional claim for open/unassigned pending task (PostgreSQL serializes concurrent writers)
   const { data: openData, error: openError } = await supabase
@@ -8518,7 +9199,11 @@ export async function claimSupervisorTaskAtomically(
   }
 
   if (openData) {
-    const mapped = mapDbTask(openData);
+    const mapped: SupervisorTaskRecord = {
+      ...mapDbTask(openData),
+      durationMinutes: taskDuration,
+      dueAt: computedDueAt || mapDbTask(openData).dueAt || null,
+    };
     broadcastComplexTaskEvent(mapped.complexId, 'upsert', { task: mapped });
 
     // Lock matching active student_transfers ownership to this exact winning admin
@@ -8569,7 +9254,11 @@ export async function claimSupervisorTaskAtomically(
   }
 
   if (assignedData) {
-    const mapped = mapDbTask(assignedData);
+    const mapped: SupervisorTaskRecord = {
+      ...mapDbTask(assignedData),
+      durationMinutes: taskDuration,
+      dueAt: computedDueAt || mapDbTask(assignedData).dueAt || null,
+    };
     broadcastComplexTaskEvent(mapped.complexId, 'upsert', { task: mapped });
     return { data: mapped };
   }
@@ -8589,8 +9278,8 @@ export async function createLiveOperationalTask(input: {
 }): Promise<ServiceResult<SupervisorTaskRecord>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
-  if (await isQuranDayEndedForComplex(input.complexId)) {
-    return { error: 'انتهى اليوم القرآني — تم إغلاق المهام اللحظية.' };
+  if (!(await isQuranDayLiveForComplex(input.complexId))) {
+    return { error: 'خارج وقت اليوم القرآني — تم إيقاف المهام اللحظية.' };
   }
 
   // Deduplicate automatic idle_sheikh / transfer tasks triggered concurrently from multiple clients
@@ -8784,7 +9473,7 @@ export async function autoDistributeCoordinatorCommittees(input: {
     (c) =>
       (c.role === 'edu_coordinator' || c.role === 'coordinator') &&
       c.isActive &&
-      c.attendanceStatus === 'حاضر'
+      (c.attendanceStatus === 'حاضر' || c.attendanceStatus === 'متأخر')
   );
   if (activeCoords.length === 0) {
     return { error: 'لا يوجد منسقون تعليميون حاضرون متاحون للتوزيع حالياً.' };
@@ -8793,19 +9482,7 @@ export async function autoDistributeCoordinatorCommittees(input: {
   const usedNames = new Set(
     input.existingCommittees.map((c) => c.name.trim().toLowerCase())
   );
-  const pickUniqueGhazwa = (): string => {
-    for (const g of GHAZAWAT_COMMITTEE_NAMES) {
-      if (!usedNames.has(g.trim().toLowerCase())) {
-        usedNames.add(g.trim().toLowerCase());
-        return g;
-      }
-    }
-    let idx = input.existingCommittees.length + 1;
-    while (usedNames.has(`لجنة غزوة #${idx}`.toLowerCase())) idx++;
-    const fallback = `لجنة غزوة #${idx}`;
-    usedNames.add(fallback.toLowerCase());
-    return fallback;
-  };
+  const pickCommitteeImamName = (): string => pickNextImamCommitteeName(usedNames);
 
   // Already assigned coordinator IDs
   const alreadyAssigned = new Set<string>();
@@ -8842,7 +9519,7 @@ export async function autoDistributeCoordinatorCommittees(input: {
   let suspended = 0;
 
   for (const [c1, c2] of pairs) {
-    const gName = pickUniqueGhazwa();
+    const cName = pickCommitteeImamName();
     const branchIds = Array.from(
       new Set([c1.mosqueId, c2.mosqueId].filter((id): id is string => Boolean(id)))
     );
@@ -8851,7 +9528,7 @@ export async function autoDistributeCoordinatorCommittees(input: {
       .insert({
         complex_id: input.complexId,
         mosque_id: c1.mosqueId || null,
-        name: gName,
+        name: cName,
         sheikh_names: `${c1.name}، ${c2.name}`,
         member_ids: [c1.id, c2.id],
         branch_mosque_ids: branchIds,
@@ -8868,13 +9545,13 @@ export async function autoDistributeCoordinatorCommittees(input: {
       created++;
       await supabase
         .from('platform_users')
-        .update({ quran_committee_id: data.id, assigned_committee: gName })
+        .update({ quran_committee_id: data.id, assigned_committee: cName })
         .in('id', [c1.id, c2.id]);
     }
   }
 
   for (const solo of unmatched) {
-    const gName = pickUniqueGhazwa();
+    const cName = pickCommitteeImamName();
     const mName = solo.mosqueId ? mosqueNameById.get(solo.mosqueId) || 'مسجد' : 'غير محدد';
     const branchIds = solo.mosqueId ? [solo.mosqueId] : [];
     const { data, error } = await supabase
@@ -8882,7 +9559,7 @@ export async function autoDistributeCoordinatorCommittees(input: {
       .insert({
         complex_id: input.complexId,
         mosque_id: solo.mosqueId || null,
-        name: gName,
+        name: cName,
         sheikh_names: solo.name,
         member_ids: [solo.id],
         branch_mosque_ids: branchIds,
@@ -8900,7 +9577,7 @@ export async function autoDistributeCoordinatorCommittees(input: {
       suspended++;
       await supabase
         .from('platform_users')
-        .update({ quran_committee_id: data.id, assigned_committee: gName })
+        .update({ quran_committee_id: data.id, assigned_committee: cName })
         .eq('id', solo.id);
 
       // Direct notification/alert for Educational Supervisor
@@ -8908,10 +9585,10 @@ export async function autoDistributeCoordinatorCommittees(input: {
         .from('supervisor_tasks')
         .insert({
           complex_id: input.complexId,
-          title: `تعليق ${gName} — نقص منسق ثانٍ`,
+          title: `تعليق ${cName} — نقص منسق ثانٍ`,
           description: `المنسق ${solo.name} (${mName}) بدون منسق شريك من مسجد آخر. اللجنة معطلة حتى يصدر المشرف التعليمي قراراً (إكمال بمنسق واحد، تعيين كادر بديل، أو إغلاق اللجنة).`,
           task_type: 'general',
-          target_halqa_name: gName,
+          target_halqa_name: cName,
           status: 'pending',
           created_by_id: input.createdById || null,
         })
@@ -8944,16 +9621,19 @@ export async function assignNewlyArrivedCoordinatorToCommittee(input: {
     committeeName: string;
     mode: 'paired' | 'solo';
     movedStudents: number;
+    studentNames: string[];
   }>
 > {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const nowIso = new Date().toISOString();
+  const nextCoordStatus: AttendanceStatus =
+    input.arrivingCoordinator.attendanceStatus === 'متأخر' ? 'متأخر' : 'حاضر';
 
-  // 1. Mark coordinator present
-  if (input.arrivingCoordinator.attendanceStatus !== 'حاضر') {
+  // 1. Mark coordinator arrived while preserving حاضر/متأخر status
+  if (input.arrivingCoordinator.attendanceStatus === 'غائب') {
     const { data: uRow } = await supabase
       .from('platform_users')
-      .update({ attendance_status: 'حاضر' })
+      .update({ attendance_status: nextCoordStatus })
       .eq('id', input.arrivingCoordinator.id)
       .select('*')
       .maybeSingle<DbUserRow>();
@@ -8978,13 +9658,14 @@ export async function assignNewlyArrivedCoordinatorToCommittee(input: {
         committeeName: alreadyComm.name,
         mode: (alreadyComm.memberIds?.length || 0) >= 2 ? 'paired' : 'solo',
         movedStudents: 0,
+        studentNames: [],
       },
     };
   }
 
-  // 3. Look for a single-member active/pending committee from a DIFFERENT mosque
+  // 3. Look for an unpaired pending committee from a DIFFERENT mosque to pair
   const openSoloCommittee = input.existingCommittees.find((c) => {
-    if (c.supervisorDecision === 'closed') return false;
+    if (c.supervisorDecision === 'closed' || c.supervisorDecision === 'continue_solo') return false;
     const members = c.memberIds || [];
     if (members.length !== 1) return false;
     const soloMember = input.allUsers.find((u) => u.id === members[0]);
@@ -9037,7 +9718,7 @@ export async function assignNewlyArrivedCoordinatorToCommittee(input: {
     const { data: updatedCoord } = await supabase
       .from('platform_users')
       .update({
-        attendance_status: 'حاضر',
+        attendance_status: nextCoordStatus,
         quran_committee_id: openSoloCommittee.id,
         assigned_committee: openSoloCommittee.name,
       })
@@ -9058,26 +9739,17 @@ export async function assignNewlyArrivedCoordinatorToCommittee(input: {
         committeeName: openSoloCommittee.name,
         mode: 'paired',
         movedStudents: 0,
+        studentNames: [],
       },
     };
   }
 
-  // 4. Create a standalone solo Ghazwa committee & transfer students strictly from OTHER mosques
+  // 4. Create a standalone solo Four-Imams committee & evenly relieve the most crowded committees
+  //    while STRICTLY blocking any students from coordinator's own mosque OR halqa.
   const usedNames = new Set(
     input.existingCommittees.map((c) => c.name.trim().toLowerCase())
   );
-  let gName = '';
-  for (const g of GHAZAWAT_COMMITTEE_NAMES) {
-    if (!usedNames.has(g.trim().toLowerCase())) {
-      gName = g;
-      break;
-    }
-  }
-  if (!gName) {
-    let idx = input.existingCommittees.length + 1;
-    while (usedNames.has(`لجنة غزوة #${idx}`.toLowerCase())) idx++;
-    gName = `لجنة غزوة #${idx}`;
-  }
+  const cName = pickNextImamCommitteeName(usedNames);
 
   const branchIds = input.arrivingCoordinator.mosqueId
     ? [input.arrivingCoordinator.mosqueId]
@@ -9088,7 +9760,7 @@ export async function assignNewlyArrivedCoordinatorToCommittee(input: {
     .insert({
       complex_id: input.complexId,
       mosque_id: input.arrivingCoordinator.mosqueId || null,
-      name: gName,
+      name: cName,
       sheikh_names: input.arrivingCoordinator.name,
       member_ids: [input.arrivingCoordinator.id],
       branch_mosque_ids: branchIds,
@@ -9115,9 +9787,9 @@ export async function assignNewlyArrivedCoordinatorToCommittee(input: {
   const { data: updatedCoord } = await supabase
     .from('platform_users')
     .update({
-      attendance_status: 'حاضر',
+      attendance_status: nextCoordStatus,
       quran_committee_id: mappedNewComm.id,
-      assigned_committee: gName,
+      assigned_committee: cName,
     })
     .eq('id', input.arrivingCoordinator.id)
     .select('*')
@@ -9137,55 +9809,88 @@ export async function assignNewlyArrivedCoordinatorToCommittee(input: {
       .filter((id): id is string => Boolean(id))
   );
 
-  // Pull students ready for exam STRICTLY from other mosques (never coordinator's own mosque!)
+  const coordMosqueId = input.arrivingCoordinator.mosqueId || '';
+  const coordHalqaId = input.arrivingCoordinator.halqaId || '';
+
+  // Count total load across all existing active committees for fair round-robin relief
+  const donorTotalLoadMap = new Map<string, number>();
+  for (const s of input.allUsers) {
+    if (
+      s.role === 'student' &&
+      s.isActive &&
+      (s.attendanceStatus === 'حاضر' || s.attendanceStatus === 'متأخر') &&
+      s.tripApproved !== false &&
+      !s.returnedAt &&
+      !s.hasTested &&
+      s.quranCommitteeId
+    ) {
+      donorTotalLoadMap.set(s.quranCommitteeId, (donorTotalLoadMap.get(s.quranCommitteeId) || 0) + 1);
+    }
+  }
+
+  // Pull students ready for exam STRICTLY from OTHER mosques AND OTHER halaqat (never coordinator's own!)
   const otherMosqueWaiting = input.allUsers.filter(
     (s) =>
       s.role === 'student' &&
       s.isActive &&
-      s.attendanceStatus === 'حاضر' &&
+      (s.attendanceStatus === 'حاضر' || s.attendanceStatus === 'متأخر') &&
       s.tripApproved !== false &&
       !s.returnedAt &&
       !s.hasTested &&
       s.recitationStatus === 'سمّع كاملاً' &&
       s.committeeTransferStatus !== 'transferring' &&
       !activeTestingIds.has(s.id) &&
-      (!input.arrivingCoordinator.mosqueId ||
-        s.mosqueId !== input.arrivingCoordinator.mosqueId)
+      (!coordMosqueId || s.mosqueId !== coordMosqueId) &&
+      (!coordHalqaId || s.halqaId !== coordHalqaId)
   );
-
-  const countByComm = new Map<string, number>();
-  for (const s of otherMosqueWaiting) {
-    if (s.quranCommitteeId) {
-      countByComm.set(s.quranCommitteeId, (countByComm.get(s.quranCommitteeId) || 0) + 1);
-    }
-  }
-
-  // Sort by most crowded committee first so we relieve busy committees cleanly
-  otherMosqueWaiting.sort((a, b) => {
-    const loadA = a.quranCommitteeId ? countByComm.get(a.quranCommitteeId) || 0 : 99;
-    const loadB = b.quranCommitteeId ? countByComm.get(b.quranCommitteeId) || 0 : 99;
-    return loadB - loadA;
-  });
 
   const activeCommCount =
     input.existingCommittees.filter((c) => c.supervisorDecision !== 'closed').length + 1;
   const maxMove = Math.max(
     1,
-    Math.min(4, Math.ceil(otherMosqueWaiting.length / Math.max(1, activeCommCount)))
+    Math.min(4, Math.floor(otherMosqueWaiting.length / Math.max(1, activeCommCount)) || 1)
   );
-  let movedStudents = 0;
 
-  for (const stu of otherMosqueWaiting) {
-    if (movedStudents >= maxMove) break;
-    if (stu.quranCommitteeId) {
-      const currentDonorLoad = countByComm.get(stu.quranCommitteeId) || 0;
-      if (currentDonorLoad <= 1) continue;
-      countByComm.set(stu.quranCommitteeId, currentDonorLoad - 1);
+  // Even round-robin relief: on each step pick 1 student from whichever donor committee currently has the highest load
+  const pickedStudentIds = new Set<string>();
+  const studentsToMove: UserProfile[] = [];
+
+  for (let round = 0; round < maxMove; round++) {
+    const candidates = otherMosqueWaiting.filter((s) => {
+      if (pickedStudentIds.has(s.id)) return false;
+      if (s.quranCommitteeId) {
+        return (donorTotalLoadMap.get(s.quranCommitteeId) || 0) >= 2;
+      }
+      return true;
+    });
+    if (candidates.length === 0) break;
+
+    candidates.sort((a, b) => {
+      const loadA = a.quranCommitteeId ? donorTotalLoadMap.get(a.quranCommitteeId) || 0 : 99;
+      const loadB = b.quranCommitteeId ? donorTotalLoadMap.get(b.quranCommitteeId) || 0 : 99;
+      return loadB - loadA;
+    });
+
+    const chosenStu = candidates[0];
+    pickedStudentIds.add(chosenStu.id);
+    if (chosenStu.quranCommitteeId) {
+      donorTotalLoadMap.set(
+        chosenStu.quranCommitteeId,
+        Math.max(0, (donorTotalLoadMap.get(chosenStu.quranCommitteeId) || 1) - 1)
+      );
     }
+    studentsToMove.push(chosenStu);
+  }
 
+  let movedStudents = 0;
+  const studentNames: string[] = [];
+
+  for (const stu of studentsToMove) {
     const fromLabel =
       stu.assignedCommittee && !stu.assignedCommittee.startsWith('حلقة')
-        ? `لجنة ${stu.assignedCommittee}`
+        ? stu.assignedCommittee.startsWith('لجنة ')
+          ? stu.assignedCommittee
+          : `لجنة ${stu.assignedCommittee}`
         : stu.temporaryHalqaName
           ? `حلقة ${stu.temporaryHalqaName}`
           : 'مقره الحالي';
@@ -9194,7 +9899,7 @@ export async function assignNewlyArrivedCoordinatorToCommittee(input: {
       .from('platform_users')
       .update({
         quran_committee_id: mappedNewComm.id,
-        assigned_committee: gName,
+        assigned_committee: cName,
         committee_transfer_status: 'transferring',
         late_delivered: false,
       })
@@ -9207,7 +9912,7 @@ export async function assignNewlyArrivedCoordinatorToCommittee(input: {
         .from('platform_users')
         .update({
           quran_committee_id: mappedNewComm.id,
-          assigned_committee: gName,
+          assigned_committee: cName,
           late_delivered: false,
         })
         .eq('id', stu.id)
@@ -9217,6 +9922,7 @@ export async function assignNewlyArrivedCoordinatorToCommittee(input: {
 
     if (stuRes.data) {
       movedStudents++;
+      studentNames.push(stu.name);
       const mappedStu = mapDbUser(stuRes.data);
       broadcastComplexTableEvent(mappedStu.complexId, 'platform_users', 'upsert', {
         id: mappedStu.id,
@@ -9227,10 +9933,10 @@ export async function assignNewlyArrivedCoordinatorToCommittee(input: {
         .from('supervisor_tasks')
         .insert({
           complex_id: input.complexId,
-          title: `نقل طالب إلى لجنة ${gName}: ${stu.name}`,
-          description: `تم تفعيل لجنة «${gName}» للمنسق المتأخر «${input.arrivingCoordinator.name}»؛ يرجى نقل الطالب «${stu.name}» من ${fromLabel} إلى لجنة ${gName}.`,
+          title: `نقل طالب إلى ${cName}: ${stu.name}`,
+          description: `تم تفعيل «${cName}» للمنسق المتأخر «${input.arrivingCoordinator.name}»؛ يرجى نقل الطالب «${stu.name}» من ${fromLabel} إلى ${cName}.`,
           task_type: 'committee_transfer',
-          target_halqa_name: `لجنة ${gName}`,
+          target_halqa_name: cName,
           target_student_id: stu.id,
           status: 'pending',
           created_by_id: input.createdById || null,
@@ -9271,9 +9977,10 @@ export async function assignNewlyArrivedCoordinatorToCommittee(input: {
 
   return {
     data: {
-      committeeName: gName,
+      committeeName: cName,
       mode: 'solo',
       movedStudents,
+      studentNames,
     },
   };
 }
@@ -10241,7 +10948,11 @@ export async function sendStudentToCommitteeExam(input: {
     if (members.length >= 2) return false;
     const soloMember = allUsers.find((u) => u.id === members[0]);
     const soloMosqueId = soloMember?.mosqueId || c.mosqueId || '';
-    return Boolean(soloMosqueId && input.student.mosqueId && soloMosqueId === input.student.mosqueId);
+    const soloHalqaId = soloMember?.halqaId || '';
+    return Boolean(
+      (soloMosqueId && input.student.mosqueId && soloMosqueId === input.student.mosqueId) ||
+        (soloHalqaId && input.student.halqaId && soloHalqaId === input.student.halqaId)
+    );
   };
 
   const eligibleCommittees = activeCommittees.filter((c) => !isBlockedSoloCommittee(c));
@@ -10392,7 +11103,7 @@ export async function sendStudentToCommitteeExam(input: {
     (u) =>
       u.role === 'student' &&
       u.isActive &&
-      u.attendanceStatus === 'حاضر' &&
+      (u.attendanceStatus === 'حاضر' || u.attendanceStatus === 'متأخر') &&
       u.tripApproved !== false &&
       !u.returnedAt &&
       !u.hasTested &&
@@ -10418,7 +11129,7 @@ export async function sendStudentToCommitteeExam(input: {
       if (
         u.role !== 'student' ||
         !u.isActive ||
-        u.attendanceStatus !== 'حاضر' ||
+        (u.attendanceStatus !== 'حاضر' && u.attendanceStatus !== 'متأخر') ||
         u.tripApproved === false ||
         u.returnedAt ||
         u.hasTested ||

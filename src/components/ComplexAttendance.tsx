@@ -2,11 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   adminSupervisorUnnominateStudent,
   batchUpdateAttendance,
+  LateArrivalBatchSummary,
 } from '../services/platformService';
-import { AttendanceStatus, HalqaRecord, MosqueRecord, UserProfile } from '../types';
+import { AttendanceStatus, HalqaRecord, MosqueRecord, UserProfile, UserRole } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
+import { LateArrivalResultModal } from './LateArrivalResultModal';
 
 interface ComplexAttendanceProps {
   mosques: MosqueRecord[];
@@ -17,6 +19,8 @@ interface ComplexAttendanceProps {
   restrictSupervisorsToCoordinatorsOnly?: boolean;
   allowUnnominateStudents?: boolean;
   complexId?: string;
+  markerRole?: UserRole;
+  markerUserId?: string;
   recordedByName?: string;
   onPendingCountChange?: (count: number) => void;
   onRefresh: () => Promise<void>;
@@ -34,6 +38,8 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
   restrictSupervisorsToCoordinatorsOnly = false,
   allowUnnominateStudents = false,
   complexId,
+  markerRole,
+  markerUserId,
   recordedByName,
   onPendingCountChange,
   onRefresh,
@@ -46,6 +52,7 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
   const [saving, setSaving] = useState(false);
   const [returnTarget, setReturnTarget] = useState<UserProfile | null>(null);
   const [returningBusy, setReturningBusy] = useState(false);
+  const [lateSummary, setLateSummary] = useState<LateArrivalBatchSummary | null>(null);
 
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m.name])), [mosques]);
   const halqaById = useMemo(() => new Map(halaqat.map((h) => [h.id, h])), [halaqat]);
@@ -88,13 +95,25 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
       return;
     }
     setSaving(true);
-    const res = await batchUpdateAttendance(pendingChanges);
+    const res = await batchUpdateAttendance(pendingChanges, {
+      complexId,
+      markerRole,
+      markerUserId,
+    });
     setSaving(false);
     if (res.error) {
       onShowToast({ type: 'error', text: res.error });
       return;
     }
     setDraftStatuses({});
+    if (
+      res.data &&
+      (res.data.teachers.length > 0 ||
+        res.data.coordinators.length > 0 ||
+        res.data.students.length > 0)
+    ) {
+      setLateSummary(res.data);
+    }
     await onRefresh();
     onShowToast({ type: 'success', text: 'تم حفظ سجل الحضور والغياب والتأخر بنجاح.' });
   };
@@ -450,6 +469,15 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
           setReturnTarget(null);
           await onRefresh();
         }}
+      />
+      <LateArrivalResultModal
+        summary={lateSummary}
+        complexId={complexId || mosques[0]?.complexId}
+        markerRole={markerRole}
+        markerUserId={markerUserId}
+        onClose={() => setLateSummary(null)}
+        onRefresh={onRefresh}
+        onShowToast={onShowToast}
       />
     </div>
   );

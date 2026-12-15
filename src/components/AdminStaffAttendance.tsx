@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   batchUpdateAttendance,
+  LateArrivalBatchSummary,
   setMosqueAttendanceFinalized,
 } from '../services/platformService';
 import {
@@ -11,6 +12,7 @@ import {
 } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
+import { LateArrivalResultModal } from './LateArrivalResultModal';
 
 interface AdminStaffAttendanceProps {
   mosque: MosqueRecord;
@@ -20,6 +22,7 @@ interface AdminStaffAttendanceProps {
   mosqueBus: TransportBusRecord | null;
   allBuses: TransportBusRecord[];
   phaseInfo: QuranDayPhaseInfo;
+  markerUserId?: string;
   onTeacherArrivedLate?: (teacher: UserProfile) => void;
   onCoordinatorArrivedLate?: (coordinator: UserProfile) => void;
   onRefresh: () => Promise<void>;
@@ -34,6 +37,7 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
   mosqueBus,
   allBuses,
   phaseInfo,
+  markerUserId,
   onTeacherArrivedLate,
   onCoordinatorArrivedLate,
   onRefresh,
@@ -43,6 +47,7 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
   const [scope, setScope] = useState<'mosque' | 'complex'>('mosque');
   const [drafts, setDrafts] = useState<Record<string, AttendanceStatus>>({});
   const [saving, setSaving] = useState(false);
+  const [lateSummary, setLateSummary] = useState<LateArrivalBatchSummary | null>(null);
 
   const isLive = phaseInfo.phase === 'live';
   const effectiveScope = isLive ? scope : 'mosque';
@@ -141,7 +146,10 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
     });
   };
 
-  const notifyLateArrivedTeachers = (updates: Array<{ userId: string; attendanceStatus: AttendanceStatus }>) => {
+  const notifyLateArrivedTeachers = (
+    updates: Array<{ userId: string; attendanceStatus: AttendanceStatus }>,
+    handledSummary?: LateArrivalBatchSummary | null
+  ) => {
     if (!isLive) return;
     const distributionStarted = allUsers.some(
       (u) =>
@@ -150,16 +158,25 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
     );
     if (!distributionStarted) return;
 
+    const handledTeacherIds = new Set((handledSummary?.teachers || []).map((t) => t.teacherId));
+    const handledCoordIds = new Set((handledSummary?.coordinators || []).map((c) => c.coordinatorId));
+
     if (onTeacherArrivedLate) {
       for (const upd of updates) {
-        if (upd.attendanceStatus !== 'حاضر') continue;
+        if (upd.attendanceStatus !== 'حاضر' && upd.attendanceStatus !== 'متأخر') continue;
+        if (handledTeacherIds.has(upd.userId)) continue;
         const teacher = allUsers.find((u) => u.id === upd.userId && u.role === 'teacher');
-        if (!teacher || teacher.attendanceStatus === 'حاضر') continue;
+        if (
+          !teacher ||
+          teacher.attendanceStatus === 'حاضر' ||
+          teacher.attendanceStatus === 'متأخر'
+        )
+          continue;
         const alreadyHasStudents = allUsers.some(
           (s) => s.role === 'student' && s.temporaryTeacherId === teacher.id && !s.returnedAt
         );
         if (!alreadyHasStudents) {
-          onTeacherArrivedLate({ ...teacher, attendanceStatus: 'حاضر' });
+          onTeacherArrivedLate({ ...teacher, attendanceStatus: upd.attendanceStatus });
           break;
         }
       }
@@ -167,15 +184,21 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
 
     if (onCoordinatorArrivedLate) {
       for (const upd of updates) {
-        if (upd.attendanceStatus !== 'حاضر') continue;
+        if (upd.attendanceStatus !== 'حاضر' && upd.attendanceStatus !== 'متأخر') continue;
+        if (handledCoordIds.has(upd.userId)) continue;
         const coord = allUsers.find(
           (u) =>
             u.id === upd.userId &&
             (u.role === 'edu_coordinator' || u.role === 'coordinator')
         );
-        if (!coord || coord.attendanceStatus === 'حاضر') continue;
+        if (
+          !coord ||
+          coord.attendanceStatus === 'حاضر' ||
+          coord.attendanceStatus === 'متأخر'
+        )
+          continue;
         if (!coord.quranCommitteeId) {
-          onCoordinatorArrivedLate({ ...coord, attendanceStatus: 'حاضر' });
+          onCoordinatorArrivedLate({ ...coord, attendanceStatus: upd.attendanceStatus });
           break;
         }
       }
@@ -193,13 +216,25 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
     }
 
     setSaving(true);
-    const res = await batchUpdateAttendance(updates);
+    const res = await batchUpdateAttendance(updates, {
+      complexId: mosque.complexId,
+      markerRole: 'admin_staff',
+      markerUserId,
+    });
     setSaving(false);
     if (res.error) {
       onShowToast({ type: 'error', text: res.error });
       return;
     }
-    notifyLateArrivedTeachers(updates);
+    if (
+      res.data &&
+      (res.data.teachers.length > 0 ||
+        res.data.coordinators.length > 0 ||
+        res.data.students.length > 0)
+    ) {
+      setLateSummary(res.data);
+    }
+    notifyLateArrivedTeachers(updates, res.data);
     const savedIds = new Set(updates.map((x) => x.userId));
     setDrafts((prev) => {
       const next = { ...prev };
@@ -216,8 +251,20 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
       .filter((u) => drafts[u.id] && drafts[u.id] !== u.attendanceStatus)
       .map((u) => ({ userId: u.id, attendanceStatus: drafts[u.id] }));
     if (allChanges.length > 0) {
-      await batchUpdateAttendance(allChanges);
-      notifyLateArrivedTeachers(allChanges);
+      const batchRes = await batchUpdateAttendance(allChanges, {
+        complexId: mosque.complexId,
+        markerRole: 'admin_staff',
+        markerUserId,
+      });
+      if (
+        batchRes.data &&
+        (batchRes.data.teachers.length > 0 ||
+          batchRes.data.coordinators.length > 0 ||
+          batchRes.data.students.length > 0)
+      ) {
+        setLateSummary(batchRes.data);
+      }
+      notifyLateArrivedTeachers(allChanges, batchRes.data);
     }
 
     const res = await setMosqueAttendanceFinalized(mosque.id, !mosque.attendanceFinalized);
@@ -451,6 +498,15 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
           </table>
         </div>
       </section>
+      <LateArrivalResultModal
+        summary={lateSummary}
+        complexId={mosque.complexId}
+        markerRole="admin_staff"
+        markerUserId={markerUserId}
+        onClose={() => setLateSummary(null)}
+        onRefresh={onRefresh}
+        onShowToast={onShowToast}
+      />
     </div>
   );
 };

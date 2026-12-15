@@ -17,6 +17,7 @@ import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
 import { LiveBusRouteMapModal, MosqueLocationPickerMap } from './GoogleMapsWidgets';
 import { ModalShell } from './ModalShell';
+import { PhoneInput } from './PhoneInput';
 
 interface ComplexTransportProps {
   complexId: string;
@@ -183,9 +184,6 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
       return;
     }
 
-    const effectiveLat = newLat ?? selectedMosque?.latitude ?? hostMosque?.latitude ?? null;
-    const effectiveLng = newLng ?? selectedMosque?.longitude ?? hostMosque?.longitude ?? null;
-
     setSubmitting(true);
     const res = await createTransportBus({
       complexId,
@@ -198,8 +196,6 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
       isAccompanied: newIsAccompanied,
       boardingStage: 'idle',
       status: newStatus,
-      currentLat: effectiveLat,
-      currentLng: effectiveLng,
     });
     setSubmitting(false);
     if (res.error) {
@@ -225,8 +221,6 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
       return;
     }
 
-    const pickedMosque = editMosqueId ? mosqueById.get(editMosqueId) || null : null;
-
     setSubmitting(true);
     const res = await updateTransportBus(activeBus.id, {
       mosqueId: editMosqueId || null,
@@ -236,9 +230,6 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
       tripDirection: editTripDir,
       isAccompanied: editIsAccompanied,
       status: editStatus,
-      ...(activeBus.currentLat == null && pickedMosque?.latitude != null
-        ? { currentLat: pickedMosque.latitude, currentLng: pickedMosque.longitude ?? null }
-        : {}),
     });
     setSubmitting(false);
     if (res.error) {
@@ -346,7 +337,7 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
             لا توجد باصات مسجلة في المجمع بعد
           </h2>
           <p className="text-body-md text-light-on-surface-variant max-w-md">
-            أضف الباصات الخاصة بكل مسجد مع تحديد السائق ورقم تواصله والموقع على الخريطة لإدارة الركاب وتتبع الرحلة.
+            أضف الباصات الخاصة بكل مسجد مع تحديد السائق ورقم تواصله والموقع على الخريطة لإدارة الركاب ومسار الرحلة.
           </p>
           {allowCreate && (
             <button
@@ -364,9 +355,7 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
           {buses.map((b) => {
             const mosqueObj = b.mosqueId ? mosqueById.get(b.mosqueId) : undefined;
             const mosqueName = mosqueObj?.name || 'مقر المجمع الرئيسي';
-            const hasCoords =
-              (b.currentLat != null && b.currentLng != null) ||
-              (mosqueObj?.latitude != null && mosqueObj?.longitude != null);
+            const hasCoords = mosqueObj?.latitude != null && mosqueObj?.longitude != null;
             return (
               <article
                 key={b.id}
@@ -425,7 +414,7 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-info-container text-on-info-container font-label text-label-md hover:opacity-90"
                     >
                       <span className="material-symbols-outlined text-[16px]">map</span>
-                      <span>تابع الرحلة</span>
+                      <span>عرض المسار</span>
                     </button>
                     <button
                       type="button"
@@ -530,13 +519,10 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
             </div>
             <div>
               <label className="block font-label text-label-md mb-1">رقم تواصل السائق *</label>
-              <input
-                type="tel"
+              <PhoneInput
                 value={newDriverPhone}
-                onChange={(e) => setNewDriverPhone(e.target.value)}
+                onChange={setNewDriverPhone}
                 placeholder="05xxxxxxxx"
-                className="w-full h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-mono text-body-md"
-                dir="ltr"
               />
             </div>
           </div>
@@ -647,16 +633,14 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
                     dir="ltr"
                   />
                 </label>
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="font-label text-label-md">جوال السائق</span>
-                  <input
-                    type="tel"
+                  <PhoneInput
                     value={editDriverPhone}
-                    onChange={(e) => setEditDriverPhone(e.target.value)}
-                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-mono text-body-md"
-                    dir="ltr"
+                    onChange={setEditDriverPhone}
+                    placeholder="05xxxxxxxx"
                   />
-                </label>
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
                 <div className="flex flex-col gap-1">

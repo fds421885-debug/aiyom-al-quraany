@@ -89,7 +89,7 @@ CREATE TABLE IF NOT EXISTS public.quran_committees (
 
 CREATE INDEX IF NOT EXISTS idx_quran_committees_complex_id ON public.quran_committees(complex_id);
 
--- 7. باصات النقل الخاصة بالمساجد والمجمع (مع تتبع زمن التعبئة والانطلاق والإحداثيات ورابط السائق)
+-- 7. باصات النقل الخاصة بالمساجد والمجمع (مع حالة التعبئة والانطلاق ورابط السائق)
 CREATE TABLE IF NOT EXISTS public.transport_buses (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   complex_id UUID NOT NULL REFERENCES public.complexes(id) ON DELETE CASCADE,
@@ -108,8 +108,6 @@ CREATE TABLE IF NOT EXISTS public.transport_buses (
   status_updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   filling_started_at TIMESTAMPTZ,
   departed_at TIMESTAMPTZ,
-  current_lat DOUBLE PRECISION,
-  current_lng DOUBLE PRECISION,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -161,9 +159,6 @@ CREATE TABLE IF NOT EXISTS public.platform_users (
   companion_name TEXT NOT NULL DEFAULT '',
   companion_phone TEXT NOT NULL DEFAULT '',
   trip_status TEXT NOT NULL DEFAULT 'بانتظار الانطلاق',
-  live_lat DOUBLE PRECISION,
-  live_lng DOUBLE PRECISION,
-  live_location_updated_at TIMESTAMPTZ,
   delivery_verified_at TIMESTAMPTZ,
   returned_at TIMESTAMPTZ,
   returned_with TEXT NOT NULL DEFAULT '',
@@ -204,6 +199,8 @@ CREATE TABLE IF NOT EXISTS public.supervisor_tasks (
   created_by_id UUID REFERENCES public.platform_users(id) ON DELETE SET NULL,
   claimed_at TIMESTAMPTZ,
   completed_at TIMESTAMPTZ,
+  duration_minutes INTEGER,
+  due_at TIMESTAMPTZ,
   failed_attempts JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -288,8 +285,6 @@ ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS driver_link_expires_
 ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS status_updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS filling_started_at TIMESTAMPTZ;
 ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS departed_at TIMESTAMPTZ;
-ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS current_lat DOUBLE PRECISION;
-ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS current_lng DOUBLE PRECISION;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_transport_buses_driver_token_uniq ON public.transport_buses(driver_token) WHERE driver_token IS NOT NULL;
 
@@ -310,6 +305,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quran_committees_unique_name_per_complex
 ALTER TABLE public.supervisor_tasks ADD COLUMN IF NOT EXISTS task_type TEXT NOT NULL DEFAULT 'general';
 ALTER TABLE public.supervisor_tasks ADD COLUMN IF NOT EXISTS target_halqa_name TEXT;
 ALTER TABLE public.supervisor_tasks ADD COLUMN IF NOT EXISTS target_student_id UUID;
+ALTER TABLE public.supervisor_tasks ADD COLUMN IF NOT EXISTS duration_minutes INTEGER;
+ALTER TABLE public.supervisor_tasks ADD COLUMN IF NOT EXISTS due_at TIMESTAMPTZ;
 ALTER TABLE public.supervisor_tasks ADD COLUMN IF NOT EXISTS failed_attempts JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
@@ -369,9 +366,6 @@ ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS active_reciting_page 
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS recitation_telemetry JSONB;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS failed_parts JSONB DEFAULT '[]'::jsonb;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS committee_transfer_status TEXT DEFAULT 'idle';
-ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS live_lat DOUBLE PRECISION;
-ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS live_lng DOUBLE PRECISION;
-ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS live_location_updated_at TIMESTAMPTZ;
 
 ALTER TABLE public.platform_users DROP CONSTRAINT IF EXISTS platform_users_plan_approval_status_check;
 ALTER TABLE public.platform_users ADD CONSTRAINT platform_users_plan_approval_status_check CHECK (

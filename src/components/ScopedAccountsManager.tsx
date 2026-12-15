@@ -11,6 +11,7 @@ import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
 import { ModalShell } from './ModalShell';
+import { PhoneInput } from './PhoneInput';
 
 interface ScopedAccountsManagerProps {
   complexId: string;
@@ -650,20 +651,17 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
                 />
               </label>
             ) : (
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md text-light-on-surface">
                   رقم الجوال (لتسجيل الدخول) *
                 </span>
-                <input
-                  type="tel"
-                  required
-                  dir="ltr"
+                <PhoneInput
                   value={formPhone}
-                  onChange={(e) => setFormPhone(e.target.value)}
+                  onChange={setFormPhone}
                   placeholder="05XXXXXXXX"
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono focus:border-light-primary focus:outline-none"
+                  required
                 />
-              </label>
+              </div>
             )}
           </div>
 
@@ -687,36 +685,30 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
             )}
 
             {formRole !== 'parent' && (
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md text-light-on-surface">
                   {formRole === 'student' ? 'جوال الطالب (اختياري)' : 'رقم الجوال'}
                 </span>
-                <input
-                  type="tel"
-                  dir="ltr"
+                <PhoneInput
                   value={formPhone}
-                  onChange={(e) => setFormPhone(e.target.value)}
+                  onChange={setFormPhone}
                   placeholder="05XXXXXXXX"
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono focus:border-light-primary focus:outline-none"
                 />
-              </label>
+              </div>
             )}
           </div>
 
           {formRole === 'student' && (
-            <label className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1">
               <span className="font-label text-label-md text-light-on-surface">
                 جوال ولي الأمر (يُنشئ حساب ولي الأمر تلقائياً للدخول برقم الجوال)
               </span>
-              <input
-                type="tel"
-                dir="ltr"
+              <PhoneInput
                 value={formParentPhone}
-                onChange={(e) => setFormParentPhone(e.target.value)}
+                onChange={setFormParentPhone}
                 placeholder="05XXXXXXXX"
-                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono focus:border-light-primary focus:outline-none"
               />
-            </label>
+            </div>
           )}
 
           {!lockedMosqueId && (

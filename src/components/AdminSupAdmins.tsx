@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   STUDENT_TRANSFER_TIMEOUT_MS,
+  buildTelLink,
   buildWhatsAppLink,
   isStudentTransferTask,
   isUserOnlineAt,
@@ -33,6 +34,16 @@ function formatDurationSeconds(secs: number): string {
   const mins = Math.floor(safe / 60);
   const rem = safe % 60;
   return `${mins} د ${rem} ث`;
+}
+
+function formatClockHHmm(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
 }
 
 export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
@@ -222,9 +233,10 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
             const waUrl = buildWhatsAppLink(admin.phone);
             const adminOnline = isUserOnlineAt(admin, nowMs);
             const doingElapsedMs =
-              doingTask && doingTask.claimedAt && isStudentTransferTask(doingTask)
+              doingTask && doingTask.claimedAt
                 ? Math.max(0, nowMs - new Date(doingTask.claimedAt).getTime())
                 : null;
+            const doingIsTransfer = doingTask ? isStudentTransferTask(doingTask) : false;
 
             return (
               <article
@@ -290,6 +302,14 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
                         >
                           نسخ
                         </button>
+                        {buildTelLink(admin.phone) && (
+                          <a
+                            href={buildTelLink(admin.phone)}
+                            className="px-2 py-1 rounded-sm border border-light-primary/40 text-light-primary text-label-sm font-label"
+                          >
+                            اتصال
+                          </a>
+                        )}
                         {waUrl && (
                           <a
                             href={waUrl}
@@ -336,17 +356,31 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
                           <span className="material-symbols-outlined text-[16px]">task_alt</span>
                           <span>{doingTask.title}</span>
                         </span>
-                        {doingElapsedMs !== null && (
-                          <span
-                            className={`self-start px-2 py-0.5 rounded-full font-mono text-[11px] tabular-nums ${
-                              doingElapsedMs >= STUDENT_TRANSFER_TIMEOUT_MS - 60_000
-                                ? 'bg-light-error text-light-on-error'
-                                : 'bg-light-surface-container-lowest text-light-on-surface'
-                            }`}
-                          >
-                            مضى {formatMmSs(doingElapsedMs)} / 04:00
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
+                          {doingTask.claimedAt && (
+                            <span className="text-light-on-surface-variant">
+                              استلمها <span dir="ltr" className="font-mono">{formatClockHHmm(doingTask.claimedAt)}</span>
+                            </span>
+                          )}
+                          {doingElapsedMs !== null && (
+                            <span
+                              dir="ltr"
+                              className={`px-2 py-0.5 rounded-full font-mono tabular-nums ${
+                                (doingIsTransfer && doingElapsedMs > 3 * 60 * 1000) ||
+                                (doingTask.durationMinutes && doingElapsedMs > doingTask.durationMinutes * 60_000) ||
+                                (doingIsTransfer && doingElapsedMs >= STUDENT_TRANSFER_TIMEOUT_MS - 60_000)
+                                  ? 'bg-light-error text-light-on-error'
+                                  : 'bg-light-surface-container-lowest text-light-on-surface'
+                              }`}
+                            >
+                              {doingIsTransfer
+                                ? `${formatMmSs(doingElapsedMs)} / 04:00`
+                                : doingTask.durationMinutes
+                                  ? `${formatMmSs(doingElapsedMs)} / ${String(doingTask.durationMinutes).padStart(2, '0')}:00`
+                                  : `مضى ${formatMmSs(doingElapsedMs)}`}
+                            </span>
+                          )}
+                        </div>
                         {doingTask.description && (
                           <p className="text-body-sm text-light-on-surface-variant line-clamp-2">
                             {doingTask.description}
@@ -396,17 +430,47 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
 
                     {doneTasks.length > 0 ? (
                       <div className="flex flex-col gap-1 pt-1 border-t border-light-outline-variant/60">
-                        {visibleDone.map((t) => (
-                          <div
-                            key={t.id}
-                            className="flex items-center gap-1.5 text-body-sm text-light-on-surface"
-                          >
-                            <span className="material-symbols-outlined text-[14px] text-success shrink-0">
-                              check
-                            </span>
-                            <span className="truncate">{t.title}</span>
-                          </div>
-                        ))}
+                        {visibleDone.map((t) => {
+                          const secs =
+                            t.claimedAt && t.completedAt
+                              ? Math.max(
+                                  1,
+                                  Math.round(
+                                    (new Date(t.completedAt).getTime() - new Date(t.claimedAt).getTime()) /
+                                      1000
+                                  )
+                                )
+                              : null;
+                          return (
+                            <div
+                              key={t.id}
+                              className="flex flex-col gap-0.5 text-body-sm text-light-on-surface"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <span className="material-symbols-outlined text-[14px] text-success shrink-0">
+                                  check
+                                </span>
+                                <span className="truncate">{t.title}</span>
+                              </div>
+                              {(t.claimedAt || t.completedAt || secs !== null) && (
+                                <span className="text-[11px] text-light-on-surface-variant pr-5 tabular-nums">
+                                  {t.claimedAt ? (
+                                    <>
+                                      استلم <span dir="ltr" className="font-mono">{formatClockHHmm(t.claimedAt)}</span>
+                                    </>
+                                  ) : null}
+                                  {t.claimedAt && t.completedAt ? ' • ' : ''}
+                                  {t.completedAt ? (
+                                    <>
+                                      سلم <span dir="ltr" className="font-mono">{formatClockHHmm(t.completedAt)}</span>
+                                    </>
+                                  ) : null}
+                                  {secs !== null ? ` • (${formatDurationSeconds(secs)})` : ''}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
                         {doneTasks.length > 2 && (
                           <button
                             type="button"

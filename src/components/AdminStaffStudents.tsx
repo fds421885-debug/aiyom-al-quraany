@@ -4,6 +4,7 @@ import { HalqaRecord, MosqueRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ModalShell } from './ModalShell';
+import { PhoneInput } from './PhoneInput';
 
 interface AdminStaffStudentsProps {
   complexId: string;
@@ -403,28 +404,23 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
             </div>
 
             <div>
-              <label className="block font-label text-label-md mb-1">جوال ولي الأمر (إلزامي) *</label>
-              <input
-                type="tel"
+              <span className="block font-label text-label-md mb-1">جوال ولي الأمر (إلزامي) *</span>
+              <PhoneInput
                 value={newParentPhone}
-                onChange={(e) => setNewParentPhone(e.target.value)}
+                onChange={setNewParentPhone}
                 placeholder="05xxxxxxxx"
-                className="w-full h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-mono text-body-md"
-                dir="ltr"
+                required
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-label text-label-md mb-1">جوال الطالب (اختياري)</label>
-              <input
-                type="tel"
+              <span className="block font-label text-label-md mb-1">جوال الطالب (اختياري)</span>
+              <PhoneInput
                 value={newStudentPhone}
-                onChange={(e) => setNewStudentPhone(e.target.value)}
+                onChange={setNewStudentPhone}
                 placeholder="05xxxxxxxx (اختياري)"
-                className="w-full h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-mono text-body-md"
-                dir="ltr"
               />
             </div>
 

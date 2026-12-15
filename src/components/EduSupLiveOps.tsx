@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { formatMushafAmount } from '../data/madinahMushafData';
 import { parseJuzCount } from '../data/sahabaNames';
 import {
+  buildTelLink,
   buildWhatsAppLink,
   completeStudentHalqaTransfer,
   initiateStudentHalqaTransfer,
@@ -1333,13 +1334,15 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                         <span>واتساب</span>
                       </a>
                     )}
-                    <a
-                      href={`tel:${person.phone}`}
-                      className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">call</span>
-                      <span>اتصال ({person.phone})</span>
-                    </a>
+                    {buildTelLink(person.phone) && (
+                      <a
+                        href={buildTelLink(person.phone)}
+                        className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">call</span>
+                        <span>اتصال (<span dir="ltr" className="tabular-nums">{person.phone}</span>)</span>
+                      </a>
+                    )}
                   </div>
                 ) : (
                   <span className="text-body-sm text-light-on-surface-variant">

@@ -22,6 +22,8 @@ import {
   UserProfile,
 } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { AppSelect } from './AppSelect';
+import { ComplexAllDaysSummary } from './ComplexAllDaysSummary';
 import { ComplexAttendance } from './ComplexAttendance';
 import { ComplexCommittees } from './ComplexCommittees';
 import { ComplexComparisons } from './ComplexComparisons';
@@ -62,6 +64,7 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
   const [buses, setBuses] = useState<TransportBusRecord[]>([]);
   const [archives, setArchives] = useState<QuranDayArchiveRecord[]>([]);
   const [selectedArchiveId, setSelectedArchiveId] = useState<string | null>(null);
+  const [viewAllDays, setViewAllDays] = useState(false);
   const [latestArchive, setLatestArchive] = useState<QuranDayArchiveRecord | null>(null);
   const [archiveSwitching, setArchiveSwitching] = useState(false);
 
@@ -226,8 +229,9 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
   );
 
   const handleNavigateTab = (tab: ComplexManagerTab) => {
-    if (tab === activeTab && !selectedMosqueId) return;
+    if (tab === activeTab && !selectedMosqueId && !viewAllDays) return;
     setTabSwitching(true);
+    setViewAllDays(false);
     setActiveTab(tab);
     setSelectedMosqueId(null);
     window.setTimeout(() => setTabSwitching(false), 180);
@@ -241,6 +245,7 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
 
   const handleSelectArchive = async (archiveId: string | null) => {
     if (!complex) return;
+    setViewAllDays(false);
     setArchiveSwitching(true);
     setSelectedArchiveId(archiveId);
     setSelectedMosqueId(null);
@@ -448,19 +453,24 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
         </section>
       ) : (
         <div className="flex flex-col gap-4">
-          {archives.length > 0 && (
+          {(archives.length > 0 || Boolean(schedule) || users.some((u) => u.role === 'student')) && (
             <div
               className={`rounded-md border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
-                activeArchive
+                viewAllDays || activeArchive
                   ? 'bg-info-container/40 border-light-primary/40'
                   : 'bg-light-surface-container-lowest/95 border-light-outline-variant'
               }`}
             >
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <span className="material-symbols-outlined text-[20px] text-light-primary shrink-0">
-                  {activeArchive ? 'history' : 'calendar_clock'}
+                  {viewAllDays ? 'analytics' : activeArchive ? 'history' : 'calendar_clock'}
                 </span>
-                {activeArchive ? (
+                {viewAllDays ? (
+                  <div className="text-body-sm text-light-on-surface">
+                    <strong>عرض إحصائية جميع الأيام القرآنية:</strong>{' '}
+                    <span>تشاهد الآن الإحصائيات والدرجات التراكمية لجميع الطلاب عبر كل الأيام.</span>
+                  </div>
+                ) : activeArchive ? (
                   <div className="text-body-sm text-light-on-surface">
                     <strong>وضع الأرشيف (للقراءة فقط):</strong>{' '}
                     <span>تستعرض الآن «{activeArchive.title}»</span>
@@ -475,38 +485,69 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
                   </div>
                 ) : (
                   <span className="text-body-sm text-light-on-surface-variant">
-                    يتوفر سجل لـ{' '}
-                    <strong className="text-light-on-surface">{archives.length}</strong>{' '}
-                    {archives.length === 1 ? 'يوم قرآني سابق' : 'أيام قرآنية سابقة'} للرجوع إليها واستعراض نتائجها.
+                    {archives.length > 0 ? (
+                      <>
+                        يتوفر سجل لـ{' '}
+                        <strong className="text-light-on-surface">{archives.length}</strong>{' '}
+                        {archives.length === 1 ? 'يوم قرآني سابق' : 'أيام قرآنية سابقة'} أو استعراض جميع الأيام.
+                      </>
+                    ) : (
+                      'اختر استعراض بيانات اليوم الحالي أو الإحصائية الشاملة لجميع الأيام القرآنية.'
+                    )}
                   </span>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <select
-                  aria-label="إرجاع بيانات يوم قرآني سابق عند الجميع"
-                  disabled={archiveSwitching}
-                  value={selectedArchiveId || ''}
-                  onChange={(e) => void handleSelectArchive(e.target.value || null)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-label text-label-sm text-light-on-surface focus:outline-none focus:border-light-primary disabled:opacity-60"
-                >
-                  <option value="">بيانات آخر يوم قرآني (الحالي عند الجميع)</option>
-                  {archives.map((arch) => (
-                    <option key={arch.id} value={arch.id}>
-                      اليوم {arch.dayNumber}: {arch.title} ({arch.summary.presentStudents}/
-                      {arch.summary.totalStudents})
-                    </option>
-                  ))}
-                </select>
-                {activeArchive && (
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+                <div className="w-full sm:w-72">
+                  <AppSelect
+                    aria-label="اختيار اليوم القرآني أو جميع الأيام"
+                    disabled={archiveSwitching}
+                    value={viewAllDays ? '__ALL__' : selectedArchiveId || ''}
+                    onChange={(val) => {
+                      if (val === '__ALL__') {
+                        setViewAllDays(true);
+                        setSelectedMosqueId(null);
+                      } else {
+                        void handleSelectArchive(val || null);
+                      }
+                    }}
+                    placeholder="اختر اليوم القرآني..."
+                    options={[
+                      {
+                        value: '',
+                        label: 'بيانات آخر يوم قرآني (الحالي عند الجميع)',
+                      },
+                      {
+                        value: '__ALL__',
+                        label: 'جميع الأيام القرآنية (الإحصائية والدرجات الشاملة)',
+                      },
+                      ...archives.map((arch) => ({
+                        value: arch.id,
+                        label: `اليوم ${arch.dayNumber}: ${arch.title} (${arch.summary.presentStudents}/${arch.summary.totalStudents})`,
+                      })),
+                    ]}
+                  />
+                </div>
+                {(activeArchive || viewAllDays) && (
                   <button
                     type="button"
                     disabled={archiveSwitching}
-                    onClick={() => void handleSelectArchive(null)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container disabled:opacity-60"
+                    onClick={() => {
+                      if (viewAllDays && !activeArchive) {
+                        setViewAllDays(false);
+                      } else {
+                        void handleSelectArchive(null);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container disabled:opacity-60"
                   >
                     <span className="material-symbols-outlined text-[16px]">today</span>
-                    <span>العودة لبيانات آخر يوم عند الجميع</span>
+                    <span>
+                      {activeArchive
+                        ? 'العودة لبيانات آخر يوم عند الجميع'
+                        : 'العودة لبيانات آخر يوم'}
+                    </span>
                   </button>
                 )}
               </div>
@@ -515,12 +556,24 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
 
           <AnimatePresence mode="wait">
             <motion.div
-              key={transitionKey}
+              key={viewAllDays ? 'all-days-summary' : transitionKey}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.18, ease: 'easeOut' }}
             >
+              {viewAllDays ? (
+                <ComplexAllDaysSummary
+                  archives={archives}
+                  currentSchedule={schedule}
+                  currentMosques={mosques}
+                  currentHalaqat={halaqat}
+                  currentCommittees={committees}
+                  currentUsers={users}
+                  onBackToCurrent={() => setViewAllDays(false)}
+                />
+              ) : (
+              <>
               {activeTab === 'home' && (
                 <ComplexDashboard
                   complexId={complex.id}
@@ -542,6 +595,10 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
                   selectedArchiveId={selectedArchiveId}
                   archiveSwitching={archiveSwitching}
                   onSelectArchive={handleSelectArchive}
+                  onOpenAllDaysSummary={() => {
+                    setViewAllDays(true);
+                    setSelectedMosqueId(null);
+                  }}
                   onRefresh={loadWorkspace}
                   onShowToast={setToast}
                 />
@@ -653,6 +710,8 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
                   saveTrigger={attendanceSaveTrigger}
                   allowUnnominateStudents={!activeArchive}
                   complexId={complex.id}
+                  markerRole="complex_manager"
+                  markerUserId={liveCurrentUser.id}
                   recordedByName={liveCurrentUser.name}
                   onPendingCountChange={setAttendancePendingCount}
                   onRefresh={loadWorkspace}
@@ -699,6 +758,8 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
                   onReportKindChange={setReportKind}
                   onShowToast={setToast}
                 />
+              )}
+              </>
               )}
             </motion.div>
           </AnimatePresence>

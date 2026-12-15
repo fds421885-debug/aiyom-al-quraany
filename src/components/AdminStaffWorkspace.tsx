@@ -108,7 +108,12 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   const hasActiveTransferTask = useMemo(
     () =>
       !activeArchive &&
-      tasks.some((t) => t.status === 'doing' && Boolean(t.claimedAt) && isStudentTransferTask(t)),
+      tasks.some(
+        (t) =>
+          t.status === 'doing' &&
+          Boolean(t.claimedAt) &&
+          (isStudentTransferTask(t) || Boolean(t.durationMinutes))
+      ),
     [activeArchive, tasks]
   );
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
@@ -185,14 +190,14 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   };
 
   useEffect(() => {
-    if (phaseInfo.phase !== 'ended') {
+    if (phaseInfo.phase === 'live') {
       endedCleanupKeyRef.current = null;
       return;
     }
     if (activeArchive || !complex?.id) return;
-    const hasPending = tasks.some((t) => t.status === 'pending');
-    const scheduleKey = schedule?.endsAt || 'ended';
-    if (!hasPending && endedCleanupKeyRef.current === scheduleKey) return;
+    const hasActiveTasks = tasks.some((t) => t.status === 'pending' || t.status === 'doing');
+    const scheduleKey = `${phaseInfo.phase}:${schedule?.endsAt || 'outside'}`;
+    if (!hasActiveTasks && endedCleanupKeyRef.current === scheduleKey) return;
     if (endedCleanupInFlightRef.current) return;
 
     endedCleanupInFlightRef.current = true;
@@ -200,7 +205,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
       .then((res) => {
         endedCleanupKeyRef.current = scheduleKey;
         if (res.data && res.data.deletedPendingCount > 0) {
-          setTasks((prev) => prev.filter((t) => t.status !== 'pending'));
+          setTasks((prev) => prev.filter((t) => t.status === 'done'));
           void loadWorkspace();
         }
       })
@@ -608,9 +613,11 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
 
   const myDoingTask = useMemo(
     () =>
-      displayTasks.find((t) => t.assignedToId === liveCurrentUser.id && t.status === 'doing') ||
-      null,
-    [displayTasks, liveCurrentUser.id]
+      !activeArchive && phaseInfo.phase === 'live'
+        ? displayTasks.find((t) => t.assignedToId === liveCurrentUser.id && t.status === 'doing') ||
+          null
+        : null,
+    [activeArchive, phaseInfo.phase, displayTasks, liveCurrentUser.id]
   );
 
   useEffect(() => {
@@ -635,10 +642,10 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   );
 
   const pendingTasksCount =
-    !activeArchive && phaseInfo.phase === 'ended' ? 0 : claimablePendingTasks.length;
+    !activeArchive && phaseInfo.phase !== 'live' ? 0 : claimablePendingTasks.length;
 
   const activeAlertTask = useMemo(() => {
-    if (myDoingTask || activeArchive || phaseInfo.phase === 'ended') return null;
+    if (myDoingTask || activeArchive || phaseInfo.phase !== 'live') return null;
     return (
       claimablePendingTasks.find(
         (t) =>
@@ -793,7 +800,6 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     await loadWorkspace();
   };
 
-  const complexName = complex?.name || liveCurrentUser.assignedComplex || 'مجمعك القرآني';
   const mosqueName = adminMosque?.name || 'مسجدك المعيّن';
 
   const statusBadge = (
@@ -803,7 +809,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   );
 
   let pageTitle = `${mosqueName} — لوحة الإداري الميداني`;
-  let pageSubtitle: string | undefined = `إحصائيات وبيانات ${mosqueName} فقط داخل ${complexName}${
+  let pageSubtitle: string | undefined = `إحصائيات وبيانات مسجدي (${mosqueName}) فقط${
     activeTransfersCount > 0 ? ` (${activeTransfersCount} نقل طالب جارٍ)` : ''
   }`;
   let headerAction: React.ReactNode = undefined;
@@ -942,7 +948,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                     حضر المنسق التعليمي «{arrivedLateCoordAlert.name}» الآن — جاهز لتوزيعه على اللجان
                   </strong>
                   <span className="text-body-sm opacity-90 block truncate">
-                    اضغط لضمه للجنة مفتوحة أو إنشاء لجنة غزوة فردية وتوجيه طلاب من مساجد أخرى له تلقائياً.
+                    اضغط لضمه للجنة مفتوحة أو إنشاء لجنة باسم الأئمة الأربعة فردية وتوجيه طلاب من مساجد أخرى له تلقائياً.
                   </span>
                 </div>
               </div>
@@ -1110,6 +1116,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                   mosques={[adminMosque]}
                   committees={mosqueCommittees.length > 0 ? mosqueCommittees : displayCommittees}
                   users={mosqueUsers}
+                  scopeLabel="mosque"
                   onRefresh={loadWorkspace}
                   onShowToast={setToast}
                 />
@@ -1161,6 +1168,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                   mosqueBus={mosqueBus}
                   allBuses={displayBuses}
                   phaseInfo={phaseInfo}
+                  markerUserId={liveCurrentUser.id}
                   onTeacherArrivedLate={(teacher) => setArrivedLateTeacherAlert(teacher)}
                   onCoordinatorArrivedLate={(coord) => setArrivedLateCoordAlert(coord)}
                   onRefresh={loadWorkspace}
@@ -1196,7 +1204,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                   tasks={displayTasks}
                   taskFailures={displayTaskFailures}
                   users={displayUsers}
-                  dayEnded={!activeArchive && phaseInfo.phase === 'ended'}
+                  dayEnded={!activeArchive && phaseInfo.phase !== 'live'}
                   nowMs={nowMs}
                   onTaskUpsert={upsertTaskInState}
                   onSyncClock={() => setNowMs(Date.now())}
@@ -1292,15 +1300,14 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="text-light-on-surface-variant">وقت الاستلام: </span>
-                    <span className="font-mono tabular-nums">
-                      {new Date(myDoingTask.claimedAt).toLocaleTimeString('ar-SA', {
+                    <span dir="ltr" className="font-mono tabular-nums">
+                      {new Intl.DateTimeFormat('en-GB', {
                         hour: '2-digit',
                         minute: '2-digit',
-                        second: '2-digit',
-                      })}
+                      }).format(new Date(myDoingTask.claimedAt))}
                     </span>
                   </div>
-                  {isStudentTransferTask(myDoingTask) && (() => {
+                  {isStudentTransferTask(myDoingTask) ? (() => {
                     const elapsedMs = Math.max(
                       0,
                       nowMs - new Date(myDoingTask.claimedAt!).getTime()
@@ -1323,7 +1330,31 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                         المتبقي قبل الفشل: {mm}:{ss} / 04:00
                       </span>
                     );
-                  })()}
+                  })() : myDoingTask.durationMinutes ? (() => {
+                    const limitMs = myDoingTask.durationMinutes * 60_000;
+                    const elapsedMs = Math.max(
+                      0,
+                      nowMs - new Date(myDoingTask.claimedAt!).getTime()
+                    );
+                    const remMs = Math.max(0, limitMs - elapsedMs);
+                    const totalSecs = Math.floor(remMs / 1000);
+                    const mm = String(Math.floor(totalSecs / 60)).padStart(2, '0');
+                    const ss = String(totalSecs % 60).padStart(2, '0');
+                    const overdue = elapsedMs > limitMs;
+                    return (
+                      <span
+                        className={`px-2.5 py-1 rounded-full font-mono text-label-sm tabular-nums ${
+                          overdue
+                            ? 'bg-light-error text-light-on-error animate-pulse'
+                            : 'bg-warning-container text-on-warning-container'
+                        }`}
+                      >
+                        {overdue
+                          ? `تجاوز المهلة (${myDoingTask.durationMinutes} د)`
+                          : `المتبقي من المهلة: ${mm}:${ss} / ${String(myDoingTask.durationMinutes).padStart(2, '0')}:00`}
+                      </span>
+                    );
+                  })() : null}
                 </div>
               )}
             </div>

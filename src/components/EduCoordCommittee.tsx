@@ -105,6 +105,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
   const soloOwnMosqueId = isSoloMode
     ? members[0]?.mosqueId || committee?.mosqueId || ''
     : '';
+  const soloOwnHalqaId = isSoloMode ? members[0]?.halqaId || '' : '';
 
   // Allowed mosque branches for label display
   const allowedBranchIds = useMemo(() => {
@@ -135,13 +136,17 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
       if (u.hasTested && (!u.failedParts || u.failedParts.length === 0)) return false;
       if (u.quranCommitteeId !== committee.id) return false;
       if (u.committeeTransferStatus === 'returning') return false;
-      // Strict solo safety: solo coordinator must NEVER examine students from his own mosque
-      if (isSoloMode && soloOwnMosqueId && u.mosqueId === soloOwnMosqueId) {
+      // Strict solo safety: solo coordinator must NEVER examine students from his own mosque or halqa
+      if (
+        isSoloMode &&
+        ((soloOwnMosqueId && u.mosqueId === soloOwnMosqueId) ||
+          (soloOwnHalqaId && u.halqaId === soloOwnHalqaId))
+      ) {
         return false;
       }
       return true;
     });
-  }, [allUsers, committee, isSoloMode, soloOwnMosqueId]);
+  }, [allUsers, committee, isSoloMode, soloOwnMosqueId, soloOwnHalqaId]);
 
   // Students still being transferred by Admins ("جاري نقل الطلاب")
   const incomingTransferringStudents = useMemo(
@@ -343,10 +348,14 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
       });
       return;
     }
-    if (isSoloMode && soloOwnMosqueId && student.mosqueId === soloOwnMosqueId) {
+    if (
+      isSoloMode &&
+      ((soloOwnMosqueId && student.mosqueId === soloOwnMosqueId) ||
+        (soloOwnHalqaId && student.halqaId === soloOwnHalqaId))
+    ) {
       onShowToast({
         type: 'error',
-        text: 'في النظام الفردي ممنوع اختبار طالب من مسجدك.',
+        text: 'في النظام الفردي ممنوع اختبار طالب من مسجدك أو حلقتك.',
       });
       return;
     }
@@ -415,10 +424,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
           });
 
     const soloAtStart = isSoloMode;
-    const planUnits =
-      soloAtStart && rawPlan.mode === 'pages' && rawPlan.units.length > 1
-        ? rawPlan.units.filter((_, idx) => idx % 2 === 0)
-        : rawPlan.units;
+    const planUnits = rawPlan.units;
 
     const firstAsker = soloAtStart ? currentUser : pickFirstAskerForStudent(student);
     const stuMosque = student.mosqueId ? mosqueById.get(student.mosqueId) : undefined;
@@ -474,10 +480,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
       planEndPage: student?.planEndPage,
       planPagesCount: student?.planPagesCount,
     });
-    const planUnits =
-      session.startedSolo && rawPlan.mode === 'pages' && rawPlan.units.length > 1
-        ? rawPlan.units.filter((_, idx) => idx % 2 === 0)
-        : rawPlan.units;
+    const planUnits = rawPlan.units;
     const updated: CommitteeLiveSession = {
       ...session,
       mode: newMode,
@@ -777,7 +780,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
           لم يتم توزيعك على لجنة اختبار بعد
         </h2>
         <p className="text-body-md text-light-on-surface-variant max-w-md">
-          بمجرد وصول الطلاب وتوزيع اللجان بأسماء الغزوات من المشرف التعليمي أو الإداري، ستظهر لجنتك وشريكك من المسجد الآخر هنا تلقائياً.
+          بمجرد وصول الطلاب وتوزيع اللجان بأسماء الأئمة الأربعة من المشرف التعليمي أو الإداري، ستظهر لجنتك وشريكك من المسجد الآخر هنا تلقائياً.
         </p>
       </section>
     );
@@ -863,7 +866,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
             </h2>
             <span className="text-body-sm text-light-on-surface-variant">
               {isSoloMode
-                ? 'النظام الفردي: يمنع استقبال طلاب مسجدك — نصف عدد الأسئلة'
+                ? 'النظام الفردي: يمنع استقبال طلاب مسجدك أو حلقتك — سؤال واحد لكل وحدة'
                 : `المنتظرون: ${waitingStudents.length}`}
             </span>
           </div>
@@ -1042,7 +1045,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
                   {session.studentMosqueName ? ` (فرع ${session.studentMosqueName})` : ''}
                 </h2>
                 <span className="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container text-label-md">
-                  {session.startedSolo ? 'اختبار فردي (نصف الأسئلة)' : 'متزامن بين المنسقين'}
+                  {session.startedSolo ? 'اختبار فردي (سؤال واحد)' : 'متزامن بين المنسقين'}
                 </span>
               </div>
               {!session.finished && activeUnit && (
@@ -1051,7 +1054,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
                     ? session.startedSolo
                       ? `نظام الأجزاء (فردي) — حالياً: ${activeUnit.label} (${session.unitIndex + 1}/${session.units.length}) • سؤال واحد للجزء (${session.activeAskerName})`
                       : `نظام الأجزاء — حالياً: ${activeUnit.label} (${session.unitIndex + 1}/${session.units.length}) • السؤال ${session.questionInUnit} من 2 (يختاره: ${session.activeAskerName})`
-                    : `نظام الأوجه السريع${session.startedSolo ? ' (فردي نصف الأوجه)' : ''} — حالياً: ${activeUnit.label} (${session.unitIndex + 1}/${session.units.length}) • سؤال واحد (يختاره: ${session.activeAskerName})`}
+                    : `نظام الأوجه السريع${session.startedSolo ? ' (فردي)' : ''} — حالياً: ${activeUnit.label} (${session.unitIndex + 1}/${session.units.length}) • سؤال واحد للوجه (يختاره: ${session.activeAskerName})`}
                 </p>
               )}
             </div>

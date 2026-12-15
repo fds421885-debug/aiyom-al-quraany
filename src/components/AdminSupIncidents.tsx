@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
+  buildTelLink,
   buildWhatsAppLink,
   createAdminIncident,
   createSupervisorTask,
+  isStudentTransferTask,
   resolveAdminIncident,
 } from '../services/platformService';
 import {
@@ -11,12 +13,14 @@ import {
   MosqueRecord,
   QuranDayScheduleRecord,
   SupervisorTaskRecord,
+  TaskFailureRecord,
   TransportBusRecord,
   UserProfile,
 } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { LiveBusRouteMapModal } from './GoogleMapsWidgets';
 import { AppSelect } from './AppSelect';
+import { PhoneInput } from './PhoneInput';
 
 export interface UnifiedIncidentItem {
   id: string;
@@ -37,22 +41,53 @@ export interface UnifiedIncidentItem {
   relatedBusId?: string | null;
 }
 
+const TRANSFER_STUMBLE_THRESHOLD_MS = 3 * 60 * 1000;
+
+function formatElapsedClock(ms: number): string {
+  const secs = Math.max(0, Math.floor(ms / 1000));
+  const mins = Math.floor(secs / 60);
+  const rem = secs % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+function safeTimestampMs(iso?: string | null): number {
+  if (!iso) return NaN;
+  const ms = new Date(iso).getTime();
+  return Number.isFinite(ms) ? ms : NaN;
+}
+
+function formatSafeIncidentTime(iso?: string | null): string {
+  const ms = safeTimestampMs(iso);
+  if (!Number.isFinite(ms)) return '—';
+  try {
+    return new Intl.DateTimeFormat('ar-SA-u-nu-latn', {
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(ms));
+  } catch {
+    const d = new Date(ms);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+}
+
 export function computeUnifiedIncidents(params: {
   buses: TransportBusRecord[];
   mosques: MosqueRecord[];
   users: UserProfile[];
   tasks: SupervisorTaskRecord[];
+  taskFailures?: TaskFailureRecord[];
   schedule: QuranDayScheduleRecord | null;
   incidents: AdminIncidentRecord[];
   nowMs?: number;
 }): UnifiedIncidentItem[] {
   const {
-    buses,
-    mosques,
-    users,
-    tasks,
+    buses = [],
+    mosques = [],
+    users = [],
+    tasks = [],
+    taskFailures = [],
     schedule,
-    incidents,
+    incidents = [],
     nowMs = Date.now(),
   } = params;
 
@@ -68,74 +103,180 @@ export function computeUnifiedIncidents(params: {
   const solvedSourceKeys = new Set(
     incidents.filter((i) => i.solved && i.sourceKey).map((i) => i.sourceKey as string)
   );
+  const existingDbSourceKeys = new Set(
+    incidents.filter((i) => Boolean(i.sourceKey)).map((i) => i.sourceKey as string)
+  );
+
+  const scheduleEndMs = safeTimestampMs(schedule?.endsAt);
+  const isDayExpired = Number.isFinite(scheduleEndMs) && nowMs > scheduleEndMs;
+  const fallbackIso = new Date(nowMs).toISOString();
 
   const items: UnifiedIncidentItem[] = [];
 
-  // 1) Auto-detected: Bus filling > 20 minutes
-  for (const bus of buses) {
-    if (bus.status === 'توّه يعبّي') {
-      const startIso = bus.fillingStartedAt || bus.statusUpdatedAt || bus.createdAt;
-      const elapsedMins = Math.floor((nowMs - new Date(startIso).getTime()) / 60000);
-      const sourceKey = `bus_fill:${bus.id}`;
-      if (elapsedMins >= 20 && !solvedSourceKeys.has(sourceKey)) {
-        const mosque = bus.mosqueId ? mosqueById.get(bus.mosqueId) : undefined;
-        const mosqueAdmin = bus.mosqueId ? adminStaffByMosque.get(bus.mosqueId) : undefined;
-        items.push({
-          id: `auto:${sourceKey}`,
-          sourceKey,
-          type: 'bus_fill',
-          severityLabel: `تأخر تعبئة (${elapsedMins} دقيقة)`,
-          severityTone: 'warning',
-          title: `تأخر تعبئة ${bus.name} أكثر من 20 دقيقة`,
-          subLabel: mosque ? `مسجد ${mosque.name}` : 'الباص غير مربوط بمسجد',
-          description: `الباص بقيادة ${bus.driverName} لا يزال في حالة «توّه يعبّي» منذ ${elapsedMins} دقيقة مع ${bus.passengerIds.length} راكب. يرجى التواصل السريع للاطمئنان وتحريك الرحلة.`,
-          contactName: mosqueAdmin ? `${bus.driverName} / إداري المسجد: ${mosqueAdmin.name}` : bus.driverName,
-          contactPhone: mosqueAdmin?.phone || '',
-          solved: false,
-          createdAt: startIso,
-          relatedBusId: bus.id,
-        });
+  // 1) Auto-detected: Bus filling > 20 minutes & route arrival <= 10 mins (active only when day hasn't expired)
+  if (!isDayExpired) {
+    for (const bus of buses) {
+      const passengerCount = Array.isArray(bus.passengerIds) ? bus.passengerIds.length : 0;
+
+      if (bus.status === 'توّه يعبّي') {
+        const startIso = bus.fillingStartedAt || bus.statusUpdatedAt || bus.createdAt || fallbackIso;
+        const startMs = safeTimestampMs(startIso);
+        if (Number.isFinite(startMs)) {
+          const elapsedMins = Math.floor((nowMs - startMs) / 60000);
+          const sourceKey = `bus_fill:${bus.id}`;
+          if (elapsedMins >= 20 && !solvedSourceKeys.has(sourceKey) && !existingDbSourceKeys.has(sourceKey)) {
+            const mosque = bus.mosqueId ? mosqueById.get(bus.mosqueId) : undefined;
+            const mosqueAdmin = bus.mosqueId ? adminStaffByMosque.get(bus.mosqueId) : undefined;
+            items.push({
+              id: `auto:${sourceKey}`,
+              sourceKey,
+              type: 'bus_fill',
+              severityLabel: `تأخر تعبئة (${elapsedMins} دقيقة)`,
+              severityTone: 'warning',
+              title: `تأخر تعبئة ${bus.name} أكثر من 20 دقيقة`,
+              subLabel: mosque ? `مسجد ${mosque.name}` : 'الباص غير مربوط بمسجد',
+              description: `الباص بقيادة ${bus.driverName} لا يزال في حالة «توّه يعبّي» منذ ${elapsedMins} دقيقة مع ${passengerCount} راكب. يرجى التواصل السريع للاطمئنان وتحريك الرحلة.`,
+              contactName: mosqueAdmin ? `${bus.driverName} / إداري المسجد: ${mosqueAdmin.name}` : bus.driverName,
+              contactPhone: mosqueAdmin?.phone || bus.driverPhone || '',
+              solved: false,
+              createdAt: startIso,
+              relatedBusId: bus.id,
+            });
+          }
+        }
+      }
+
+      // 2) Auto-detected: Bus still on the road with <= 10 mins remaining until Quran Day start
+      if (bus.status === 'في الطريق' && schedule) {
+        const startMs = safeTimestampMs(schedule.startsAt);
+        if (Number.isFinite(startMs)) {
+          const minsLeft = Math.ceil((startMs - nowMs) / 60000);
+          const sourceKey = `route_delay:${bus.id}`;
+          if (minsLeft <= 10 && !solvedSourceKeys.has(sourceKey) && !existingDbSourceKeys.has(sourceKey)) {
+            const mosque = bus.mosqueId ? mosqueById.get(bus.mosqueId) : undefined;
+            const mosqueAdmin = bus.mosqueId ? adminStaffByMosque.get(bus.mosqueId) : undefined;
+            const overdueText =
+              minsLeft <= 0
+                ? `اليوم القرآني بدأ بالفعل والباص لم يصل بعد`
+                : `متبقي ${minsLeft} دقيقة فقط على بداية اليوم القرآني`;
+            items.push({
+              id: `auto:${sourceKey}`,
+              sourceKey,
+              type: 'route_delay',
+              severityLabel: minsLeft <= 0 ? 'تأخر عن الموعد' : `متبقي ${minsLeft} د`,
+              severityTone: 'error',
+              title: `تنبيه وصول ${bus.name} — ${overdueText}`,
+              subLabel: mosque ? `قادم من ${mosque.name}` : 'رحلة نقل جارية',
+              description: `السائق ${bus.driverName} لا يزال في الطريق (${passengerCount} طالب). يمكنك متابعة مسار الباص عبر خرائط جوجل والتحقق من زمن الوصول أو التواصل المباشر.`,
+              contactName: mosqueAdmin ? `${bus.driverName} / إداري المسجد: ${mosqueAdmin.name}` : bus.driverName,
+              contactPhone: mosqueAdmin?.phone || bus.driverPhone || '',
+              solved: false,
+              createdAt: bus.departedAt || bus.statusUpdatedAt || bus.createdAt || fallbackIso,
+              relatedBusId: bus.id,
+            });
+          }
+        }
       }
     }
+  }
 
-    // 2) Auto-detected: Bus still on the road with <= 10 mins remaining until Quran Day start
-    if (bus.status === 'في الطريق' && schedule) {
-      const startMs = new Date(schedule.startsAt).getTime();
-      const minsLeft = Math.ceil((startMs - nowMs) / 60000);
-      const sourceKey = `route_delay:${bus.id}`;
-      if (minsLeft <= 10 && !solvedSourceKeys.has(sourceKey)) {
-        const mosque = bus.mosqueId ? mosqueById.get(bus.mosqueId) : undefined;
-        const mosqueAdmin = bus.mosqueId ? adminStaffByMosque.get(bus.mosqueId) : undefined;
-        const overdueText =
-          minsLeft <= 0
-            ? `اليوم القرآني بدأ بالفعل والباص لم يصل بعد`
-            : `متبقي ${minsLeft} دقيقة فقط على بداية اليوم القرآني`;
+  // 2.5) Auto-detected: Admin Staff taking > 3 minutes on a student transfer OR exceeding custom duration
+  const activeStumbleKeys = new Set<string>();
+  for (const task of tasks) {
+    if (task.status !== 'doing' || !task.claimedAt) continue;
+    const claimedMs = new Date(task.claimedAt).getTime();
+    if (!Number.isFinite(claimedMs)) continue;
+    const elapsedMs = Math.max(0, nowMs - claimedMs);
+    const assignee = task.assignedToId ? userById.get(task.assignedToId) : undefined;
+    const mosque = assignee?.mosqueId ? mosqueById.get(assignee.mosqueId) : undefined;
+
+    if (isStudentTransferTask(task) && elapsedMs > TRANSFER_STUMBLE_THRESHOLD_MS) {
+      const sourceKey = `transfer_stumble:${task.id}:${task.assignedToId || 'unknown'}`;
+      activeStumbleKeys.add(`${task.id}:${task.assignedToId || 'unknown'}`);
+      if (!solvedSourceKeys.has(sourceKey) && !existingDbSourceKeys.has(sourceKey)) {
         items.push({
           id: `auto:${sourceKey}`,
           sourceKey,
-          type: 'route_delay',
-          severityLabel: minsLeft <= 0 ? 'تأخر عن الموعد' : `متبقي ${minsLeft} د`,
+          type: 'field_issues',
+          severityLabel: `تعثر نقل طالب (${formatElapsedClock(elapsedMs)})`,
           severityTone: 'error',
-          title: `تنبيه وصول ${bus.name} — ${overdueText}`,
-          subLabel: mosque ? `قادم من ${mosque.name}` : 'رحلة نقل جارية',
-          description: `السائق ${bus.driverName} لا يزال في الطريق (${bus.passengerIds.length} طالب). يمكنك تتبع مسار الباص المباشر عبر خرائط جوجل والتحقق من زمن الوصول أو التواصل المباشر.`,
-          contactName: mosqueAdmin ? `${bus.driverName} / إداري المسجد: ${mosqueAdmin.name}` : bus.driverName,
-          contactPhone: mosqueAdmin?.phone || '',
+          title: `تنبيه تعثر: تأخر الإداري «${assignee?.name || 'غير معروف'}» في نقل الطالب (> 3 دقائق)`,
+          subLabel: mosque ? `مسجد ${mosque.name}` : 'مهمة نقل طالب جارية',
+          description: `استلم الإداري المهمة «${task.title}» منذ ${formatElapsedClock(elapsedMs)} ولم يسلّمها بعد. تواصل معه عبر واتساب أو الاتصال للتحقق وحل التعثر.`,
+          contactName: assignee?.name || 'الإداري المعني',
+          contactPhone: assignee?.phone || '',
           solved: false,
-          createdAt: bus.departedAt || bus.statusUpdatedAt || bus.createdAt,
-          relatedBusId: bus.id,
+          assignedAdminId: assignee?.id || null,
+          createdAt: task.claimedAt || fallbackIso,
+        });
+      }
+      continue;
+    }
+
+    if (
+      typeof task.durationMinutes === 'number' &&
+      task.durationMinutes > 0 &&
+      elapsedMs > task.durationMinutes * 60_000
+    ) {
+      const sourceKey = `task_overdue:${task.id}:${task.assignedToId || 'unknown'}`;
+      if (!solvedSourceKeys.has(sourceKey) && !existingDbSourceKeys.has(sourceKey)) {
+        items.push({
+          id: `auto:${sourceKey}`,
+          sourceKey,
+          type: 'field_issues',
+          severityLabel: `تجاوز مهلة المهمة (${task.durationMinutes} د)`,
+          severityTone: 'warning',
+          title: `تأخر إنجاز مهمة: ${task.title}`,
+          subLabel: assignee ? `مع الإداري: ${assignee.name}` : 'مهمة جارية',
+          description: `المهلة المحددة كانت ${task.durationMinutes} دقيقة ومضى ${formatElapsedClock(elapsedMs)} دون تسليمها.`,
+          contactName: assignee?.name || 'الإداري المعني',
+          contactPhone: assignee?.phone || '',
+          solved: false,
+          assignedAdminId: assignee?.id || null,
+          createdAt: task.claimedAt || fallbackIso,
         });
       }
     }
   }
 
+  for (const f of taskFailures) {
+    const stumbleSourceKey = `transfer_stumble:${f.taskId}:${f.adminId}`;
+    const failSourceKey = `transfer_fail:${f.id}`;
+    if (
+      activeStumbleKeys.has(`${f.taskId}:${f.adminId}`) ||
+      solvedSourceKeys.has(stumbleSourceKey) ||
+      solvedSourceKeys.has(failSourceKey) ||
+      existingDbSourceKeys.has(failSourceKey)
+    ) {
+      continue;
+    }
+    const admin = userById.get(f.adminId);
+    const mosque = admin?.mosqueId ? mosqueById.get(admin.mosqueId) : undefined;
+    items.push({
+      id: `auto:${failSourceKey}`,
+      sourceKey: failSourceKey,
+      type: 'field_issues',
+      severityLabel: `تعثر تجاوز المهلة`,
+      severityTone: 'error',
+      title: `تعثر نقل طالب — ${f.adminName}`,
+      subLabel: mosque ? `مسجد ${mosque.name}` : 'سحب المهمة لتجاوز المهلة',
+      description: `المهمة «${f.taskTitle}» — ${f.reason}. يرجى التواصل مع الإداري لمتابعة سبب التعثر.`,
+      contactName: f.adminName,
+      contactPhone: admin?.phone || '',
+      solved: false,
+      assignedAdminId: f.adminId,
+      createdAt: f.failedAt || f.claimedAt || fallbackIso,
+    });
+  }
+
   // 3) Auto-detected: Tasks without an assignee or unclaimed for > 10 mins
   for (const task of tasks) {
     if (task.status !== 'pending') continue;
-    const elapsedMins = Math.floor((nowMs - new Date(task.createdAt).getTime()) / 60000);
+    const createdMs = safeTimestampMs(task.createdAt);
+    const elapsedMins = Number.isFinite(createdMs) ? Math.floor((nowMs - createdMs) / 60000) : 0;
     const isUnassignedOrDelayed = !task.assignedToId || elapsedMins >= 10;
     const sourceKey = `unclaimed_task:${task.id}`;
-    if (isUnassignedOrDelayed && !solvedSourceKeys.has(sourceKey)) {
+    if (isUnassignedOrDelayed && !solvedSourceKeys.has(sourceKey) && !existingDbSourceKeys.has(sourceKey)) {
       const assignee = task.assignedToId ? userById.get(task.assignedToId) : undefined;
       items.push({
         id: `auto:${sourceKey}`,
@@ -151,21 +292,21 @@ export function computeUnifiedIncidents(params: {
         contactName: assignee?.name || 'إداريو المجمع',
         contactPhone: assignee?.phone || '',
         solved: false,
-        createdAt: task.createdAt,
+        createdAt: task.createdAt || fallbackIso,
       });
     }
   }
 
-  // 4) Persisted DB incidents (manual field reports + solved alerts)
+  // 4) Persisted DB incidents (manual field reports + solved/open DB alerts)
   for (const row of incidents) {
     items.push({
       id: row.id,
       sourceKey: row.sourceKey,
       type: row.type,
-      severityLabel: row.severityLabel || 'بلاغ ميداني',
+      severityLabel: row.severityLabel || 'تعثر ميداني',
       severityTone: row.solved ? 'info' : 'error',
       title: row.title,
-      subLabel: row.subLabel || 'بلاغ ميداني',
+      subLabel: row.subLabel || 'تعثر ميداني',
       description: row.description,
       contactName: row.contactName,
       contactPhone: row.contactPhone,
@@ -173,9 +314,19 @@ export function computeUnifiedIncidents(params: {
       assignedAdminId: row.assignedAdminId,
       resolutionNote: row.resolutionNote,
       solvedAt: row.solvedAt,
-      createdAt: row.createdAt,
+      createdAt: row.createdAt || fallbackIso,
     });
   }
+
+  items.sort((a, b) => {
+    if (a.solved !== b.solved) return a.solved ? 1 : -1;
+    const aErr = a.severityTone === 'error' ? 0 : 1;
+    const bErr = b.severityTone === 'error' ? 0 : 1;
+    if (aErr !== bErr) return aErr - bErr;
+    const ta = safeTimestampMs(a.createdAt);
+    const tb = safeTimestampMs(b.createdAt);
+    return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+  });
 
   return items;
 }
@@ -186,8 +337,10 @@ interface AdminSupIncidentsProps {
   buses: TransportBusRecord[];
   users: UserProfile[];
   tasks: SupervisorTaskRecord[];
+  taskFailures?: TaskFailureRecord[];
   schedule: QuranDayScheduleRecord | null;
   incidents: AdminIncidentRecord[];
+  isQuranDayLive?: boolean;
   nowMs?: number;
   createModalOpen?: boolean;
   onCloseCreateModal?: () => void;
@@ -202,8 +355,10 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
   buses,
   users,
   tasks,
+  taskFailures = [],
   schedule,
   incidents,
+  isQuranDayLive = true,
   nowMs,
   createModalOpen = false,
   onCloseCreateModal,
@@ -258,11 +413,12 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
         mosques,
         users,
         tasks,
+        taskFailures,
         schedule,
         incidents,
         nowMs,
       }),
-    [buses, mosques, users, tasks, schedule, incidents, nowMs]
+    [buses, mosques, users, tasks, taskFailures, schedule, incidents, nowMs]
   );
 
   const filtered = useMemo(() => {
@@ -278,50 +434,68 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
 
   const handleCopyPhone = async (phone: string) => {
     try {
-      await navigator.clipboard?.writeText(phone);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(phone);
+      } else {
+        const el = document.createElement('textarea');
+        el.value = phone;
+        el.setAttribute('readonly', '');
+        el.style.position = 'fixed';
+        el.style.opacity = '0';
+        document.body.appendChild(el);
+        el.select();
+        const copied = document.execCommand('copy');
+        document.body.removeChild(el);
+        if (!copied) throw new Error('copy_failed');
+      }
       onShowToast({ type: 'success', text: `تم نسخ الرقم: ${phone}` });
     } catch {
-      onShowToast({ type: 'error', text: 'تعذر نسخ الرقم.' });
+      onShowToast({ type: 'error', text: 'تعذر نسخ الرقم تلقائياً.' });
     }
   };
 
   const handleCreateFieldIncident = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) {
-      onShowToast({ type: 'error', text: 'يرجى كتابة عنوان البلاغ.' });
+      onShowToast({ type: 'error', text: 'يرجى كتابة عنوان التعثر.' });
       return;
     }
     setCreating(true);
-    const res = await createAdminIncident({
-      complexId,
-      type: 'field_issues',
-      severityLabel: 'بلاغ ميداني',
-      title: newTitle,
-      subLabel: newSubLabel,
-      description: newDescription,
-      contactName: newContactName,
-      contactPhone: newContactPhone,
-    });
-    setCreating(false);
+    try {
+      const res = await createAdminIncident({
+        complexId,
+        type: 'field_issues',
+        severityLabel: 'تعثر ميداني',
+        title: newTitle,
+        subLabel: newSubLabel,
+        description: newDescription,
+        contactName: newContactName,
+        contactPhone: newContactPhone,
+      });
 
-    if (res.error) {
-      onShowToast({ type: 'error', text: res.error });
-      return;
+      if (res.error) {
+        onShowToast({ type: 'error', text: res.error });
+        return;
+      }
+      setNewTitle('');
+      setNewDescription('');
+      setNewContactName('');
+      setNewContactPhone('');
+      closeAddModal();
+      onShowToast({ type: 'success', text: 'تم تسجيل التعثر الميداني بنجاح.' });
+      await onRefresh();
+    } catch {
+      onShowToast({ type: 'error', text: 'حدث خطأ غير متوقع أثناء تسجيل التعثر.' });
+    } finally {
+      setCreating(false);
     }
-    setNewTitle('');
-    setNewDescription('');
-    setNewContactName('');
-    setNewContactPhone('');
-    closeAddModal();
-    onShowToast({ type: 'success', text: 'تم تسجيل البلاغ الميداني بنجاح.' });
-    await onRefresh();
   };
 
   const handleOpenResolveModal = (item: UnifiedIncidentItem) => {
     setResolvingItem(item);
     setAssigneeId('');
     setResolutionNote('');
-    setCreateFollowupTask(true);
+    setCreateFollowupTask(isQuranDayLive);
   };
 
   const handleConfirmResolve = async (e: React.FormEvent) => {
@@ -329,55 +503,68 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
     if (!resolvingItem) return;
 
     setSubmittingResolve(true);
-    const selectedAdmin = adminStaffList.find((a) => a.id === assigneeId);
-    const noteText =
-      resolutionNote.trim() ||
-      (selectedAdmin
-        ? `تم توجيه المعالجة إلى الإداري: ${selectedAdmin.name}`
-        : 'تمت المعالجة المباشرة بواسطة المشرف الإداري');
+    try {
+      const selectedAdmin = adminStaffList.find((a) => a.id === assigneeId);
+      const noteText =
+        resolutionNote.trim() ||
+        (selectedAdmin
+          ? `تم توجيه المعالجة إلى الإداري: ${selectedAdmin.name}`
+          : 'تمت المعالجة المباشرة بواسطة المشرف الإداري');
 
-    const res = await resolveAdminIncident({
-      incidentId: resolvingItem.id,
-      complexId,
-      type: resolvingItem.type,
-      severityLabel: resolvingItem.severityLabel,
-      title: resolvingItem.title,
-      subLabel: resolvingItem.subLabel,
-      description: resolvingItem.description,
-      contactName: resolvingItem.contactName,
-      contactPhone: resolvingItem.contactPhone,
-      sourceKey: resolvingItem.sourceKey,
-      assignedAdminId: assigneeId || null,
-      resolutionNote: noteText,
-    });
-
-    if (res.error) {
-      setSubmittingResolve(false);
-      onShowToast({ type: 'error', text: res.error });
-      return;
-    }
-
-    if (assigneeId && createFollowupTask) {
-      await createSupervisorTask({
+      const res = await resolveAdminIncident({
+        incidentId: resolvingItem.id,
         complexId,
-        title: `متابعة بلاغ: ${resolvingItem.title}`,
-        description: `${noteText}${resolvingItem.contactPhone ? ` — للتواصل: ${resolvingItem.contactPhone}` : ''}`,
-        assignedToId: assigneeId,
+        type: resolvingItem.type,
+        severityLabel: resolvingItem.severityLabel,
+        title: resolvingItem.title,
+        subLabel: resolvingItem.subLabel,
+        description: resolvingItem.description,
+        contactName: resolvingItem.contactName,
+        contactPhone: resolvingItem.contactPhone,
+        sourceKey: resolvingItem.sourceKey,
+        assignedAdminId: assigneeId || null,
+        resolutionNote: noteText,
       });
-    }
 
-    setSubmittingResolve(false);
-    setResolvingItem(null);
-    onShowToast({ type: 'success', text: 'تم إغلاق البلاغ وحفظ المعالجة.' });
-    await onRefresh();
+      if (res.error) {
+        onShowToast({ type: 'error', text: res.error });
+        return;
+      }
+
+      let followupError: string | undefined;
+      if (assigneeId && createFollowupTask && isQuranDayLive) {
+        const taskRes = await createSupervisorTask({
+          complexId,
+          title: `متابعة تعثر: ${resolvingItem.title}`,
+          description: `${noteText}${resolvingItem.contactPhone ? ` — للتواصل: ${resolvingItem.contactPhone}` : ''}`,
+          assignedToId: assigneeId,
+        });
+        followupError = taskRes.error;
+      }
+
+      setResolvingItem(null);
+      if (followupError) {
+        onShowToast({
+          type: 'error',
+          text: `تم إغلاق التعثر، لكن تعذر إنشاء مهمة المتابعة: ${followupError}`,
+        });
+      } else {
+        onShowToast({ type: 'success', text: 'تم إغلاق التعثر وحفظ المعالجة.' });
+      }
+      await onRefresh();
+    } catch {
+      onShowToast({ type: 'error', text: 'تعذر حفظ حل التعثر بسبب خطأ في الاتصال.' });
+    } finally {
+      setSubmittingResolve(false);
+    }
   };
 
   const tabs: Array<{ id: 'all' | IncidentType; label: string }> = [
     { id: 'all', label: 'الكل' },
+    { id: 'field_issues', label: 'تعثرات النقل والميدان' },
     { id: 'bus_fill', label: 'تأخر تعبئة الباص (+20 د)' },
     { id: 'route_delay', label: 'تأخر الوصول (10 د / الزحمة)' },
     { id: 'unclaimed_task', label: 'مهام بدون مستجيب' },
-    { id: 'field_issues', label: 'بلاغات ميدانية' },
   ];
 
   return (
@@ -424,17 +611,17 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
             >
               <span className="material-symbols-outlined text-[18px]">add_alert</span>
-              <span>تسجيل بلاغ ميداني</span>
+              <span>تسجيل تعثر ميداني</span>
             </button>
           </div>
         </div>
 
         <div className="text-body-sm text-light-on-surface-variant flex flex-wrap items-center gap-4">
           <span>
-            البلاغات المفتوحة حاليًا: <strong className="text-light-error tabular-nums">{openCount}</strong>
+            التعثرات المفتوحة حاليًا: <strong className="text-light-error tabular-nums">{openCount}</strong>
           </span>
           <span>
-            يتم رصد تأخر تعبئة الباصات (+20 د)، واقتراب بدء اليوم القرآني دون وصول الباصات (10 د)، والمهام غير المستلمة تلقائيًا.
+            يتم رصد تأخر نقل الطلاب (+3 د)، وتجاوز مهلة المهام، وتأخر تعبئة ووصول الباصات تلقائيًا.
           </span>
         </div>
       </section>
@@ -446,10 +633,10 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
             verified
           </span>
           <h3 className="font-title text-title-md text-light-on-surface">
-            لا توجد بلاغات مفتوحة في هذا القسم
+            لا توجد تعثرات مفتوحة في هذا القسم
           </h3>
           <p className="text-body-md text-light-on-surface-variant">
-            جميع الباصات والمهام والبلاغات الميدانية مستقرة حاليًا.
+            جميع الباصات والمهام وعمليات نقل الطلاب مستقرة حاليًا.
           </p>
         </div>
       ) : (
@@ -510,12 +697,14 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
 
                       {item.contactPhone && (
                         <div className="flex items-center gap-1.5">
-                          <a
-                            href={`tel:${item.contactPhone}`}
-                            className="px-2 py-1 rounded-sm border border-light-outline-variant text-label-sm font-label hover:bg-light-surface-container-lowest"
-                          >
-                            اتصال
-                          </a>
+                          {buildTelLink(item.contactPhone) && (
+                            <a
+                              href={buildTelLink(item.contactPhone)}
+                              className="px-2 py-1 rounded-sm border border-light-outline-variant text-label-sm font-label hover:bg-light-surface-container-lowest"
+                            >
+                              اتصال
+                            </a>
+                          )}
                           {waUrl && (
                             <a
                               href={waUrl}
@@ -556,11 +745,8 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
                       <span>تابع الرحلة على الخريطة</span>
                     </button>
                   ) : (
-                    <span className="text-body-sm text-light-on-surface-variant">
-                      {new Intl.DateTimeFormat('ar-SA', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      }).format(new Date(item.createdAt))}
+                    <span className="text-body-sm text-light-on-surface-variant font-mono tabular-nums" dir="ltr">
+                      {formatSafeIncidentTime(item.createdAt)}
                     </span>
                   )}
 
@@ -588,10 +774,10 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
           aria-modal="true"
           className="fixed inset-0 z-50 bg-light-on-surface/45 backdrop-blur-xs flex items-center justify-center p-4"
         >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-5 flex flex-col gap-4 shadow-lg">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 flex flex-col gap-4 shadow-lg">
             <div className="flex items-center justify-between">
               <h3 className="font-title text-title-md text-light-on-surface">
-                تسجيل بلاغ ميداني جديد
+                تسجيل تعثر ميداني جديد
               </h3>
               <button
                 type="button"
@@ -604,7 +790,7 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
 
             <form onSubmit={handleCreateFieldIncident} className="flex flex-col gap-3">
               <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md text-light-on-surface">عنوان البلاغ *</span>
+                <span className="font-label text-label-md text-light-on-surface">عنوان التعثر *</span>
                 <input
                   type="text"
                   required
@@ -624,14 +810,14 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
                   options={[
                     { value: 'لجان التسميع / حركة الطلاب', label: 'لجان التسميع / حركة الطلاب' },
                     { value: 'تنسيق المعلمين', label: 'تنسيق المعلمين' },
-                    { value: 'بلاغ نقل طلاب', label: 'بلاغ نقل طلاب' },
+                    { value: 'تعثر نقل طلاب', label: 'تعثر نقل طلاب' },
                     { value: 'تجهيزات المسجد المستضيف', label: 'تجهيزات المسجد المستضيف' },
                   ]}
                 />
               </div>
 
               <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md text-light-on-surface">تفاصيل البلاغ</span>
+                <span className="font-label text-label-md text-light-on-surface">تفاصيل التعثر</span>
                 <textarea
                   rows={3}
                   value={newDescription}
@@ -653,17 +839,14 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
                   />
                 </label>
 
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="font-label text-label-md text-light-on-surface">رقم الجوال</span>
-                  <input
-                    type="tel"
+                  <PhoneInput
                     value={newContactPhone}
-                    onChange={(e) => setNewContactPhone(e.target.value)}
+                    onChange={setNewContactPhone}
                     placeholder="05XXXXXXXX"
-                    dir="ltr"
-                    className="h-10 px-3 rounded-sm border border-light-outline bg-light-surface-container-lowest text-body-md font-mono"
                   />
-                </label>
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
@@ -679,7 +862,7 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
                   disabled={creating}
                   className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
                 >
-                  {creating ? 'جارٍ الحفظ...' : 'إدراج البلاغ'}
+                  {creating ? 'جارٍ الحفظ...' : 'إدراج التعثر'}
                 </button>
               </div>
             </form>
@@ -694,10 +877,10 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
           aria-modal="true"
           className="fixed inset-0 z-50 bg-light-on-surface/45 backdrop-blur-xs flex items-center justify-center p-4"
         >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-lg w-full p-5 flex flex-col gap-4 shadow-lg">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 flex flex-col gap-4 shadow-lg">
             <div className="flex items-center justify-between">
               <h3 className="font-title text-title-md text-light-on-surface">
-                معالجة البلاغ وإغلاقه
+                معالجة التعثر وإغلاقه
               </h3>
               <button
                 type="button"
@@ -720,20 +903,24 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
                   <span className="font-mono text-body-sm tabular-nums" dir="ltr">
                     {resolvingItem.contactPhone}
                   </span>
-                  <a
-                    href={buildWhatsAppLink(resolvingItem.contactPhone)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-2.5 py-1 rounded-sm bg-success-container text-on-success-container text-label-sm font-label"
-                  >
-                    مراسلة واتساب
-                  </a>
-                  <a
-                    href={`tel:${resolvingItem.contactPhone}`}
-                    className="px-2.5 py-1 rounded-sm border border-light-outline-variant text-label-sm font-label"
-                  >
-                    اتصال هاتفي
-                  </a>
+                  {buildWhatsAppLink(resolvingItem.contactPhone) && (
+                    <a
+                      href={buildWhatsAppLink(resolvingItem.contactPhone)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 rounded-sm bg-success-container text-on-success-container text-label-sm font-label"
+                    >
+                      مراسلة واتساب
+                    </a>
+                  )}
+                  {buildTelLink(resolvingItem.contactPhone) && (
+                    <a
+                      href={buildTelLink(resolvingItem.contactPhone)}
+                      className="px-2.5 py-1 rounded-sm border border-light-outline-variant text-label-sm font-label"
+                    >
+                      اتصال هاتفي
+                    </a>
+                  )}
                 </div>
               )}
             </div>
@@ -753,7 +940,7 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
                       const mName = admin.mosqueId ? mosqueById.get(admin.mosqueId)?.name : '';
                       return {
                         value: admin.id,
-                        label: `توجيه للإداري: ${admin.name}`,
+                        label: `توجيه للإداري: ${admin.name || 'إداري'}`,
                         subLabel: mName || undefined,
                       };
                     }),
@@ -762,15 +949,18 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
               </div>
 
               {assigneeId && (
-                <label className="flex items-center gap-2 cursor-pointer">
+                <label className={`flex items-center gap-2 ${isQuranDayLive ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'}`}>
                   <input
                     type="checkbox"
-                    checked={createFollowupTask}
+                    disabled={!isQuranDayLive}
+                    checked={isQuranDayLive && createFollowupTask}
                     onChange={(e) => setCreateFollowupTask(e.target.checked)}
                     className="w-4 h-4 accent-light-primary"
                   />
                   <span className="text-body-sm text-light-on-surface">
-                    إدراج مهمة متابعة تلقائية في «تعيين المهام» باسم الإداري المختار
+                    {isQuranDayLive
+                      ? 'إدراج مهمة متابعة تلقائية في «تعيين المهام» باسم الإداري المختار'
+                      : 'إدراج مهمة المتابعة متاح فقط أثناء وقت اليوم القرآني'}
                   </span>
                 </label>
               )}
@@ -801,7 +991,7 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
                   disabled={submittingResolve}
                   className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
                 >
-                  {submittingResolve ? 'جارٍ الحفظ...' : 'اعتماد الحل وإغلاق البلاغ'}
+                  {submittingResolve ? 'جارٍ الحفظ...' : 'اعتماد الحل وإغلاق التعثر'}
                 </button>
               </div>
             </form>

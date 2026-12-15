@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   STUDENT_TRANSFER_TIMEOUT_MS,
+  buildTelLink,
   buildWhatsAppLink,
   createSupervisorTask,
   deleteSupervisorTask,
@@ -34,6 +35,24 @@ function formatMmSs(ms: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function formatClockHHmm(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
+}
+
+function formatDurationSeconds(secs: number): string {
+  const safe = Math.max(1, Math.round(secs));
+  if (safe < 60) return `${safe} ث`;
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return `${mins} د ${rem} ث`;
+}
+
 export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
   complexId,
   currentUserId,
@@ -48,6 +67,7 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
 }) => {
   const [title, setTitle] = useState('');
   const [assignedToId, setAssignedToId] = useState('');
+  const [durationMinutes, setDurationMinutes] = useState('');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -63,9 +83,9 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
 
   const activeAndPendingTasks = useMemo(
     () =>
-      tasks.filter((t) =>
-        dayEnded ? t.status === 'doing' : t.status === 'pending' || t.status === 'doing'
-      ),
+      dayEnded
+        ? []
+        : tasks.filter((t) => t.status === 'pending' || t.status === 'doing'),
     [tasks, dayEnded]
   );
   const completedTasks = useMemo(
@@ -76,13 +96,17 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
   const handleAssignTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (dayEnded) {
-      onShowToast({ type: 'error', text: 'انتهى اليوم القرآني — تم إغلاق إسناد المهام الجديدة.' });
+      onShowToast({ type: 'error', text: 'خارج وقت اليوم القرآني — المهام متوقفة حتى بدء اليوم القرآني.' });
       return;
     }
     if (!title.trim()) {
       onShowToast({ type: 'error', text: 'يرجى كتابة عنوان المهمة.' });
       return;
     }
+    const parsedDuration =
+      durationMinutes.trim() !== '' && Number.isFinite(Number(durationMinutes))
+        ? Math.max(1, Math.min(480, Math.round(Number(durationMinutes))))
+        : null;
     setSubmitting(true);
     const res = await createSupervisorTask({
       complexId,
@@ -91,6 +115,7 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
       assignedToId: assignedToId || null,
       createdById: currentUserId,
       status: 'pending',
+      durationMinutes: parsedDuration,
     });
     setSubmitting(false);
 
@@ -101,6 +126,7 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
     setTitle('');
     setDescription('');
     setAssignedToId('');
+    setDurationMinutes('');
     onShowToast({ type: 'success', text: 'تم إسناد المهمة وحفظها بنجاح.' });
     await onRefresh();
   };
@@ -177,13 +203,13 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
               {dayEnded ? 'lock_clock' : 'assignment_add'}
             </span>
             <h2 className="font-title text-title-md text-light-on-surface">
-              {dayEnded ? 'تم إغلاق المهام بنهاية اليوم القرآني' : 'إسناد مهمة جديدة للإداريين'}
+              {dayEnded ? 'المهام متوقفة خارج وقت اليوم القرآني' : 'إسناد مهمة جديدة للإداريين'}
             </h2>
           </div>
 
           {dayEnded ? (
             <div className="p-4 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-body-md text-light-on-surface-variant">
-              انتهى اليوم القرآني — تم إغلاق وحذف المهام غير المستلمة. المهام الجارية الحالية فقط تبقى مفتوحة حتى يُنهيها الإداريون، وستبدأ القائمة من الصفر عند بدء يوم قرآني جديد.
+              خارج وقت اليوم القرآني — تم إيقاف وإلغاء كافة المهام الحالية والمعلقة تلقائياً. ستبدأ المهام من جديد مع انطلاق اليوم القرآني مع الاحتفاظ بسجل المهام التامة والفاشلة.
             </div>
           ) : (
 
@@ -219,6 +245,21 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
                 ]}
               />
             </div>
+
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-label-md text-light-on-surface">
+                الوقت المحدد للمهمة بالدقائق (اختياري)
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={480}
+                value={durationMinutes}
+                onChange={(e) => setDurationMinutes(e.target.value)}
+                placeholder="مثال: 5 (يحسب البرنامج المدة حتى التسليم)"
+                className="h-10 px-3 rounded-sm border border-light-outline bg-light-surface-container-lowest font-mono text-body-md tabular-nums"
+              />
+            </label>
 
             <label className="sm:col-span-2 flex flex-col gap-1">
               <span className="font-label text-label-md text-light-on-surface">تفاصيل المهمة</span>
@@ -262,10 +303,19 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
               {activeAndPendingTasks.map((task) => {
                 const assignee = task.assignedToId ? userById.get(task.assignedToId) : null;
                 const priorFailuresForTask = taskFailures.filter((f) => f.taskId === task.id);
+                const isTransfer = isStudentTransferTask(task);
                 const doingElapsedMs =
-                  task.status === 'doing' && task.claimedAt && isStudentTransferTask(task)
+                  task.status === 'doing' && task.claimedAt
                     ? Math.max(0, nowMs - new Date(task.claimedAt).getTime())
                     : null;
+                const customLimitMs =
+                  typeof task.durationMinutes === 'number' && task.durationMinutes > 0
+                    ? task.durationMinutes * 60_000
+                    : null;
+                const isOverCustomLimit =
+                  doingElapsedMs !== null && customLimitMs !== null && doingElapsedMs > customLimitMs;
+                const isTransferStumbleAlert =
+                  doingElapsedMs !== null && isTransfer && doingElapsedMs > 3 * 60 * 1000;
 
                 return (
                   <div
@@ -280,15 +330,27 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {task.durationMinutes && (
+                          <span className="px-2 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-mono text-[11px] tabular-nums text-light-primary">
+                            المهلة: {task.durationMinutes} د
+                          </span>
+                        )}
                         {doingElapsedMs !== null && (
                           <span
+                            dir="ltr"
                             className={`px-2 py-0.5 rounded-full font-mono text-[11px] tabular-nums ${
-                              doingElapsedMs >= STUDENT_TRANSFER_TIMEOUT_MS - 60_000
+                              isTransferStumbleAlert ||
+                              isOverCustomLimit ||
+                              (isTransfer && doingElapsedMs >= STUDENT_TRANSFER_TIMEOUT_MS - 60_000)
                                 ? 'bg-light-error text-light-on-error'
                                 : 'bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant'
                             }`}
                           >
-                            مضى {formatMmSs(doingElapsedMs)} / 04:00
+                            {isTransfer
+                              ? `${formatMmSs(doingElapsedMs)} / 04:00`
+                              : customLimitMs
+                                ? `${formatMmSs(doingElapsedMs)} / ${String(task.durationMinutes).padStart(2, '0')}:00`
+                                : formatMmSs(doingElapsedMs)}
                           </span>
                         )}
                         <span
@@ -319,13 +381,16 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
                     )}
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant/50">
-                      <span className="text-body-sm text-light-on-surface-variant">
-                        أُنشئت:{' '}
-                        {new Intl.DateTimeFormat('ar-SA', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        }).format(new Date(task.createdAt))}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-body-sm text-light-on-surface-variant tabular-nums">
+                        <span>
+                          أُنشئت: <span dir="ltr" className="font-mono">{formatClockHHmm(task.createdAt)}</span>
+                        </span>
+                        {task.claimedAt && (
+                          <span className="text-light-primary font-label">
+                            استلمها: <span dir="ltr" className="font-mono">{formatClockHHmm(task.claimedAt)}</span>
+                          </span>
+                        )}
+                      </div>
 
                       <div className="flex flex-wrap items-center gap-2">
                         {task.status === 'pending' && (
@@ -407,23 +472,44 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
             <div className="flex flex-col gap-2">
               {completedTasks.map((task) => {
                 const assignee = task.assignedToId ? userById.get(task.assignedToId) : null;
+                const secs =
+                  task.claimedAt && task.completedAt
+                    ? Math.max(
+                        1,
+                        Math.round(
+                          (new Date(task.completedAt).getTime() - new Date(task.claimedAt).getTime()) /
+                            1000
+                        )
+                      )
+                    : null;
                 return (
                   <div
                     key={task.id}
                     className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-sm bg-success-container/30 border border-success/20"
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex flex-col gap-0.5">
                       <span className="font-label text-label-md text-light-on-surface block">
                         {task.title}
                       </span>
-                      <span className="text-body-sm text-on-success-container">
-                        المنفذ: {assignee?.name || 'المشرف الإداري'}
-                        {task.completedAt &&
-                          ` • اكتملت ${new Intl.DateTimeFormat('ar-SA', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          }).format(new Date(task.completedAt))}`}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-body-sm text-on-success-container tabular-nums">
+                        <span>المنفذ: {assignee?.name || 'المشرف الإداري'}</span>
+                        {task.claimedAt && (
+                          <span>
+                            استلمها <span dir="ltr" className="font-mono">{formatClockHHmm(task.claimedAt)}</span>
+                          </span>
+                        )}
+                        {task.completedAt && (
+                          <span>
+                            سلمها <span dir="ltr" className="font-mono">{formatClockHHmm(task.completedAt)}</span>
+                          </span>
+                        )}
+                        {secs !== null && (
+                          <span className="font-label">المدة: {formatDurationSeconds(secs)}</span>
+                        )}
+                        {task.durationMinutes && (
+                          <span>(المهلة: {task.durationMinutes} د)</span>
+                        )}
+                      </div>
                     </div>
                     <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-sm font-label">
                       مكتملة
@@ -578,6 +664,14 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
                         >
                           نسخ
                         </button>
+                        {buildTelLink(admin.phone) && (
+                          <a
+                            href={buildTelLink(admin.phone)}
+                            className="px-1.5 py-0.5 rounded-sm border border-light-primary/40 text-light-primary text-label-sm"
+                          >
+                            اتصال
+                          </a>
+                        )}
                         {waUrl && (
                           <a
                             href={waUrl}

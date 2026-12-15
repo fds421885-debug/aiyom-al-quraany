@@ -173,9 +173,6 @@ export interface UserProfile {
   companionName?: string;
   companionPhone?: string;
   tripStatus?: StudentTripStatus;
-  liveLat?: number | null;
-  liveLng?: number | null;
-  liveLocationUpdatedAt?: string | null;
   deliveryVerifiedAt?: string | null;
   returnedAt?: string | null;
   returnedWith?: string;
@@ -350,8 +347,6 @@ export interface TransportBusRecord {
   statusUpdatedAt?: string;
   fillingStartedAt?: string | null;
   departedAt?: string | null;
-  currentLat?: number | null;
-  currentLng?: number | null;
   createdAt: string;
 }
 
@@ -384,6 +379,8 @@ export interface SupervisorTaskRecord {
   createdById?: string | null;
   claimedAt?: string | null;
   completedAt?: string | null;
+  durationMinutes?: number | null;
+  dueAt?: string | null;
   failedAttempts?: TaskFailureRecord[];
   createdAt: string;
 }

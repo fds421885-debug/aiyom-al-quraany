@@ -19,10 +19,23 @@ export const EduCoordDashboard: React.FC<EduCoordDashboardProps> = ({
     () => mosqueUsers.filter((u) => u.role === 'student'),
     [mosqueUsers]
   );
-  const presentStudents = useMemo(
+  const onTimeStudents = useMemo(
     () => students.filter((s) => s.attendanceStatus === 'حاضر'),
     [students]
   );
+  const lateStudents = useMemo(
+    () => students.filter((s) => s.attendanceStatus === 'متأخر'),
+    [students]
+  );
+  const arrivedStudents = useMemo(
+    () =>
+      students.filter(
+        (s) => s.attendanceStatus === 'حاضر' || s.attendanceStatus === 'متأخر'
+      ),
+    [students]
+  );
+  const absentStudentsCount = Math.max(0, students.length - arrivedStudents.length);
+
   const testedStudents = useMemo(
     () => students.filter((s) => s.hasTested || s.recitationStatus === 'سمّع كاملاً'),
     [students]
@@ -32,8 +45,19 @@ export const EduCoordDashboard: React.FC<EduCoordDashboardProps> = ({
     () => mosqueUsers.filter((u) => u.role === 'teacher'),
     [mosqueUsers]
   );
-  const presentTeachers = useMemo(
+  const onTimeTeachers = useMemo(
     () => teachers.filter((t) => t.attendanceStatus === 'حاضر'),
+    [teachers]
+  );
+  const lateTeachers = useMemo(
+    () => teachers.filter((t) => t.attendanceStatus === 'متأخر'),
+    [teachers]
+  );
+  const arrivedTeachers = useMemo(
+    () =>
+      teachers.filter(
+        (t) => t.attendanceStatus === 'حاضر' || t.attendanceStatus === 'متأخر'
+      ),
     [teachers]
   );
 
@@ -44,14 +68,38 @@ export const EduCoordDashboard: React.FC<EduCoordDashboardProps> = ({
       ),
     [mosqueUsers]
   );
-  const presentCoords = useMemo(
+  const onTimeCoords = useMemo(
     () => coordinators.filter((c) => c.attendanceStatus === 'حاضر'),
     [coordinators]
   );
+  const lateCoords = useMemo(
+    () => coordinators.filter((c) => c.attendanceStatus === 'متأخر'),
+    [coordinators]
+  );
+  const arrivedCoords = useMemo(
+    () =>
+      coordinators.filter(
+        (c) => c.attendanceStatus === 'حاضر' || c.attendanceStatus === 'متأخر'
+      ),
+    [coordinators]
+  );
+
+  const pctNum = (part: number, total: number) =>
+    total > 0 ? Number(((part / total) * 100).toFixed(1)) : 0;
 
   const attendancePct =
-    students.length > 0 ? Math.round((presentStudents.length / students.length) * 100) : 0;
-  const testedBase = presentStudents.length > 0 ? presentStudents.length : students.length;
+    students.length > 0 ? Math.round((arrivedStudents.length / students.length) * 100) : 0;
+  const onTimePctExact = pctNum(onTimeStudents.length, students.length);
+  const latePctExact = pctNum(lateStudents.length, students.length);
+  const absentPctExact =
+    students.length > 0
+      ? Number(Math.max(0, 100 - onTimePctExact - latePctExact).toFixed(1))
+      : 0;
+
+  const onTimeArcLen = (RING_CIRCUMFERENCE * onTimePctExact) / 100;
+  const lateArcLen = (RING_CIRCUMFERENCE * latePctExact) / 100;
+
+  const testedBase = arrivedStudents.length > 0 ? arrivedStudents.length : students.length;
   const testedPct =
     testedBase > 0 ? Math.round((testedStudents.length / testedBase) * 100) : 0;
 
@@ -73,19 +121,24 @@ export const EduCoordDashboard: React.FC<EduCoordDashboardProps> = ({
       {/* 3 KPI Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <LiveUpdatePulse
-          watch={`${presentStudents.length}-${students.length}`}
+          watch={`${onTimeStudents.length}-${lateStudents.length}-${students.length}`}
           className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-4"
         >
           <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md text-light-on-surface-variant">
-              طلاب مسجدي الحاضرون
+              طلاب مسجدي الحاضرون والمتأخرون
             </span>
             <strong className="font-display text-display-lg-mobile sm:text-display-lg text-light-primary tabular-nums">
-              <LiveAnimatedNumber value={presentStudents.length} />{' '}
+              <LiveAnimatedNumber value={arrivedStudents.length} />{' '}
               <span className="text-body-md font-normal text-light-on-surface-variant">
                 / <LiveAnimatedNumber value={students.length} />
               </span>
             </strong>
+            <span className="text-body-sm text-light-on-surface-variant tabular-nums">
+              <span className="text-success font-medium">حاضر {onTimeStudents.length} ({onTimePctExact}%)</span>
+              {' · '}
+              <span className="text-warning font-medium">متأخر {lateStudents.length} ({latePctExact}%)</span>
+            </span>
           </div>
           <span className="w-12 h-12 rounded-md bg-info-container text-on-info-container flex items-center justify-center shrink-0">
             <span className="material-symbols-outlined text-[24px]">school</span>
@@ -93,19 +146,28 @@ export const EduCoordDashboard: React.FC<EduCoordDashboardProps> = ({
         </LiveUpdatePulse>
 
         <LiveUpdatePulse
-          watch={`${presentTeachers.length}-${teachers.length}`}
+          watch={`${onTimeTeachers.length}-${lateTeachers.length}-${teachers.length}`}
           className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-4"
         >
           <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md text-light-on-surface-variant">
-              معلمو مسجدي الحاضرون
+              معلمو مسجدي الحاضرون والمتأخرون
             </span>
             <strong className="font-display text-display-lg-mobile sm:text-display-lg text-light-primary tabular-nums">
-              <LiveAnimatedNumber value={presentTeachers.length} />{' '}
+              <LiveAnimatedNumber value={arrivedTeachers.length} />{' '}
               <span className="text-body-md font-normal text-light-on-surface-variant">
                 / <LiveAnimatedNumber value={teachers.length} />
               </span>
             </strong>
+            <span className="text-body-sm text-light-on-surface-variant tabular-nums">
+              <span className="text-success font-medium">
+                حاضر {onTimeTeachers.length} ({pctNum(onTimeTeachers.length, teachers.length)}%)
+              </span>
+              {' · '}
+              <span className="text-warning font-medium">
+                متأخر {lateTeachers.length} ({pctNum(lateTeachers.length, teachers.length)}%)
+              </span>
+            </span>
           </div>
           <span className="w-12 h-12 rounded-md bg-success-container text-on-success-container flex items-center justify-center shrink-0">
             <span className="material-symbols-outlined text-[24px]">cast_for_education</span>
@@ -113,19 +175,28 @@ export const EduCoordDashboard: React.FC<EduCoordDashboardProps> = ({
         </LiveUpdatePulse>
 
         <LiveUpdatePulse
-          watch={`${presentCoords.length}-${coordinators.length}`}
+          watch={`${onTimeCoords.length}-${lateCoords.length}-${coordinators.length}`}
           className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-4"
         >
           <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md text-light-on-surface-variant">
-              منسقو مسجدي الحاضرون
+              منسقو مسجدي الحاضرون والمتأخرون
             </span>
             <strong className="font-display text-display-lg-mobile sm:text-display-lg text-light-primary tabular-nums">
-              <LiveAnimatedNumber value={presentCoords.length} />{' '}
+              <LiveAnimatedNumber value={arrivedCoords.length} />{' '}
               <span className="text-body-md font-normal text-light-on-surface-variant">
                 / <LiveAnimatedNumber value={coordinators.length} />
               </span>
             </strong>
+            <span className="text-body-sm text-light-on-surface-variant tabular-nums">
+              <span className="text-success font-medium">
+                حاضر {onTimeCoords.length} ({pctNum(onTimeCoords.length, coordinators.length)}%)
+              </span>
+              {' · '}
+              <span className="text-warning font-medium">
+                متأخر {lateCoords.length} ({pctNum(lateCoords.length, coordinators.length)}%)
+              </span>
+            </span>
           </div>
           <span className="w-12 h-12 rounded-md bg-warning-container text-on-warning-container flex items-center justify-center shrink-0">
             <span className="material-symbols-outlined text-[24px]">supervisor_account</span>
@@ -136,35 +207,62 @@ export const EduCoordDashboard: React.FC<EduCoordDashboardProps> = ({
       {/* 2 Donut Rings */}
       <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <LiveUpdatePulse
-          watch={`${presentStudents.length}-${students.length}`}
+          watch={`${onTimeStudents.length}-${lateStudents.length}-${students.length}`}
           className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex items-center justify-between gap-3.5 sm:gap-5"
         >
           <div className="flex flex-col gap-1.5 min-w-0">
             <h2 className="font-headline text-title-md text-light-on-surface">
-              نسبة حضور طلاب مسجدي
+              نسب حضور وتأخر وغياب طلاب مسجدي
             </h2>
-            <p className="text-body-md text-light-on-surface-variant">
-              <LiveAnimatedNumber value={presentStudents.length} className="font-mono" /> طالباً من أصل{' '}
-              <LiveAnimatedNumber value={students.length} className="font-mono" />
+            <p className="text-body-md text-light-on-surface-variant tabular-nums">
+              <LiveAnimatedNumber value={arrivedStudents.length} className="font-mono" /> طالباً من أصل{' '}
+              <LiveAnimatedNumber value={students.length} className="font-mono" /> (حاضر{' '}
+              {onTimeStudents.length} · متأخر {lateStudents.length} · غائب {absentStudentsCount})
             </p>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-body-sm pt-1 tabular-nums">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-light-primary" />
+                حاضر ({onTimePctExact}%)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-warning" />
+                متأخر ({latePctExact}%)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-light-surface-container-highest" />
+                غائب ({absentPctExact}%)
+              </span>
+            </div>
           </div>
           <div className="relative w-24 h-24 sm:w-28 sm:h-28 shrink-0 flex items-center justify-center">
             <svg viewBox="0 0 120 120" className="w-24 h-24 sm:w-28 sm:h-28 -rotate-90" aria-hidden="true">
               <circle cx="60" cy="60" r="46" fill="none" stroke="#E1E3E3" strokeWidth="14" />
-              <circle
-                cx="60"
-                cy="60"
-                r="46"
-                fill="none"
-                stroke="#004352"
-                strokeWidth="14"
-                strokeDasharray={RING_CIRCUMFERENCE}
-                strokeDashoffset={
-                  RING_CIRCUMFERENCE - (RING_CIRCUMFERENCE * Math.min(100, attendancePct)) / 100
-                }
-                strokeLinecap="round"
-                className="transition-all duration-700 ease-out"
-              />
+              {onTimeArcLen > 0 && (
+                <circle
+                  cx="60"
+                  cy="60"
+                  r="46"
+                  fill="none"
+                  stroke="#004352"
+                  strokeWidth="14"
+                  strokeDasharray={`${onTimeArcLen} ${RING_CIRCUMFERENCE}`}
+                  strokeDashoffset={0}
+                  className="transition-all duration-700 ease-out"
+                />
+              )}
+              {lateArcLen > 0 && (
+                <circle
+                  cx="60"
+                  cy="60"
+                  r="46"
+                  fill="none"
+                  stroke="#D97706"
+                  strokeWidth="14"
+                  strokeDasharray={`${lateArcLen} ${RING_CIRCUMFERENCE}`}
+                  strokeDashoffset={-onTimeArcLen}
+                  className="transition-all duration-700 ease-out"
+                />
+              )}
             </svg>
             <span className="absolute font-headline text-title-md text-light-primary tabular-nums">
               <LiveAnimatedNumber value={attendancePct} suffix="%" />
