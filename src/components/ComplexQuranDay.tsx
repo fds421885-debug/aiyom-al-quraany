@@ -88,18 +88,38 @@ export function computeQuranDayPhase(
     };
   }
 
-  const startMs = new Date(schedule.startsAt).getTime();
-  const endMs = new Date(schedule.endsAt).getTime();
+  const startDate = new Date(schedule.startsAt);
+  const endDate = new Date(schedule.endsAt);
+  const startMs = startDate.getTime();
+  const endMs = endDate.getTime();
 
-  const fmt = new Intl.DateTimeFormat('ar-SA', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-  const startLabel = fmt.format(new Date(schedule.startsAt));
-  const endLabel = fmt.format(new Date(schedule.endsAt));
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
+    return {
+      phase: 'none',
+      badgeText: 'لم يتم تعيين يوم قرآني بعد',
+      badgeClass: 'bg-light-surface-container-high text-light-on-surface-variant',
+      cardTitle: 'لم يتم تعيين يوم قرآني بعد',
+      cardDesc: 'حدد تاريخ ووقت البداية والنهاية والمسجد المستضيف ثم اضغط «أدرج اليوم القرآني».',
+      pillText: 'غير معيّن',
+    };
+  }
+
+  let startLabel = '';
+  let endLabel = '';
+  try {
+    const fmt = new Intl.DateTimeFormat('ar-SA', {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    startLabel = fmt.format(startDate);
+    endLabel = fmt.format(endDate);
+  } catch {
+    startLabel = schedule.startsAt || '';
+    endLabel = schedule.endsAt || '';
+  }
 
   if (nowMs < startMs) {
     const diffMs = startMs - nowMs;

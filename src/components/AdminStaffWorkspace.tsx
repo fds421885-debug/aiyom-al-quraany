@@ -606,6 +606,22 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     [displayUsers]
   );
 
+  const complexCoordinators = useMemo(
+    () =>
+      displayUsers.filter(
+        (u) => u.role === 'edu_coordinator' || u.role === 'coordinator'
+      ),
+    [displayUsers]
+  );
+
+  const complexAdminStaff = useMemo(
+    () =>
+      displayUsers.filter(
+        (u) => u.role === 'admin_staff' || u.role === 'admin_supervisor'
+      ),
+    [displayUsers]
+  );
+
   const activeTransfersCount = useMemo(
     () => displayTransfers.filter((tr) => tr.status === 'transferring').length,
     [displayTransfers]
@@ -1149,6 +1165,8 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                   allMosques={displayMosques}
                   mosqueStudents={mosqueStudents}
                   complexTeachers={complexTeachers}
+                  complexCoordinators={complexCoordinators}
+                  complexAdminStaff={complexAdminStaff}
                   mosqueBus={mosqueBus}
                   schedule={displaySchedule}
                   phaseInfo={phaseInfo}
@@ -1258,9 +1276,9 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
           role="dialog"
           aria-modal="true"
           dir="rtl"
-          className="fixed inset-0 z-50 bg-light-surface/95 backdrop-blur-md flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-light-surface/95 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-light-surface-container-lowest border-2 border-light-primary/35 rounded-md max-w-lg w-full p-6 sm:p-8 shadow-2xl flex flex-col gap-5 text-center">
+          <div className="bg-light-surface-container-lowest border-2 border-light-primary/35 rounded-md max-w-lg w-full p-5 sm:p-8 shadow-2xl flex flex-col gap-5 text-center max-h-[90dvh] overflow-y-auto my-auto">
             <div className="w-16 h-16 mx-auto rounded-full bg-warning-container text-on-warning-container flex items-center justify-center">
               <span className="material-symbols-outlined text-[32px]">lock</span>
             </div>
@@ -1380,9 +1398,9 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
           role="alertdialog"
           aria-modal="true"
           dir="rtl"
-          className="fixed inset-0 z-50 bg-light-on-surface/55 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-light-on-surface/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-light-surface-container-lowest border-2 border-light-error rounded-md max-w-md w-full p-6 shadow-2xl flex flex-col gap-4 text-center">
+          <div className="bg-light-surface-container-lowest border-2 border-light-error rounded-md max-w-md w-full p-5 sm:p-6 shadow-2xl flex flex-col gap-4 text-center max-h-[90dvh] overflow-y-auto my-auto">
             <div className="w-14 h-14 mx-auto rounded-full bg-light-error-container text-light-error flex items-center justify-center">
               <span className="material-symbols-outlined text-[30px]">timer_off</span>
             </div>

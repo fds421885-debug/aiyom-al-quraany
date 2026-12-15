@@ -43,7 +43,13 @@ export type BusStatus = 'وصل للمقر' | 'في الطريق' | 'توّه ي
 export type TaskStatus = 'pending' | 'doing' | 'done';
 export type IncidentType = 'bus_fill' | 'route_delay' | 'unclaimed_task' | 'field_issues';
 export type TripDirection = 'go' | 'return';
-export type TransportAssignmentType = 'parent' | 'teacher' | 'bus' | 'unassigned';
+export type TransportAssignmentType =
+  | 'parent'
+  | 'teacher'
+  | 'edu_coordinator'
+  | 'admin_staff'
+  | 'bus'
+  | 'unassigned';
 export type StudentTripStatus = 'بانتظار الانطلاق' | 'في الطريق' | 'وصل للمقر' | 'عائد' | 'عاد';
 export type TaskType =
   | 'idle_sheikh'

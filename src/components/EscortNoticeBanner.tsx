@@ -5,6 +5,8 @@ import { supabase } from '../lib/supabase';
 import {
   buildTelLink,
   fetchComplexWorkspaceSnapshot,
+  isStudentEarlyReturnedOrExcluded,
+  phonesMatch,
   resolveManagerComplex,
   updateStudentTripProgress,
 } from '../services/platformService';
@@ -145,13 +147,16 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
   const isParent = currentUser.role === 'parent';
 
   const accompaniedStudents = useMemo(() => {
-    const allStudents = users.filter((u) => u.role === 'student' && !u.returnedAt);
+    const allStudents = users.filter(
+      (u) => u.role === 'student' && !isStudentEarlyReturnedOrExcluded(u)
+    );
 
     if (isParent) {
       return allStudents.filter(
         (s) =>
-          (currentUser.nationalId && s.parentNationalId === currentUser.nationalId) ||
-          (currentUser.phone && s.parentPhone === currentUser.phone)
+          (currentUser.nationalId &&
+            s.parentNationalId?.trim() === currentUser.nationalId.trim()) ||
+          phonesMatch(currentUser.phone, s.parentPhone)
       );
     }
 
@@ -206,7 +211,9 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
     return firstId ? mosqueById.get(firstId) || null : null;
   }, [currentUser.mosqueId, accompaniedStudents, mosqueById]);
 
-  const anyInTransit = accompaniedStudents.some((s) => s.tripStatus === 'في الطريق');
+  const anyInTransit = accompaniedStudents.some(
+    (s) => s.tripStatus === 'في الطريق' || s.tripStatus === 'عائد'
+  );
   const allArrived =
     accompaniedStudents.length > 0 &&
     accompaniedStudents.every((s) => s.tripStatus === 'وصل للمقر' || s.tripStatus === 'عاد');

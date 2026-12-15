@@ -883,9 +883,9 @@ export const LiveBusRouteMapModal: React.FC<{
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
     >
-      <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-2xl w-full p-5 sm:p-6 flex flex-col gap-4 shadow-md max-h-[92vh] overflow-y-auto">
+      <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-2xl w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
           <div>
             <h2 className="font-headline text-headline-sm text-light-on-surface">
@@ -1206,6 +1206,35 @@ export interface LiveTripNavigationCardProps {
   sequentialTripControls?: boolean;
 }
 
+class MapErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch() {
+    // Prevent Google Maps runtime errors from unmounting the workspace
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="p-4 rounded border border-warning/40 bg-warning-container text-on-warning-container text-body-sm">
+          تعذر تحميل معاينة الخريطة حالياً — يمكنك فتح المسار مباشرة عبر زر خرائط Google.
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export const LiveTripNavigationCard: React.FC<LiveTripNavigationCardProps> = ({
   mapElementId = 'live-trip-nav-map',
   originLat,
@@ -1228,13 +1257,18 @@ export const LiveTripNavigationCard: React.FC<LiveTripNavigationCardProps> = ({
   const [summary, setSummary] = useState<RouteSummary | null>(null);
   const [routeError, setRouteError] = useState('');
 
-  const effectiveOrigLat = originLat ?? DEFAULT_RIYADH_CENTER.lat;
-  const effectiveOrigLng = originLng ?? DEFAULT_RIYADH_CENTER.lng;
-  const hasOrigin = originLat != null && originLng != null;
-  const hasDest = destLat != null && destLng != null;
+  const parsedOrigLat = originLat !== null && originLat !== undefined ? Number(originLat) : NaN;
+  const parsedOrigLng = originLng !== null && originLng !== undefined ? Number(originLng) : NaN;
+  const parsedDestLat = destLat !== null && destLat !== undefined ? Number(destLat) : NaN;
+  const parsedDestLng = destLng !== null && destLng !== undefined ? Number(destLng) : NaN;
+
+  const hasOrigin = Number.isFinite(parsedOrigLat) && Number.isFinite(parsedOrigLng);
+  const hasDest = Number.isFinite(parsedDestLat) && Number.isFinite(parsedDestLng);
+  const effectiveOrigLat = hasOrigin ? parsedOrigLat : DEFAULT_RIYADH_CENTER.lat;
+  const effectiveOrigLng = hasOrigin ? parsedOrigLng : DEFAULT_RIYADH_CENTER.lng;
 
   const googleMapsDirUrl = hasDest
-    ? `https://www.google.com/maps/dir/?api=1&destination=${destLat},${destLng}${
+    ? `https://www.google.com/maps/dir/?api=1&destination=${parsedDestLat},${parsedDestLng}${
         hasOrigin ? `&origin=${effectiveOrigLat},${effectiveOrigLng}` : ''
       }&travelmode=driving`
     : destTitle
@@ -1268,24 +1302,26 @@ export const LiveTripNavigationCard: React.FC<LiveTripNavigationCardProps> = ({
         </div>
       ) : (
         <>
-          <div className="rounded overflow-hidden border border-light-outline-variant">
-            <APIProvider apiKey={GOOGLE_MAPS_API_KEY} language={language} region="SA">
-              <GenericTripCanvas
-                mapIdKey={mapElementId}
-                originLat={hasOrigin ? effectiveOrigLat : destLat!}
-                originLng={hasOrigin ? effectiveOrigLng : destLng!}
-                destLat={destLat!}
-                destLng={destLng!}
-                originTitle={originTitle}
-                destTitle={destTitle}
-                height={height}
-                onRouteComputed={(res, err) => {
-                  setSummary(res);
-                  setRouteError(err);
-                }}
-              />
-            </APIProvider>
-          </div>
+          <MapErrorBoundary>
+            <div className="rounded overflow-hidden border border-light-outline-variant">
+              <APIProvider apiKey={GOOGLE_MAPS_API_KEY} language={language} region="SA">
+                <GenericTripCanvas
+                  mapIdKey={mapElementId}
+                  originLat={hasOrigin ? effectiveOrigLat : parsedDestLat}
+                  originLng={hasOrigin ? effectiveOrigLng : parsedDestLng}
+                  destLat={parsedDestLat}
+                  destLng={parsedDestLng}
+                  originTitle={originTitle}
+                  destTitle={destTitle}
+                  height={height}
+                  onRouteComputed={(res, err) => {
+                    setSummary(res);
+                    setRouteError(err);
+                  }}
+                />
+              </APIProvider>
+            </div>
+          </MapErrorBoundary>
 
           {routeError ? (
             <div className="p-3 rounded bg-light-error-container text-light-on-error-container text-body-sm">

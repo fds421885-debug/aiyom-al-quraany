@@ -17,6 +17,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { AppSelect } from './AppSelect';
+import { ModalShell } from './ModalShell';
 import { PhoneInput } from './PhoneInput';
 
 interface AdminAccountsProps {
@@ -57,6 +58,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   const [nationalId, setNationalId] = useState('');
   const [age, setAge] = useState('');
   const [phone, setPhone] = useState('');
+  const [parentPhone, setParentPhone] = useState('');
   const [role, setRole] = useState<UserRole>('complex_manager');
   const [scope, setScope] = useState('');
 
@@ -70,7 +72,9 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   const [editing, setEditing] = useState<UserProfile | null>(null);
   const [editName, setEditName] = useState('');
   const [editNid, setEditNid] = useState('');
+  const [editAge, setEditAge] = useState('');
   const [editPhone, setEditPhone] = useState('');
+  const [editParentPhone, setEditParentPhone] = useState('');
   const [editRole, setEditRole] = useState<UserRole>('complex_manager');
   const [editScope, setEditScope] = useState('');
 
@@ -242,6 +246,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
       nationalId: cleanNid,
       age: role === 'student' ? Number(age) : null,
       phone,
+      parentPhone: role === 'student' ? parentPhone : undefined,
       role,
       roleTitle: ROLE_TO_LABEL[role],
       complexId: matchedComplex?.id || null,
@@ -260,6 +265,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     setNationalId('');
     setAge('');
     setPhone('');
+    setParentPhone('');
     setScope('');
     await loadData();
     onShowToast({ type: 'success', text: `تم حفظ حساب «${cleanName}» بنجاح.` });
@@ -269,7 +275,9 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     setEditing(a);
     setEditName(a.name);
     setEditNid(a.role === 'parent' && (a.nationalId.startsWith('05') || a.nationalId.startsWith('99')) ? '' : a.nationalId);
+    setEditAge(typeof a.age === 'number' && Number.isFinite(a.age) ? String(a.age) : '');
     setEditPhone(a.phone || '');
+    setEditParentPhone(a.parentPhone || '');
     setEditRole(a.role);
     setEditScope(
       [a.assignedComplex, a.halqaName].filter(Boolean).join(' — ')
@@ -299,6 +307,14 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
       return;
     }
 
+    if (editRole === 'student') {
+      const parsedAge = Number(editAge);
+      if (!Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 80) {
+        onShowToast({ type: 'error', text: 'عمر الطالب إلزامي (بين 4 و 80 سنة).' });
+        return;
+      }
+    }
+
     const matchedComplex = matchedComplexForScope(editScope);
     const cleanScope = editScope.trim();
 
@@ -306,7 +322,9 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     const res = await updateAccount(editing.id, {
       name: editName,
       nationalId: cleanEditNid,
+      age: editRole === 'student' ? Number(editAge) : editing.age ?? null,
       phone: editPhone,
+      parentPhone: editRole === 'student' ? editParentPhone : undefined,
       role: editRole,
       roleTitle: ROLE_TO_LABEL[editRole],
       complexId: matchedComplex?.id || editing.complexId || null,
@@ -450,7 +468,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
         <h2 className="font-headline text-headline-sm text-light-on-surface">
           إنشاء أو إضافة حساب جديد (بما في ذلك مدراء المنصة)
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 items-end">
           <label className="flex flex-col gap-1">
             <span className="font-label text-label-md">الاسم الكامل</span>
             <input
@@ -475,7 +493,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
               className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
             />
           </label>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md">
               {role === 'parent' ? 'رقم الجوال (لتسجيل الدخول) *' : 'رقم الجوال'}
             </span>
@@ -495,19 +513,29 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
             />
           </div>
           {role === 'student' && (
-            <label className="flex flex-col gap-1">
-              <span className="font-label text-label-md">العمر (إلزامي) *</span>
-              <input
-                type="number"
-                min={4}
-                max={80}
-                required
-                value={age}
-                onChange={(e) => setAge(e.target.value)}
-                placeholder="مثال: 13"
-                className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
-              />
-            </label>
+            <>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-md">العمر (إلزامي) *</span>
+                <input
+                  type="number"
+                  min={4}
+                  max={80}
+                  required
+                  value={age}
+                  onChange={(e) => setAge(e.target.value)}
+                  placeholder="مثال: 13"
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+                />
+              </label>
+              <div className="flex flex-col gap-1 min-w-0">
+                <span className="font-label text-label-md">جوال ولي الأمر (لربط الأبناء)</span>
+                <PhoneInput
+                  value={parentPhone}
+                  onChange={setParentPhone}
+                  placeholder="05xxxxxxxx"
+                />
+              </div>
+            </>
           )}
           <label className="flex flex-col gap-1">
             <span className="font-label text-label-md">المجمع / المسجد / الحلقة</span>
@@ -646,10 +674,10 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                         a.nationalId
                       )}
                     </td>
-                    <td className="px-4 py-3 font-mono tabular-nums text-light-on-surface-variant">
+                    <td className="px-4 py-3 font-mono tabular-nums text-light-on-surface-variant whitespace-nowrap" dir="ltr">
                       {a.phone || '—'}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 whitespace-nowrap">
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-label-md ${
                           a.role === 'system_admin'
@@ -663,28 +691,30 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                     <td className="px-4 py-3 text-light-on-surface-variant">
                       {formatUserScope(a)}
                     </td>
-                    <td className="px-4 py-3 flex flex-wrap gap-3">
-                      <button
-                        type="button"
-                        onClick={() => handleCopySingleLink(a)}
-                        className="text-light-primary font-label text-label-md hover:underline"
-                      >
-                        نسخ الرابط
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openEdit(a)}
-                        className="text-light-on-surface font-label text-label-md hover:underline"
-                      >
-                        تعديل
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleting(a)}
-                        className="text-light-error font-label text-label-md hover:underline"
-                      >
-                        حذف
-                      </button>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleCopySingleLink(a)}
+                          className="text-light-primary font-label text-label-md hover:underline"
+                        >
+                          نسخ الرابط
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEdit(a)}
+                          className="text-light-on-surface font-label text-label-md hover:underline"
+                        >
+                          تعديل
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleting(a)}
+                          className="text-light-error font-label text-label-md hover:underline"
+                        >
+                          حذف
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -695,178 +725,167 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
       </section>
 
       {/* Direct Login Links Modal */}
-      {linksModalOpen && selectedUsers.length > 0 && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
-        >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-2xl w-full p-6 flex flex-col gap-4 shadow-md">
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
-              <div>
-                <h2 className="font-headline text-headline-sm text-light-on-surface">
-                  روابط الدخول المباشر للمحددين
-                </h2>
-                <span className="text-body-sm text-light-on-surface-variant">
-                  يمكنك نسخ رابط كل فرد وإرساله أو نسخ القائمة كاملة
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={onCloseLinksModal}
-                className="p-1 text-light-on-surface-variant"
-                aria-label="إغلاق"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
-
-            <div className="flex flex-col gap-2.5 max-h-80 overflow-y-auto">
-              {selectedUsers.map((u) => {
-                const token = u.directToken || resolvedTokens.get(u.id);
-                const url = token ? buildDirectLoginUrl(u.nationalId, token) : 'جاري توليد الرابط...';
-                return (
-                  <div
-                    key={u.id}
-                    className="p-3 rounded border border-light-outline-variant bg-light-surface-container-low flex flex-wrap items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <strong className="block text-body-md">
-                        {u.name} ({ROLE_TO_LABEL[u.role] || u.roleTitle})
-                      </strong>
-                      <span
-                        className="font-mono text-body-sm text-light-primary block truncate"
-                        dir="ltr"
-                      >
-                        {url}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleCopySingleLink(u)}
-                      className="px-3 py-1.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-md shrink-0"
-                    >
-                      نسخ
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
-              <button
-                type="button"
-                onClick={onCloseLinksModal}
-                className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
-              >
-                إغلاق
-              </button>
-              <button
-                type="button"
-                onClick={handleCopyAllLinks}
-                className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
-              >
-                نسخ جميع الروابط
-              </button>
-            </div>
+      <ModalShell
+        open={linksModalOpen && selectedUsers.length > 0}
+        onClose={onCloseLinksModal}
+        title="روابط الدخول المباشر للمحددين"
+        subtitle="يمكنك نسخ رابط كل فرد وإرساله أو نسخ القائمة كاملة"
+        maxWidthClass="max-w-2xl"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onCloseLinksModal}
+              className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
+            >
+              إغلاق
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyAllLinks}
+              className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
+            >
+              نسخ جميع الروابط
+            </button>
           </div>
+        }
+      >
+        <div className="flex flex-col gap-2.5 max-h-80 overflow-y-auto">
+          {selectedUsers.map((u) => {
+            const token = u.directToken || resolvedTokens.get(u.id);
+            const url = token ? buildDirectLoginUrl(u.nationalId, token) : 'جاري توليد الرابط...';
+            return (
+              <div
+                key={u.id}
+                className="p-3 rounded border border-light-outline-variant bg-light-surface-container-low flex flex-wrap items-center justify-between gap-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <strong className="block text-body-md">
+                    {u.name} ({ROLE_TO_LABEL[u.role] || u.roleTitle})
+                  </strong>
+                  <span
+                    className="font-mono text-body-sm text-light-primary block truncate"
+                    dir="ltr"
+                  >
+                    {url}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopySingleLink(u)}
+                  className="px-3 py-1.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-md shrink-0"
+                >
+                  نسخ
+                </button>
+              </div>
+            );
+          })}
         </div>
-      )}
+      </ModalShell>
 
       {/* Edit Account Modal */}
-      {editing && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
-        >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-6 flex flex-col gap-4 shadow-md">
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
-              <h2 className="font-headline text-headline-sm text-light-on-surface">
-                تعديل بيانات الحساب
-              </h2>
-              <button
-                type="button"
-                onClick={() => setEditing(null)}
-                className="p-1 text-light-on-surface-variant"
-                aria-label="إغلاق"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
-            <div className="flex flex-col gap-3">
+      <ModalShell
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        title="تعديل بيانات الحساب"
+        maxWidthClass="max-w-md"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setEditing(null)}
+              className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
+            >
+              إلغاء
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleSaveEdit}
+              className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
+            >
+              حفظ التعديلات
+            </button>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md">الاسم الكامل</span>
+            <input
+              type="text"
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md">
+              {editRole === 'parent' ? 'رقم الهوية (اختياري لولي الأمر)' : 'رقم الهوية'}
+            </span>
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={10}
+              value={editNid}
+              onChange={(e) => setEditNid(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
+              placeholder={editRole === 'parent' ? 'يدخل برقم الجوال' : '10 أرقام'}
+              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+            />
+          </label>
+          <div className="flex flex-col gap-1 min-w-0">
+            <span className="font-label text-label-md">
+              {editRole === 'parent' ? 'رقم الجوال (لتسجيل الدخول) *' : 'رقم الجوال'}
+            </span>
+            <PhoneInput
+              value={editPhone}
+              onChange={setEditPhone}
+              placeholder="05xxxxxxxx"
+              required={editRole === 'parent'}
+            />
+          </div>
+          {editRole === 'student' && (
+            <>
               <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md">الاسم الكامل</span>
+                <span className="font-label text-label-md">العمر (إلزامي) *</span>
                 <input
-                  type="text"
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md">
-                  {editRole === 'parent' ? 'رقم الهوية (اختياري لولي الأمر)' : 'رقم الهوية'}
-                </span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={10}
-                  value={editNid}
-                  onChange={(e) => setEditNid(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
-                  placeholder={editRole === 'parent' ? 'يدخل برقم الجوال' : '10 أرقام'}
+                  type="number"
+                  min={4}
+                  max={80}
+                  value={editAge}
+                  onChange={(e) => setEditAge(e.target.value)}
                   className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
                 />
               </label>
-              <div className="flex flex-col gap-1">
-                <span className="font-label text-label-md">
-                  {editRole === 'parent' ? 'رقم الجوال (لتسجيل الدخول) *' : 'رقم الجوال'}
-                </span>
+              <div className="flex flex-col gap-1 min-w-0">
+                <span className="font-label text-label-md">جوال ولي الأمر (لربط الأبناء)</span>
                 <PhoneInput
-                  value={editPhone}
-                  onChange={setEditPhone}
+                  value={editParentPhone}
+                  onChange={setEditParentPhone}
                   placeholder="05xxxxxxxx"
-                  required={editRole === 'parent'}
                 />
               </div>
-              <div className="flex flex-col gap-1">
-                <span className="font-label text-label-md">الدور</span>
-                <AppSelect
-                  value={editRole}
-                  onChange={(val) => setEditRole(val as UserRole)}
-                  options={ACCOUNT_ROLE_OPTIONS}
-                />
-              </div>
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md">المجمع / المسجد / الحلقة</span>
-                <input
-                  type="text"
-                  value={editScope}
-                  onChange={(e) => setEditScope(e.target.value)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
-                />
-              </label>
-            </div>
-            <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
-              <button
-                type="button"
-                onClick={() => setEditing(null)}
-                className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleSaveEdit}
-                className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
-              >
-                حفظ التعديلات
-              </button>
-            </div>
+            </>
+          )}
+          <div className="flex flex-col gap-1">
+            <span className="font-label text-label-md">الدور</span>
+            <AppSelect
+              value={editRole}
+              onChange={(val) => setEditRole(val as UserRole)}
+              options={ACCOUNT_ROLE_OPTIONS}
+            />
           </div>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md">المجمع / المسجد / الحلقة</span>
+            <input
+              type="text"
+              value={editScope}
+              onChange={(e) => setEditScope(e.target.value)}
+              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+            />
+          </label>
         </div>
-      )}
+      </ModalShell>
 
       <ConfirmModal
         open={!!deleting}

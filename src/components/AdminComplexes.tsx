@@ -338,9 +338,9 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-lg w-full p-6 flex flex-col gap-5 shadow-md">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-lg w-full p-4 sm:p-6 flex flex-col gap-5 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
               <h2 className="font-headline text-headline-sm text-light-on-surface">
                 إنشاء مجمع جديد
@@ -401,13 +401,13 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
                   <span className="font-label text-label-md text-light-primary">
                     إضافة حساب مدير مجمع جديد (يُضاف للحسابات ويُختار تلقائيًا)
                   </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <input
                       type="text"
                       value={inlineMgrName}
                       onChange={(e) => setInlineMgrName(e.target.value)}
                       placeholder="الاسم الكامل لمدير المجمع"
-                      className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+                      className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md min-w-0"
                     />
                     <input
                       type="text"
@@ -418,13 +418,15 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
                         setInlineMgrNid(e.target.value.replace(/[^\d]/g, '').slice(0, 10))
                       }
                       placeholder="رقم الهوية (10 أرقام)"
-                      className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
+                      className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md min-w-0"
                     />
-                    <PhoneInput
-                      value={inlineMgrPhone}
-                      onChange={setInlineMgrPhone}
-                      placeholder="الجوال (05xxxxxxxx)"
-                    />
+                    <div className="sm:col-span-2 min-w-0">
+                      <PhoneInput
+                        value={inlineMgrPhone}
+                        onChange={setInlineMgrPhone}
+                        placeholder="الجوال (05xxxxxxxx)"
+                      />
+                    </div>
                   </div>
                   <div className="flex justify-end gap-2">
                     <button
@@ -473,9 +475,9 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-6 flex flex-col gap-4 shadow-md">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
               <h2 className="font-headline text-headline-sm text-light-on-surface">
                 تعديل بيانات المجمع

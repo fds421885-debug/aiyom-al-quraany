@@ -369,3 +369,60 @@ export function formatMushafAmount(pages: number): {
     remPages,
   };
 }
+
+/**
+ * Counts exact Quranic ayahs from (startSurah:startAyah) inclusive to (endSurah:endAyah) inclusive
+ * using exact Madinah Mushaf surah ayah counts.
+ */
+export function countAyahsInRange(
+  startSurah: number,
+  startAyah: number,
+  endSurah: number,
+  endAyah: number
+): number {
+  const s1 = Math.max(1, Math.min(114, Math.round(startSurah)));
+  const s2 = Math.max(1, Math.min(114, Math.round(endSurah)));
+  if (s2 < s1) return 0;
+
+  const meta1 = getSurahMeta(s1);
+  const meta2 = getSurahMeta(s2);
+  const a1 = Math.max(1, Math.min(meta1.ayahCount, Math.round(startAyah) || 1));
+  const a2 = Math.max(1, Math.min(meta2.ayahCount, Math.round(endAyah) || 1));
+
+  if (s1 === s2) {
+    return a2 >= a1 ? a2 - a1 + 1 : 0;
+  }
+
+  let total = Math.max(0, meta1.ayahCount - a1 + 1);
+  for (let s = s1 + 1; s < s2; s++) {
+    total += getSurahMeta(s).ayahCount;
+  }
+  total += a2;
+  return total;
+}
+
+const AVG_AYAHS_PER_MUSHAF_PAGE = 6236 / 604;
+
+export function estimateAyahsForPage(page: number): number {
+  const safe = Math.max(1, Math.min(604, Math.round(page)));
+  const surahs = getSurahsOnPage(safe);
+  if (surahs.length === 0) return Math.round(AVG_AYAHS_PER_MUSHAF_PAGE);
+  let sumDensity = 0;
+  for (const s of surahs) {
+    const pages = Math.max(1, s.endPage - s.startPage + 1);
+    sumDensity += s.ayahCount / pages;
+  }
+  const avg = sumDensity / surahs.length;
+  return Math.max(3, Math.round(avg));
+}
+
+export function estimateAyahsForPagesList(pages: number[], fallbackPagesCount = 0): number {
+  if (pages.length > 0) {
+    return pages.reduce((sum, p) => sum + estimateAyahsForPage(p), 0);
+  }
+  if (fallbackPagesCount > 0) {
+    return Math.round(fallbackPagesCount * AVG_AYAHS_PER_MUSHAF_PAGE);
+  }
+  return 0;
+}
+

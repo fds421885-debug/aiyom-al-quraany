@@ -1,12 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { getSurahMeta } from '../data/madinahMushafData';
+import {
+  countAyahsInRange,
+  estimateAyahsForPagesList,
+  getSurahMeta,
+  getSurahsOnPage,
+} from '../data/madinahMushafData';
+import { parseJuzCount } from '../data/sahabaNames';
 import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
 import {
   buildTelLink,
   buildWhatsAppLink,
   fetchComplexWorkspaceSnapshot,
+  isStudentEarlyReturnedOrExcluded,
   normalizePhoneLookupKey,
   resolveManagerComplex,
   setParentChildTransportChoice,
@@ -23,11 +30,22 @@ import {
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import { RestoredArchiveBanner } from './ComplexQuranDay';
 import { LiveTripNavigationCard } from './GoogleMapsWidgets';
-import { LiveUpdatePulse } from './LiveAnimatedNumber';
+import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { ModalShell } from './ModalShell';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
+
+function formatTimeSafe(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return '';
+  try {
+    return d.toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
 
 interface ParentWorkspaceProps {
   currentUser: UserProfile;
@@ -48,6 +66,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
   const [latestArchive, setLatestArchive] = useState<QuranDayArchiveRecord | null>(null);
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [tripBusy, setTripBusy] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(
@@ -66,27 +85,40 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
   });
 
   const loadData = useCallback(async () => {
-    const resolved = await resolveManagerComplex(currentUser);
-    if (!resolved.data) {
+    try {
+      setLoadError(null);
+      const resolved = await resolveManagerComplex(currentUser);
+      if (!resolved.data) {
+        setLoadError(
+          resolved.error || 'تعذر ربط حساب ولي الأمر بالمجمع التعليمي. يرجى التواصل مع الإدارة.'
+        );
+        setLoading(false);
+        return;
+      }
+      setComplexId(resolved.data.id);
+      const snap = await fetchComplexWorkspaceSnapshot(resolved.data.id);
+      if (snap.data) {
+        setMosques(snap.data.mosques || []);
+        setUsers(snap.data.users || []);
+        setBuses(snap.data.buses || []);
+        setCommittees(snap.data.committees || []);
+        setSchedule(snap.data.schedule || null);
+        setActiveArchive(snap.data.activeArchive || null);
+        setLatestArchive(snap.data.latestArchive || null);
+      } else if (snap.error) {
+        setLoadError(snap.error);
+      }
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : 'حدث خطأ أثناء تحميل بيانات ولي الأمر.'
+      );
+    } finally {
       setLoading(false);
-      return;
-    }
-    setComplexId(resolved.data.id);
-    const snap = await fetchComplexWorkspaceSnapshot(resolved.data.id);
-    setLoading(false);
-    if (snap.data) {
-      setMosques(snap.data.mosques);
-      setUsers(snap.data.users);
-      setBuses(snap.data.buses);
-      setCommittees(snap.data.committees);
-      setSchedule(snap.data.schedule);
-      setActiveArchive(snap.data.activeArchive || null);
-      setLatestArchive(snap.data.latestArchive || null);
     }
   }, [currentUser]);
 
   useEffect(() => {
-    loadData();
+    void loadData();
   }, [loadData]);
 
   useEffect(() => {
@@ -148,10 +180,106 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
   }, [children, currentUser.mosqueId, displayUsers]);
 
   const isChildNominated = (c: UserProfile) =>
-    c.planApprovalStatus === 'approved' && c.tripApproved !== false && !c.returnedAt;
+    c.planApprovalStatus === 'approved' && !isStudentEarlyReturnedOrExcluded(c);
 
   const isChildPending = (c: UserProfile) =>
-    c.planApprovalStatus === 'pending' && !c.returnedAt;
+    c.planApprovalStatus === 'pending' && !isStudentEarlyReturnedOrExcluded(c);
+
+  // Calm current Quran day statistics across the complex (strictly: attendees, pages, ayahs)
+  const currentQuranDayStats = useMemo(() => {
+    const allStudents = displayUsers.filter((u) => u.role === 'student');
+    const attendeesCount = allStudents.filter(
+      (u) => u.attendanceStatus === 'حاضر' || u.attendanceStatus === 'متأخر'
+    ).length;
+
+    let totalPagesRecited = 0;
+    let totalAyahsRecited = 0;
+
+    for (const s of allStudents) {
+      const telPages = Math.max(0, Number(s.recitationTelemetry?.totalPagesRecited) || 0);
+      const startPage =
+        s.planStartPage && s.planStartPage >= 1 && s.planStartPage <= 604
+          ? s.planStartPage
+          : s.planStartSurah
+          ? getSurahMeta(s.planStartSurah).startPage
+          : undefined;
+      const stopPage =
+        s.recitationStopPage && s.recitationStopPage >= 1 && s.recitationStopPage <= 604
+          ? s.recitationStopPage
+          : undefined;
+
+      let studentPages = telPages;
+      if (stopPage && startPage && stopPage >= startPage) {
+        const rangePages =
+          stopPage - startPage + (s.recitationStatus === 'سمّع كاملاً' ? 1 : 0);
+        if (rangePages > studentPages) {
+          studentPages = rangePages;
+        }
+      }
+      if (studentPages === 0 && s.recitationStatus === 'سمّع كاملاً') {
+        studentPages =
+          s.planPagesCount && s.planPagesCount > 0
+            ? s.planPagesCount
+            : (parseJuzCount(s.track) || 1) * 20;
+      }
+      totalPagesRecited += studentPages;
+
+      const startSurah =
+        s.planStartSurah && s.planStartSurah >= 1
+          ? s.planStartSurah
+          : startPage
+          ? getSurahsOnPage(startPage)[0]?.number || 2
+          : 2;
+      const startAyah =
+        s.planStartAyah && s.planStartAyah >= 1 ? s.planStartAyah : 1;
+
+      let studentAyahs = 0;
+      if (s.recitationStatus === 'سمّع كاملاً') {
+        if (s.planEndSurah && s.planEndSurah >= startSurah) {
+          const endMeta = getSurahMeta(s.planEndSurah);
+          const endAyah =
+            s.planEndAyah && s.planEndAyah >= 1 ? s.planEndAyah : endMeta.ayahCount;
+          studentAyahs = countAyahsInRange(startSurah, startAyah, s.planEndSurah, endAyah);
+        } else {
+          studentAyahs = estimateAyahsForPagesList(
+            s.recitationTelemetry?.visitedForwardPages || [],
+            studentPages
+          );
+        }
+      } else if (
+        s.recitationStopSurah &&
+        s.recitationStopAyah &&
+        s.recitationStopSurah >= startSurah
+      ) {
+        const stopRangeAyahs = countAyahsInRange(
+          startSurah,
+          startAyah,
+          s.recitationStopSurah,
+          s.recitationStopAyah
+        );
+        const extraForwardPages = (s.recitationTelemetry?.visitedForwardPages || []).filter(
+          (p) => (stopPage ? p > stopPage : false)
+        );
+        studentAyahs = stopRangeAyahs + estimateAyahsForPagesList(extraForwardPages, 0);
+      } else if (
+        (s.recitationTelemetry?.visitedForwardPages?.length || 0) > 0 ||
+        studentPages > 0
+      ) {
+        studentAyahs = estimateAyahsForPagesList(
+          s.recitationTelemetry?.visitedForwardPages || [],
+          studentPages
+        );
+      }
+
+      totalAyahsRecited += Math.max(0, Math.round(studentAyahs));
+    }
+
+    return {
+      attendeesCount,
+      totalPagesRecited,
+      totalAyahsRecited,
+    };
+  }, [displayUsers]);
 
   const selfDeliveryChildren = useMemo(
     () => children.filter((c) => isChildNominated(c) && c.transportAssignment === 'parent'),
@@ -181,18 +309,27 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
       const isStaff =
         !isBus &&
         c.transportAssignment !== 'parent' &&
-        (Boolean(companionUser) || Boolean(c.companionName) || c.transportAssignment === 'teacher');
+        (Boolean(companionUser) ||
+          Boolean(c.companionName) ||
+          c.transportAssignment === 'teacher' ||
+          c.transportAssignment === 'edu_coordinator' ||
+          c.transportAssignment === 'admin_staff');
 
       const childOriginMosque =
         (bus?.mosqueId ? mosqueById.get(bus.mosqueId) : null) ||
         (c.mosqueId ? mosqueById.get(c.mosqueId) : null) ||
         null;
 
+      const isBusReturning = isBus && bus?.tripDirection === 'return' && bus?.status === 'في الطريق';
+      const isBusReturned = isBus && bus?.tripDirection === 'return' && bus?.status === 'وصل للمقر';
+
       const effectiveStatus =
-        c.tripStatus === 'وصل للمقر' || c.tripStatus === 'عاد' || c.attendanceStatus === 'حاضر'
-          ? c.tripStatus === 'عاد'
-            ? 'عاد'
-            : 'وصل للمقر'
+        c.tripStatus === 'عاد' || isBusReturned
+          ? 'عاد'
+          : c.tripStatus === 'عائد' || isBusReturning
+          ? 'عائد'
+          : c.tripStatus === 'وصل للمقر' || c.attendanceStatus === 'حاضر'
+          ? 'وصل للمقر'
           : c.tripStatus === 'في الطريق' || (isBus && bus?.status === 'في الطريق')
           ? 'في الطريق'
           : 'بانتظار الانطلاق';
@@ -212,8 +349,14 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
       }
 
       if (isStaff) {
-        const escortName = c.companionName || companionUser?.name || 'أحد الكادر التعليمي';
-        const escortRole = companionUser?.roleTitle || 'الكادر التعليمي / مرافق';
+        const escortName = c.companionName || companionUser?.name || 'أحد الكادر التعليمي أو الإداري';
+        const fallbackRole =
+          c.transportAssignment === 'edu_coordinator'
+            ? 'منسق تعليمي'
+            : c.transportAssignment === 'admin_staff'
+            ? 'إداري المسجد'
+            : 'الكادر التعليمي / مرافق';
+        const escortRole = companionUser?.roleTitle || fallbackRole;
         return {
           mode: 'staff' as const,
           title: escortName,
@@ -246,7 +389,8 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
     () =>
       children.filter((c) => {
         if (!isChildNominated(c) || c.transportAssignment === 'parent') return false;
-        return resolveChildTripDetails(c).status === 'في الطريق';
+        const st = resolveChildTripDetails(c).status;
+        return st === 'في الطريق' || st === 'عائد';
       }),
     [children, resolveChildTripDetails]
   );
@@ -284,7 +428,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
     tone: 'neutral' | 'info' | 'active' | 'success' | 'warning';
     pulse?: boolean;
   } => {
-    if (c.returnedAt || c.planApprovalStatus === 'excluded' || c.tripApproved === false) {
+    if (isStudentEarlyReturnedOrExcluded(c)) {
       return {
         text: c.returnedAt
           ? 'غير مرشح في هذا اليوم القرآني (تم إرجاعه وإلغاء الترشيح)'
@@ -296,6 +440,34 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
       return {
         text: 'بانتظار اعتماد خطة التسميع من المنسق التعليمي',
         tone: 'warning',
+      };
+    }
+
+    // Return-trip states
+    if (c.tripStatus === 'عائد') {
+      return {
+        text:
+          c.transportAssignment === 'parent'
+            ? 'في رحلة العودة معك الآن'
+            : 'في رحلة العودة إلى المسجد الآن',
+        tone: 'info',
+        pulse: true,
+      };
+    }
+
+    if (c.tripStatus === 'عاد') {
+      if (c.hasTested && typeof c.examScore === 'number') {
+        const passed = c.examScore >= passingPct;
+        return {
+          text: `عاد بحمد الله إلى المسجد — الدرجة: ${c.examScore}% (${
+            passed ? 'اجتاز بنجاح' : 'لم يجتز'
+          })`,
+          tone: passed ? 'success' : 'warning',
+        };
+      }
+      return {
+        text: 'عاد بحمد الله إلى المسجد / المنزل',
+        tone: 'success',
       };
     }
 
@@ -426,8 +598,8 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
         phone: c.companionPhone || '',
       };
     }
-    if (c.companionUserId) {
-      const comp = userById.get(c.companionUserId);
+    if (c.companionUserId || c.companionName) {
+      const comp = c.companionUserId ? userById.get(c.companionUserId) : undefined;
       return {
         label: `${c.companionName || comp?.name || 'مرافق المسجد'}${
           comp?.roleTitle ? ` (${comp.roleTitle})` : ''
@@ -570,6 +742,86 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
           <div className="flex flex-col gap-5">
             <RestoredArchiveBanner archive={activeArchive} />
 
+            {loadError && (
+              <section className="rounded-md border border-light-error/30 bg-light-error-container/70 text-light-on-error-container p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="material-symbols-outlined text-[20px] shrink-0">
+                    error_outline
+                  </span>
+                  <span className="font-body text-body-md">{loadError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoading(true);
+                    void loadData();
+                  }}
+                  className="px-4 py-2 rounded-sm bg-light-error text-light-on-error font-label text-label-md hover:opacity-95 shrink-0"
+                >
+                  إعادة المحاولة
+                </button>
+              </section>
+            )}
+
+            {/* Calm, eye-friendly Current Quran Day Statistics (Strictly 3 counters only) */}
+            <section
+              aria-label="إحصائيات اليوم القرآني الحالي"
+              className="rounded-md border border-light-outline-variant/80 bg-light-surface-container-lowest/90 p-4 sm:p-5 flex flex-col gap-3.5"
+            >
+              <div className="flex items-center gap-2 text-light-on-surface-variant">
+                <span className="material-symbols-outlined text-[19px] text-light-primary">
+                  menu_book
+                </span>
+                <h2 className="font-headline text-title-sm text-light-on-surface">
+                  إحصائيات اليوم القرآني الحالي
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="rounded-sm bg-light-surface-container-low/75 border border-light-outline-variant/60 px-4 py-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-9 h-9 rounded-full bg-success-container/70 text-on-success-container flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[19px]">groups</span>
+                    </span>
+                    <span className="font-body text-body-md text-light-on-surface-variant">
+                      عدد الحضور
+                    </span>
+                  </div>
+                  <strong className="font-headline text-headline-sm text-light-on-surface tabular-nums">
+                    <LiveAnimatedNumber value={currentQuranDayStats.attendeesCount} localeFormat />
+                  </strong>
+                </div>
+
+                <div className="rounded-sm bg-light-surface-container-low/75 border border-light-outline-variant/60 px-4 py-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-9 h-9 rounded-full bg-info-container/75 text-on-info-container flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[19px]">auto_stories</span>
+                    </span>
+                    <span className="font-body text-body-md text-light-on-surface-variant">
+                      عدد الأوجه المسمعة
+                    </span>
+                  </div>
+                  <strong className="font-headline text-headline-sm text-light-on-surface tabular-nums">
+                    <LiveAnimatedNumber value={currentQuranDayStats.totalPagesRecited} localeFormat />
+                  </strong>
+                </div>
+
+                <div className="rounded-sm bg-light-surface-container-low/75 border border-light-outline-variant/60 px-4 py-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-9 h-9 rounded-full bg-light-primary/12 text-light-primary flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[19px]">format_list_numbered_rtl</span>
+                    </span>
+                    <span className="font-body text-body-md text-light-on-surface-variant">
+                      عدد الآيات المسمعة
+                    </span>
+                  </div>
+                  <strong className="font-headline text-headline-sm text-light-on-surface tabular-nums">
+                    <LiveAnimatedNumber value={currentQuranDayStats.totalAyahsRecited} localeFormat />
+                  </strong>
+                </div>
+              </div>
+            </section>
+
             {children.length === 0 ? (
               <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-10 text-center flex flex-col items-center gap-2">
                 <span className="material-symbols-outlined text-[42px] text-light-outline">
@@ -586,7 +838,11 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
               <>
                 {/* Live Active Trip Banner when any child is currently on the way with bus or staff escort */}
             <AnimatePresence>
-              {inTransitMosqueChildren.length > 0 && (
+              {inTransitMosqueChildren.length > 0 && (() => {
+                const firstTransit = inTransitMosqueChildren[0];
+                const firstInfo = resolveChildTripDetails(firstTransit);
+                const isReturningNow = firstInfo.status === 'عائد';
+                return (
                 <motion.section
                   initial={{ opacity: 0, y: -10 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -596,7 +852,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                   <div className="flex items-start gap-3 min-w-0">
                     <span className="w-10 h-10 rounded-full bg-success text-white flex items-center justify-center shrink-0">
                       <span className="material-symbols-outlined text-[22px] animate-pulse">
-                        {resolveChildTripDetails(inTransitMosqueChildren[0]).mode === 'bus'
+                        {firstInfo.mode === 'bus'
                           ? 'directions_bus'
                           : 'directions_car'}
                       </span>
@@ -606,30 +862,32 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                         <span className="w-2.5 h-2.5 rounded-full bg-success animate-ping shrink-0" />
                         <span>
                           {inTransitMosqueChildren.length === 1
-                            ? `ابنك «${inTransitMosqueChildren[0].name}» في الطريق الآن`
+                            ? isReturningNow
+                              ? `ابنك «${firstTransit.name}» في رحلة العودة الآن`
+                              : `ابنك «${firstTransit.name}» في الطريق الآن`
+                            : isReturningNow
+                            ? `${inTransitMosqueChildren.length} من أبنائك في رحلة العودة الآن`
                             : `${inTransitMosqueChildren.length} من أبنائك في الطريق إلى الجامع الآن`}
                         </span>
                       </h2>
                       <p className="text-body-sm text-on-success-container/90 mt-0.5">
-                        {(() => {
-                          const info = resolveChildTripDetails(inTransitMosqueChildren[0]);
-                          return info.mode === 'bus'
-                            ? `عبر ${info.title} (${info.subtitle}) — يمكنك معاينة المسار والوقت المتوقع للوصول.`
-                            : `برفقة ${info.title} (${info.subtitle}) — يمكنك معاينة مسار الرحلة على الخريطة.`;
-                        })()}
+                        {firstInfo.mode === 'bus'
+                          ? `عبر ${firstInfo.title} (${firstInfo.subtitle}) — يمكنك معاينة المسار والوقت المتوقع للوصول.`
+                          : `برفقة ${firstInfo.title} (${firstInfo.subtitle}) — يمكنك معاينة مسار الرحلة على الخريطة.`}
                       </p>
                     </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => setTrackedTripChildId(inTransitMosqueChildren[0].id)}
+                    onClick={() => setTrackedTripChildId(firstTransit.id)}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-sm bg-success text-white font-label text-label-md hover:opacity-95 shrink-0 w-full sm:w-auto justify-center"
                   >
                     <span className="material-symbols-outlined text-[18px]">map</span>
                     <span>مسار الرحلة على الخريطة</span>
                   </button>
                 </motion.section>
-              )}
+                );
+              })()}
             </AnimatePresence>
 
             {/* Children Cards */}
@@ -745,7 +1003,8 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                           <div className="flex flex-wrap gap-2 w-full sm:w-auto">
                             {!isSelf && (() => {
                               const tripInfo = resolveChildTripDetails(child);
-                              const isMoving = tripInfo.status === 'في الطريق';
+                              const isMoving =
+                                tripInfo.status === 'في الطريق' || tripInfo.status === 'عائد';
                               return (
                                 <button
                                   type="button"
@@ -763,7 +1022,13 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                                       {tripInfo.mode === 'bus' ? 'directions_bus' : 'route'}
                                     </span>
                                   )}
-                                  <span>{isMoving ? 'مسار الرحلة الحالية' : 'عرض مسار الرحلة'}</span>
+                                  <span>
+                                    {tripInfo.status === 'عائد'
+                                      ? 'مسار رحلة العودة'
+                                      : isMoving
+                                      ? 'مسار الرحلة الحالية'
+                                      : 'عرض مسار الرحلة'}
+                                  </span>
                                 </button>
                               );
                             })()}
@@ -928,7 +1193,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
           (() => {
             const info = resolveChildTripDetails(trackedTripChild);
             const arrived = info.status === 'وصل للمقر' || info.status === 'عاد';
-            const inTransit = info.status === 'في الطريق';
+            const inTransit = info.status === 'في الطريق' || info.status === 'عائد';
             const assigned = info.mode === 'bus' || info.mode === 'staff';
             const stepIndex = arrived ? 3 : inTransit ? 2 : assigned ? 1 : 0;
             const steps = [
@@ -937,9 +1202,10 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                 label: info.mode === 'bus' ? 'تعيين الباص' : 'تعيين المرافق',
                 icon: info.mode === 'bus' ? 'directions_bus' : 'person_pin_circle',
               },
-              { label: 'في الطريق', icon: 'near_me' },
-              { label: 'وصل للمقر', icon: 'check_circle' },
+              { label: info.status === 'عائد' ? 'عائد الآن' : 'في الطريق', icon: 'near_me' },
+              { label: info.status === 'عاد' ? 'عاد بحمد الله' : 'وصل للمقر', icon: 'check_circle' },
             ];
+            const verifiedTime = formatTimeSafe(trackedTripChild.deliveryVerifiedAt);
 
             return (
               <div className="flex flex-col gap-4">
@@ -1046,16 +1312,9 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                   <div className="p-3 rounded-sm bg-success-container/70 border border-success/30 text-on-success-container text-body-sm flex items-center gap-2">
                     <span className="material-symbols-outlined text-[19px]">check_circle</span>
                     <span>
-                      وصل «{trackedTripChild.name}» إلى الجامع المستضيف بحمد الله
-                      {trackedTripChild.deliveryVerifiedAt
-                        ? ` الساعة ${new Date(
-                            trackedTripChild.deliveryVerifiedAt
-                          ).toLocaleTimeString('ar-SA', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}`
-                        : ''}
-                      .
+                      {info.status === 'عاد'
+                        ? `عاد «${trackedTripChild.name}» بحمد الله${verifiedTime ? ` الساعة ${verifiedTime}` : ''}.`
+                        : `وصل «${trackedTripChild.name}» إلى الجامع المستضيف بحمد الله${verifiedTime ? ` الساعة ${verifiedTime}` : ''}.`}
                     </span>
                   </div>
                 ) : (
@@ -1064,7 +1323,9 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                       info
                     </span>
                     <span>
-                      {inTransit
+                      {info.status === 'عائد'
+                        ? 'الرحلة في طريق العودة الآن — يمكنك معاينة المسار وزمن الوصول أدناه.'
+                        : inTransit
                         ? 'الرحلة في الطريق الآن إلى الجامع المستضيف — يمكنك معاينة المسار وزمن الوصول أدناه.'
                         : 'لم تنطلق الرحلة بعد — يمكنك معاينة المسار المتوقع وزمن الوصول التقديري للجامع المستضيف أدناه.'}
                     </span>

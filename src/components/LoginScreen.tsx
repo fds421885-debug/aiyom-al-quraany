@@ -174,18 +174,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 id="national-id-input"
                 type="tel"
                 inputMode="tel"
-                maxLength={16}
+                dir="ltr"
+                maxLength={24}
                 autoComplete="off"
                 value={credential}
                 onChange={(e) => {
                   const clean = normalizeArabicDigits(e.target.value)
                     .replace(/[^\d+]/g, '')
-                    .slice(0, 16);
+                    .slice(0, 20);
                   setCredential(clean);
                   if (alert) setAlert(null);
                 }}
                 placeholder="10 أرقام للهوية — أو 05XXXXXXXX لولي الأمر"
-                className="w-full rounded-sm border border-light-outline-variant bg-light-surface-container-lowest pr-11 pl-4 py-3 font-mono text-body-lg text-light-on-surface placeholder:font-body placeholder:text-body-md placeholder:text-light-on-surface-variant/70 focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary tabular-nums"
+                className="w-full rounded-sm border border-light-outline-variant bg-light-surface-container-lowest pr-11 pl-4 py-3 font-mono text-body-lg text-right text-light-on-surface placeholder:font-body placeholder:text-body-md placeholder:text-light-on-surface-variant/70 focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary tabular-nums"
               />
             </div>
           </label>

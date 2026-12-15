@@ -260,10 +260,14 @@ export function matchCountryFromInternationalDigits(digitsNoPlus: string): {
   for (const country of COUNTRIES_BY_DIAL_DESC) {
     if (digitsNoPlus.startsWith(country.dialCode)) {
       const rest = digitsNoPlus.slice(country.dialCode.length);
-      if (rest.length >= 4) {
+      const national = country.hasTrunkZero && rest.startsWith('0') ? rest.slice(1) : rest;
+      if (
+        national.length >= (country.minLen || 4) &&
+        (!country.maxLen || national.length <= country.maxLen + 1)
+      ) {
         return {
           country,
-          national: country.hasTrunkZero && rest.startsWith('0') ? rest.slice(1) : rest,
+          national,
         };
       }
     }
@@ -295,17 +299,19 @@ export function inferCountryFromNationalPattern(
     return getCountryByIso('SA');
   }
 
-  // Saudi partial typing starting with 05 / 5 -> default SA unless UAE/PS/DZ selected
-  if ((digits.startsWith('05') || digits.startsWith('5')) && digits.length <= 10) {
-    if (['SA', 'AE', 'PS', 'DZ'].includes(preferredIso)) {
-      return preferred;
-    }
-    return getCountryByIso('SA');
+  // Turkey 05xxxxxxxxx (11 digits)
+  if (/^05\d{9}$/.test(digits)) {
+    return getCountryByIso('TR');
   }
 
-  // Egypt 010/011/012/015 (11 digits)
+  // Egypt 010/011/012/015 (11 digits) or 10/11/12/15 (10 digits)
   if (/^01[0125]\d{8}$/.test(digits) || /^1[0125]\d{8}$/.test(digits)) {
     return getCountryByIso('EG');
+  }
+
+  // Iraq 073..079 (11 digits) or 73..79 (10 digits)
+  if (/^07[3-9]\d{8}$/.test(digits) || /^7[3-9]\d{8}$/.test(digits)) {
+    return getCountryByIso('IQ');
   }
 
   // Jordan 077/078/079 (10 digits)
@@ -313,47 +319,68 @@ export function inferCountryFromNationalPattern(
     return getCountryByIso('JO');
   }
 
-  // Iraq 073..079 (11 digits)
-  if (/^07[3-9]\d{8}$/.test(digits)) {
-    return getCountryByIso('IQ');
+  // Yemen 70/71/73 (9 digits) or 070/071/073 (10 digits)
+  if (/^0?7[013]\d{7}$/.test(digits)) {
+    return getCountryByIso('YE');
+  }
+  if (/^0?7[78]\d{7}$/.test(digits)) {
+    if (preferredIso === 'JO') return preferred;
+    if (preferredIso === 'YE' || !digits.startsWith('0')) return getCountryByIso('YE');
   }
 
-  // Yemen 70/71/73/77/78 (9 digits without leading zero)
-  if (/^7[01378]\d{7}$/.test(digits) && preferredIso === 'YE') {
-    return preferred;
+  // Morocco 06/07 (10 digits) vs Algeria 05/06/07
+  if (/^06\d{8}$/.test(digits)) {
+    return preferredIso === 'DZ' ? preferred : getCountryByIso('MA');
+  }
+  if (/^07[0-6]\d{7}$/.test(digits)) {
+    return preferredIso === 'DZ' ? preferred : getCountryByIso('MA');
   }
 
-  // Morocco 06/07 (10 digits)
-  if (/^0[67]\d{8}$/.test(digits) && ['MA', 'DZ'].includes(preferredIso)) {
-    return preferred;
+  // Syria / Sudan / Libya 09... (10 digits)
+  if (/^09[3-9]\d{7}$/.test(digits)) {
+    if (preferredIso === 'SD' || preferredIso === 'LY') return preferred;
+    return getCountryByIso('SY');
+  }
+  if (/^09[01269]\d{7}$/.test(digits)) {
+    if (preferredIso === 'LY') return preferred;
+    return getCountryByIso('SD');
   }
 
-  // Syria 09[3-9] (10 digits)
-  if (/^09[3-9]\d{7}$/.test(digits) && ['SY', 'SD', 'LY'].includes(preferredIso)) {
-    return preferred;
+  // GCC 8-digit national numbers without trunk 0 (KW / QA / BH / OM / TN / MR)
+  if (/^[2-9]\d{7}$/.test(digits)) {
+    if (['KW', 'QA', 'BH', 'OM', 'TN', 'MR'].includes(preferredIso)) {
+      return preferred;
+    }
+    if (/^[569]\d{7}$/.test(digits)) return getCountryByIso('KW');
+    if (/^3\d{7}$/.test(digits)) return getCountryByIso('BH');
+    if (/^7\d{7}$/.test(digits)) return getCountryByIso('OM');
   }
 
-  // Sudan 09 (10 digits)
-  if (/^09[01269]\d{7}$/.test(digits) && preferredIso === 'SD') {
-    return preferred;
-  }
-
-  // Turkey 05 (11 digits: 05xxxxxxxxx)
-  if (/^05\d{9}$/.test(digits)) {
-    return getCountryByIso('TR');
+  // Partial typing starting with 05 -> keep GCC/Arab choices if already selected
+  if ((digits.startsWith('05') || digits.startsWith('5')) && digits.length <= 10) {
+    if (['SA', 'AE', 'PS', 'DZ', 'KW', 'QA', 'TR'].includes(preferredIso)) {
+      return preferred;
+    }
+    return getCountryByIso('SA');
   }
 
   return preferred;
 }
 
+export interface DetectPhonePartsOptions {
+  autoDetectCountry?: boolean;
+}
+
 export function detectPhoneParts(
   raw: string | undefined | null,
-  fallbackIso = 'SA'
+  fallbackIso = 'SA',
+  options: DetectPhonePartsOptions = {}
 ): {
   country: CountryDialInfo;
   nationalDigits: string;
   e164: string;
 } {
+  const autoDetect = options.autoDetectCountry !== false;
   const cleaned = toLatinDigits(raw).replace(/[^\d+]/g, '').trim();
   const fallback = getCountryByIso(fallbackIso);
   if (!cleaned) {
@@ -362,7 +389,9 @@ export function detectPhoneParts(
 
   // Explicit international prefix (+... or 00...)
   if (cleaned.startsWith('+') || cleaned.startsWith('00')) {
-    const digitsNoPlus = cleaned.startsWith('+') ? cleaned.slice(1).replace(/\D/g, '') : cleaned.slice(2).replace(/\D/g, '');
+    const digitsNoPlus = cleaned.startsWith('+')
+      ? cleaned.slice(1).replace(/\D/g, '')
+      : cleaned.slice(2).replace(/\D/g, '');
     if (!digitsNoPlus) return { country: fallback, nationalDigits: '', e164: '' };
     const matched = matchCountryFromInternationalDigits(digitsNoPlus);
     if (matched) {
@@ -370,6 +399,18 @@ export function detectPhoneParts(
         country: matched.country,
         nationalDigits: matched.national,
         e164: `+${matched.country.dialCode}${matched.national}`,
+      };
+    }
+    // Partial prefix matching while user types +966... or +20...
+    const partialCountry = COUNTRIES_BY_DIAL_DESC.find((c) => digitsNoPlus.startsWith(c.dialCode));
+    if (partialCountry) {
+      const rest = digitsNoPlus.slice(partialCountry.dialCode.length);
+      const national =
+        partialCountry.hasTrunkZero && rest.startsWith('0') ? rest.slice(1) : rest;
+      return {
+        country: partialCountry,
+        nationalDigits: national,
+        e164: national ? `+${partialCountry.dialCode}${national}` : '',
       };
     }
     return {
@@ -383,7 +424,7 @@ export function detectPhoneParts(
   if (!digits) return { country: fallback, nationalDigits: '', e164: '' };
 
   // Already contains a country code without '+' (e.g. 966501234567 or 201012345678)
-  if (!digits.startsWith('0') && digits.length >= 10) {
+  if (autoDetect && !digits.startsWith('0') && digits.length >= 10) {
     const matched = matchCountryFromInternationalDigits(digits);
     if (matched && matched.national.length >= (matched.country.minLen || 7)) {
       return {
@@ -395,7 +436,7 @@ export function detectPhoneParts(
   }
 
   // National local format
-  const inferred = inferCountryFromNationalPattern(digits, fallbackIso);
+  const inferred = autoDetect ? inferCountryFromNationalPattern(digits, fallbackIso) : fallback;
   const nationalDigits =
     inferred.hasTrunkZero !== false && digits.startsWith('0') ? digits.slice(1) : digits;
 
@@ -418,8 +459,15 @@ export function normalizeInternationalPhone(
   raw: string | undefined | null,
   fallbackIso = 'SA'
 ): string {
-  const { e164 } = detectPhoneParts(raw, fallbackIso);
+  const { e164 } = detectPhoneParts(raw, fallbackIso, { autoDetectCountry: true });
   return e164;
+}
+
+export function isCanonicalE164Phone(raw: string | undefined | null): boolean {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return true;
+  if (!trimmed.startsWith('+')) return false;
+  return normalizeInternationalPhone(trimmed, 'SA') === trimmed;
 }
 
 /**
@@ -428,7 +476,16 @@ export function normalizeInternationalPhone(
 export function buildPhoneLookupKey(raw: string | undefined | null): string {
   const e164 = normalizeInternationalPhone(raw, 'SA');
   const digits = e164.replace(/\D/g, '');
-  return digits.length >= 9 ? digits : '';
+  return digits.length >= 8 ? digits : '';
+}
+
+export function phonesMatch(
+  a: string | undefined | null,
+  b: string | undefined | null
+): boolean {
+  const ka = buildPhoneLookupKey(a);
+  const kb = buildPhoneLookupKey(b);
+  return Boolean(ka && kb && ka === kb);
 }
 
 export function isValidInternationalPhone(raw: string | undefined | null): boolean {

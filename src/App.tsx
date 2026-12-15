@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useAutoRefreshOnReturn } from './hooks/useAutoRefreshOnReturn';
 import { supabase } from './lib/supabase';
@@ -36,6 +36,80 @@ import {
 } from './types';
 
 const SESSION_KEY = 'qd_active_nid';
+
+class WorkspaceErrorBoundary extends React.Component<
+  {
+    onReset: () => void;
+    onLogout: () => void;
+    children: React.ReactNode;
+  },
+  { hasError: boolean; errorMsg: string }
+> {
+  constructor(props: {
+    onReset: () => void;
+    onLogout: () => void;
+    children: React.ReactNode;
+  }) {
+    super(props);
+    this.state = { hasError: false, errorMsg: '' };
+  }
+
+  static getDerivedStateFromError(error: Error): { hasError: boolean; errorMsg: string } {
+    return { hasError: true, errorMsg: error?.message || '' };
+  }
+
+  componentDidCatch() {
+    // Catch unexpected render crashes so the workspace never closes abruptly
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          dir="rtl"
+          className="min-h-dvh flex items-center justify-center p-6 bg-light-surface"
+        >
+          <div className="max-w-md w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-6 text-center flex flex-col items-center gap-4 shadow-sm">
+            <div className="w-14 h-14 rounded-full bg-light-error-container text-light-error flex items-center justify-center">
+              <span className="material-symbols-outlined text-[28px]">error</span>
+            </div>
+            <h2 className="font-headline text-title-md text-light-on-surface">
+              حدث خطأ غير متوقع أثناء عرض الصفحة
+            </h2>
+            <p className="text-body-sm text-light-on-surface-variant">
+              يمكنك إعادة تحميل الواجهة دون الحاجة لتسجيل الخروج.
+            </p>
+            {this.state.errorMsg && (
+              <p className="text-label-sm font-mono text-light-error bg-light-error-container/50 px-3 py-1.5 rounded-sm w-full break-words">
+                {this.state.errorMsg}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  this.setState({ hasError: false, errorMsg: '' });
+                  this.props.onReset();
+                }}
+                className="px-4 py-2.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
+              >
+                إعادة المحاولة
+              </button>
+              <button
+                type="button"
+                onClick={this.props.onLogout}
+                className="px-4 py-2.5 rounded-sm border border-light-outline-variant text-light-error font-label text-label-md hover:bg-light-error-container/30"
+              >
+                تسجيل الخروج
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
@@ -89,7 +163,7 @@ export default function App() {
       setSelectedComplex(null);
       setComplexSection('overview');
       try {
-        sessionStorage.setItem(SESSION_KEY, user.nationalId);
+        sessionStorage.setItem(SESSION_KEY, user.nationalId || user.phone || '');
       } catch {
         // ignore storage errors
       }
@@ -434,7 +508,12 @@ export default function App() {
             transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             className="min-h-screen"
           >
-            {content}
+            <WorkspaceErrorBoundary
+              onReset={() => void syncCurrentUserFromDb()}
+              onLogout={() => void handleLogout()}
+            >
+              {content}
+            </WorkspaceErrorBoundary>
           </motion.div>
         </AnimatePresence>
       </>

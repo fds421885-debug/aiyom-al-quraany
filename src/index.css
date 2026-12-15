@@ -139,6 +139,12 @@
   --transition-duration-surface-exit: 150ms;
 }
 
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 .material-symbols-outlined {
   display: inline-block;
   width: 1em;

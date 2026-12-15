@@ -491,8 +491,8 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+            <div className="min-w-0">
               <label className="block font-label text-label-md mb-1">اسم السائق *</label>
               <input
                 type="text"
@@ -502,7 +502,7 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
                 className="w-full h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-md"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block font-label text-label-md mb-1">
                 رقم الهوية / الإقامة (10 أرقام)
               </label>
@@ -517,7 +517,7 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
                 dir="ltr"
               />
             </div>
-            <div>
+            <div className="sm:col-span-2 md:col-span-1 min-w-0">
               <label className="block font-label text-label-md mb-1">رقم تواصل السائق *</label>
               <PhoneInput
                 value={newDriverPhone}
@@ -586,9 +586,9 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-2xl w-full p-6 flex flex-col gap-4 shadow-md max-h-[90vh] overflow-y-auto">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-2xl w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
               <div>
                 <h2 className="font-headline text-headline-sm text-light-on-surface">
@@ -611,8 +611,8 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
 
             {/* Edit Driver, Contact, Mosque & Status */}
             <div className="flex flex-col gap-3 p-3.5 rounded bg-light-surface-container-low border border-light-outline-variant">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <label className="flex flex-col gap-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                <label className="flex flex-col gap-1 min-w-0">
                   <span className="font-label text-label-md">اسم السائق</span>
                   <input
                     type="text"
@@ -621,7 +621,7 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
                     className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 text-body-md"
                   />
                 </label>
-                <label className="flex flex-col gap-1">
+                <label className="flex flex-col gap-1 min-w-0">
                   <span className="font-label text-label-md">رقم الهوية (10 أرقام)</span>
                   <input
                     type="text"
@@ -633,7 +633,7 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
                     dir="ltr"
                   />
                 </label>
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1 sm:col-span-2 md:col-span-1 min-w-0">
                   <span className="font-label text-label-md">جوال السائق</span>
                   <PhoneInput
                     value={editDriverPhone}
@@ -642,7 +642,7 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
                 <div className="flex flex-col gap-1">
                   <span className="font-label text-label-md">المسجد</span>
                   <AppSelect

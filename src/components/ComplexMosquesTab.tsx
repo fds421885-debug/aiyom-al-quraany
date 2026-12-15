@@ -231,7 +231,7 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
           <label className="flex flex-col gap-1">
             <span className="font-label text-label-md">اسم المسجد</span>
             <input
@@ -358,21 +358,23 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
                         </span>
                       </td>
                       <td className="px-4 py-3">{m.branchName}</td>
-                      <td className="px-4 py-3 flex gap-3">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(m)}
-                          className="text-light-primary font-label text-label-md hover:underline"
-                        >
-                          تعديل
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleting(m)}
-                          className="text-light-error font-label text-label-md hover:underline"
-                        >
-                          حذف
-                        </button>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(m)}
+                            className="text-light-primary font-label text-label-md hover:underline"
+                          >
+                            تعديل
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleting(m)}
+                            className="text-light-error font-label text-label-md hover:underline"
+                          >
+                            حذف
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -387,9 +389,9 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-2xl w-full p-5 sm:p-6 flex flex-col gap-4 shadow-md max-h-[92vh] overflow-y-auto">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-2xl w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
               <h2 className="font-headline text-headline-sm">تعديل بيانات المسجد</h2>
               <button
@@ -491,9 +493,9 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
         <div
           role="alertdialog"
           aria-modal="true"
-          className="fixed inset-0 z-[60] bg-light-on-surface/50 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-light-on-surface/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-light-surface-container-lowest border border-light-error/40 rounded-md max-w-md w-full p-5 flex flex-col gap-4 shadow-xl">
+          <div className="bg-light-surface-container-lowest border border-light-error/40 rounded-md max-w-md w-full p-4 sm:p-5 flex flex-col gap-4 shadow-xl max-h-[90dvh] overflow-y-auto my-auto">
             <div className="flex items-start gap-3">
               <span className="w-10 h-10 rounded-full bg-light-error-container text-light-on-error-container flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[22px]">error_outline</span>

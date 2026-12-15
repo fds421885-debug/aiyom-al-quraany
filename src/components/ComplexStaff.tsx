@@ -305,8 +305,8 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
           </h2>
         </div>
 
-        <form onSubmit={handleCreate} noValidate className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-          <label className="flex flex-col gap-1">
+        <form onSubmit={handleCreate} noValidate className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
+          <label className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md">الاسم الكامل *</span>
             <input
               type="text"
@@ -317,7 +317,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
             />
           </label>
 
-          <label className="flex flex-col gap-1">
+          <label className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md">رقم الهوية (10 أرقام) *</span>
             <input
               type="text"
@@ -331,7 +331,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
             />
           </label>
 
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md">رقم الجوال / الهاتف</span>
             <PhoneInput
               value={phone}
@@ -370,7 +370,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
             </div>
           )}
 
-          <div className="sm:col-span-2 lg:col-span-5 flex justify-end pt-1">
+          <div className="sm:col-span-2 lg:col-span-3 flex justify-end pt-1">
             <button
               type="submit"
               disabled={submitting}
@@ -473,9 +473,9 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-lg w-full p-5 sm:p-6 flex flex-col gap-4 shadow-md">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-lg w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
               <h2 className="font-headline text-headline-sm text-light-on-surface">
                 تعديل بيانات {editing.name}
@@ -515,7 +515,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                   />
                 </label>
 
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1 min-w-0">
                   <span className="font-label text-label-md">رقم الجوال / الهاتف</span>
                   <PhoneInput
                     value={editPhone}
@@ -576,9 +576,9 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
         <div
           role="alertdialog"
           aria-modal="true"
-          className="fixed inset-0 z-[60] bg-light-on-surface/50 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-light-on-surface/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-light-surface-container-lowest border border-light-error/40 rounded-md max-w-md w-full p-5 flex flex-col gap-4 shadow-xl">
+          <div className="bg-light-surface-container-lowest border border-light-error/40 rounded-md max-w-md w-full p-4 sm:p-5 flex flex-col gap-4 shadow-xl max-h-[90dvh] overflow-y-auto my-auto">
             <div className="flex items-start gap-3">
               <span className="w-10 h-10 rounded-full bg-light-error-container text-light-on-error-container flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[22px]">error_outline</span>

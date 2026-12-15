@@ -31,16 +31,20 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
   'aria-label': ariaLabel,
 }) => {
   const initialParts = useMemo(
-    () => detectPhoneParts(value, defaultCountryIso),
+    () => detectPhoneParts(value, defaultCountryIso, { autoDetectCountry: true }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
 
   const [selectedIso, setSelectedIso] = useState<string>(initialParts.country.iso);
   const [draftInput, setDraftInput] = useState<string>(initialParts.nationalDigits);
+  const selectedIsoRef = React.useRef<string>(initialParts.country.iso);
+  const manualCountryLockRef = React.useRef<boolean>(false);
   const lastEmittedRef = React.useRef<string>(value || '');
 
-  // Sync external programmatic value changes (reset form, open edit modal, etc.)
+  selectedIsoRef.current = selectedIso;
+
+  // Sync external programmatic value changes (reset form, open edit modal, load legacy unprefixed numbers)
   useEffect(() => {
     const cleanVal = (value || '').trim();
     if (cleanVal === lastEmittedRef.current) return;
@@ -48,12 +52,21 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
 
     if (!cleanVal) {
       setDraftInput('');
+      manualCountryLockRef.current = false;
+      setSelectedIso(defaultCountryIso);
       return;
     }
-    const parsed = detectPhoneParts(cleanVal, selectedIso);
+
+    const parsed = detectPhoneParts(cleanVal, selectedIsoRef.current, { autoDetectCountry: true });
+    manualCountryLockRef.current = false;
     setSelectedIso(parsed.country.iso);
     setDraftInput(parsed.nationalDigits);
-  }, [value, selectedIso]);
+
+    if (parsed.e164 && parsed.e164 !== cleanVal) {
+      lastEmittedRef.current = parsed.e164;
+      onChange(parsed.e164);
+    }
+  }, [value, defaultCountryIso, onChange]);
 
   const countryOptions: AppSelectOption[] = useMemo(
     () =>
@@ -73,6 +86,7 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
   };
 
   const handleCountryChange = (nextIso: string) => {
+    manualCountryLockRef.current = true;
     setSelectedIso(nextIso);
     const nextCountry = getCountryByIso(nextIso);
     const cleanDigits = toLatinDigits(draftInput).replace(/\D/g, '');
@@ -92,14 +106,16 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
     const trimmed = latin.replace(/[^\d+]/g, '');
 
     if (!trimmed) {
+      manualCountryLockRef.current = false;
       setDraftInput('');
       emitValue('');
       return;
     }
 
-    // International paste/input (+... or 00...) or unmistakable national format (05xxxxxxxx, 010xxxxxxxx, ...)
+    // Explicit international paste/input (+... or 00...)
     if (trimmed.startsWith('+') || trimmed.startsWith('00')) {
-      const detected = detectPhoneParts(trimmed, selectedIso);
+      manualCountryLockRef.current = false;
+      const detected = detectPhoneParts(trimmed, selectedIso, { autoDetectCountry: true });
       setSelectedIso(detected.country.iso);
       setDraftInput(detected.nationalDigits || trimmed);
       emitValue(detected.e164);
@@ -107,8 +123,9 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
     }
 
     const digitsOnly = trimmed.replace(/\D/g, '');
-    const detected = detectPhoneParts(digitsOnly, selectedIso);
-    if (detected.country.iso !== selectedIso && digitsOnly.length >= 6) {
+    const allowAuto = !manualCountryLockRef.current && digitsOnly.length >= 8;
+    const detected = detectPhoneParts(digitsOnly, selectedIso, { autoDetectCountry: allowAuto });
+    if (allowAuto && detected.country.iso !== selectedIso) {
       setSelectedIso(detected.country.iso);
     }
     setDraftInput(digitsOnly);
@@ -117,8 +134,12 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
 
   const handleBlur = () => {
     if (!draftInput.trim()) return;
-    const detected = detectPhoneParts(draftInput, selectedIso);
-    setSelectedIso(detected.country.iso);
+    const detected = detectPhoneParts(draftInput, selectedIso, {
+      autoDetectCountry: !manualCountryLockRef.current,
+    });
+    if (!manualCountryLockRef.current) {
+      setSelectedIso(detected.country.iso);
+    }
     if (detected.nationalDigits) {
       setDraftInput(detected.nationalDigits);
     }
@@ -128,8 +149,8 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
   };
 
   return (
-    <div dir="ltr" className={`flex items-stretch gap-1.5 w-full ${className}`}>
-      <div className="w-[104px] shrink-0">
+    <div dir="ltr" className={`@container flex items-stretch gap-1.5 w-full min-w-0 max-w-full ${className}`}>
+      <div className="w-[82px] sm:w-[88px] shrink-0">
         <AppSelect
           value={selectedIso}
           onChange={handleCountryChange}
@@ -138,10 +159,10 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
           searchPlaceholder="ابحث عن الدولة أو الرمز..."
           disabled={disabled}
           aria-label="رمز الدولة"
-          className="h-11 min-h-[44px] font-mono text-label-md tabular-nums px-2"
+          className="h-11 min-h-[44px] font-mono text-label-md tabular-nums px-2 gap-1"
         />
       </div>
-      <div className="relative flex-1 min-w-0">
+      <div className="relative flex-1 min-w-[100px]">
         <input
           id={id}
           type="tel"
@@ -153,13 +174,14 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
           onChange={(e) => handleTextChange(e.target.value)}
           onBlur={handleBlur}
           placeholder={placeholder}
+          title={`${selectedCountry.nameAr} (+${selectedCountry.dialCode})`}
           aria-label={ariaLabel}
-          className="w-full h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-md font-mono tabular-nums text-left focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 disabled:opacity-50"
+          className="w-full h-11 px-2.5 sm:px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-md font-mono tabular-nums text-left focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 disabled:opacity-50"
         />
       </div>
       <span
         dir="rtl"
-        className="hidden sm:inline-flex items-center px-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-[11px] text-light-on-surface-variant font-label shrink-0 whitespace-nowrap"
+        className="hidden @[310px]:inline-flex items-center px-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-[11px] text-light-on-surface-variant font-label shrink-0 whitespace-nowrap"
         title={`${selectedCountry.nameAr} (+${selectedCountry.dialCode})`}
       >
         {selectedCountry.nameAr}

@@ -9,8 +9,10 @@ import {
   buildPhoneLookupKey,
   buildTelHref,
   buildWhatsAppHref,
+  isCanonicalE164Phone,
   isValidInternationalPhone,
   normalizeInternationalPhone,
+  phonesMatch,
   toLatinDigits,
 } from '../utils/phoneUtils';
 import {
@@ -94,6 +96,108 @@ export function buildWhatsAppLink(phone: string | undefined | null): string {
 
 export function buildTelLink(phone: string | undefined | null): string {
   return buildTelHref(phone);
+}
+
+export { phonesMatch };
+
+const backfilledUserPhoneIds = new Set<string>();
+const backfilledBusPhoneIds = new Set<string>();
+const backfilledIncidentPhoneIds = new Set<string>();
+
+function scheduleLegacyPhoneBackfill(opts: {
+  users?: DbUserRow[];
+  buses?: DbBusRow[];
+  incidents?: DbIncidentRow[];
+}): void {
+  const client = supabase;
+  if (!client) return;
+
+  const userPatches: Array<{ id: string; patch: Record<string, string> }> = [];
+  for (const row of opts.users || []) {
+    if (!row?.id || backfilledUserPhoneIds.has(row.id)) continue;
+    backfilledUserPhoneIds.add(row.id);
+
+    const patch: Record<string, string> = {};
+    if (row.phone && row.phone.trim() && !isCanonicalE164Phone(row.phone)) {
+      const norm = normalizePhoneInput(row.phone);
+      if (norm && norm !== row.phone.trim()) patch.phone = norm;
+    } else if (
+      row.role === 'parent' &&
+      (!row.phone || !row.phone.trim()) &&
+      /^0?5\d{8}$/.test(normalizeArabicDigits(row.national_id))
+    ) {
+      const norm = normalizePhoneInput(row.national_id);
+      if (norm) patch.phone = norm;
+    }
+
+    if (row.parent_phone && row.parent_phone.trim() && !isCanonicalE164Phone(row.parent_phone)) {
+      const norm = normalizePhoneInput(row.parent_phone);
+      if (norm && norm !== row.parent_phone.trim()) patch.parent_phone = norm;
+    }
+
+    if (
+      row.companion_phone &&
+      row.companion_phone.trim() &&
+      !isCanonicalE164Phone(row.companion_phone)
+    ) {
+      const norm = normalizePhoneInput(row.companion_phone);
+      if (norm && norm !== row.companion_phone.trim()) patch.companion_phone = norm;
+    }
+
+    if (Object.keys(patch).length > 0) {
+      userPatches.push({ id: row.id, patch });
+    }
+  }
+
+  const busPatches: Array<{ id: string; driver_phone: string }> = [];
+  for (const bus of opts.buses || []) {
+    if (!bus?.id || backfilledBusPhoneIds.has(bus.id)) continue;
+    backfilledBusPhoneIds.add(bus.id);
+    if (bus.driver_phone && bus.driver_phone.trim() && !isCanonicalE164Phone(bus.driver_phone)) {
+      const norm = normalizePhoneInput(bus.driver_phone);
+      if (norm && norm !== bus.driver_phone.trim()) {
+        busPatches.push({ id: bus.id, driver_phone: norm });
+      }
+    }
+  }
+
+  const incidentPatches: Array<{ id: string; contact_phone: string }> = [];
+  for (const inc of opts.incidents || []) {
+    if (!inc?.id || backfilledIncidentPhoneIds.has(inc.id)) continue;
+    backfilledIncidentPhoneIds.add(inc.id);
+    if (
+      inc.contact_phone &&
+      inc.contact_phone.trim() &&
+      !isCanonicalE164Phone(inc.contact_phone)
+    ) {
+      const norm = normalizePhoneInput(inc.contact_phone);
+      if (norm && norm !== inc.contact_phone.trim()) {
+        incidentPatches.push({ id: inc.id, contact_phone: norm });
+      }
+    }
+  }
+
+  if (userPatches.length === 0 && busPatches.length === 0 && incidentPatches.length === 0) {
+    return;
+  }
+
+  void (async () => {
+    for (const item of userPatches.slice(0, 40)) {
+      await client.from('platform_users').update(item.patch).eq('id', item.id);
+    }
+    for (const item of busPatches.slice(0, 20)) {
+      await client
+        .from('transport_buses')
+        .update({ driver_phone: item.driver_phone })
+        .eq('id', item.id);
+    }
+    for (const item of incidentPatches.slice(0, 20)) {
+      await client
+        .from('admin_incidents')
+        .update({ contact_phone: item.contact_phone })
+        .eq('id', item.id);
+    }
+  })();
 }
 
 interface DbUserRow {
@@ -551,13 +655,18 @@ function mapDbTransfer(t: DbTransferRow): StudentTransferRecord {
 }
 
 function mapDbUser(row: DbUserRow): UserProfile {
+  const rawPhone = row.phone?.trim()
+    ? row.phone
+    : row.role === 'parent' && /^0?5\d{8}$/.test(normalizeArabicDigits(row.national_id))
+      ? row.national_id
+      : '';
   return {
     id: row.id,
     nationalId: row.national_id.trim(),
     name: row.name,
     age: typeof row.age === 'number' && Number.isFinite(row.age) ? row.age : null,
-    phone: row.phone ? row.phone.trim() : '',
-    parentPhone: row.parent_phone ? row.parent_phone.trim() : '',
+    phone: rawPhone ? normalizePhoneInput(rawPhone) : '',
+    parentPhone: row.parent_phone?.trim() ? normalizePhoneInput(row.parent_phone) : '',
     role: row.role,
     roleTitle: row.role_title || ROLE_TO_LABEL[row.role] || row.role,
     assignedComplex: row.assigned_complex ?? undefined,
@@ -607,7 +716,7 @@ function mapDbUser(row: DbUserRow): UserProfile {
     transportAssignment: row.transport_assignment || 'unassigned',
     companionUserId: row.companion_user_id ?? null,
     companionName: row.companion_name ?? '',
-    companionPhone: row.companion_phone ?? '',
+    companionPhone: row.companion_phone?.trim() ? normalizePhoneInput(row.companion_phone) : '',
     tripStatus: row.trip_status || 'بانتظار الانطلاق',
     deliveryVerifiedAt: row.delivery_verified_at ?? null,
     returnedAt: row.returned_at ?? null,
@@ -665,7 +774,7 @@ function mapDbBus(b: DbBusRow): TransportBusRecord {
     name: b.name,
     driverName: b.driver_name || 'غير محدد',
     driverNationalId: b.driver_national_id || '',
-    driverPhone: b.driver_phone || '',
+    driverPhone: b.driver_phone?.trim() ? normalizePhoneInput(b.driver_phone) : '',
     tripDirection: b.trip_direction === 'return' ? 'return' : 'go',
     isAccompanied: b.is_accompanied ?? true,
     boardingStage:
@@ -1374,7 +1483,7 @@ function mapDbIncident(i: DbIncidentRow): AdminIncidentRecord {
     subLabel: i.sub_label || '',
     description: i.description || '',
     contactName: i.contact_name || '',
-    contactPhone: i.contact_phone || '',
+    contactPhone: i.contact_phone?.trim() ? normalizePhoneInput(i.contact_phone) : '',
     sourceKey: i.source_key,
     solved: Boolean(i.solved),
     assignedAdminId: i.assigned_admin_id,
@@ -1493,11 +1602,13 @@ async function executeSyncMissingParentAccounts(
 
   const groups = new Map<string, MissingParentGroup>();
   const phoneBackfills: Array<{ id: string; phone: string }> = [];
+  const childrenSyncByParentId = new Map<string, Set<string>>();
   const backfilledParentIds = new Set<string>();
 
   for (const stu of studentRows as DbUserRow[]) {
     const phoneKey = normalizePhoneLookupKey(stu.parent_phone);
     const preferredNid = normalizeArabicDigits(stu.parent_national_id).replace(/\D/g, '');
+    const studentNameClean = stu.name.trim();
 
     // If an older parent account exists by parent_national_id without a phone number, backfill their phone so phone login works
     if (phoneKey && /^\d{10}$/.test(preferredNid)) {
@@ -1517,8 +1628,24 @@ async function executeSyncMissingParentAccounts(
     }
 
     if (phoneKey) {
-      if (parentByPhoneKey.has(phoneKey)) continue;
-      if (/^\d{10}$/.test(preferredNid) && parentByNid.has(preferredNid)) continue;
+      const matchedParentByPhone = parentByPhoneKey.get(phoneKey);
+      if (matchedParentByPhone) {
+        if (studentNameClean) {
+          const set = childrenSyncByParentId.get(matchedParentByPhone.id) || new Set<string>();
+          set.add(studentNameClean);
+          childrenSyncByParentId.set(matchedParentByPhone.id, set);
+        }
+        continue;
+      }
+      if (/^\d{10}$/.test(preferredNid) && parentByNid.has(preferredNid)) {
+        const matchedParentByNid = parentByNid.get(preferredNid)!;
+        if (studentNameClean) {
+          const set = childrenSyncByParentId.get(matchedParentByNid.id) || new Set<string>();
+          set.add(studentNameClean);
+          childrenSyncByParentId.set(matchedParentByNid.id, set);
+        }
+        continue;
+      }
 
       const gKey = `phone:${phoneKey}`;
       const existingGroup = groups.get(gKey);
@@ -1543,7 +1670,15 @@ async function executeSyncMissingParentAccounts(
         });
       }
     } else if (/^\d{10}$/.test(preferredNid)) {
-      if (parentByNid.has(preferredNid)) continue;
+      if (parentByNid.has(preferredNid)) {
+        const matchedParentByNid = parentByNid.get(preferredNid)!;
+        if (studentNameClean) {
+          const set = childrenSyncByParentId.get(matchedParentByNid.id) || new Set<string>();
+          set.add(studentNameClean);
+          childrenSyncByParentId.set(matchedParentByNid.id, set);
+        }
+        continue;
+      }
       const gKey = `nid:${preferredNid}`;
       const existingGroup = groups.get(gKey);
       if (existingGroup) {
@@ -1551,7 +1686,7 @@ async function executeSyncMissingParentAccounts(
       } else {
         groups.set(gKey, {
           phoneKey: '',
-          displayPhone: preferredNid.startsWith('05') ? preferredNid : '',
+          displayPhone: preferredNid.startsWith('05') ? normalizePhoneInput(preferredNid) : '',
           preferredNid,
           complexId: stu.complex_id || null,
           assignedComplex: stu.assigned_complex || null,
@@ -1564,6 +1699,27 @@ async function executeSyncMissingParentAccounts(
 
   for (const bf of phoneBackfills) {
     await supabase.from('platform_users').update({ phone: bf.phone }).eq('id', bf.id);
+  }
+
+  const parentRowById = new Map<string, DbUserRow>();
+  for (const r of allUsers as DbUserRow[]) {
+    if (r.role === 'parent') parentRowById.set(r.id, r);
+  }
+  for (const [parentId, childNamesSet] of childrenSyncByParentId.entries()) {
+    const parentRow = parentRowById.get(parentId);
+    if (!parentRow) continue;
+    const existingList = (parentRow.children_names || '')
+      .split(/[،,]/)
+      .map((s) => s.trim())
+      .filter((s) => s && s !== '—');
+    const merged = Array.from(new Set([...existingList, ...childNamesSet]));
+    const nextStr = merged.join('، ');
+    if (nextStr && nextStr !== (parentRow.children_names || '').trim()) {
+      await supabase
+        .from('platform_users')
+        .update({ children_names: nextStr })
+        .eq('id', parentId);
+    }
   }
 
   if (groups.size === 0) return [];
@@ -1828,13 +1984,13 @@ export async function authenticateByDirectLink(
   nationalId: string,
   token: string
 ): Promise<AuthResult> {
-  const cleanId = nationalId.trim();
+  const cleanId = normalizeArabicDigits(nationalId).replace(/[\s-]/g, '').trim();
   const cleanToken = token.trim();
 
-  if (!/^\d{10}$/.test(cleanId) || !cleanToken || cleanToken.length < 4) {
+  if (cleanId.length < 6 || !cleanToken || cleanToken.length < 4) {
     return {
       errorTitle: 'رابط الدخول المباشر غير صالح',
-      errorMessage: 'يرجى التحقق من اكتمال رابط الدخول أو تسجيل الدخول برقم الهوية.',
+      errorMessage: 'يرجى التحقق من اكتمال رابط الدخول أو تسجيل الدخول برقم الهوية أو الجوال.',
     };
   }
 
@@ -2339,6 +2495,7 @@ export async function fetchAllAccounts(): Promise<ServiceResult<UserProfile[]>> 
   }
 
   const rows = (data || []) as DbUserRow[];
+  scheduleLegacyPhoneBackfill({ users: rows });
   let mapped = rows.map(mapDbUser);
   if (hasStudentsMissingParents(rows)) {
     const createdParents = await syncMissingParentAccounts();
@@ -2542,8 +2699,25 @@ export async function updateAccount(
   }
   if (input.phone !== undefined) {
     const formattedPhone = normalizePhoneInput(input.phone);
-    if (input.role === 'parent' && !isValidPhoneInput(formattedPhone)) {
-      return { error: 'يرجى إدخال رقم جوال صحيح لولي الأمر (مثال: 05XXXXXXXX).' };
+    if (input.role === 'parent') {
+      if (!isValidPhoneInput(formattedPhone)) {
+        return { error: 'يرجى إدخال رقم جوال صحيح لولي الأمر (مثال: 05XXXXXXXX).' };
+      }
+      const phoneKey = normalizePhoneLookupKey(formattedPhone);
+      if (phoneKey) {
+        const { data: existingParents } = await supabase
+          .from('platform_users')
+          .select('id, phone')
+          .eq('role', 'parent')
+          .eq('is_trial', false)
+          .neq('id', id);
+        const duplicateParent = (
+          (existingParents || []) as Array<{ id: string; phone?: string | null }>
+        ).find((p) => normalizePhoneLookupKey(p.phone) === phoneKey);
+        if (duplicateParent) {
+          return { error: 'رقم الجوال هذا مسجل مسبقاً لحساب ولي أمر آخر.' };
+        }
+      }
     }
     patch.phone = formattedPhone;
   }
@@ -2845,6 +3019,68 @@ export async function resolveManagerComplex(user: UserProfile): Promise<ServiceR
     row = data || null;
   }
 
+  if (!row && user.mosqueId) {
+    const { data: mRow } = await supabase
+      .from('mosques')
+      .select('complex_id')
+      .eq('id', user.mosqueId)
+      .maybeSingle<{ complex_id: string | null }>();
+    if (mRow?.complex_id) {
+      const { data } = await supabase
+        .from('complexes')
+        .select('*')
+        .eq('id', mRow.complex_id)
+        .maybeSingle<DbComplexRow>();
+      row = data || null;
+    }
+  }
+
+  if (!row && user.role === 'parent') {
+    const parentPhoneKey = normalizePhoneLookupKey(user.phone);
+    const parentNid = normalizeArabicDigits(user.nationalId).replace(/\D/g, '');
+    const { data: studentRows } = await supabase
+      .from('platform_users')
+      .select('complex_id, mosque_id, parent_national_id, parent_phone')
+      .eq('role', 'student')
+      .eq('is_trial', false);
+
+    if (Array.isArray(studentRows)) {
+      const matched = (
+        studentRows as Array<{
+          complex_id: string | null;
+          mosque_id: string | null;
+          parent_national_id: string | null;
+          parent_phone: string | null;
+        }>
+      ).find((s) => {
+        if (parentNid && s.parent_national_id?.trim() === parentNid) return Boolean(s.complex_id);
+        if (parentPhoneKey && parentPhoneKey.length >= 7) {
+          return normalizePhoneLookupKey(s.parent_phone) === parentPhoneKey && Boolean(s.complex_id);
+        }
+        return false;
+      });
+
+      if (matched?.complex_id) {
+        const { data } = await supabase
+          .from('complexes')
+          .select('*')
+          .eq('id', matched.complex_id)
+          .maybeSingle<DbComplexRow>();
+        row = data || null;
+        if (row && !user.complexId) {
+          void supabase
+            .from('platform_users')
+            .update({
+              complex_id: row.id,
+              assigned_complex: row.name,
+              mosque_id: user.mosqueId || matched.mosque_id || null,
+            })
+            .eq('id', user.id);
+        }
+      }
+    }
+  }
+
   if (!row) return { data: null };
 
   return {
@@ -3096,6 +3332,12 @@ export async function fetchComplexWorkspaceSnapshot(
   const buses: TransportBusRecord[] = !busesRes.error
     ? ((busesRes.data || []) as DbBusRow[]).map(mapDbBus)
     : [];
+
+  scheduleLegacyPhoneBackfill({
+    users: rawDbUserRows,
+    buses: !busesRes.error ? ((busesRes.data || []) as DbBusRow[]) : [],
+    incidents: !incidentsRes.error ? ((incidentsRes.data || []) as DbIncidentRow[]) : [],
+  });
 
   let settingDurations: Record<string, number> = {};
   if (taskDurationsSettingRes.data?.value) {
@@ -7365,7 +7607,23 @@ export async function createMosqueStudent(input: {
   return { data: mapped };
 }
 
+export function isStudentEarlyReturnedOrExcluded(
+  stu: Pick<
+    UserProfile,
+    'returnedAt' | 'returnedWith' | 'returnRecordedBy' | 'planApprovalStatus' | 'tripApproved'
+  >
+): boolean {
+  if (stu.planApprovalStatus === 'excluded' || stu.tripApproved === false) {
+    return true;
+  }
+  if (stu.returnedAt && (Boolean(stu.returnedWith?.trim()) || Boolean(stu.returnRecordedBy?.trim()))) {
+    return true;
+  }
+  return false;
+}
+
 export async function assignStudentsTransport(input: {
+  complexId?: string;
   studentIds: string[];
   mode: TransportAssignmentType;
   companionUserId?: string | null;
@@ -7387,18 +7645,30 @@ export async function assignStudentsTransport(input: {
     arrivalMethod = input.companionName
       ? `مع المعلم ${input.companionName}`
       : 'مع معلم';
+  } else if (input.mode === 'edu_coordinator') {
+    arrivalMethod = input.companionName
+      ? `مع المنسق التعليمي ${input.companionName}`
+      : 'مع منسق تعليمي';
+  } else if (input.mode === 'admin_staff') {
+    arrivalMethod = input.companionName
+      ? `مع الإداري ${input.companionName}`
+      : 'مع الإداري';
   } else if (input.mode === 'bus') {
     arrivalMethod = input.busName || 'باص المسجد';
+  } else if (input.mode === 'unassigned') {
+    arrivalMethod = 'بانتظار التصنيف';
   }
+
+  const isUnassign = input.mode === 'unassigned';
 
   const { data: updatedStudents, error } = await supabase
     .from('platform_users')
     .update({
       transport_assignment: input.mode,
-      companion_user_id: input.companionUserId || null,
-      companion_name: input.companionName || '',
-      companion_phone: normalizePhoneInput(input.companionPhone),
-      trip_status: input.tripDirection === 'return' ? 'عائد' : 'بانتظار الانطلاق',
+      companion_user_id: isUnassign ? null : input.companionUserId || null,
+      companion_name: isUnassign ? '' : input.companionName || '',
+      companion_phone: isUnassign ? '' : normalizePhoneInput(input.companionPhone),
+      trip_status: 'بانتظار الانطلاق',
       arrival_method: arrivalMethod,
     })
     .in('id', input.studentIds)
@@ -7412,12 +7682,10 @@ export async function assignStudentsTransport(input: {
   }
 
   const affectedComplexIds = new Set<string>();
+  if (input.complexId) affectedComplexIds.add(input.complexId);
   for (const r of (updatedStudents || []) as Array<{ complex_id: string | null }>) {
     if (r.complex_id) affectedComplexIds.add(r.complex_id);
   }
-  affectedComplexIds.forEach((cid) => {
-    broadcastComplexTableEvent(cid, 'platform_users', 'refresh');
-  });
 
   if (input.busId && input.mode === 'bus') {
     const { data: busRow } = await supabase
@@ -7441,9 +7709,261 @@ export async function assignStudentsTransport(input: {
         record: mappedBus,
       });
     }
+  } else if (input.mode !== 'bus') {
+    // Ensure students moved out of bus (or unassigned) are cleanly removed from any bus passenger list
+    const idSet = new Set(input.studentIds);
+    for (const cid of affectedComplexIds) {
+      const { data: busRows } = await supabase
+        .from('transport_buses')
+        .select('id, passenger_ids')
+        .eq('complex_id', cid);
+      if (Array.isArray(busRows)) {
+        for (const row of busRows as Array<{ id: string; passenger_ids: unknown }>) {
+          const curIds = parseStringArray(row.passenger_ids);
+          if (curIds.some((id) => idSet.has(id))) {
+            const nextIds = curIds.filter((id) => !idSet.has(id));
+            const { data: updatedBus } = await supabase
+              .from('transport_buses')
+              .update({ passenger_ids: nextIds })
+              .eq('id', row.id)
+              .select('*')
+              .maybeSingle<DbBusRow>();
+            if (updatedBus) {
+              const mappedBus = mapDbBus(updatedBus);
+              broadcastComplexTableEvent(mappedBus.complexId, 'transport_buses', 'upsert', {
+                id: mappedBus.id,
+                record: mappedBus,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  affectedComplexIds.forEach((cid) => {
+    broadcastComplexTableEvent(cid, 'platform_users', 'refresh');
+  });
+
+  return {};
+}
+
+export async function resetMosqueTransportForReturnTrip(input: {
+  complexId: string;
+  mosqueId: string;
+  busId?: string | null;
+  studentIds: string[];
+}): Promise<ServiceResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  if (input.busId) {
+    const { data: updatedBus, error: busErr } = await supabase
+      .from('transport_buses')
+      .update({
+        trip_direction: 'return',
+        boarding_stage: 'idle',
+        status: 'توّه يعبّي',
+        passenger_ids: [],
+        status_updated_at: new Date().toISOString(),
+      })
+      .eq('id', input.busId)
+      .select('*')
+      .maybeSingle<DbBusRow>();
+
+    if (busErr) {
+      return { error: formatDbError(busErr, 'تعذر تهيئة الباص لرحلة العودة.') };
+    }
+    if (updatedBus) {
+      const mappedBus = mapDbBus(updatedBus);
+      broadcastComplexTableEvent(mappedBus.complexId, 'transport_buses', 'upsert', {
+        id: mappedBus.id,
+        record: mappedBus,
+      });
+    }
+  } else {
+    await supabase
+      .from('transport_buses')
+      .update({
+        trip_direction: 'return',
+        boarding_stage: 'idle',
+        status: 'توّه يعبّي',
+        passenger_ids: [],
+        status_updated_at: new Date().toISOString(),
+      })
+      .eq('complex_id', input.complexId)
+      .eq('mosque_id', input.mosqueId);
+  }
+
+  if (input.studentIds.length > 0) {
+    const { error } = await supabase
+      .from('platform_users')
+      .update({
+        transport_assignment: 'unassigned',
+        companion_user_id: null,
+        companion_name: '',
+        companion_phone: '',
+        trip_status: 'بانتظار الانطلاق',
+        arrival_method: 'بانتظار تصنيف رحلة العودة',
+      })
+      .in('id', input.studentIds);
+
+    if (error) {
+      return { error: formatDbError(error, 'تعذر تهيئة قائمة الطلاب لرحلة العودة.') };
+    }
+    broadcastComplexTableEvent(input.complexId, 'platform_users', 'refresh');
   }
 
   return {};
+}
+
+export async function prepareMosqueTransportForReturnTrip(input: {
+  complexId: string;
+  mosqueId: string;
+  busId?: string | null;
+}): Promise<ServiceResult<{ carriedCount: number; excludedCount: number }>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const [studentsRes, busesRes] = await Promise.all([
+    supabase
+      .from('platform_users')
+      .select('*')
+      .eq('complex_id', input.complexId)
+      .eq('mosque_id', input.mosqueId)
+      .eq('role', 'student')
+      .eq('is_trial', false),
+    input.busId
+      ? supabase.from('transport_buses').select('*').eq('id', input.busId)
+      : supabase
+          .from('transport_buses')
+          .select('*')
+          .eq('complex_id', input.complexId)
+          .eq('mosque_id', input.mosqueId),
+  ]);
+
+  if (studentsRes.error) {
+    return { error: formatDbError(studentsRes.error, 'تعذر تحميل قائمة طلاب المسجد لرحلة العودة.') };
+  }
+  if (busesRes.error) {
+    return { error: formatDbError(busesRes.error, 'تعذر تحميل بيانات الباص لرحلة العودة.') };
+  }
+
+  const busRows = (busesRes.data || []) as DbBusRow[];
+  const primaryBus = busRows[0] || null;
+  const existingBusPassengerIds = new Set<string>(
+    busRows.flatMap((b) => parseStringArray(b.passenger_ids))
+  );
+
+  const mappedStudents = ((studentsRes.data || []) as DbUserRow[]).map(mapDbUser);
+  const excusedStudents = mappedStudents.filter((s) => isStudentEarlyReturnedOrExcluded(s));
+  const activeStudents = mappedStudents.filter((s) => !isStudentEarlyReturnedOrExcluded(s));
+
+  const assignedActiveIds: string[] = [];
+  const busFallbackIds: string[] = [];
+  const activeBusPassengerIds: string[] = [];
+
+  for (const stu of activeStudents) {
+    const mode = stu.transportAssignment || 'unassigned';
+    if (mode === 'bus' || (mode === 'unassigned' && existingBusPassengerIds.has(stu.id))) {
+      activeBusPassengerIds.push(stu.id);
+      if (mode === 'unassigned') {
+        busFallbackIds.push(stu.id);
+      } else {
+        assignedActiveIds.push(stu.id);
+      }
+    } else if (mode !== 'unassigned') {
+      assignedActiveIds.push(stu.id);
+    } else {
+      // Unassigned students stay in unassigned list ready for return trip
+      assignedActiveIds.push(stu.id);
+    }
+  }
+
+  if (assignedActiveIds.length > 0) {
+    const { error: resetStatusErr } = await supabase
+      .from('platform_users')
+      .update({
+        trip_status: 'بانتظار الانطلاق',
+      })
+      .in('id', assignedActiveIds);
+    if (resetStatusErr) {
+      return { error: formatDbError(resetStatusErr, 'تعذر تهيئة حالات طلاب رحلة العودة.') };
+    }
+  }
+
+  if (busFallbackIds.length > 0) {
+    const { error: busStuErr } = await supabase
+      .from('platform_users')
+      .update({
+        transport_assignment: 'bus',
+        companion_user_id: null,
+        companion_name: primaryBus?.driver_name || '',
+        companion_phone: primaryBus?.driver_phone ? normalizePhoneInput(primaryBus.driver_phone) : '',
+        trip_status: 'بانتظار الانطلاق',
+        arrival_method: primaryBus?.name || 'باص المسجد',
+      })
+      .in('id', busFallbackIds);
+    if (busStuErr) {
+      return { error: formatDbError(busStuErr, 'تعذر ربط ركاب الباص لرحلة العودة.') };
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  if (input.busId) {
+    const { data: updatedBus, error: busErr } = await supabase
+      .from('transport_buses')
+      .update({
+        trip_direction: 'return',
+        boarding_stage: 'idle',
+        status: 'توّه يعبّي',
+        passenger_ids: activeBusPassengerIds,
+        status_updated_at: nowIso,
+      })
+      .eq('id', input.busId)
+      .select('*')
+      .maybeSingle<DbBusRow>();
+
+    if (busErr) {
+      return { error: formatDbError(busErr, 'تعذر تهيئة الباص لرحلة العودة.') };
+    }
+    if (updatedBus) {
+      const mappedBus = mapDbBus(updatedBus);
+      broadcastComplexTableEvent(mappedBus.complexId, 'transport_buses', 'upsert', {
+        id: mappedBus.id,
+        record: mappedBus,
+      });
+    }
+  } else if (busRows.length > 0) {
+    for (const b of busRows) {
+      const { data: updatedBus } = await supabase
+        .from('transport_buses')
+        .update({
+          trip_direction: 'return',
+          boarding_stage: 'idle',
+          status: 'توّه يعبّي',
+          passenger_ids: b.id === primaryBus?.id ? activeBusPassengerIds : [],
+          status_updated_at: nowIso,
+        })
+        .eq('id', b.id)
+        .select('*')
+        .maybeSingle<DbBusRow>();
+      if (updatedBus) {
+        const mappedBus = mapDbBus(updatedBus);
+        broadcastComplexTableEvent(mappedBus.complexId, 'transport_buses', 'upsert', {
+          id: mappedBus.id,
+          record: mappedBus,
+        });
+      }
+    }
+  }
+
+  broadcastComplexTableEvent(input.complexId, 'platform_users', 'refresh');
+
+  return {
+    data: {
+      carriedCount: activeStudents.length,
+      excludedCount: excusedStudents.length,
+    },
+  };
 }
 
 export async function upsertMosqueBus(input: {
@@ -7662,7 +8182,6 @@ export async function updateBusWorkflow(
         .update({
           trip_status: dir === 'return' ? 'عاد' : 'وصل للمقر',
           delivery_verified_at: nowIso,
-          returned_at: dir === 'return' ? nowIso : undefined,
         })
         .in('id', passengerIds);
       broadcastComplexTableEvent(mappedBus.complexId, 'platform_users', 'refresh');
@@ -7800,7 +8319,6 @@ export async function updateDriverLocationAndArrival(
       .update({
         trip_status: dir === 'return' ? 'عاد' : 'وصل للمقر',
         delivery_verified_at: nowIso,
-        returned_at: dir === 'return' ? nowIso : undefined,
       })
       .in('id', pIds);
     broadcastComplexTableEvent(busRow.complex_id, 'platform_users', 'refresh');
@@ -7818,10 +8336,8 @@ export async function updateStudentTripProgress(input: {
 
   const nowIso = new Date().toISOString();
   const patch: Record<string, unknown> = { trip_status: input.tripStatus };
-  if (input.tripStatus === 'وصل للمقر') {
+  if (input.tripStatus === 'وصل للمقر' || input.tripStatus === 'عاد') {
     patch.delivery_verified_at = nowIso;
-  } else if (input.tripStatus === 'عاد') {
-    patch.returned_at = nowIso;
   }
 
   const { data: updatedRows, error } = await supabase

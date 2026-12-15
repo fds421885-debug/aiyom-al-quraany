@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import {
   fetchComplexWorkspaceSnapshot,
+  phonesMatch,
   resolveManagerComplex,
   updateStudentTripProgress,
 } from '../services/platformService';
@@ -84,8 +85,9 @@ export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
     if (currentUser.role === 'parent') {
       return students.filter(
         (s) =>
-          (currentUser.nationalId && s.parentNationalId === currentUser.nationalId) ||
-          (currentUser.phone && s.parentPhone === currentUser.phone)
+          (currentUser.nationalId &&
+            s.parentNationalId?.trim() === currentUser.nationalId.trim()) ||
+          phonesMatch(currentUser.phone, s.parentPhone)
       );
     }
     if (currentUser.role === 'teacher') {
@@ -95,6 +97,13 @@ export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
       return accompanied.length > 0
         ? accompanied
         : students.filter((s) => s.halqaId && s.halqaId === currentUser.halqaId);
+    }
+    if (
+      currentUser.role === 'edu_coordinator' ||
+      currentUser.role === 'coordinator' ||
+      currentUser.role === 'admin_staff'
+    ) {
+      return students.filter((s) => s.companionUserId === currentUser.id);
     }
     if (currentUser.role === 'student') {
       return students.filter((s) => s.id === currentUser.id);
@@ -148,6 +157,16 @@ export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
         stu.companionPhone ? ` — جواله: ${stu.companionPhone}` : ''
       }`;
     }
+    if (stu.transportAssignment === 'edu_coordinator') {
+      return `مرافق للمنسق التعليمي: ${stu.companionName || 'المنسق التعليمي'}${
+        stu.companionPhone ? ` — جواله: ${stu.companionPhone}` : ''
+      }`;
+    }
+    if (stu.transportAssignment === 'admin_staff') {
+      return `مرافق للإداري: ${stu.companionName || 'إداري المسجد'}${
+        stu.companionPhone ? ` — جواله: ${stu.companionPhone}` : ''
+      }`;
+    }
     if (stu.transportAssignment === 'bus') {
       return `${stu.arrivalMethod || 'باص المسجد'}${
         stu.companionPhone ? ` — جوال السائق: ${stu.companionPhone}` : ''
@@ -159,9 +178,15 @@ export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
     return 'بانتظار تحديد وسيلة النقل من الإداري';
   };
 
+  const isStaffCompanionRole =
+    currentUser.role === 'teacher' ||
+    currentUser.role === 'edu_coordinator' ||
+    currentUser.role === 'coordinator' ||
+    currentUser.role === 'admin_staff';
+
   const isTripTrackerRole =
     currentUser.role === 'parent' ||
-    currentUser.role === 'teacher' ||
+    isStaffCompanionRole ||
     currentUser.role === 'student';
 
   return (
@@ -222,7 +247,7 @@ export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
               <h2 className="font-headline text-headline-sm text-light-on-surface">
                 {currentUser.role === 'parent'
                   ? `متابعة الأبناء في اليوم القرآني (${relevantStudents.length})`
-                  : currentUser.role === 'teacher'
+                  : isStaffCompanionRole
                   ? `الطلاب المرافقون والمرتبطون بك (${relevantStudents.length})`
                   : 'تفاصيل رحلتي لليوم القرآني'}
               </h2>
@@ -237,8 +262,7 @@ export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
                     const canControlTrip =
                       (currentUser.role === 'parent' &&
                         stu.transportAssignment === 'parent') ||
-                      (currentUser.role === 'teacher' &&
-                        stu.transportAssignment === 'teacher' &&
+                      (isStaffCompanionRole &&
                         stu.companionUserId === currentUser.id);
                     return (
                       <div
@@ -271,7 +295,9 @@ export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
                               disabled={
                                 busy ||
                                 stu.tripStatus === 'في الطريق' ||
-                                stu.tripStatus === 'وصل للمقر'
+                                stu.tripStatus === 'عائد' ||
+                                stu.tripStatus === 'وصل للمقر' ||
+                                stu.tripStatus === 'عاد'
                               }
                               onClick={() => handleTripAction([stu.id], 'في الطريق')}
                               className="px-4 py-2 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-50"
@@ -280,7 +306,11 @@ export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
                             </button>
                             <button
                               type="button"
-                              disabled={busy || stu.tripStatus === 'وصل للمقر'}
+                              disabled={
+                                busy ||
+                                stu.tripStatus === 'وصل للمقر' ||
+                                stu.tripStatus === 'عاد'
+                              }
                               onClick={() => handleTripAction([stu.id], 'وصل للمقر')}
                               className="px-4 py-2 min-h-[44px] rounded-sm bg-success text-white font-label text-label-md disabled:opacity-50"
                             >
@@ -316,24 +346,24 @@ export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
                   height="300px"
                   busy={busy}
                   onStartTrip={
-                    currentUser.role === 'teacher' &&
-                    relevantStudents.some((s) => s.transportAssignment === 'teacher')
+                    isStaffCompanionRole &&
+                    relevantStudents.some((s) => s.companionUserId === currentUser.id)
                       ? () =>
                           handleTripAction(
                             relevantStudents
-                              .filter((s) => s.transportAssignment === 'teacher')
+                              .filter((s) => s.companionUserId === currentUser.id)
                               .map((s) => s.id),
                             'في الطريق'
                           )
                       : undefined
                   }
                   onArriveTrip={
-                    currentUser.role === 'teacher' &&
-                    relevantStudents.some((s) => s.transportAssignment === 'teacher')
+                    isStaffCompanionRole &&
+                    relevantStudents.some((s) => s.companionUserId === currentUser.id)
                       ? () =>
                           handleTripAction(
                             relevantStudents
-                              .filter((s) => s.transportAssignment === 'teacher')
+                              .filter((s) => s.companionUserId === currentUser.id)
                               .map((s) => s.id),
                             'وصل للمقر'
                           )

@@ -403,7 +403,7 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <span className="block font-label text-label-md mb-1">جوال ولي الأمر (إلزامي) *</span>
               <PhoneInput
                 value={newParentPhone}
@@ -415,7 +415,7 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
+            <div className="min-w-0">
               <span className="block font-label text-label-md mb-1">جوال الطالب (اختياري)</span>
               <PhoneInput
                 value={newStudentPhone}

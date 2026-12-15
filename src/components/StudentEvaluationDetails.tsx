@@ -64,7 +64,15 @@ export const FormattedQuranText: React.FC<{ text: string }> = ({ text }) => {
 };
 
 export const StudentEvaluationDetails: React.FC<StudentEvaluationDetailsProps> = ({ student }) => {
-  const evaluations: QuestionEvaluation[] = student.examEvaluations || [];
+  const evaluations: QuestionEvaluation[] = Array.isArray(student.examEvaluations)
+    ? student.examEvaluations
+    : [];
+  const examQuestions: string[] = Array.isArray(student.examQuestions)
+    ? student.examQuestions
+    : [];
+  const examMistakes: string[] = Array.isArray(student.examMistakes)
+    ? student.examMistakes
+    : [];
 
   return (
     <div className="flex flex-col gap-3">
@@ -82,12 +90,12 @@ export const StudentEvaluationDetails: React.FC<StudentEvaluationDetailsProps> =
                 <strong className="font-headline text-body-md text-light-on-surface">
                   س{idx + 1}:{' '}
                   <FormattedQuranText
-                    text={ev.questionLabel || student.examQuestions[idx] || 'سؤال تقييم'}
+                    text={ev.questionLabel || examQuestions[idx] || 'سؤال تقييم'}
                   />
                 </strong>
-                {student.examMistakes[idx] && (
+                {examMistakes[idx] && (
                   <span className="text-label-md font-label text-light-error bg-light-error/10 px-2 py-0.5 rounded-sm">
-                    ملاحظات التلاوة: <FormattedQuranText text={student.examMistakes[idx]} />
+                    ملاحظات التلاوة: <FormattedQuranText text={examMistakes[idx]} />
                   </span>
                 )}
               </div>
@@ -112,9 +120,9 @@ export const StudentEvaluationDetails: React.FC<StudentEvaluationDetailsProps> =
                       {ev.evaluator1Name || 'غير محدد'}
                     </span>
                   </div>
-                  {ev.evaluator1Scores.length > 0 ? (
+                  {(ev.evaluator1Scores || []).length > 0 ? (
                     <div className="flex flex-col gap-1.5">
-                      {ev.evaluator1Scores.map((sc, sIdx) => (
+                      {(ev.evaluator1Scores || []).map((sc, sIdx) => (
                         <CriterionBadge
                           key={`${sc.criterionName}-${sIdx}`}
                           name={sc.criterionName}
@@ -141,9 +149,9 @@ export const StudentEvaluationDetails: React.FC<StudentEvaluationDetailsProps> =
                       {ev.evaluator2Name || 'غير محدد'}
                     </span>
                   </div>
-                  {ev.evaluator2Scores.length > 0 ? (
+                  {(ev.evaluator2Scores || []).length > 0 ? (
                     <div className="flex flex-col gap-1.5">
-                      {ev.evaluator2Scores.map((sc, sIdx) => (
+                      {(ev.evaluator2Scores || []).map((sc, sIdx) => (
                         <CriterionBadge
                           key={`${sc.criterionName}-${sIdx}`}
                           name={sc.criterionName}
@@ -175,13 +183,13 @@ export const StudentEvaluationDetails: React.FC<StudentEvaluationDetailsProps> =
             الأسئلة والأخطاء
           </h3>
           <div className="flex flex-col gap-2 text-body-md">
-            {student.examQuestions.length === 0 ? (
+            {examQuestions.length === 0 ? (
               <div className="p-3 rounded bg-light-surface-container-low text-light-on-surface-variant">
                 لم تُسجل أسئلة أو تفاصيل تقييم لهذا الطالب بعد.
               </div>
             ) : (
-              student.examQuestions.map((q, idx) => {
-                const errNote = student.examMistakes[idx] || 'لم تُسجل أخطاء';
+              examQuestions.map((q, idx) => {
+                const errNote = examMistakes[idx] || 'لم تُسجل أخطاء';
                 return (
                   <div
                     key={idx}

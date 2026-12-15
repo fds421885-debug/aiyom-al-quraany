@@ -457,12 +457,8 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
           </div>
         </div>
 
-        <div
-          className={`grid grid-cols-1 sm:grid-cols-2 ${
-            kind === 'students' ? 'lg:grid-cols-6' : 'lg:grid-cols-5'
-          } gap-3 items-end`}
-        >
-          <label className="flex flex-col gap-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
+          <label className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md">الاسم الكامل</span>
             <input
               type="text"
@@ -473,7 +469,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
             />
           </label>
           {kind !== 'parents' && (
-            <label className="flex flex-col gap-1">
+            <label className="flex flex-col gap-1 min-w-0">
               <span className="font-label text-label-md">رقم الهوية</span>
               <input
                 type="text"
@@ -486,7 +482,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
               />
             </label>
           )}
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md">
               {kind === 'parents'
                 ? 'رقم الجوال (لتسجيل الدخول) *'
@@ -504,7 +500,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
 
           {kind === 'students' && (
             <>
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1 min-w-0">
                 <span className="font-label text-label-md">جوال ولي الأمر</span>
                 <PhoneInput
                   value={parentPhone}
@@ -629,7 +625,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                     {kind !== 'parents' && (
                       <td className="px-4 py-3 font-mono tabular-nums">{u.nationalId}</td>
                     )}
-                    <td className="px-4 py-3 font-mono tabular-nums text-light-on-surface-variant">
+                    <td className="px-4 py-3 font-mono tabular-nums text-light-on-surface-variant whitespace-nowrap" dir="ltr">
                       {u.phone || '—'}
                     </td>
                     {kind === 'supervisors' && (
@@ -652,21 +648,23 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                         {u.childrenNames || '—'}
                       </td>
                     )}
-                    <td className="px-4 py-3 flex gap-3">
-                      <button
-                        type="button"
-                        onClick={() => openEdit(u)}
-                        className="text-light-primary font-label text-label-md hover:underline"
-                      >
-                        تعديل
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleting(u)}
-                        className="text-light-error font-label text-label-md hover:underline"
-                      >
-                        حذف
-                      </button>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openEdit(u)}
+                          className="text-light-primary font-label text-label-md hover:underline"
+                        >
+                          تعديل
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleting(u)}
+                          className="text-light-error font-label text-label-md hover:underline"
+                        >
+                          حذف
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -680,9 +678,9 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-6 flex flex-col gap-4 shadow-md">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
               <h2 className="font-headline text-headline-sm text-light-on-surface">
                 تعديل البيانات

@@ -651,7 +651,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
                 />
               </label>
             ) : (
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1 min-w-0">
                 <span className="font-label text-label-md text-light-on-surface">
                   رقم الجوال (لتسجيل الدخول) *
                 </span>
@@ -685,7 +685,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
             )}
 
             {formRole !== 'parent' && (
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1 min-w-0">
                 <span className="font-label text-label-md text-light-on-surface">
                   {formRole === 'student' ? 'جوال الطالب (اختياري)' : 'رقم الجوال'}
                 </span>

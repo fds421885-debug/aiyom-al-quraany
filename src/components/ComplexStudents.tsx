@@ -431,9 +431,9 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-xl w-full p-6 flex flex-col gap-4 shadow-md max-h-[90vh] overflow-y-auto">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-xl w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
               <div>
                 <h2 className="font-headline text-headline-sm text-light-on-surface">
@@ -560,7 +560,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                 className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
               />
             </label>
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1 min-w-0">
               <span className="font-label text-label-md">
                 جوال ولي الأمر (يُفعّل حساب ولي الأمر تلقائياً للدخول برقم الجوال)
               </span>
@@ -572,7 +572,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1 min-w-0">
               <span className="font-label text-label-md">جوال الطالب (اختياري)</span>
               <PhoneInput
                 value={newPhone}
@@ -657,9 +657,9 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-lg w-full p-6 flex flex-col gap-4 shadow-md max-h-[90vh] overflow-y-auto">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-lg w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
               <h2 className="font-headline text-headline-sm text-light-on-surface">
                 تعديل أو نقل الطالب
@@ -698,8 +698,8 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                 </label>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <label className="flex flex-col gap-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1 sm:col-span-2">
                   <span className="font-label text-label-md">العمر (سنة)</span>
                   <input
                     type="number"
@@ -710,7 +710,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                     className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-sm font-mono"
                   />
                 </label>
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1 min-w-0">
                   <span className="font-label text-label-md">جوال الطالب</span>
                   <PhoneInput
                     value={editPhone}
@@ -718,7 +718,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                     placeholder="05XXXXXXXX"
                   />
                 </div>
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1 min-w-0">
                   <span className="font-label text-label-md">جوال ولي الأمر</span>
                   <PhoneInput
                     value={editParentPhone}
