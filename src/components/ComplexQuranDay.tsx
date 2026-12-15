@@ -664,6 +664,9 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
       return;
     }
 
+    if (res.startedFreshDay) {
+      onSelectArchive?.(null);
+    }
     await onRefresh();
     onShowToast({
       type: 'success',

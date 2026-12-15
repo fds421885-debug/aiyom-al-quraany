@@ -374,6 +374,7 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
 
             {activeTab === 'recitation' && isInsideQuranDay && distributionConfirmed && (
               <TeacherRecitation
+                key={`${complex.id}-${schedule?.startsAt || 'none'}`}
                 complexId={complex.id}
                 currentUser={liveTeacher}
                 tempHalqaName={tempHalqaName}

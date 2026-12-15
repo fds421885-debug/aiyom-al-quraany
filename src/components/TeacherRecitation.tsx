@@ -143,6 +143,9 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
     );
   }, [dayStudents]);
 
+  const queueRef = useRef<UserProfile[]>(queue);
+  queueRef.current = queue;
+
   const remainingJuz = useMemo(
     () =>
       queue.reduce((sum, s) => {
@@ -395,6 +398,7 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
 
   const commitTelemetry = useCallback(
     async (studentId: string, telemetry: StudentRecitationTelemetry) => {
+      if (!queueRef.current.some((s) => s.id === studentId)) return;
       setLiveTelemetryByStudent((prev) => ({ ...prev, [studentId]: telemetry }));
       await updateStudentRecitationTelemetry({
         complexId,

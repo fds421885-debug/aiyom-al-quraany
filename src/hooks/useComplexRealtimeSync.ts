@@ -568,6 +568,14 @@ export function useComplexRealtimeSync({
       if (!setSchedule) return;
       const sig = `sched:${sched.id}:${sched.startsAt}:${sched.endsAt}:${sched.distributionConfirmed ? '1' : '0'}:${sched.passingPercentage ?? ''}:${sched.hostMosqueId || ''}`;
       if (isDupSig(sig)) return;
+      try {
+        localStorage.setItem(
+          `qd_dist_confirmed_${cid}`,
+          sched.distributionConfirmed ? '1' : '0'
+        );
+      } catch {
+        // ignore storage errors
+      }
       setSchedule(sched);
       flashSync(
         'تحديث جدول اليوم القرآني...',
@@ -579,6 +587,11 @@ export function useComplexRealtimeSync({
 
     const applyScheduleDelete = (schedId?: string) => {
       if (!setSchedule) return;
+      try {
+        localStorage.setItem(`qd_dist_confirmed_${cid}`, '0');
+      } catch {
+        // ignore storage errors
+      }
       setSchedule((prev) => {
         if (!prev || (schedId && prev.id !== schedId)) return prev;
         queueMicrotask(() => {

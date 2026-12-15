@@ -58,6 +58,12 @@ export const EduSupStumbles: React.FC<EduSupStumblesProps> = ({
   const effectiveNowMs = Math.max(nowMs, localClockNowMs);
 
   const isDistributionConfirmed = Boolean(schedule?.distributionConfirmed);
+  const scheduleEpochKey = `${schedule?.id || 'none'}:${schedule?.startsAt || 'none'}`;
+
+  useEffect(() => {
+    commIdleTrackerRef.current.clear();
+    halqaIdleTrackerRef.current.clear();
+  }, [scheduleEpochKey, isDistributionConfirmed]);
 
   const stumblesEval = useMemo(
     () =>

@@ -52,7 +52,8 @@ export function evaluateCommitteeIdleState(
   comm: QuranCommitteeRecord,
   hasWaitingQueue: boolean,
   nowMs: number,
-  trackerMap: Map<string, CommitteeIdleBaselineEntry>
+  trackerMap: Map<string, CommitteeIdleBaselineEntry>,
+  minBaselineMs?: number
 ): CommitteeIdleEvaluation {
   const isClosed = comm.status === 'متوقفة' || comm.supervisorDecision === 'closed';
   const isActivelyWorking =
@@ -82,7 +83,12 @@ export function evaluateCommitteeIdleState(
     const candidateIso =
       comm.lastActivityAt || comm.liveSession?.finishedAt || comm.createdAt;
     const parsedMs = candidateIso ? new Date(candidateIso).getTime() : nowMs;
-    idleSinceMs = Number.isFinite(parsedMs) ? Math.min(parsedMs, nowMs) : nowMs;
+    const clampedParsed = Number.isFinite(parsedMs) ? Math.min(parsedMs, nowMs) : nowMs;
+    const validMin =
+      typeof minBaselineMs === 'number' && Number.isFinite(minBaselineMs) && minBaselineMs > 0
+        ? Math.min(minBaselineMs, nowMs)
+        : 0;
+    idleSinceMs = Math.max(clampedParsed, validMin);
   } else if (prev.sawActiveOrEmpty || prev.lastActivityKey !== activityKey) {
     idleSinceMs = nowMs;
   } else {
@@ -115,6 +121,7 @@ export interface HalqaIdleInput {
   hasWaitingQueue: boolean;
   lastActivityIso?: string | null;
   activitySignature?: string;
+  minBaselineMs?: number;
 }
 
 export function getLatestHalqaActivityIso(
@@ -176,7 +183,14 @@ export function evaluateHalqaIdleState(
     const parsedMs = input.lastActivityIso
       ? new Date(input.lastActivityIso).getTime()
       : nowMs;
-    idleSinceMs = Number.isFinite(parsedMs) ? Math.min(parsedMs, nowMs) : nowMs;
+    const clampedParsed = Number.isFinite(parsedMs) ? Math.min(parsedMs, nowMs) : nowMs;
+    const validMin =
+      typeof input.minBaselineMs === 'number' &&
+      Number.isFinite(input.minBaselineMs) &&
+      input.minBaselineMs > 0
+        ? Math.min(input.minBaselineMs, nowMs)
+        : 0;
+    idleSinceMs = Math.max(clampedParsed, validMin);
   } else if (prev.sawActiveOrEmpty || prev.lastActivityKey !== activityKey) {
     idleSinceMs = nowMs;
   } else {
@@ -268,6 +282,12 @@ export function evaluateComplexStumbles(input: {
     commIdleTracker.clear();
     halqaIdleTracker.clear();
   }
+
+  const rawStartMs = schedule?.startsAt ? new Date(schedule.startsAt).getTime() : 0;
+  const rawUpdatedMs = schedule?.updatedAt ? new Date(schedule.updatedAt).getTime() : 0;
+  const validStartMs = Number.isFinite(rawStartMs) && rawStartMs > 0 ? rawStartMs : 0;
+  const validUpdatedMs = Number.isFinite(rawUpdatedMs) && rawUpdatedMs > 0 ? rawUpdatedMs : 0;
+  const confirmBaselineMs = Math.max(validStartMs, validUpdatedMs);
 
   const userById = new Map(users.map((u) => [u.id, u]));
   const mosqueById = new Map(mosques.map((m) => [m.id, m]));
@@ -370,14 +390,16 @@ export function evaluateComplexStumbles(input: {
       }
     }
 
+    const latestHalqaActivityIso = getLatestHalqaActivityIso(bucket.students);
     const halqaIdleEval = canMonitorStumbles
       ? evaluateHalqaIdleState(
           {
             halqaKey: `halqa:${hName}`,
             isActivelyWorking: isTeacherActive,
             hasWaitingQueue: waitingStudents.length > 0,
-            lastActivityIso: getLatestHalqaActivityIso(bucket.students),
+            lastActivityIso: latestHalqaActivityIso,
             activitySignature: `${testedCount}:${bucket.students.length}`,
+            minBaselineMs: latestHalqaActivityIso ? validStartMs : confirmBaselineMs,
           },
           nowMs,
           halqaIdleTracker
@@ -468,12 +490,16 @@ export function evaluateComplexStumbles(input: {
         (s.committeeTransferStatus === 'arrived' || s.recitationStatus === 'سمّع كاملاً')
     );
 
+    const commMinBaselineMs =
+      !comm.lastActivityAt && !comm.liveSession?.finishedAt ? confirmBaselineMs : validStartMs;
+
     const idleEval = canMonitorStumbles
       ? evaluateCommitteeIdleState(
           comm,
           waiting.length > 0,
           nowMs,
-          commIdleTracker
+          commIdleTracker,
+          commMinBaselineMs
         )
       : {
           isClosed: comm.status === 'متوقفة' || comm.supervisorDecision === 'closed',

@@ -333,6 +333,14 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   }, [activeArchive, complex?.id, tasks, nowMs, liveCurrentUser.id, liveCurrentUser.name, loadWorkspace, setNowMs]);
 
   const isDistributionConfirmed = Boolean(displaySchedule?.distributionConfirmed);
+  const scheduleEpochKey = `${displaySchedule?.id || 'none'}:${displaySchedule?.startsAt || 'none'}`;
+
+  useEffect(() => {
+    commIdleTrackerRef.current.clear();
+    halqaIdleTrackerRef.current.clear();
+    idleAutoDispatchedRef.current.clear();
+    transferTimeoutTriggeredRef.current.clear();
+  }, [scheduleEpochKey, isDistributionConfirmed]);
 
   // Detect > 2 min idle committees with waiting queue AND auto-resolve alerts when committees/halaqat resume work
   useEffect(() => {
@@ -342,6 +350,12 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
       idleAutoDispatchedRef.current.clear();
       return;
     }
+
+    const rawStartMs = displaySchedule?.startsAt ? new Date(displaySchedule.startsAt).getTime() : 0;
+    const rawUpdatedMs = displaySchedule?.updatedAt ? new Date(displaySchedule.updatedAt).getTime() : 0;
+    const validStartMs = Number.isFinite(rawStartMs) && rawStartMs > 0 ? rawStartMs : 0;
+    const validUpdatedMs = Number.isFinite(rawUpdatedMs) && rawUpdatedMs > 0 ? rawUpdatedMs : 0;
+    const confirmBaselineMs = Math.max(validStartMs, validUpdatedMs);
 
     const normTarget = (val?: string | null) =>
       (val || '').trim().replace(/^حلقة\s+/, '').replace(/^لجنة\s+/, '').trim();
@@ -361,11 +375,15 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
           (u.committeeTransferStatus === 'arrived' || u.recitationStatus === 'سمّع كاملاً')
       );
 
+      const commMinBaselineMs =
+        !comm.lastActivityAt && !comm.liveSession?.finishedAt ? confirmBaselineMs : validStartMs;
+
       const idleEval = evaluateCommitteeIdleState(
         comm,
         hasWaitingQueue,
         nowMs,
-        commIdleTrackerRef.current
+        commIdleTrackerRef.current,
+        commMinBaselineMs
       );
 
       if (!idleEval.isIdleWaiting) {
@@ -467,13 +485,15 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
           s.committeeTransferStatus === 'arrived'
       ).length;
 
+      const latestHalqaActivityIso = getLatestHalqaActivityIso(grp.students);
       const halqaIdleEval = evaluateHalqaIdleState(
         {
           halqaKey: `halqa:${hName}`,
           isActivelyWorking: isTeacherActive,
           hasWaitingQueue: waitingStudents.length > 0,
-          lastActivityIso: getLatestHalqaActivityIso(grp.students),
+          lastActivityIso: latestHalqaActivityIso,
           activitySignature: `${testedCount}:${grp.students.length}`,
+          minBaselineMs: latestHalqaActivityIso ? validStartMs : confirmBaselineMs,
         },
         nowMs,
         halqaIdleTrackerRef.current
@@ -533,7 +553,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
       );
       return () => window.clearTimeout(timerId);
     }
-  }, [complex?.id, phaseInfo.phase, activeArchive, isDistributionConfirmed, committees, users, tasks, nowMs, liveCurrentUser.id, setNowMs]);
+  }, [complex?.id, phaseInfo.phase, activeArchive, isDistributionConfirmed, displaySchedule?.startsAt, displaySchedule?.updatedAt, committees, users, tasks, nowMs, liveCurrentUser.id, setNowMs]);
 
   // Strict Mosque Scoping for liveCurrentUser.mosqueId
   const adminMosque = useMemo(

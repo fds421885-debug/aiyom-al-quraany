@@ -187,6 +187,14 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
   const complexName = complex?.name || liveCurrentUser.assignedComplex || 'مجمعك القرآني';
 
   const isDistributionConfirmed = Boolean(!activeArchive && schedule?.distributionConfirmed);
+  const scheduleEpochKey = `${schedule?.id || 'none'}:${schedule?.startsAt || 'none'}`;
+
+  useEffect(() => {
+    commIdleTrackerRef.current.clear();
+    halqaIdleTrackerRef.current.clear();
+    lastNotifiedScanRef.current = 0;
+    setDismissedStumbleSig(null);
+  }, [scheduleEpochKey, isDistributionConfirmed]);
 
   const stumblesEval = useMemo(
     () =>
