@@ -1,9 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAutoRefreshOnReturn } from '../hooks/useAutoRefreshOnReturn';
 import { supabase } from '../lib/supabase';
-import { fetchLivePlatformStats } from '../services/platformService';
-import { AdminNavTab, LivePlatformStats } from '../types';
+import {
+  fetchAllAccounts,
+  fetchComplexes,
+  fetchLivePlatformStats,
+} from '../services/platformService';
+import { AdminNavTab, ComplexRecord, LivePlatformStats, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { AppSelect } from './AppSelect';
+import { HonorRollBoard } from './HonorRollBoard';
 import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
@@ -37,6 +43,9 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
   onSchemaMissing,
 }) => {
   const [stats, setStats] = useState<LivePlatformStats>(INITIAL_STATS);
+  const [accounts, setAccounts] = useState<UserProfile[]>([]);
+  const [complexes, setComplexes] = useState<ComplexRecord[]>([]);
+  const [honorComplexId, setHonorComplexId] = useState<string>('all');
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
@@ -44,10 +53,16 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
   const loadStats = useCallback(
     async (manual = false) => {
       if (manual) setRefreshing(true);
-      const res = await fetchLivePlatformStats();
+      const [res, accRes, compRes] = await Promise.all([
+        fetchLivePlatformStats(),
+        fetchAllAccounts(),
+        fetchComplexes(),
+      ]);
       setLoading(false);
       setRefreshing(false);
       if (res.schemaMissing) onSchemaMissing(true);
+      if (accRes.data) setAccounts(accRes.data);
+      if (compRes.data) setComplexes(compRes.data);
       if (res.data) {
         setStats(res.data);
         if (manual) {
@@ -58,6 +73,22 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
       }
     },
     [onSchemaMissing, onShowToast]
+  );
+
+  const complexFilterOptions = useMemo(
+    () => [
+      { value: 'all', label: 'جميع المجمعات' },
+      ...complexes.map((c) => ({ value: c.id, label: c.name })),
+    ],
+    [complexes]
+  );
+
+  const filteredHonorUsers = useMemo(
+    () =>
+      honorComplexId === 'all'
+        ? accounts
+        : accounts.filter((u) => u.complexId === honorComplexId),
+    [accounts, honorComplexId]
   );
 
   useAutoRefreshOnReturn({
@@ -415,6 +446,32 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
             مجمعات نشطة.
           </div>
         </div>
+      </section>
+
+      {/* Platform-wide Honor Roll */}
+      <section className="flex flex-col gap-3">
+        {complexes.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-light-surface-container-lowest/90 border border-light-outline-variant rounded-md px-4 py-2.5">
+            <span className="font-label text-label-md text-light-on-surface-variant">
+              نطاق عرض لوحة الشرف:
+            </span>
+            <div className="w-full sm:w-64">
+              <AppSelect
+                value={honorComplexId}
+                onChange={setHonorComplexId}
+                options={complexFilterOptions}
+              />
+            </div>
+          </div>
+        )}
+        <HonorRollBoard
+          users={filteredHonorUsers}
+          title="لوحة الشرف المباشرة عبر المنصة"
+          subtitle="ترتيب الطلاب المختبرين حسب سرعة التسميع والاختبار والدرجة المعتمدة"
+          maxEntries={10}
+          variant="compact"
+          showEmptyState
+        />
       </section>
       <LiveSyncToast state={syncState} />
     </div>

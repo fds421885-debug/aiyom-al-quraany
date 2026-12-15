@@ -5,6 +5,7 @@ export type UserRole =
   | 'admin_supervisor'
   | 'edu_coordinator'
   | 'admin_staff'
+  | 'display'
   | 'teacher'
   | 'parent'
   | 'student'
@@ -28,6 +29,7 @@ export const ROLE_TO_LABEL: Record<UserRole, string> = {
   admin_supervisor: 'مشرف إداري',
   edu_coordinator: 'منسق تعليمي',
   admin_staff: 'إداري',
+  display: 'العارض',
   teacher: 'معلم',
   parent: 'ولي أمر',
   student: 'طالب',
@@ -192,6 +194,12 @@ export interface UserProfile {
   hasTested: boolean;
   examScore?: number | null;
   outsideExamScore?: number | null;
+  recitationStartedAt?: string | null;
+  recitationEndedAt?: string | null;
+  recitationDurationSeconds?: number | null;
+  examStartedAt?: string | null;
+  examEndedAt?: string | null;
+  examDurationSeconds?: number | null;
   examQuestions: string[];
   examMistakes: string[];
   examEvaluations: QuestionEvaluation[];
@@ -324,12 +332,15 @@ export interface QuranCommitteeRecord {
   createdAt: string;
 }
 
+export type DistributionStatus = 'idle' | 'distributing' | 'ready';
+
 export interface QuranDayScheduleRecord {
   id: string;
   complexId: string;
   hostMosqueId?: string | null;
   passingPercentage?: number;
   distributionConfirmed?: boolean;
+  distributionStatus?: DistributionStatus;
   startsAt: string;
   endsAt: string;
   updatedAt: string;

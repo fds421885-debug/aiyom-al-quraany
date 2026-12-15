@@ -34,6 +34,7 @@ import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { ModalShell } from './ModalShell';
+import { HonorRollBoard } from './HonorRollBoard';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
 
 function formatTimeSafe(iso?: string | null): string {
@@ -1164,6 +1165,18 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
             </AnimatePresence>
               </>
             )}
+
+            {/* Calm Eye-Friendly Honor Roll */}
+            <HonorRollBoard
+              users={displayUsers}
+              mosques={displayMosques}
+              highlightStudentIds={children.map((c) => c.id)}
+              title="لوحة الشرف"
+              subtitle="أوائل الطلاب حسب سرعة التسميع والاختبار والدرجة المعتمدة"
+              maxEntries={10}
+              variant="compact"
+              showEmptyState
+            />
           </div>
         )}
       </main>

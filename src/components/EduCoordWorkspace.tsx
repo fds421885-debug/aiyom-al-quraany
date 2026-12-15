@@ -295,6 +295,8 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
                 mosque={coordMosque}
                 mosqueHalaqat={mosqueHalaqat}
                 mosqueUsers={mosqueUsers}
+                allUsers={displayUsers}
+                allMosques={displayMosques}
               />
             )}
 

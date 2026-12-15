@@ -21,7 +21,12 @@ interface ComplexStaffProps {
   onShowToast: (toast: ToastMessage) => void;
 }
 
-type StaffRoleValue = 'edu_supervisor' | 'admin_supervisor' | 'edu_coordinator' | 'admin_staff';
+type StaffRoleValue =
+  | 'edu_supervisor'
+  | 'admin_supervisor'
+  | 'edu_coordinator'
+  | 'admin_staff'
+  | 'display';
 
 const STAFF_ROLE_OPTIONS: AppSelectOption[] = [
   { value: '', label: '— اختر الصفة الإدارية / الإشرافية —' },
@@ -44,6 +49,11 @@ const STAFF_ROLE_OPTIONS: AppSelectOption[] = [
     value: 'admin_staff',
     label: 'إداري',
     subLabel: 'مرتبط بمسجد محدد',
+  },
+  {
+    value: 'display',
+    label: 'العارض (شاشة العرض)',
+    subLabel: 'عرض مباشر للحلقات واللجان ولوحة الشرف',
   },
 ];
 
@@ -105,13 +115,14 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
     [users]
   );
   const adminStaff = useMemo(() => users.filter((u) => u.role === 'admin_staff'), [users]);
+  const displayScreens = useMemo(() => users.filter((u) => u.role === 'display'), [users]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     const missing: string[] = [];
     if (!name.trim()) missing.push('الاسم الكامل');
     if (!/^\d{10}$/.test(nationalId.trim())) missing.push('رقم الهوية (10 أرقام صحيحة)');
-    if (!role) missing.push('الصفة (مشرف تعليمي، مشرف إداري، منسق تعليمي، أو إداري)');
+    if (!role) missing.push('الصفة (مشرف تعليمي، مشرف إداري، منسق تعليمي، إداري، أو العارض)');
     if (role && needsMosque(role) && !mosqueId) {
       missing.push('اختيار المسجد التابع له');
     }
@@ -159,7 +170,9 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
           ? 'edu_coordinator'
           : u.role === 'admin_staff'
             ? 'admin_staff'
-            : 'edu_supervisor';
+            : u.role === 'display'
+              ? 'display'
+              : 'edu_supervisor';
     setEditRole(mappedRole);
     setEditMosqueId(u.mosqueId || '');
   };
@@ -463,6 +476,24 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                   (u.mosqueId && mosqueById.get(u.mosqueId)) || u.halqaName || 'مسجد غير محدد'
                 )
               )
+            )}
+          </div>
+        </section>
+
+        <section className="md:col-span-2 bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
+            <h2 className="font-headline text-headline-sm text-light-on-surface">
+              شاشات العرض — العارض ({displayScreens.length})
+            </h2>
+            <span className="text-body-sm text-light-primary">عرض مباشر على مستوى المجمع</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {displayScreens.length === 0 ? (
+              <p className="md:col-span-2 text-body-sm text-light-on-surface-variant py-3">
+                لا توجد حسابات عارض مضافة بعد. يمكنك إضافة حساب «العارض» من النموذج أعلاه لتشغيله على شاشة القاعة.
+              </p>
+            ) : (
+              displayScreens.map((u) => renderMemberCard(u, 'نطاق: شاشة عرض مباشرة للمجمع'))
             )}
           </div>
         </section>

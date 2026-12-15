@@ -55,7 +55,8 @@ export interface UseComplexRealtimeSyncOptions {
     | 'teacher'
     | 'student'
     | 'parent'
-    | 'companion';
+    | 'companion'
+    | 'display';
   setComplex?: Dispatch<SetStateAction<ComplexRecord | null>>;
   setMosques?: Dispatch<SetStateAction<MosqueRecord[]>>;
   setHalaqat?: Dispatch<SetStateAction<HalqaRecord[]>>;
@@ -111,6 +112,12 @@ const SIGNIFICANT_USER_COLUMNS = [
   'active_reciting_surah',
   'active_reciting_page',
   'recitation_telemetry',
+  'recitation_started_at',
+  'recitation_ended_at',
+  'recitation_duration_seconds',
+  'exam_started_at',
+  'exam_ended_at',
+  'exam_duration_seconds',
   'trip_approved',
   'transport_assignment',
   'companion_user_id',
@@ -390,7 +397,7 @@ export function useComplexRealtimeSync({
         applyUserDelete(user.id);
         return;
       }
-      const sig = `user:${user.id}:${user.name}:${user.phone || ''}:${user.parentPhone || ''}:${user.parentNationalId || ''}:${user.role}:${user.track || ''}:${user.planMode || ''}:${user.planApprovalStatus || ''}:${user.planRejectionNote || ''}:${user.planStartSurah ?? ''}-${user.planStartAyah ?? ''}:${user.planEndSurah ?? ''}-${user.planEndAyah ?? ''}:${user.planStartPage ?? ''}-${user.planEndPage ?? ''}:${user.planPagesCount ?? ''}:${user.recitationStopPage ?? ''}:${user.recitationStopSurah ?? ''}-${user.recitationStopAyah ?? ''}:${user.activeRecitingSurah || ''}:${user.activeRecitingPage ?? ''}:${user.attendanceStatus}:${user.tripStatus}:${user.transportAssignment}:${user.temporaryHalqaName || ''}:${user.temporaryTeacherId || ''}:${user.lateDelivered ? '1' : '0'}:${user.returnedAt || ''}:${user.recitationStatus}:${user.hasTested ? '1' : '0'}:${user.failedParts?.join('|') || ''}:${user.examScore ?? ''}:${user.examQuestions.length}:${user.activeRecitingStudentId || ''}:${user.recitationTelemetry?.updatedAt || ''}:${user.recitationTelemetry?.totalPagesRecited ?? ''}:${user.isOnline ? '1' : '0'}:${user.mosqueId || ''}:${user.halqaId || ''}:${user.quranCommitteeId || ''}:${user.assignedCommittee || ''}:${user.committeeTransferStatus || ''}`;
+      const sig = `user:${user.id}:${user.name}:${user.phone || ''}:${user.parentPhone || ''}:${user.parentNationalId || ''}:${user.role}:${user.track || ''}:${user.planMode || ''}:${user.planApprovalStatus || ''}:${user.planRejectionNote || ''}:${user.planStartSurah ?? ''}-${user.planStartAyah ?? ''}:${user.planEndSurah ?? ''}-${user.planEndAyah ?? ''}:${user.planStartPage ?? ''}-${user.planEndPage ?? ''}:${user.planPagesCount ?? ''}:${user.recitationStopPage ?? ''}:${user.recitationStopSurah ?? ''}-${user.recitationStopAyah ?? ''}:${user.activeRecitingSurah || ''}:${user.activeRecitingPage ?? ''}:${user.attendanceStatus}:${user.tripStatus}:${user.transportAssignment}:${user.temporaryHalqaName || ''}:${user.temporaryTeacherId || ''}:${user.lateDelivered ? '1' : '0'}:${user.returnedAt || ''}:${user.recitationStatus}:${user.hasTested ? '1' : '0'}:${user.failedParts?.join('|') || ''}:${user.examScore ?? ''}:${user.examQuestions.length}:${user.activeRecitingStudentId || ''}:${user.recitationTelemetry?.updatedAt || ''}:${user.recitationTelemetry?.totalPagesRecited ?? ''}:${user.recitationDurationSeconds ?? ''}:${user.examDurationSeconds ?? ''}:${user.isOnline ? '1' : '0'}:${user.mosqueId || ''}:${user.halqaId || ''}:${user.quranCommitteeId || ''}:${user.assignedCommittee || ''}:${user.committeeTransferStatus || ''}`;
       if (silent) {
         setUsers((prev) => upsertById(prev, user));
         return;
@@ -563,13 +570,16 @@ export function useComplexRealtimeSync({
 
     const applyScheduleUpsert = (sched: QuranDayScheduleRecord) => {
       if (!setSchedule) return;
-      const sig = `sched:${sched.id}:${sched.startsAt}:${sched.endsAt}:${sched.distributionConfirmed ? '1' : '0'}:${sched.passingPercentage ?? ''}:${sched.hostMosqueId || ''}`;
+      const sig = `sched:${sched.id}:${sched.startsAt}:${sched.endsAt}:${sched.distributionConfirmed ? '1' : '0'}:${sched.distributionStatus || 'idle'}:${sched.passingPercentage ?? ''}:${sched.hostMosqueId || ''}`;
       if (isDupSig(sig)) return;
       try {
         localStorage.setItem(
           `qd_dist_confirmed_${cid}`,
           sched.distributionConfirmed ? '1' : '0'
         );
+        if (sched.distributionStatus) {
+          localStorage.setItem(`qd_dist_status_${cid}`, sched.distributionStatus);
+        }
       } catch {
         // ignore storage errors
       }
@@ -1164,6 +1174,30 @@ export function useComplexRealtimeSync({
         },
         () => {
           refreshTableByName('quran_day_schedules');
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'app_settings',
+          filter: `key=eq.complex_dist_status:${cid}`,
+        },
+        () => {
+          refreshTableByName('quran_day_schedules');
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'app_settings',
+          filter: `key=eq.complex_honor_timings:${cid}`,
+        },
+        () => {
+          refreshTableByName('platform_users');
         }
       )
       .on(

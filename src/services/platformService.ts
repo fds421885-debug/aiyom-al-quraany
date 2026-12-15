@@ -24,6 +24,7 @@ import {
   CommitteeSupervisorDecision,
   ComplexRecord,
   CriterionMode,
+  DistributionStatus,
   EvaluationCriterionRecord,
   EvaluatorScoreEntry,
   HalqaDeleteDisposition,
@@ -234,6 +235,12 @@ interface DbUserRow {
   active_reciting_surah?: string | null;
   active_reciting_page?: number | null;
   recitation_telemetry?: unknown;
+  recitation_started_at?: string | null;
+  recitation_ended_at?: string | null;
+  recitation_duration_seconds?: number | null;
+  exam_started_at?: string | null;
+  exam_ended_at?: string | null;
+  exam_duration_seconds?: number | null;
   failed_parts?: unknown;
   committee_transfer_status?: 'idle' | 'transferring' | 'arrived' | 'returning' | null;
   parent_national_id: string | null;
@@ -351,6 +358,7 @@ interface DbScheduleRow {
   host_mosque_id?: string | null;
   passing_percentage?: number | null;
   distribution_confirmed?: boolean | null;
+  distribution_status?: DistributionStatus | null;
   starts_at: string;
   ends_at: string;
   updated_at: string;
@@ -489,6 +497,9 @@ function roleRedirectMessage(role: UserRole): string {
   }
   if (role === 'parent') {
     return 'تم التحقق من هويتك كولي أمر بنجاح.';
+  }
+  if (role === 'display') {
+    return 'تم التحقق من شاشة العارض بنجاح.';
   }
   return 'تم التحقق من هويتك في قاعدة البيانات بنجاح.';
 }
@@ -703,6 +714,20 @@ function mapDbUser(row: DbUserRow): UserProfile {
     activeRecitingPage:
       typeof row.active_reciting_page === 'number' ? row.active_reciting_page : null,
     recitationTelemetry: parseRecitationTelemetry(row.recitation_telemetry),
+    recitationStartedAt: row.recitation_started_at ?? null,
+    recitationEndedAt: row.recitation_ended_at ?? null,
+    recitationDurationSeconds:
+      typeof row.recitation_duration_seconds === 'number' &&
+      Number.isFinite(row.recitation_duration_seconds)
+        ? Math.max(0, Math.round(row.recitation_duration_seconds))
+        : null,
+    examStartedAt: row.exam_started_at ?? null,
+    examEndedAt: row.exam_ended_at ?? null,
+    examDurationSeconds:
+      typeof row.exam_duration_seconds === 'number' &&
+      Number.isFinite(row.exam_duration_seconds)
+        ? Math.max(0, Math.round(row.exam_duration_seconds))
+        : null,
     failedParts: parseStringArray(row.failed_parts),
     committeeTransferStatus:
       row.committee_transfer_status === 'transferring' ||
@@ -900,7 +925,37 @@ function mapDbCommittee(c: DbCommitteeRow): QuranCommitteeRecord {
   };
 }
 
+function resolveSavedDistributionStatus(complexId: string): DistributionStatus {
+  try {
+    const v = localStorage.getItem(`qd_dist_status_${complexId}`);
+    if (v === 'distributing' || v === 'ready') return v;
+    return 'idle';
+  } catch {
+    return 'idle';
+  }
+}
+
 function mapDbSchedule(s: DbScheduleRow): QuranDayScheduleRecord {
+  const distConfirmed =
+    typeof s.distribution_confirmed === 'boolean'
+      ? s.distribution_confirmed
+      : getSavedDistributionConfirmed(s.complex_id);
+  const savedStatus = resolveSavedDistributionStatus(s.complex_id);
+  const resolvedStatus: DistributionStatus =
+    s.distribution_status === 'distributing' || s.distribution_status === 'ready'
+      ? s.distribution_status
+      : s.distribution_status === 'idle'
+      ? savedStatus === 'distributing'
+        ? 'distributing'
+        : distConfirmed
+        ? 'ready'
+        : 'idle'
+      : savedStatus !== 'idle'
+      ? savedStatus
+      : distConfirmed
+      ? 'ready'
+      : 'idle';
+
   return {
     id: s.id,
     complexId: s.complex_id,
@@ -909,10 +964,8 @@ function mapDbSchedule(s: DbScheduleRow): QuranDayScheduleRecord {
       typeof s.passing_percentage === 'number' && Number.isFinite(s.passing_percentage)
         ? s.passing_percentage
         : 50,
-    distributionConfirmed:
-      typeof s.distribution_confirmed === 'boolean'
-        ? s.distribution_confirmed
-        : getSavedDistributionConfirmed(s.complex_id),
+    distributionConfirmed: distConfirmed,
+    distributionStatus: resolvedStatus,
     startsAt: s.starts_at,
     endsAt: s.ends_at,
     updatedAt: s.updated_at,
@@ -1180,6 +1233,12 @@ export function mapRealtimeUserRow(raw: unknown): UserProfile | null {
     active_reciting_surah: r.active_reciting_surah ?? '',
     active_reciting_page: r.active_reciting_page ?? null,
     recitation_telemetry: r.recitation_telemetry ?? null,
+    recitation_started_at: r.recitation_started_at ?? null,
+    recitation_ended_at: r.recitation_ended_at ?? null,
+    recitation_duration_seconds: r.recitation_duration_seconds ?? null,
+    exam_started_at: r.exam_started_at ?? null,
+    exam_ended_at: r.exam_ended_at ?? null,
+    exam_duration_seconds: r.exam_duration_seconds ?? null,
     failed_parts: r.failed_parts ?? [],
     committee_transfer_status: r.committee_transfer_status ?? 'idle',
     parent_national_id: r.parent_national_id ?? null,
@@ -1341,6 +1400,7 @@ export function mapRealtimeScheduleRow(raw: unknown): QuranDayScheduleRecord | n
     host_mosque_id: r.host_mosque_id ?? null,
     passing_percentage: r.passing_percentage ?? 50,
     distribution_confirmed: r.distribution_confirmed ?? null,
+    distribution_status: r.distribution_status ?? null,
     starts_at: String(r.starts_at),
     ends_at: String(r.ends_at),
     updated_at: r.updated_at || new Date().toISOString(),
@@ -3123,6 +3183,7 @@ export async function fetchComplexWorkspaceSnapshot(
     distConfirmedSettingRes,
     taskFailuresSettingRes,
     taskDurationsSettingRes,
+    distStatusSettingRes,
   ] = await Promise.all([
     supabase.from('complexes').select('*').eq('id', complexId).maybeSingle<DbComplexRow>(),
     supabase.from('mosques').select('*').eq('complex_id', complexId).order('created_at', { ascending: true }),
@@ -3190,6 +3251,11 @@ export async function fetchComplexWorkspaceSnapshot(
       .select('value')
       .eq('key', `supervisor_task_durations:${complexId}`)
       .maybeSingle<{ value: string }>(),
+    supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', `complex_dist_status:${complexId}`)
+      .maybeSingle<{ value: string }>(),
   ]);
 
   const coreSchemaErr =
@@ -3255,7 +3321,13 @@ export async function fetchComplexWorkspaceSnapshot(
       rawUsers = [...rawUsers, ...newOnes];
     }
   }
-  const { telemetryMap, clearedAtMs } = await fetchComplexRecitationTelemetryState(complexId);
+  const [
+    { telemetryMap, clearedAtMs },
+    honorTimingMap,
+  ] = await Promise.all([
+    fetchComplexRecitationTelemetryState(complexId),
+    fetchComplexHonorTimingsState(complexId, resetEpochMs),
+  ]);
   const users = rawUsers.map((u) => {
     const stuClearedMs = clearedAtMs[u.id] || 0;
     const rawUserUpdatedMs = u.recitationTelemetry?.updatedAt
@@ -3270,18 +3342,45 @@ export async function fetchComplexWorkspaceSnapshot(
         ? u.recitationTelemetry
         : undefined;
     const mirror = telemetryMap[u.id];
-    if (!mirror) {
-      return rawUserTel === u.recitationTelemetry
-        ? u
-        : { ...u, recitationTelemetry: rawUserTel };
+    const resolvedTel = !mirror
+      ? rawUserTel
+      : !rawUserTel || new Date(mirror.updatedAt).getTime() >= rawUserUpdatedMs
+      ? mirror
+      : rawUserTel;
+    const honor = honorTimingMap[u.id];
+    const nextUser: UserProfile = {
+      ...u,
+      recitationTelemetry: resolvedTel,
+    };
+    if (honor) {
+      if (honor.recitationStartedAt && !nextUser.recitationStartedAt) {
+        nextUser.recitationStartedAt = honor.recitationStartedAt;
+      }
+      if (honor.recitationEndedAt && !nextUser.recitationEndedAt) {
+        nextUser.recitationEndedAt = honor.recitationEndedAt;
+      }
+      if (
+        typeof honor.recitationDurationSeconds === 'number' &&
+        (nextUser.recitationDurationSeconds === null ||
+          nextUser.recitationDurationSeconds === undefined)
+      ) {
+        nextUser.recitationDurationSeconds = honor.recitationDurationSeconds;
+      }
+      if (honor.examStartedAt && !nextUser.examStartedAt) {
+        nextUser.examStartedAt = honor.examStartedAt;
+      }
+      if (honor.examEndedAt && !nextUser.examEndedAt) {
+        nextUser.examEndedAt = honor.examEndedAt;
+      }
+      if (
+        typeof honor.examDurationSeconds === 'number' &&
+        (nextUser.examDurationSeconds === null ||
+          nextUser.examDurationSeconds === undefined)
+      ) {
+        nextUser.examDurationSeconds = honor.examDurationSeconds;
+      }
     }
-    if (
-      !rawUserTel ||
-      new Date(mirror.updatedAt).getTime() >= rawUserUpdatedMs
-    ) {
-      return { ...u, recitationTelemetry: mirror };
-    }
-    return { ...u, recitationTelemetry: rawUserTel };
+    return nextUser;
   });
   const cRow = complexRes.data;
 
@@ -3300,12 +3399,25 @@ export async function fetchComplexWorkspaceSnapshot(
           : getSavedDistributionConfirmed(complexId)
       : false;
 
+  const statusSettingRaw = distStatusSettingRes.data?.value;
+  const distStatusFromSetting: DistributionStatus | null =
+    statusSettingRaw === 'distributing' || statusSettingRaw === 'ready' || statusSettingRaw === 'idle'
+      ? statusSettingRaw
+      : null;
+
+  const resolvedDistStatus: DistributionStatus =
+    !scheduleRes.error && scheduleRes.data
+      ? scheduleRes.data.distribution_status === 'distributing' ||
+        scheduleRes.data.distribution_status === 'ready'
+        ? scheduleRes.data.distribution_status
+        : distStatusFromSetting ||
+          (resolvedDistConfirmed ? 'ready' : resolveSavedDistributionStatus(complexId))
+      : distStatusFromSetting || 'idle';
+
   if (!scheduleRes.error && scheduleRes.data) {
     try {
-      localStorage.setItem(
-        `qd_dist_confirmed_${complexId}`,
-        resolvedDistConfirmed ? '1' : '0'
-      );
+      localStorage.setItem(`qd_dist_confirmed_${complexId}`, resolvedDistConfirmed ? '1' : '0');
+      localStorage.setItem(`qd_dist_status_${complexId}`, resolvedDistStatus);
     } catch {
       // ignore
     }
@@ -3323,6 +3435,7 @@ export async function fetchComplexWorkspaceSnapshot(
               ? scheduleRes.data.passing_percentage
               : 50,
           distributionConfirmed: resolvedDistConfirmed,
+          distributionStatus: resolvedDistStatus,
           startsAt: scheduleRes.data.starts_at,
           endsAt: scheduleRes.data.ends_at,
           updatedAt: scheduleRes.data.updated_at,
@@ -3533,15 +3646,50 @@ export async function fetchComplexScheduleOnly(
   complexId: string
 ): Promise<ServiceResult<QuranDayScheduleRecord | null>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
-  const { data, error } = await supabase
-    .from('quran_day_schedules')
-    .select('*')
-    .eq('complex_id', complexId)
-    .maybeSingle<DbScheduleRow>();
+  const [{ data, error }, settingsRes] = await Promise.all([
+    supabase
+      .from('quran_day_schedules')
+      .select('*')
+      .eq('complex_id', complexId)
+      .maybeSingle<DbScheduleRow>(),
+    supabase
+      .from('app_settings')
+      .select('key, value')
+      .in('key', [
+        `complex_dist_confirmed:${complexId}`,
+        `complex_dist_status:${complexId}`,
+      ]),
+  ]);
   if (error) return { error: formatDbError(error, 'تعذر تحديث موعد اليوم القرآني.') };
-  return {
-    data: data ? mapDbSchedule(data) : null,
-  };
+  if (!data) return { data: null };
+
+  const mapped = mapDbSchedule(data);
+  const rows = (settingsRes.data || []) as Array<{ key: string; value: string }>;
+  const confSetting = rows.find((r) => r.key === `complex_dist_confirmed:${complexId}`)?.value;
+  const statSetting = rows.find((r) => r.key === `complex_dist_status:${complexId}`)?.value;
+
+  if (typeof data.distribution_confirmed !== 'boolean' && (confSetting === '1' || confSetting === '0')) {
+    mapped.distributionConfirmed = confSetting === '1';
+  }
+  if (
+    statSetting === 'distributing' ||
+    statSetting === 'ready' ||
+    statSetting === 'idle'
+  ) {
+    if (
+      data.distribution_status !== 'distributing' &&
+      data.distribution_status !== 'ready'
+    ) {
+      mapped.distributionStatus = statSetting;
+    }
+  }
+  try {
+    localStorage.setItem(`qd_dist_confirmed_${complexId}`, mapped.distributionConfirmed ? '1' : '0');
+    localStorage.setItem(`qd_dist_status_${complexId}`, mapped.distributionStatus || 'idle');
+  } catch {
+    // ignore
+  }
+  return { data: mapped };
 }
 
 export async function fetchComplexTransfersOnly(
@@ -3592,7 +3740,10 @@ export async function fetchComplexUsersOnly(
   const resetEpoch = resetEpochRes.data?.value || null;
   const resetMs = resetEpoch ? new Date(resetEpoch).getTime() : 0;
   const rawUsers = ((data || []) as DbUserRow[]).map(mapDbUser);
-  const { telemetryMap, clearedAtMs } = await fetchComplexRecitationTelemetryState(complexId);
+  const [{ telemetryMap, clearedAtMs }, honorTimingMap] = await Promise.all([
+    fetchComplexRecitationTelemetryState(complexId),
+    fetchComplexHonorTimingsState(complexId, resetMs),
+  ]);
   const users = rawUsers.map((u) => {
     const stuClearedMs = clearedAtMs[u.id] || 0;
     const rawUserUpdatedMs = u.recitationTelemetry?.updatedAt
@@ -3607,18 +3758,45 @@ export async function fetchComplexUsersOnly(
         ? u.recitationTelemetry
         : undefined;
     const mirror = telemetryMap[u.id];
-    if (!mirror) {
-      return rawUserTel === u.recitationTelemetry
-        ? u
-        : { ...u, recitationTelemetry: rawUserTel };
+    const resolvedTel = !mirror
+      ? rawUserTel
+      : !rawUserTel || new Date(mirror.updatedAt).getTime() >= rawUserUpdatedMs
+      ? mirror
+      : rawUserTel;
+    const honor = honorTimingMap[u.id];
+    const nextUser: UserProfile = {
+      ...u,
+      recitationTelemetry: resolvedTel,
+    };
+    if (honor) {
+      if (honor.recitationStartedAt && !nextUser.recitationStartedAt) {
+        nextUser.recitationStartedAt = honor.recitationStartedAt;
+      }
+      if (honor.recitationEndedAt && !nextUser.recitationEndedAt) {
+        nextUser.recitationEndedAt = honor.recitationEndedAt;
+      }
+      if (
+        typeof honor.recitationDurationSeconds === 'number' &&
+        (nextUser.recitationDurationSeconds === null ||
+          nextUser.recitationDurationSeconds === undefined)
+      ) {
+        nextUser.recitationDurationSeconds = honor.recitationDurationSeconds;
+      }
+      if (honor.examStartedAt && !nextUser.examStartedAt) {
+        nextUser.examStartedAt = honor.examStartedAt;
+      }
+      if (honor.examEndedAt && !nextUser.examEndedAt) {
+        nextUser.examEndedAt = honor.examEndedAt;
+      }
+      if (
+        typeof honor.examDurationSeconds === 'number' &&
+        (nextUser.examDurationSeconds === null ||
+          nextUser.examDurationSeconds === undefined)
+      ) {
+        nextUser.examDurationSeconds = honor.examDurationSeconds;
+      }
     }
-    if (
-      !rawUserTel ||
-      new Date(mirror.updatedAt).getTime() >= rawUserUpdatedMs
-    ) {
-      return { ...u, recitationTelemetry: mirror };
-    }
-    return { ...u, recitationTelemetry: rawUserTel };
+    return nextUser;
   });
   return { data: users };
 }
@@ -4022,25 +4200,43 @@ export async function transferOrUpdateStudent(
     halqaName?: string | null;
     quranCommitteeId?: string | null;
     assignedCommittee?: string | null;
+    committeeTransferStatus?: 'idle' | 'transferring' | 'arrived' | 'returning';
   }
 ): Promise<ServiceResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const cleanName = input.name.trim();
   if (!cleanName) return { error: 'يرجى إدخال اسم الطالب.' };
 
-  const { data: updated, error } = await supabase
+  const patch: Record<string, unknown> = {
+    name: cleanName,
+    halqa_id: input.halqaId || null,
+    mosque_id: input.mosqueId || null,
+    halqa_name: input.halqaName || null,
+    quran_committee_id: input.quranCommitteeId || null,
+    assigned_committee: input.assignedCommittee || null,
+  };
+  if (input.committeeTransferStatus !== undefined) {
+    patch.committee_transfer_status = input.committeeTransferStatus;
+  }
+
+  let { data: updated, error } = await supabase
     .from('platform_users')
-    .update({
-      name: cleanName,
-      halqa_id: input.halqaId || null,
-      mosque_id: input.mosqueId || null,
-      halqa_name: input.halqaName || null,
-      quran_committee_id: input.quranCommitteeId || null,
-      assigned_committee: input.assignedCommittee || null,
-    })
+    .update(patch)
     .eq('id', studentId)
     .select('*')
     .maybeSingle<DbUserRow>();
+
+  if (error && isSchemaError(error) && input.committeeTransferStatus !== undefined) {
+    delete patch.committee_transfer_status;
+    const fb = await supabase
+      .from('platform_users')
+      .update(patch)
+      .eq('id', studentId)
+      .select('*')
+      .maybeSingle<DbUserRow>();
+    updated = fb.data;
+    error = fb.error;
+  }
 
   if (error) return { error: formatDbError(error, 'تعذر حفظ تعديل ونقل الطالب.') };
   if (updated) {
@@ -4467,7 +4663,9 @@ export function clearComplexLocalOperationalCaches(
 ): void {
   try {
     localStorage.setItem(`qd_dist_confirmed_${complexId}`, '0');
+    localStorage.setItem(`qd_dist_status_${complexId}`, 'idle');
     localStorage.removeItem(`qd_telemetry_${complexId}`);
+    localStorage.removeItem(`qd_honor_timings_${complexId}`);
     localStorage.removeItem(`qd_task_failures_${complexId}`);
     localStorage.removeItem(`qd_task_durations_${complexId}`);
     if (resetEpoch) {
@@ -4551,6 +4749,12 @@ export async function resetQuranDayOperationalState(
         recitation_stop_ayah: null,
         recitation_stop_page: null,
         recitation_telemetry: null,
+        recitation_started_at: null,
+        recitation_ended_at: null,
+        recitation_duration_seconds: null,
+        exam_started_at: null,
+        exam_ended_at: null,
+        exam_duration_seconds: null,
       };
       if (u.plan_approval_status === 'excluded' || u.trip_approved === false) {
         studentResetPatch.plan_approval_status = 'approved';
@@ -4680,13 +4884,19 @@ export async function resetQuranDayOperationalState(
 
   const schedResetRes = await supabase
     .from('quran_day_schedules')
-    .update({ distribution_confirmed: false, updated_at: resetEpoch })
+    .update({ distribution_confirmed: false, distribution_status: 'idle', updated_at: resetEpoch })
     .eq('complex_id', complexId);
   if (schedResetRes.error && isSchemaError(schedResetRes.error)) {
-    await supabase
+    const fbSchedRes = await supabase
       .from('quran_day_schedules')
-      .update({ updated_at: resetEpoch })
+      .update({ distribution_confirmed: false, updated_at: resetEpoch })
       .eq('complex_id', complexId);
+    if (fbSchedRes.error && isSchemaError(fbSchedRes.error)) {
+      await supabase
+        .from('quran_day_schedules')
+        .update({ updated_at: resetEpoch })
+        .eq('complex_id', complexId);
+    }
   }
 
   await Promise.all([
@@ -4716,6 +4926,10 @@ export async function resetQuranDayOperationalState(
     supabase
       .from('app_settings')
       .delete()
+      .eq('key', `complex_honor_timings:${complexId}`),
+    supabase
+      .from('app_settings')
+      .delete()
       .eq('key', `supervisor_task_failures:${complexId}`),
     supabase
       .from('app_settings')
@@ -4733,6 +4947,12 @@ export async function resetQuranDayOperationalState(
           key: `complex_dist_confirmed:${complexId}`,
           value: '0',
           description: `Distribution confirmed state for complex ${complexId}`,
+          updated_at: resetEpoch,
+        },
+        {
+          key: `complex_dist_status:${complexId}`,
+          value: 'idle',
+          description: `Distribution status state for complex ${complexId}`,
           updated_at: resetEpoch,
         },
       ],
@@ -10650,6 +10870,7 @@ export async function updateCommitteeLiveSession(
     currentAskerName?: string;
     currentQuestion?: string;
     status?: CommitteeStatus;
+    examStartedAt?: string | null;
   }
 ): Promise<ServiceResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
@@ -10687,6 +10908,14 @@ export async function updateCommitteeLiveSession(
     if (meta?.status !== 'متوقفة') {
       void resolveOpenIdleTasksForTargets(mapped.complexId, [mapped.name]);
     }
+    if (meta?.currentlyRecitingStudentId && (meta?.examStartedAt || session?.startedAt)) {
+      const startedAt = meta?.examStartedAt || session?.startedAt || new Date().toISOString();
+      await saveStudentHonorTiming({
+        complexId: mapped.complexId,
+        studentId: meta.currentlyRecitingStudentId,
+        examStartedAt: startedAt,
+      });
+    }
   }
   return {};
 }
@@ -10707,9 +10936,11 @@ export async function finalizeCommitteeExamResult(input: {
   const nowIso = new Date().toISOString();
   const prevCount = input.committee.testedCount || 0;
   const prevAvg = input.committee.avgExamSeconds || 510;
-  const clampedDur = Math.max(60, Math.min(3600, Math.round(input.durationSeconds)));
+  const exactDur = Math.max(1, Math.round(input.durationSeconds));
+  const clampedDur = Math.max(60, Math.min(3600, exactDur));
   const nextCount = prevCount + 1;
   const nextAvg = Math.round((prevAvg * prevCount + clampedDur) / nextCount);
+  const examStartedAt = input.student.examStartedAt || input.session.startedAt || nowIso;
 
   const destHalqaRaw = (input.student.temporaryHalqaName || input.student.halqaName || '').trim();
   const destHalqaDisplay = destHalqaRaw
@@ -10722,29 +10953,61 @@ export async function finalizeCommitteeExamResult(input: {
     ? `اجتاز جميع أجزاء/أوجه الاختبار بنجاح (${input.finalPercent}%).`
     : `لم يجتز في: ${input.failedUnits.join('، ')} (${input.finalPercent}%) — يُراجع فقط ما تعثر فيه.`;
 
-  const { data: updatedStu, error: stuErr } = await supabase
+  const stuUpdatePatch: Record<string, unknown> = {
+    has_tested: true,
+    recitation_status: input.passedAll ? 'سمّع كاملاً' : 'لم يبدأ',
+    exam_score: input.finalPercent,
+    exam_questions: input.session.recordedQuestions,
+    exam_mistakes: input.session.recordedMistakes,
+    exam_evaluations: input.session.recordedEvaluations,
+    exam_overall_note: summaryNote,
+    failed_parts: input.passedAll ? [] : input.failedUnits,
+    committee_transfer_status: input.passedAll ? 'idle' : 'returning',
+    assigned_committee: input.passedAll ? input.committee.name : destHalqaDisplay,
+    exam_started_at: examStartedAt,
+    exam_ended_at: nowIso,
+    exam_duration_seconds: exactDur,
+  };
+
+  let { data: updatedStu, error: stuErr } = await supabase
     .from('platform_users')
-    .update({
-      has_tested: true,
-      recitation_status: input.passedAll ? 'سمّع كاملاً' : 'لم يبدأ',
-      exam_score: input.finalPercent,
-      exam_questions: input.session.recordedQuestions,
-      exam_mistakes: input.session.recordedMistakes,
-      exam_evaluations: input.session.recordedEvaluations,
-      exam_overall_note: summaryNote,
-      failed_parts: input.passedAll ? [] : input.failedUnits,
-      committee_transfer_status: input.passedAll ? 'idle' : 'returning',
-      assigned_committee: input.passedAll ? input.committee.name : destHalqaDisplay,
-    })
+    .update(stuUpdatePatch)
     .eq('id', input.student.id)
     .select('*')
     .maybeSingle<DbUserRow>();
 
+  if (stuErr && isSchemaError(stuErr)) {
+    delete stuUpdatePatch.exam_started_at;
+    delete stuUpdatePatch.exam_ended_at;
+    delete stuUpdatePatch.exam_duration_seconds;
+    const fbStu = await supabase
+      .from('platform_users')
+      .update(stuUpdatePatch)
+      .eq('id', input.student.id)
+      .select('*')
+      .maybeSingle<DbUserRow>();
+    updatedStu = fbStu.data;
+    stuErr = fbStu.error;
+  }
+
   if (stuErr) {
     return { error: formatDbError(stuErr, 'تعذر حفظ نتيجة اختبار الطالب.') };
   }
+
+  await saveStudentHonorTiming({
+    complexId: input.complexId,
+    studentId: input.student.id,
+    examStartedAt,
+    examEndedAt: nowIso,
+    examDurationSeconds: exactDur,
+    skipUserUpdate: true,
+  });
+
   if (updatedStu) {
     const mappedStu = mapDbUser(updatedStu);
+    mappedStu.examStartedAt = mappedStu.examStartedAt || examStartedAt;
+    mappedStu.examEndedAt = mappedStu.examEndedAt || nowIso;
+    mappedStu.examDurationSeconds = mappedStu.examDurationSeconds ?? exactDur;
     broadcastComplexTableEvent(mappedStu.complexId, 'platform_users', 'upsert', {
       id: mappedStu.id,
       record: mappedStu,
@@ -10867,12 +11130,69 @@ export function getSavedDistributionConfirmed(complexId: string): boolean {
   }
 }
 
+export async function setQuranDayDistributionStatus(
+  complexId: string,
+  status: DistributionStatus
+): Promise<ServiceResult> {
+  try {
+    localStorage.setItem(`qd_dist_status_${complexId}`, status);
+    if (status === 'ready') {
+      localStorage.setItem(`qd_dist_confirmed_${complexId}`, '1');
+    } else if (status === 'idle') {
+      localStorage.setItem(`qd_dist_confirmed_${complexId}`, '0');
+    }
+  } catch {
+    // ignore storage errors
+  }
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const nowIso = new Date().toISOString();
+  const [schedRes] = await Promise.all([
+    supabase
+      .from('quran_day_schedules')
+      .update({
+        distribution_status: status,
+        ...(status === 'ready' ? { distribution_confirmed: true } : {}),
+        updated_at: nowIso,
+      })
+      .eq('complex_id', complexId)
+      .select('*')
+      .maybeSingle<DbScheduleRow>(),
+    supabase.from('app_settings').upsert(
+      {
+        key: `complex_dist_status:${complexId}`,
+        value: status,
+        description: `Distribution status state for complex ${complexId}`,
+        updated_at: nowIso,
+      },
+      { onConflict: 'key' }
+    ),
+  ]);
+
+  const { data: updatedSched, error } = schedRes;
+  if (error && !isSchemaError(error)) {
+    return { error: formatDbError(error, 'تعذر تحديث حالة التوزيع.') };
+  }
+  if (updatedSched) {
+    const mapped = mapDbSchedule(updatedSched);
+    mapped.distributionStatus = status;
+    broadcastComplexTableEvent(mapped.complexId, 'quran_day_schedules', 'upsert', {
+      id: mapped.id,
+      record: mapped,
+    });
+  } else {
+    broadcastComplexTableEvent(complexId, 'quran_day_schedules', 'refresh');
+  }
+  return {};
+}
+
 export async function setQuranDayDistributionConfirmed(
   complexId: string,
   confirmed: boolean
 ): Promise<ServiceResult> {
+  const nextStatus: DistributionStatus = confirmed ? 'ready' : 'idle';
   try {
     localStorage.setItem(`qd_dist_confirmed_${complexId}`, confirmed ? '1' : '0');
+    localStorage.setItem(`qd_dist_status_${complexId}`, nextStatus);
   } catch {
     // ignore storage errors
   }
@@ -10883,23 +11203,45 @@ export async function setQuranDayDistributionConfirmed(
       .from('quran_day_schedules')
       .update({
         distribution_confirmed: confirmed,
+        distribution_status: nextStatus,
         updated_at: nowIso,
       })
       .eq('complex_id', complexId)
       .select('*')
       .maybeSingle<DbScheduleRow>(),
     supabase.from('app_settings').upsert(
-      {
-        key: `complex_dist_confirmed:${complexId}`,
-        value: confirmed ? '1' : '0',
-        description: `Distribution confirmed state for complex ${complexId}`,
-        updated_at: nowIso,
-      },
+      [
+        {
+          key: `complex_dist_confirmed:${complexId}`,
+          value: confirmed ? '1' : '0',
+          description: `Distribution confirmed state for complex ${complexId}`,
+          updated_at: nowIso,
+        },
+        {
+          key: `complex_dist_status:${complexId}`,
+          value: nextStatus,
+          description: `Distribution status state for complex ${complexId}`,
+          updated_at: nowIso,
+        },
+      ],
       { onConflict: 'key' }
     ),
   ]);
 
-  const { data: updatedSched, error } = schedUpdateRes;
+  let { data: updatedSched, error } = schedUpdateRes;
+  if (error && isSchemaError(error)) {
+    const fb = await supabase
+      .from('quran_day_schedules')
+      .update({
+        distribution_confirmed: confirmed,
+        updated_at: nowIso,
+      })
+      .eq('complex_id', complexId)
+      .select('*')
+      .maybeSingle<DbScheduleRow>();
+    updatedSched = fb.data;
+    error = fb.error;
+  }
 
   if (error && !isSchemaError(error)) {
     return { error: formatDbError(error, 'تعذر تحديث حالة تأكيد التوزيع.') };
@@ -10907,6 +11249,7 @@ export async function setQuranDayDistributionConfirmed(
   if (updatedSched) {
     const mapped = mapDbSchedule(updatedSched);
     mapped.distributionConfirmed = confirmed;
+    mapped.distributionStatus = nextStatus;
     broadcastComplexTableEvent(mapped.complexId, 'quran_day_schedules', 'upsert', {
       id: mapped.id,
       record: mapped,
@@ -11129,6 +11472,7 @@ export async function setTeacherActiveRecitation(input: {
   studentId: string | null;
   surahName?: string;
   pageNumber?: number | null;
+  recitationStartedAt?: string | null;
 }): Promise<ServiceResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
@@ -11146,8 +11490,10 @@ export async function setTeacherActiveRecitation(input: {
   if (error && !isSchemaError(error)) {
     return { error: formatDbError(error, 'تعذر تحديث حالة التسميع المباشر.') };
   }
+  let resolvedComplexId = '';
   if (updatedTeacher) {
     const mappedT = mapDbUser(updatedTeacher);
+    resolvedComplexId = mappedT.complexId || '';
     broadcastComplexTableEvent(mappedT.complexId, 'platform_users', 'upsert', {
       id: mappedT.id,
       record: mappedT,
@@ -11172,14 +11518,39 @@ export async function setTeacherActiveRecitation(input: {
   }
 
   if (input.studentId) {
-    const { data: updatedStu } = await supabase
+    const startIso = input.recitationStartedAt || new Date().toISOString();
+    const stuPatch: Record<string, unknown> = {
+      recitation_status: 'قيد التسميع',
+      recitation_started_at: startIso,
+    };
+    let stuRes = await supabase
       .from('platform_users')
-      .update({ recitation_status: 'قيد التسميع' })
+      .update(stuPatch)
       .eq('id', input.studentId)
       .select('*')
       .maybeSingle<DbUserRow>();
-    if (updatedStu) {
-      const mappedS = mapDbUser(updatedStu);
+
+    if (stuRes.error && isSchemaError(stuRes.error)) {
+      stuRes = await supabase
+        .from('platform_users')
+        .update({ recitation_status: 'قيد التسميع' })
+        .eq('id', input.studentId)
+        .select('*')
+        .maybeSingle<DbUserRow>();
+    }
+    if (stuRes.data) {
+      const mappedS = mapDbUser(stuRes.data);
+      mappedS.recitationStartedAt = mappedS.recitationStartedAt || startIso;
+      const cid = mappedS.complexId || resolvedComplexId;
+      if (cid) {
+        await saveStudentHonorTiming({
+          complexId: cid,
+          studentId: input.studentId,
+          recitationStartedAt: startIso,
+          preserveExistingStart: true,
+          skipUserUpdate: true,
+        });
+      }
       broadcastComplexTableEvent(mappedS.complexId, 'platform_users', 'upsert', {
         id: mappedS.id,
         record: mappedS,
@@ -11196,6 +11567,9 @@ export async function saveStudentRecitationReview(input: {
   stopSurah: number;
   stopAyah: number;
   stopPage: number;
+  recitationStartedAt?: string | null;
+  recitationEndedAt?: string | null;
+  recitationDurationSeconds?: number | null;
 }): Promise<ServiceResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
@@ -11212,33 +11586,89 @@ export async function saveStudentRecitationReview(input: {
     // ignore
   }
 
-  const { data: updatedStu, error } = await supabase
+  const endedAt = input.recitationEndedAt || new Date().toISOString();
+  const patch: Record<string, unknown> = {
+    recitation_stop_surah: input.stopSurah,
+    recitation_stop_ayah: input.stopAyah,
+    recitation_stop_page: input.stopPage,
+    recitation_status: 'قيد التسميع',
+    recitation_ended_at: endedAt,
+  };
+  if (input.recitationStartedAt) {
+    patch.recitation_started_at = input.recitationStartedAt;
+  }
+  if (
+    typeof input.recitationDurationSeconds === 'number' &&
+    Number.isFinite(input.recitationDurationSeconds)
+  ) {
+    patch.recitation_duration_seconds = Math.max(
+      1,
+      Math.round(input.recitationDurationSeconds)
+    );
+  }
+
+  let { data: updatedStu, error } = await supabase
     .from('platform_users')
-    .update({
-      recitation_stop_surah: input.stopSurah,
-      recitation_stop_ayah: input.stopAyah,
-      recitation_stop_page: input.stopPage,
-      recitation_status: 'قيد التسميع',
-    })
+    .update(patch)
     .eq('id', input.studentId)
     .select('*')
     .maybeSingle<DbUserRow>();
+
+  if (error && isSchemaError(error)) {
+    delete patch.recitation_started_at;
+    delete patch.recitation_ended_at;
+    delete patch.recitation_duration_seconds;
+    const fb = await supabase
+      .from('platform_users')
+      .update(patch)
+      .eq('id', input.studentId)
+      .select('*')
+      .maybeSingle<DbUserRow>();
+    updatedStu = fb.data;
+    error = fb.error;
+  }
 
   if (error && !isSchemaError(error)) {
     return { error: formatDbError(error, 'تعذر حفظ موضع الوقوف للطالب.') };
   }
   if (updatedStu) {
     const mappedS = mapDbUser(updatedStu);
-    broadcastComplexTableEvent(mappedS.complexId, 'platform_users', 'upsert', {
-      id: mappedS.id,
-      record: mappedS,
-    });
+    if (input.recitationStartedAt && !mappedS.recitationStartedAt) {
+      mappedS.recitationStartedAt = input.recitationStartedAt;
+    }
+    mappedS.recitationEndedAt = mappedS.recitationEndedAt || endedAt;
+    if (
+      typeof input.recitationDurationSeconds === 'number' &&
+      (mappedS.recitationDurationSeconds === null ||
+        mappedS.recitationDurationSeconds === undefined)
+    ) {
+      mappedS.recitationDurationSeconds = Math.max(
+        1,
+        Math.round(input.recitationDurationSeconds)
+      );
+    }
     if (mappedS.complexId) {
+      await saveStudentHonorTiming({
+        complexId: mappedS.complexId,
+        studentId: mappedS.id,
+        recitationStartedAt: input.recitationStartedAt || mappedS.recitationStartedAt || undefined,
+        recitationEndedAt: endedAt,
+        recitationDurationSeconds:
+          typeof input.recitationDurationSeconds === 'number'
+            ? Math.max(1, Math.round(input.recitationDurationSeconds))
+            : undefined,
+        preserveExistingStart: true,
+        skipUserUpdate: true,
+      });
       void resolveOpenIdleTasksForTargets(mappedS.complexId, [
         mappedS.temporaryHalqaName,
         mappedS.halqaName,
       ]);
     }
+    broadcastComplexTableEvent(mappedS.complexId, 'platform_users', 'upsert', {
+      id: mappedS.id,
+      record: mappedS,
+    });
   }
 
   await setTeacherActiveRecitation({ teacherId: input.teacherId, studentId: null });
@@ -11424,15 +11854,207 @@ export async function updateStudentRecitationTelemetry(input: {
   return { data: input.telemetry };
 }
 
+export interface HonorTimingEntry {
+  recitationStartedAt?: string | null;
+  recitationEndedAt?: string | null;
+  recitationDurationSeconds?: number | null;
+  examStartedAt?: string | null;
+  examEndedAt?: string | null;
+  examDurationSeconds?: number | null;
+  updatedAt: string;
+}
+
+function readLocalHonorTimings(complexId: string): Record<string, HonorTimingEntry> {
+  try {
+    const raw = localStorage.getItem(`qd_honor_timings_${complexId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, HonorTimingEntry>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function fetchComplexHonorTimingsState(
+  complexId: string,
+  resetMsOverride?: number
+): Promise<Record<string, HonorTimingEntry>> {
+  const result: Record<string, HonorTimingEntry> = {};
+  let resetMs = resetMsOverride || 0;
+
+  if (supabase) {
+    try {
+      const keys = [`complex_honor_timings:${complexId}`];
+      if (!resetMs) keys.push(`quran_day_reset_epoch:${complexId}`);
+      const { data: rows } = await supabase
+        .from('app_settings')
+        .select('key, value')
+        .in('key', keys);
+      if (Array.isArray(rows)) {
+        const epochRow = rows.find((r) => r.key === `quran_day_reset_epoch:${complexId}`);
+        if (epochRow?.value) {
+          const ms = new Date(epochRow.value).getTime();
+          if (Number.isFinite(ms)) resetMs = ms;
+        }
+        const honorRow = rows.find((r) => r.key === `complex_honor_timings:${complexId}`);
+        if (honorRow?.value) {
+          const parsed = JSON.parse(honorRow.value);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            for (const [sid, val] of Object.entries(parsed as Record<string, unknown>)) {
+              if (!val || typeof val !== 'object') continue;
+              const entry = val as HonorTimingEntry;
+              const updMs = entry.updatedAt ? new Date(entry.updatedAt).getTime() : 0;
+              if (resetMs > 0 && updMs > 0 && updMs < resetMs) continue;
+              result[sid] = entry;
+            }
+          }
+        }
+      }
+    } catch {
+      // fallback to localStorage
+    }
+  }
+
+  const localMap = readLocalHonorTimings(complexId);
+  for (const [sid, entry] of Object.entries(localMap)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const updMs = entry.updatedAt ? new Date(entry.updatedAt).getTime() : 0;
+    if (resetMs > 0 && updMs > 0 && updMs < resetMs) continue;
+    const prev = result[sid];
+    if (!prev || updMs >= new Date(prev.updatedAt || 0).getTime()) {
+      result[sid] = entry;
+    }
+  }
+
+  return result;
+}
+
+export async function saveStudentHonorTiming(input: {
+  complexId: string;
+  studentId: string;
+  recitationStartedAt?: string | null;
+  recitationEndedAt?: string | null;
+  recitationDurationSeconds?: number | null;
+  examStartedAt?: string | null;
+  examEndedAt?: string | null;
+  examDurationSeconds?: number | null;
+  preserveExistingStart?: boolean;
+  skipUserUpdate?: boolean;
+}): Promise<void> {
+  if (!input.complexId || !input.studentId) return;
+  const map = await fetchComplexHonorTimingsState(input.complexId);
+  const existing = map[input.studentId] || { updatedAt: new Date().toISOString() };
+  const nowIso = new Date().toISOString();
+
+  const nextEntry: HonorTimingEntry = {
+    ...existing,
+    recitationStartedAt:
+      input.preserveExistingStart && existing.recitationStartedAt
+        ? existing.recitationStartedAt
+        : input.recitationStartedAt !== undefined
+        ? input.recitationStartedAt
+        : existing.recitationStartedAt,
+    recitationEndedAt:
+      input.recitationEndedAt !== undefined
+        ? input.recitationEndedAt
+        : existing.recitationEndedAt,
+    recitationDurationSeconds:
+      input.recitationDurationSeconds !== undefined
+        ? input.recitationDurationSeconds
+        : existing.recitationDurationSeconds,
+    examStartedAt:
+      input.examStartedAt !== undefined ? input.examStartedAt : existing.examStartedAt,
+    examEndedAt:
+      input.examEndedAt !== undefined ? input.examEndedAt : existing.examEndedAt,
+    examDurationSeconds:
+      input.examDurationSeconds !== undefined
+        ? input.examDurationSeconds
+        : existing.examDurationSeconds,
+    updatedAt: nowIso,
+  };
+
+  map[input.studentId] = nextEntry;
+  try {
+    localStorage.setItem(`qd_honor_timings_${input.complexId}`, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+
+  if (!supabase) return;
+
+  await supabase.from('app_settings').upsert(
+    {
+      key: `complex_honor_timings:${input.complexId}`,
+      value: JSON.stringify(map),
+      description: `Exact recitation & exam timings for complex ${input.complexId}`,
+      updated_at: nowIso,
+    },
+    { onConflict: 'key' }
+  );
+
+  if (!input.skipUserUpdate) {
+    const patch: Record<string, unknown> = {};
+    if (nextEntry.recitationStartedAt) patch.recitation_started_at = nextEntry.recitationStartedAt;
+    if (nextEntry.recitationEndedAt) patch.recitation_ended_at = nextEntry.recitationEndedAt;
+    if (typeof nextEntry.recitationDurationSeconds === 'number') {
+      patch.recitation_duration_seconds = nextEntry.recitationDurationSeconds;
+    }
+    if (nextEntry.examStartedAt) patch.exam_started_at = nextEntry.examStartedAt;
+    if (nextEntry.examEndedAt) patch.exam_ended_at = nextEntry.examEndedAt;
+    if (typeof nextEntry.examDurationSeconds === 'number') {
+      patch.exam_duration_seconds = nextEntry.examDurationSeconds;
+    }
+    if (Object.keys(patch).length > 0) {
+      const upd = await supabase
+        .from('platform_users')
+        .update(patch)
+        .eq('id', input.studentId)
+        .select('*')
+        .maybeSingle<DbUserRow>();
+      if (!upd.error && upd.data) {
+        const mapped = mapDbUser(upd.data);
+        broadcastComplexTableEvent(mapped.complexId, 'platform_users', 'upsert', {
+          id: mapped.id,
+          record: mapped,
+        });
+      }
+    }
+  }
+}
+
 export async function sendStudentToCommitteeExam(input: {
   complexId: string;
   teacherId: string;
   teacherName: string;
   halqaName: string;
   student: UserProfile;
+  recitationStartedAt?: string | null;
+  recitationEndedAt?: string | null;
+  recitationDurationSeconds?: number | null;
 }): Promise<ServiceResult<{ committeeName?: string; compensatedStudentName?: string }>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
-  const nowIso = new Date().toISOString();
+  const nowIso = input.recitationEndedAt || new Date().toISOString();
+  const startedIso =
+    input.recitationStartedAt ||
+    input.student.recitationStartedAt ||
+    input.student.recitationTelemetry?.sessions?.[0]?.startedAt ||
+    null;
+  const computedDurationSeconds =
+    typeof input.recitationDurationSeconds === 'number' &&
+    Number.isFinite(input.recitationDurationSeconds) &&
+    input.recitationDurationSeconds > 0
+      ? Math.max(1, Math.round(input.recitationDurationSeconds))
+      : typeof input.student.recitationTelemetry?.totalDurationSeconds === 'number' &&
+        input.student.recitationTelemetry.totalDurationSeconds > 0
+      ? Math.max(1, Math.round(input.student.recitationTelemetry.totalDurationSeconds))
+      : startedIso
+      ? Math.max(
+          1,
+          Math.round((new Date(nowIso).getTime() - new Date(startedIso).getTime()) / 1000)
+        )
+      : null;
 
   await setTeacherActiveRecitation({ teacherId: input.teacherId, studentId: null });
   void resolveOpenIdleTasksForTargets(input.complexId, [
@@ -11511,7 +12133,12 @@ export async function sendStudentToCommitteeExam(input: {
     committee_transfer_status: 'transferring',
     has_tested: false,
     late_delivered: false,
+    recitation_ended_at: nowIso,
   };
+  if (startedIso) stuPatch.recitation_started_at = startedIso;
+  if (computedDurationSeconds !== null) {
+    stuPatch.recitation_duration_seconds = computedDurationSeconds;
+  }
   if (targetCommittee) {
     stuPatch.quran_committee_id = targetCommittee.id;
     stuPatch.assigned_committee = targetCommittee.name;
@@ -11541,6 +12168,9 @@ export async function sendStudentToCommitteeExam(input: {
     }
     if (fb.data) {
       const mapped = mapDbUser(fb.data);
+      mapped.recitationStartedAt = mapped.recitationStartedAt || startedIso;
+      mapped.recitationEndedAt = mapped.recitationEndedAt || nowIso;
+      mapped.recitationDurationSeconds = mapped.recitationDurationSeconds ?? computedDurationSeconds;
       broadcastComplexTableEvent(mapped.complexId, 'platform_users', 'upsert', {
         id: mapped.id,
         record: mapped,
@@ -11550,11 +12180,24 @@ export async function sendStudentToCommitteeExam(input: {
     return { error: formatDbError(error, 'تعذر إرسال الطالب للاختبار.') };
   } else if (updatedStu) {
     const mapped = mapDbUser(updatedStu);
+    mapped.recitationStartedAt = mapped.recitationStartedAt || startedIso;
+    mapped.recitationEndedAt = mapped.recitationEndedAt || nowIso;
+    mapped.recitationDurationSeconds = mapped.recitationDurationSeconds ?? computedDurationSeconds;
     broadcastComplexTableEvent(mapped.complexId, 'platform_users', 'upsert', {
       id: mapped.id,
       record: mapped,
     });
   }
+
+  await saveStudentHonorTiming({
+    complexId: input.complexId,
+    studentId: input.student.id,
+    recitationStartedAt: startedIso,
+    recitationEndedAt: nowIso,
+    recitationDurationSeconds: computedDurationSeconds,
+    preserveExistingStart: true,
+    skipUserUpdate: true,
+  });
 
   if (targetCommittee) {
     await touchCommitteeLastActivity(targetCommittee.id, nowIso);
@@ -11789,6 +12432,216 @@ export async function sendStudentToCommitteeExam(input: {
     data: {
       committeeName: targetCommittee?.name,
       compensatedStudentName,
+    },
+  };
+}
+
+export async function pullBusyHalqaStudentForIdleTeacher(input: {
+  complexId: string;
+  teacherId: string;
+  teacherName: string;
+  halqaName: string;
+  teacherHalqaId?: string | null;
+}): Promise<
+  ServiceResult<{
+    studentName: string;
+    fromHalqaName: string;
+  }>
+> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const nowIso = new Date().toISOString();
+
+  await setTeacherActiveRecitation({ teacherId: input.teacherId, studentId: null });
+
+  const { data: complexUserRows, error: usersErr } = await supabase
+    .from('platform_users')
+    .select('*')
+    .eq('complex_id', input.complexId)
+    .eq('is_trial', false);
+
+  if (usersErr) {
+    return { error: formatDbError(usersErr, 'تعذر فحص بقية الحلقات المتاحة.') };
+  }
+
+  const allUsers = ((complexUserRows || []) as DbUserRow[]).map(mapDbUser);
+  const buckets = new Map<
+    string,
+    {
+      teacherId: string;
+      teacherName: string;
+      halqaName: string;
+      remaining: UserProfile[];
+      notStarted: UserProfile[];
+      remainingJuz: number;
+    }
+  >();
+
+  for (const u of allUsers) {
+    if (
+      u.role !== 'student' ||
+      !u.isActive ||
+      (u.attendanceStatus !== 'حاضر' && u.attendanceStatus !== 'متأخر') ||
+      u.tripApproved === false ||
+      u.returnedAt ||
+      u.hasTested ||
+      u.recitationStatus === 'سمّع كاملاً' ||
+      !u.temporaryTeacherId ||
+      u.temporaryTeacherId === input.teacherId ||
+      u.committeeTransferStatus === 'transferring' ||
+      u.committeeTransferStatus === 'returning'
+    ) {
+      continue;
+    }
+
+    const tid = u.temporaryTeacherId;
+    if (!buckets.has(tid)) {
+      const donorTeacher = allUsers.find((t) => t.id === tid);
+      buckets.set(tid, {
+        teacherId: tid,
+        teacherName: donorTeacher?.name || 'معلم',
+        halqaName: u.temporaryHalqaName || 'حلقة',
+        remaining: [],
+        notStarted: [],
+        remainingJuz: 0,
+      });
+    }
+    const b = buckets.get(tid)!;
+    b.remaining.push(u);
+    b.remainingJuz += parseJuzCount(u.track);
+    if (u.recitationStatus === 'لم يبدأ') {
+      b.notStarted.push(u);
+    }
+  }
+
+  // Prefer overloaded/busy halaqat (>= 2 remaining & >= 1 notStarted), falling back to any other halqa that has >= 2 remaining
+  const candidateBuckets = Array.from(buckets.values())
+    .filter((b) => b.notStarted.length > 0 && b.remaining.length >= 2)
+    .sort((a, b) => {
+      if (b.remaining.length !== a.remaining.length) {
+        return b.remaining.length - a.remaining.length;
+      }
+      if (b.notStarted.length !== a.notStarted.length) {
+        return b.notStarted.length - a.notStarted.length;
+      }
+      return b.remainingJuz - a.remainingJuz;
+    });
+
+  const donor = candidateBuckets[0];
+  if (!donor) {
+    return {
+      error: 'لا توجد حالياً حلقة مضغوطة بها طلاب منتظرون لم يبدؤوا التسميع بعد.',
+    };
+  }
+
+  const picked =
+    donor.notStarted.find(
+      (s) => !input.teacherHalqaId || s.halqaId !== input.teacherHalqaId
+    ) || donor.notStarted[0];
+
+  if (!picked) {
+    return { error: 'لم يتم العثور على طالب متاح للنقل في الحلقات الأخرى.' };
+  }
+
+  const destHalqaDisplay = input.halqaName.trim()
+    ? input.halqaName.trim()
+    : 'الحلقة المتفرغة';
+
+  let updRes = await supabase
+    .from('platform_users')
+    .update({
+      temporary_teacher_id: input.teacherId,
+      temporary_halqa_name: destHalqaDisplay,
+      assigned_committee: `حلقة ${destHalqaDisplay}`,
+      committee_transfer_status: 'transferring',
+      late_delivered: false,
+    })
+    .eq('id', picked.id)
+    .select('*')
+    .maybeSingle<DbUserRow>();
+
+  if (updRes.error && isSchemaError(updRes.error)) {
+    updRes = await supabase
+      .from('platform_users')
+      .update({
+        temporary_teacher_id: input.teacherId,
+        temporary_halqa_name: destHalqaDisplay,
+        assigned_committee: `حلقة ${destHalqaDisplay}`,
+        late_delivered: false,
+      })
+      .eq('id', picked.id)
+      .select('*')
+      .maybeSingle<DbUserRow>();
+  }
+
+  if (updRes.error) {
+    return { error: formatDbError(updRes.error, 'تعذر نقل الطالب من الحلقة المضغوطة.') };
+  }
+
+  if (updRes.data) {
+    const mappedStu = mapDbUser(updRes.data);
+    broadcastComplexTableEvent(mappedStu.complexId, 'platform_users', 'upsert', {
+      id: mappedStu.id,
+      record: mappedStu,
+    });
+  }
+
+  await resetStudentPaceTelemetryAndClearStumble({
+    complexId: input.complexId,
+    studentId: picked.id,
+    stopPage: picked.recitationStopPage ?? null,
+  });
+
+  if (!(await isQuranDayEndedForComplex(input.complexId))) {
+    const { data: taskRow } = await supabase
+      .from('supervisor_tasks')
+      .insert({
+        complex_id: input.complexId,
+        title: `نقل طالب لتفرغ المعلم (حلقة ${destHalqaDisplay}): ${picked.name}`,
+        description: `تم طلب طالب لعدم وجود طالب جاهز حالياً في حلقة ${destHalqaDisplay}؛ يُرجى نقل الطالب «${picked.name}» من حلقة ${donor.halqaName} (${donor.teacherName}) إلى حلقة ${destHalqaDisplay} (${input.teacherName}).`,
+        task_type: 'committee_transfer',
+        target_halqa_name: `حلقة ${destHalqaDisplay}`,
+        target_student_id: picked.id,
+        status: 'pending',
+        created_by_id: input.teacherId,
+      })
+      .select('*')
+      .maybeSingle<DbTaskRow>();
+
+    if (taskRow) {
+      const mappedTask = mapDbTask(taskRow);
+      broadcastComplexTaskEvent(mappedTask.complexId, 'upsert', { task: mappedTask });
+    }
+
+    await closeOpenStudentTransfers(input.complexId, picked.id, nowIso);
+
+    const { data: trRow } = await supabase
+      .from('student_transfers')
+      .insert({
+        complex_id: input.complexId,
+        student_id: picked.id,
+        from_halqa_id: picked.halqaId || null,
+        to_halqa_id: null,
+        teacher_id: input.teacherId,
+        task_id: taskRow?.id || null,
+        status: 'transferring',
+        requested_at: nowIso,
+      })
+      .select('*')
+      .maybeSingle<DbTransferRow>();
+
+    if (trRow) {
+      const mappedTr = mapDbTransfer(trRow);
+      broadcastComplexTableEvent(mappedTr.complexId, 'student_transfers', 'upsert', {
+        id: mappedTr.id,
+        record: mappedTr,
+      });
+    }
+  }
+
+  return {
+    data: {
+      studentName: picked.name,
+      fromHalqaName: donor.halqaName,
     },
   };
 }

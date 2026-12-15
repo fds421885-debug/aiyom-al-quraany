@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { MosqueRecord, QuranCommitteeRecord, UserProfile, UserRole } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { HonorRollBoard } from './HonorRollBoard';
 import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 
 interface ComplexDashboardProps {
@@ -8,6 +9,8 @@ interface ComplexDashboardProps {
   mosques: MosqueRecord[];
   committees: QuranCommitteeRecord[];
   users: UserProfile[];
+  honorRollUsers?: UserProfile[];
+  honorRollMosques?: MosqueRecord[];
   scopeLabel?: 'complex' | 'mosque';
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
@@ -19,6 +22,8 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
   mosques,
   committees,
   users,
+  honorRollUsers,
+  honorRollMosques,
   scopeLabel = 'complex',
 }) => {
   const mosqueMap = useMemo(() => new Map(mosques.map((m) => [m.id, m.name])), [mosques]);
@@ -464,6 +469,16 @@ export const ComplexDashboard: React.FC<ComplexDashboardProps> = ({
           </div>
         </div>
       </section>
+
+      <HonorRollBoard
+        users={honorRollUsers || users}
+        mosques={honorRollMosques || mosques}
+        title="لوحة الشرف"
+        subtitle="الطلاب المتصدرون وفق سرعة التسميع والاختبار والدرجة المعتمدة"
+        maxEntries={10}
+        variant="compact"
+        showEmptyState
+      />
     </div>
   );
 };

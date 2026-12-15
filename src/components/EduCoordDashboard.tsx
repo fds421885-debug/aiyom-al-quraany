@@ -1,11 +1,14 @@
 import React, { useMemo } from 'react';
 import { HalqaRecord, MosqueRecord, UserProfile } from '../types';
+import { HonorRollBoard } from './HonorRollBoard';
 import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 
 interface EduCoordDashboardProps {
   mosque: MosqueRecord;
   mosqueHalaqat: HalqaRecord[];
   mosqueUsers: UserProfile[];
+  allUsers?: UserProfile[];
+  allMosques?: MosqueRecord[];
 }
 
 const RING_CIRCUMFERENCE = 2 * Math.PI * 46; // ~289
@@ -14,6 +17,8 @@ export const EduCoordDashboard: React.FC<EduCoordDashboardProps> = ({
   mosque,
   mosqueHalaqat,
   mosqueUsers,
+  allUsers,
+  allMosques,
 }) => {
   const students = useMemo(
     () => mosqueUsers.filter((u) => u.role === 'student'),
@@ -352,6 +357,16 @@ export const EduCoordDashboard: React.FC<EduCoordDashboardProps> = ({
           </div>
         )}
       </section>
+
+      <HonorRollBoard
+        users={allUsers || mosqueUsers}
+        mosques={allMosques || [mosque]}
+        title="لوحة الشرف"
+        subtitle="الترتيب التلقائي وفق سرعة التسميع والاختبار والدرجة المعتمدة"
+        maxEntries={10}
+        variant="compact"
+        showEmptyState
+      />
     </div>
   );
 };

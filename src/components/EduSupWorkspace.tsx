@@ -613,7 +613,7 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
                 halaqat={displayHalaqat}
                 users={displayUsers}
                 currentUserId={currentUser.id}
-                allowedRoles={['student', 'teacher', 'admin_staff', 'edu_coordinator']}
+                allowedRoles={['student', 'teacher', 'admin_staff', 'edu_coordinator', 'display']}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}
               />

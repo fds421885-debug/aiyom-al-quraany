@@ -105,6 +105,7 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
       halqaName: st.halqaName || null,
       quranCommitteeId: dest.id,
       assignedCommittee: dest.name,
+      committeeTransferStatus: 'transferring',
     });
     setSubmitting(false);
     if (res.error) {

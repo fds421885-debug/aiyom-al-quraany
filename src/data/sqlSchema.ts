@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS public.quran_day_schedules (
   host_mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL,
   passing_percentage INTEGER NOT NULL DEFAULT 50,
   distribution_confirmed BOOLEAN NOT NULL DEFAULT false,
+  distribution_status TEXT NOT NULL DEFAULT 'idle',
   starts_at TIMESTAMPTZ NOT NULL,
   ends_at TIMESTAMPTZ NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -274,6 +275,7 @@ ALTER TABLE public.mosques ADD COLUMN IF NOT EXISTS attendance_finalized BOOLEAN
 ALTER TABLE public.quran_day_schedules ADD COLUMN IF NOT EXISTS host_mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL;
 ALTER TABLE public.quran_day_schedules ADD COLUMN IF NOT EXISTS passing_percentage INTEGER DEFAULT 50;
 ALTER TABLE public.quran_day_schedules ADD COLUMN IF NOT EXISTS distribution_confirmed BOOLEAN DEFAULT false;
+ALTER TABLE public.quran_day_schedules ADD COLUMN IF NOT EXISTS distribution_status TEXT NOT NULL DEFAULT 'idle';
 
 ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS driver_national_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.transport_buses ADD COLUMN IF NOT EXISTS driver_phone TEXT NOT NULL DEFAULT '';
@@ -366,6 +368,12 @@ ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS active_reciting_page 
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS recitation_telemetry JSONB;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS failed_parts JSONB DEFAULT '[]'::jsonb;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS committee_transfer_status TEXT DEFAULT 'idle';
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS recitation_started_at TIMESTAMPTZ;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS recitation_ended_at TIMESTAMPTZ;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS recitation_duration_seconds INTEGER;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS exam_started_at TIMESTAMPTZ;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS exam_ended_at TIMESTAMPTZ;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS exam_duration_seconds INTEGER;
 
 ALTER TABLE public.platform_users DROP CONSTRAINT IF EXISTS platform_users_plan_approval_status_check;
 ALTER TABLE public.platform_users ADD CONSTRAINT platform_users_plan_approval_status_check CHECK (
@@ -386,6 +394,7 @@ ALTER TABLE public.platform_users ADD CONSTRAINT platform_users_role_check CHECK
     'admin_supervisor',
     'edu_coordinator',
     'admin_staff',
+    'display',
     'teacher',
     'parent',
     'student',

@@ -5,6 +5,7 @@ import {
   autoDistributeCoordinatorCommittees,
   runJuzBalancedAllocation,
   setQuranDayDistributionConfirmed,
+  setQuranDayDistributionStatus,
   transferStudentBetweenSahabaHalaqat,
 } from '../services/platformService';
 import {
@@ -333,6 +334,7 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
 
   const handleRunAllocation = async () => {
     setBusy(true);
+    await setQuranDayDistributionStatus(complexId, 'distributing');
     const res = await runJuzBalancedAllocation({
       complexId,
       students: presentStudents,
@@ -340,6 +342,7 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
     });
 
     if (res.error) {
+      await setQuranDayDistributionStatus(complexId, 'idle');
       setBusy(false);
       onShowToast({ type: 'error', text: res.error });
       return;
@@ -354,6 +357,7 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
       mosques,
       createdById: currentUserId,
     });
+    await setQuranDayDistributionStatus(complexId, 'ready');
     setBusy(false);
 
     if (commRes.data && commRes.data.created > 0) {

@@ -3,6 +3,7 @@ import { formatMushafAmount } from '../data/madinahMushafData';
 import { parseJuzCount } from '../data/sahabaNames';
 import { HalqaRecord, MosqueRecord, TeacherTab, UserProfile } from '../types';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
+import { HonorRollBoard } from './HonorRollBoard';
 import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 
 interface TeacherDashboardProps {
@@ -11,6 +12,8 @@ interface TeacherDashboardProps {
   originalHalqa: HalqaRecord | null;
   originalStudents: UserProfile[];
   dayStudents: UserProfile[];
+  complexUsers?: UserProfile[];
+  complexMosques?: MosqueRecord[];
   tempHalqaName: string;
   isInsideQuranDay: boolean;
   allDayStudentsFinished: boolean;
@@ -34,6 +37,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   originalHalqa,
   originalStudents,
   dayStudents,
+  complexUsers,
+  complexMosques,
   tempHalqaName,
   isInsideQuranDay,
   allDayStudentsFinished,
@@ -199,6 +204,16 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             </button>
           </div>
         </section>
+
+        <HonorRollBoard
+          users={complexUsers || originalStudents}
+          mosques={complexMosques || (mosque ? [mosque] : [])}
+          title="لوحة الشرف"
+          subtitle="المراكز المتقدمة وفق سرعة التسميع والاختبار والدرجة المعتمدة"
+          maxEntries={10}
+          variant="compact"
+          showEmptyState
+        />
       </div>
     );
   }
@@ -365,6 +380,16 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
           </div>
         )}
       </section>
+
+      <HonorRollBoard
+        users={complexUsers || dayStudents}
+        mosques={complexMosques || (mosque ? [mosque] : [])}
+        title="لوحة الشرف المباشرة"
+        subtitle="يتحدث الترتيب لحظياً فور انتهاء الطلاب من التسميع والاختبار"
+        maxEntries={10}
+        variant="compact"
+        showEmptyState
+      />
     </div>
   );
 };

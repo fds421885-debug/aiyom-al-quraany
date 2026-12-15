@@ -1,0 +1,806 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
+import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
+import {
+  fetchComplexWorkspaceSnapshot,
+  resolveManagerComplex,
+} from '../services/platformService';
+import {
+  ComplexRecord,
+  HalqaRecord,
+  MosqueRecord,
+  QuranCommitteeRecord,
+  QuranDayArchiveRecord,
+  QuranDayScheduleRecord,
+  UserProfile,
+} from '../types';
+import { BrandLogo, LivingBackground } from './BrandLogo';
+import { HonorRollBoard } from './HonorRollBoard';
+import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
+import { SectionSkeleton } from './LoadingViews';
+
+interface DisplayWorkspaceProps {
+  currentUser: UserProfile;
+  onLogout: () => void;
+}
+
+interface HalqaSlideGroup {
+  halqaName: string;
+  teacher: UserProfile | null;
+  students: UserProfile[];
+}
+
+type DisplaySlide =
+  | { kind: 'halaqat'; key: string; title: string; groups: HalqaSlideGroup[] }
+  | { kind: 'committees'; key: string; title: string; committees: QuranCommitteeRecord[] }
+  | { kind: 'honor'; key: string; title: string };
+
+const ROTATE_INTERVAL_MS = 10000;
+
+export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
+  currentUser,
+  onLogout,
+}) => {
+  const reducedMotion = useReducedMotion();
+  const [complex, setComplex] = useState<ComplexRecord | null>(null);
+  const [mosques, setMosques] = useState<MosqueRecord[]>([]);
+  const [halaqat, setHalaqat] = useState<HalqaRecord[]>([]);
+  const [committees, setCommittees] = useState<QuranCommitteeRecord[]>([]);
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [schedule, setSchedule] = useState<QuranDayScheduleRecord | null>(null);
+  const [activeArchive, setActiveArchive] = useState<QuranDayArchiveRecord | null>(null);
+  const [latestArchive, setLatestArchive] = useState<QuranDayArchiveRecord | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+
+  const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
+  const { phaseInfo } = useLiveQuranDayClock({
+    schedule,
+    activeArchive,
+    latestArchive,
+    triggerSync,
+    completeSync,
+  });
+
+  const loadWorkspace = useCallback(async () => {
+    const resolved = await resolveManagerComplex(currentUser);
+    if (!resolved.data) {
+      setLoading(false);
+      return;
+    }
+    const target = resolved.data;
+    const snap = await fetchComplexWorkspaceSnapshot(target.id);
+    setLoading(false);
+    if (snap.data) {
+      setComplex(snap.data.complex || target);
+      setMosques(snap.data.mosques);
+      setHalaqat(snap.data.halaqat);
+      setCommittees(snap.data.committees);
+      setUsers(snap.data.users);
+      setSchedule(snap.data.schedule);
+      setActiveArchive(snap.data.activeArchive || null);
+      setLatestArchive(snap.data.latestArchive || null);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    void loadWorkspace();
+  }, [loadWorkspace]);
+
+  useComplexRealtimeSync({
+    complexId: complex?.id,
+    currentUserId: currentUser.id,
+    mode: 'display',
+    setComplex,
+    setMosques,
+    setHalaqat,
+    setCommittees,
+    setUsers,
+    setSchedule,
+    refreshKey: activeArchive?.id || 'live',
+    onArchiveChange: loadWorkspace,
+    onRefreshAll: loadWorkspace,
+    triggerSync,
+    completeSync,
+  });
+
+  const displayMosques = activeArchive ? activeArchive.mosques : mosques;
+  const displayCommittees = activeArchive ? activeArchive.committees : committees;
+  const displayUsers = activeArchive ? activeArchive.users : users;
+
+  const userById = useMemo(
+    () => new Map(displayUsers.map((u) => [u.id, u])),
+    [displayUsers]
+  );
+  const mosqueById = useMemo(
+    () => new Map(displayMosques.map((m) => [m.id, m])),
+    [displayMosques]
+  );
+
+  // Build distributed Sahaba halaqat groups (Teacher first + students below)
+  const halqaGroups = useMemo<HalqaSlideGroup[]>(() => {
+    const teachers = displayUsers.filter(
+      (u) =>
+        u.role === 'teacher' &&
+        (Boolean(u.temporaryHalqaName) ||
+          displayUsers.some((s) => s.role === 'student' && s.temporaryTeacherId === u.id))
+    );
+    const students = displayUsers.filter(
+      (u) =>
+        u.role === 'student' &&
+        !u.returnedAt &&
+        u.tripApproved !== false &&
+        Boolean(u.temporaryHalqaName || u.temporaryTeacherId)
+    );
+
+    const groupMap = new Map<string, HalqaSlideGroup>();
+
+    for (const t of teachers) {
+      const hName = t.temporaryHalqaName || t.halqaName || `حلقة ${t.name}`;
+      const key = `${t.id}:${hName}`;
+      groupMap.set(key, {
+        halqaName: hName,
+        teacher: t,
+        students: [],
+      });
+    }
+
+    for (const st of students) {
+      const t = st.temporaryTeacherId ? userById.get(st.temporaryTeacherId) || null : null;
+      const hName = st.temporaryHalqaName || t?.temporaryHalqaName || 'حلقة عامة';
+      const key = t
+        ? `${t.id}:${t.temporaryHalqaName || hName}`
+        : `unnamed:${hName}`;
+      if (!groupMap.has(key)) {
+        groupMap.set(key, {
+          halqaName: hName,
+          teacher: t,
+          students: [],
+        });
+      }
+      groupMap.get(key)!.students.push(st);
+    }
+
+    return Array.from(groupMap.values()).filter(
+      (g) => Boolean(g.teacher) || g.students.length > 0
+    );
+  }, [displayUsers, userById]);
+
+  const activeCommittees = useMemo(
+    () =>
+      displayCommittees.filter((c) => c.supervisorDecision !== 'closed'),
+    [displayCommittees]
+  );
+
+  const slides = useMemo<DisplaySlide[]>(() => {
+    const list: DisplaySlide[] = [];
+
+    // 3 halaqat per slide with divider strips between each halqa
+    for (let i = 0; i < halqaGroups.length; i += 3) {
+      const chunk = halqaGroups.slice(i, i + 3);
+      const pageNum = Math.floor(i / 3) + 1;
+      const totalPages = Math.ceil(halqaGroups.length / 3);
+      list.push({
+        kind: 'halaqat',
+        key: `halaqat-${i}`,
+        title:
+          totalPages > 1
+            ? `الحلقات المشاركة (${pageNum} من ${totalPages})`
+            : 'توزيع الحلقات المشاركة',
+        groups: chunk,
+      });
+    }
+
+    // Committees slide(s) — up to 4 committees per slide for crisp TV readability
+    for (let i = 0; i < activeCommittees.length; i += 4) {
+      const chunk = activeCommittees.slice(i, i + 4);
+      const pageNum = Math.floor(i / 4) + 1;
+      const totalPages = Math.ceil(activeCommittees.length / 4);
+      list.push({
+        kind: 'committees',
+        key: `committees-${i}`,
+        title:
+          totalPages > 1
+            ? `اللجان وتوزيعها (${pageNum} من ${totalPages})`
+            : 'اللجان وتوزيعها والمنسقون التعليميون',
+        committees: chunk,
+      });
+    }
+
+    // Top 5 Honor Roll slide
+    list.push({
+      kind: 'honor',
+      key: 'honor-top-5',
+      title: 'لوحة الشرف — أفضل 5 طلاب',
+    });
+
+    return list;
+  }, [halqaGroups, activeCommittees]);
+
+  const isDistributing = !activeArchive && schedule?.distributionStatus === 'distributing';
+  const hasDistributionStarted =
+    Boolean(activeArchive) ||
+    schedule?.distributionStatus === 'ready' ||
+    Boolean(schedule?.distributionConfirmed) ||
+    halqaGroups.length > 0 ||
+    activeCommittees.length > 0;
+
+  useEffect(() => {
+    if (slideIndex >= slides.length) {
+      setSlideIndex(0);
+    }
+  }, [slideIndex, slides.length]);
+
+  useEffect(() => {
+    if (paused || isDistributing || !hasDistributionStarted || slides.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setSlideIndex((prev) => (prev + 1) % slides.length);
+    }, ROTATE_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [paused, isDistributing, hasDistributionStarted, slides.length]);
+
+  const currentSlide = slides[slideIndex] || slides[0];
+
+  const getHalqaStudentStatusBadge = (
+    stu: UserProfile,
+    teacher: UserProfile | null
+  ): { text: string; cls: string; animated?: boolean } => {
+    if (stu.committeeTransferStatus === 'transferring') {
+      if (stu.recitationStatus === 'سمّع كاملاً' || stu.assignedCommittee) {
+        const dest = stu.assignedCommittee || 'اللجنة';
+        return {
+          text: `جاري نقل الطالب إلى ${dest.startsWith('لجنة') ? dest : `لجنة ${dest}`}`,
+          cls: 'bg-warning-container text-on-warning-container border-warning/40',
+          animated: true,
+        };
+      }
+      return {
+        text: 'جاري نقل الطالب إلى الحلقة',
+        cls: 'bg-info-container text-on-info-container border-light-primary/30',
+        animated: true,
+      };
+    }
+    if (stu.committeeTransferStatus === 'returning') {
+      return {
+        text: 'جاري إرجاع الطالب للحلقة',
+        cls: 'bg-light-error-container text-light-on-error-container border-light-error/30',
+        animated: true,
+      };
+    }
+    if (teacher?.activeRecitingStudentId === stu.id || stu.recitationStatus === 'قيد التسميع') {
+      return {
+        text: 'يسمّع الآن',
+        cls: 'bg-success-container text-on-success-container border-success/35',
+      };
+    }
+    if (stu.hasTested && (!stu.failedParts || stu.failedParts.length === 0)) {
+      return {
+        text: `أتم الاختبار (${stu.examScore ?? 0}%)`,
+        cls: 'bg-success text-white border-success',
+      };
+    }
+    if (stu.committeeTransferStatus === 'arrived' || stu.recitationStatus === 'سمّع كاملاً') {
+      return {
+        text: `في لجنة ${stu.assignedCommittee || 'الاختبار'}`,
+        cls: 'bg-info-container/80 text-on-info-container border-light-primary/25',
+      };
+    }
+    if (stu.attendanceStatus === 'متأخر' && !stu.lateDelivered) {
+      return {
+        text: 'في الطريق للحلقة',
+        cls: 'bg-light-surface-container text-light-on-surface-variant border-light-outline-variant',
+      };
+    }
+    return {
+      text: 'في الحلقة',
+      cls: 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant',
+    };
+  };
+
+  return (
+    <div className="min-h-dvh relative overflow-x-clip flex flex-col bg-light-surface">
+      <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+        <LivingBackground variant="platform" />
+      </div>
+
+      {/* Top Display Header Bar */}
+      <header className="min-h-16 py-2.5 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant px-3 sm:px-6 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
+        <div className="flex items-center gap-3 min-w-0">
+          <BrandLogo size={36} />
+          <div className="min-w-0">
+            <h1 className="font-headline text-title-md sm:text-title-lg text-light-on-surface truncate">
+              شاشة العرض المباشر — {complex?.name || 'اليوم القرآني'}
+            </h1>
+            <span className="text-body-sm text-light-primary truncate block">
+              {isDistributing
+                ? 'جاري التوزيع الآلي...'
+                : hasDistributionStarted && currentSlide
+                ? currentSlide.title
+                : 'بانتظار بدء توزيع اليوم القرآني'}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <span
+            className={`px-3 py-1 rounded-full font-label text-label-md whitespace-nowrap ${phaseInfo.badgeClass}`}
+          >
+            {phaseInfo.badgeText}
+          </span>
+
+          {hasDistributionStarted && !isDistributing && slides.length > 1 && (
+            <div className="flex items-center gap-1 bg-light-surface-container-low border border-light-outline-variant rounded-sm p-1">
+              <button
+                type="button"
+                onClick={() =>
+                  setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)
+                }
+                aria-label="الشاشة السابقة"
+                className="p-1.5 rounded-sm hover:bg-light-surface-container text-light-on-surface"
+              >
+                <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaused((p) => !p)}
+                className="px-2.5 py-1 rounded-sm font-label text-label-sm bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface inline-flex items-center gap-1"
+              >
+                <span className="material-symbols-outlined text-[16px]">
+                  {paused ? 'play_arrow' : 'pause'}
+                </span>
+                <span>{paused ? 'تشغيل' : 'إيقاف مؤقت'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
+                aria-label="الشاشة التالية"
+                className="p-1.5 rounded-sm hover:bg-light-surface-container text-light-on-surface"
+              >
+                <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={onLogout}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-sm text-light-error font-label text-label-md hover:bg-light-error-container/40 transition-colors"
+          >
+            <span className="material-symbols-outlined text-[18px]">logout</span>
+            <span>خروج</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Main Projector Canvas */}
+      <main className="flex-1 w-full max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7 relative z-10 flex flex-col justify-between gap-5">
+        {loading ? (
+          <SectionSkeleton cardsCount={3} rowsCount={5} />
+        ) : isDistributing ? (
+          <motion.section
+            initial={reducedMotion ? false : { opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="flex-1 min-h-[55dvh] bg-light-surface-container-lowest/95 border border-light-primary/30 rounded-lg p-8 flex flex-col items-center justify-center text-center gap-5 shadow-sm"
+          >
+            <motion.div
+              animate={reducedMotion ? undefined : { rotate: 360 }}
+              transition={{ duration: 2.2, repeat: Infinity, ease: 'linear' }}
+              className="w-20 h-20 rounded-full border-4 border-light-primary/20 border-t-light-primary flex items-center justify-center"
+            >
+              <span className="material-symbols-outlined text-[36px] text-light-primary">
+                auto_awesome
+              </span>
+            </motion.div>
+            <div className="flex flex-col gap-2 max-w-lg">
+              <h2 className="font-headline text-headline-md sm:text-headline-lg text-light-on-surface">
+                بدأ التوزيع العادل لليوم القرآني الآن...
+              </h2>
+              <p className="text-body-md sm:text-body-lg text-light-on-surface-variant">
+                يتم الآن توزيع الطلاب على حلقات الصحابة وتشكيل اللجان تلقائياً، وستظهر القوائم على الشاشة فور الاكتمال.
+              </p>
+            </div>
+          </motion.section>
+        ) : !hasDistributionStarted ? (
+          <motion.section
+            initial={reducedMotion ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="flex-1 min-h-[55dvh] bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-lg p-8 flex flex-col items-center justify-center text-center gap-4"
+          >
+            <div className="w-20 h-20 rounded-full bg-info-container text-on-info-container flex items-center justify-center">
+              <span className="material-symbols-outlined text-[40px]">cast</span>
+            </div>
+            <h2 className="font-headline text-headline-md sm:text-headline-lg text-light-on-surface">
+              شاشة العرض جاهزة للمتابعة اللحظية
+            </h2>
+            <p className="text-body-md sm:text-body-lg text-light-on-surface-variant max-w-xl">
+              ستبدأ لوحة العرض تلقائياً بمجرد ضغط المشرف التعليمي على «بدء التوزيع» لاستعراض الحلقات واللجان ولوحة الشرف لحظياً.
+            </p>
+          </motion.section>
+        ) : (
+          <AnimatePresence mode="wait">
+            {currentSlide?.kind === 'halaqat' && (
+              <motion.section
+                key={currentSlide.key}
+                initial={reducedMotion ? false : { opacity: 0, y: 18, scale: 0.99 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={reducedMotion ? undefined : { opacity: 0, y: -14, scale: 0.99 }}
+                transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                className="flex-1 flex flex-col gap-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-10 h-10 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center">
+                      <span className="material-symbols-outlined text-[22px]">groups</span>
+                    </span>
+                    <div>
+                      <h2 className="font-headline text-headline-sm sm:text-headline-md text-light-on-surface">
+                        {currentSlide.title}
+                      </h2>
+                      <span className="text-body-sm text-light-on-surface-variant">
+                        تحديث مباشر لحركة الطلاب بين الحلقات واللجان
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3 Halaqat side-by-side with explicit divider strips between each */}
+                <div className="flex flex-col lg:flex-row items-stretch gap-4 lg:gap-0">
+                  {currentSlide.groups.map((grp, idx) => (
+                    <React.Fragment key={`${grp.halqaName}-${grp.teacher?.id || idx}`}>
+                      <motion.div
+                        initial={reducedMotion ? false : { opacity: 0, y: 16 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.4, delay: idx * 0.09 }}
+                        className="flex-1 min-w-0 bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-lg overflow-hidden flex flex-col shadow-sm"
+                      >
+                        {/* Halqa Title */}
+                        <div className="px-4 py-3.5 bg-gradient-to-l from-light-primary/12 via-info-container/45 to-light-surface-container-low border-b border-light-outline-variant flex items-center justify-between gap-2">
+                          <h3 className="font-headline text-title-lg text-light-primary truncate">
+                            حلقة {grp.halqaName}
+                          </h3>
+                          <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-mono text-label-sm text-light-on-surface tabular-nums shrink-0">
+                            {grp.students.length} طلاب
+                          </span>
+                        </div>
+
+                        {/* FIRST ROW: Teacher Name + المعلم badge */}
+                        <div className="px-4 py-3 bg-success-container/35 border-b border-success/25 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-8 h-8 rounded-full bg-success text-white flex items-center justify-center shrink-0">
+                              <span className="material-symbols-outlined text-[18px]">
+                                co_present
+                              </span>
+                            </span>
+                            <strong className="font-headline text-title-md text-on-success-container truncate">
+                              {grp.teacher?.name || 'لم يُعيّن معلم بعد'}
+                            </strong>
+                          </div>
+                          <span className="px-2.5 py-0.5 rounded-full bg-success text-white font-label text-label-sm shrink-0">
+                            المعلم
+                          </span>
+                        </div>
+
+                        {/* Students List */}
+                        <div className="divide-y divide-light-outline-variant flex-1">
+                          {grp.students.length === 0 ? (
+                            <div className="p-6 text-center text-body-md text-light-on-surface-variant">
+                              لا يوجد طلاب في هذه الحلقة حالياً
+                            </div>
+                          ) : (
+                            grp.students.map((stu, stIdx) => {
+                              const status = getHalqaStudentStatusBadge(stu, grp.teacher);
+                              return (
+                                <motion.div
+                                  layout={!reducedMotion}
+                                  key={stu.id}
+                                  className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <span className="w-6 h-6 rounded-full bg-light-surface-container text-light-on-surface-variant font-mono text-label-sm flex items-center justify-center shrink-0 tabular-nums">
+                                      {stIdx + 1}
+                                    </span>
+                                    <span className="font-title text-body-md font-medium text-light-on-surface truncate">
+                                      {stu.name}
+                                    </span>
+                                  </div>
+                                  <span
+                                    className={`px-2.5 py-0.5 rounded-full border font-label text-[12px] shrink-0 ${
+                                      status.cls
+                                    } ${status.animated ? 'animate-pulse' : ''}`}
+                                  >
+                                    {status.text}
+                                  </span>
+                                </motion.div>
+                              );
+                            })
+                          )}
+                        </div>
+                      </motion.div>
+
+                      {/* Divider Strip (شريط) between each halqa */}
+                      {idx < currentSlide.groups.length - 1 && (
+                        <>
+                          <div
+                            aria-hidden="true"
+                            className="hidden lg:flex w-6 shrink-0 items-center justify-center"
+                          >
+                            <div className="w-1.5 h-[88%] rounded-full bg-gradient-to-b from-light-primary/20 via-light-primary/65 to-light-primary/20" />
+                          </div>
+                          <div
+                            aria-hidden="true"
+                            className="lg:hidden h-1.5 w-3/4 mx-auto rounded-full bg-gradient-to-r from-light-primary/15 via-light-primary/60 to-light-primary/15"
+                          />
+                        </>
+                      )}
+                    </React.Fragment>
+                  ))}
+                </div>
+              </motion.section>
+            )}
+
+            {currentSlide?.kind === 'committees' && (
+              <motion.section
+                key={currentSlide.key}
+                initial={reducedMotion ? false : { opacity: 0, y: 18, scale: 0.99 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={reducedMotion ? undefined : { opacity: 0, y: -14, scale: 0.99 }}
+                transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                className="flex-1 flex flex-col gap-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-10 h-10 rounded-md bg-light-secondary text-light-on-secondary flex items-center justify-center">
+                      <span className="material-symbols-outlined text-[22px]">fact_check</span>
+                    </span>
+                    <div>
+                      <h2 className="font-headline text-headline-sm sm:text-headline-md text-light-on-surface">
+                        {currentSlide.title}
+                      </h2>
+                      <span className="text-body-sm text-light-on-surface-variant">
+                        متابعة لحظية للمنسقين والطلاب القادمين والمختبرين في كل لجنة
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {currentSlide.committees.length === 0 ? (
+                  <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-8 text-center text-body-md text-light-on-surface-variant">
+                    لا توجد لجان مفعلة بعد في اليوم القرآني.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {currentSlide.committees.map((c, idx) => {
+                      const memberIds = Array.from(
+                        new Set([
+                          ...(c.memberIds || []),
+                          ...(c.leadTeacherId ? [c.leadTeacherId] : []),
+                        ])
+                      );
+                      const coordinators = memberIds
+                        .map((id) => userById.get(id))
+                        .filter((u): u is UserProfile => Boolean(u));
+
+                      const activeStu = c.currentlyRecitingStudentId
+                        ? userById.get(c.currentlyRecitingStudentId) || null
+                        : null;
+
+                      const commStudents = displayUsers.filter(
+                        (u) =>
+                          u.role === 'student' &&
+                          !u.returnedAt &&
+                          u.quranCommitteeId === c.id &&
+                          u.committeeTransferStatus !== 'returning'
+                      );
+
+                      const transferringIn = commStudents.filter(
+                        (s) =>
+                          !s.hasTested &&
+                          s.id !== c.currentlyRecitingStudentId &&
+                          s.committeeTransferStatus === 'transferring'
+                      );
+
+                      const waitingQueue = commStudents.filter(
+                        (s) =>
+                          !s.hasTested &&
+                          s.id !== c.currentlyRecitingStudentId &&
+                          s.committeeTransferStatus !== 'transferring' &&
+                          (s.committeeTransferStatus === 'arrived' ||
+                            s.recitationStatus === 'سمّع كاملاً')
+                      );
+
+                      const testedHere = commStudents.filter((s) => s.hasTested);
+
+                      return (
+                        <motion.article
+                          key={c.id}
+                          initial={reducedMotion ? false : { opacity: 0, y: 14 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.35, delay: idx * 0.08 }}
+                          className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-lg overflow-hidden flex flex-col shadow-sm"
+                        >
+                          <div className="px-4 py-3.5 bg-gradient-to-l from-light-secondary/12 via-info-container/35 to-light-surface-container-low border-b border-light-outline-variant flex items-center justify-between gap-2">
+                            <h3 className="font-headline text-title-lg text-light-on-surface truncate">
+                              {c.name}
+                            </h3>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full font-label text-label-sm shrink-0 ${
+                                c.status === 'متوقفة'
+                                  ? 'bg-light-error-container text-light-on-error-container'
+                                  : activeStu
+                                  ? 'bg-info-container text-on-info-container'
+                                  : 'bg-success-container text-on-success-container'
+                              }`}
+                            >
+                              {c.status}
+                            </span>
+                          </div>
+
+                          {/* Coordinators directly below Committee Name */}
+                          <div className="px-4 py-3 bg-light-surface-container-low/75 border-b border-light-outline-variant flex flex-col gap-1.5">
+                            <span className="text-[11px] font-label text-light-on-surface-variant">
+                              المنسقون التعليميون في اللجنة:
+                            </span>
+                            {coordinators.length > 0 ? (
+                              <div className="flex flex-wrap gap-1.5">
+                                {coordinators.map((coord) => {
+                                  const mName = coord.mosqueId
+                                    ? mosqueById.get(coord.mosqueId)?.branchName ||
+                                      mosqueById.get(coord.mosqueId)?.name
+                                    : '';
+                                  return (
+                                    <span
+                                      key={coord.id}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-label-md text-light-on-surface"
+                                    >
+                                      <span className="material-symbols-outlined text-[15px] text-light-primary">
+                                        co_present
+                                      </span>
+                                      <span>{coord.name}</span>
+                                      {mName && (
+                                        <span className="text-[11px] text-light-on-surface-variant">
+                                          ({mName})
+                                        </span>
+                                      )}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <span className="text-body-sm text-light-on-surface-variant">
+                                {c.sheikhNames || 'لم يُسند منسقون بعد'}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Active Student + Incoming Transfers + Waiting + Tested */}
+                          <div className="p-4 flex flex-col gap-3 flex-1">
+                            {activeStu && (
+                              <div className="px-3 py-2.5 rounded-md bg-success-container/60 border border-success/35 flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="material-symbols-outlined text-[20px] text-success shrink-0">
+                                    record_voice_over
+                                  </span>
+                                  <strong className="font-headline text-title-sm text-on-success-container truncate">
+                                    {activeStu.name}
+                                  </strong>
+                                </div>
+                                <span className="px-2.5 py-0.5 rounded-full bg-success text-white font-label text-label-sm shrink-0">
+                                  يختبر الآن
+                                </span>
+                              </div>
+                            )}
+
+                            {transferringIn.length > 0 && (
+                              <div className="flex flex-col gap-1.5">
+                                {transferringIn.map((st) => (
+                                  <div
+                                    key={st.id}
+                                    className="px-3 py-2 rounded-sm bg-warning-container/60 border border-warning/35 flex items-center justify-between gap-2"
+                                  >
+                                    <span className="font-title text-body-md font-medium text-light-on-surface truncate">
+                                      {st.name}
+                                      {st.temporaryHalqaName ? (
+                                        <span className="text-body-sm text-light-on-surface-variant mr-1.5">
+                                          (من حلقة {st.temporaryHalqaName})
+                                        </span>
+                                      ) : null}
+                                    </span>
+                                    <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-[12px] shrink-0 animate-pulse">
+                                      جاري نقل الطالب
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {waitingQueue.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {waitingQueue.map((st) => (
+                                  <span
+                                    key={st.id}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-info-container/50 border border-light-primary/25 text-body-sm text-light-on-surface"
+                                  >
+                                    <span>{st.name}</span>
+                                    <span className="text-[11px] font-label text-light-primary">
+                                      وصل للجنة
+                                    </span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
+                            {!activeStu && transferringIn.length === 0 && waitingQueue.length === 0 && (
+                              <p className="text-body-sm text-light-on-surface-variant py-1">
+                                {testedHere.length > 0
+                                  ? `أتم الاختبار في هذه اللجنة: ${testedHere.length} طلاب.`
+                                  : 'اللجنة متفرغة بانتظار وصول الطلاب.'}
+                              </p>
+                            )}
+                          </div>
+                        </motion.article>
+                      );
+                    })}
+                  </div>
+                )}
+              </motion.section>
+            )}
+
+            {currentSlide?.kind === 'honor' && (
+              <motion.div
+                key={currentSlide.key}
+                initial={reducedMotion ? false : { opacity: 0, y: 18, scale: 0.99 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={reducedMotion ? undefined : { opacity: 0, y: -14, scale: 0.99 }}
+                transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                className="flex-1 flex flex-col justify-center"
+              >
+                <HonorRollBoard
+                  users={displayUsers}
+                  mosques={displayMosques}
+                  title="لوحة الشرف — أفضل 5 طلاب"
+                  subtitle="المراكز المعتمدة حسب سرعة التسميع مع الشيخ، وسرعة الاختبار مع اللجنة، ونتيجة الاختبار"
+                  maxEntries={5}
+                  variant="projector"
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        )}
+
+        {/* Bottom Slide Progress Dots / Tabs */}
+        {hasDistributionStarted && !isDistributing && slides.length > 1 && (
+          <nav
+            aria-label="شرائح العرض"
+            className="flex flex-wrap items-center justify-center gap-2 pt-2"
+          >
+            {slides.map((sl, idx) => {
+              const active = idx === slideIndex;
+              return (
+                <button
+                  key={sl.key}
+                  type="button"
+                  onClick={() => setSlideIndex(idx)}
+                  className={`px-3 py-1.5 rounded-full font-label text-label-sm border transition-all ${
+                    active
+                      ? 'bg-light-primary text-light-on-primary border-light-primary shadow-sm'
+                      : 'bg-light-surface-container-lowest/90 text-light-on-surface-variant border-light-outline-variant hover:border-light-primary'
+                  }`}
+                >
+                  {sl.kind === 'halaqat'
+                    ? sl.title
+                    : sl.kind === 'committees'
+                    ? 'اللجان'
+                    : 'لوحة الشرف'}
+                </button>
+              );
+            })}
+          </nav>
+        )}
+      </main>
+      <LiveSyncToast state={syncState} />
+    </div>
+  );
+};

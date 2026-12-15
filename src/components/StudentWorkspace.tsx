@@ -18,6 +18,7 @@ import { RestoredArchiveBanner } from './ComplexQuranDay';
 import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
+import { HonorRollBoard } from './HonorRollBoard';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
 
 interface StudentWorkspaceProps {
@@ -337,6 +338,17 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
               </h3>
               <StudentEvaluationDetails student={liveStudent} />
             </motion.section>
+
+            {/* Full Honor Roll from First Place to Last */}
+            <HonorRollBoard
+              users={displayUsers}
+              mosques={displayMosques}
+              highlightStudentIds={[liveStudent.id]}
+              title="لوحة الشرف — جميع المراكز"
+              subtitle="الترتيب التلقائي من المركز الأول للأخير حسب سرعة التسميع والاختبار والنتيجة (المختبرون فقط)"
+              variant="full"
+              showEmptyState
+            />
           </>
         )}
       </main>

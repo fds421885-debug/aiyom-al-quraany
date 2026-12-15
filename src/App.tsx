@@ -12,6 +12,7 @@ import { AdminSupWorkspace } from './components/AdminSupWorkspace';
 import { BrandLogo } from './components/BrandLogo';
 import { CompanionTripView } from './components/CompanionTripView';
 import { ComplexManagerWorkspace } from './components/ComplexManagerWorkspace';
+import { DisplayWorkspace } from './components/DisplayWorkspace';
 import { DriverPortal } from './components/DriverPortal';
 import { EduCoordWorkspace } from './components/EduCoordWorkspace';
 import { EduSupWorkspace } from './components/EduSupWorkspace';
@@ -632,6 +633,17 @@ export default function App() {
       <>
         {quotaBanner}
         <StudentWorkspace currentUser={currentUser} onLogout={handleLogout} />
+      </>,
+      'workspace'
+    );
+  }
+
+  if (currentUser.role === 'display') {
+    return renderAnimatedView(
+      `ws-display-${currentUser.id}`,
+      <>
+        {quotaBanner}
+        <DisplayWorkspace currentUser={currentUser} onLogout={handleLogout} />
       </>,
       'workspace'
     );

@@ -9,6 +9,7 @@ import {
 } from '../data/madinahMushafData';
 import { parseJuzCount } from '../data/sahabaNames';
 import {
+  pullBusyHalqaStudentForIdleTeacher,
   saveStudentRecitationReview,
   sendStudentToCommitteeExam,
   setTeacherActiveRecitation,
@@ -473,6 +474,7 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
 
       delete sessionInitialPagesCountRef.current[stu.id];
       await commitTelemetry(stu.id, nextTelemetry);
+      return nextTelemetry;
     },
     [commitTelemetry, currentUser.id, getStudentTelemetry]
   );
@@ -523,12 +525,19 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
     };
     void commitTelemetry(stu.id, nextTel);
 
+    const earliestStart =
+      stu.recitationStartedAt ||
+      prevTel.sessions?.[0]?.startedAt ||
+      prevTel.activeSessionStartedAt ||
+      nowIso;
+
     const surahName = `سورة ${getSurahMeta(b.stopSurah).name}`;
     await setTeacherActiveRecitation({
       teacherId: currentUser.id,
       studentId: stu.id,
       surahName,
       pageNumber: b.stopPage,
+      recitationStartedAt: earliestStart,
     });
     await onRefresh();
   };
@@ -620,6 +629,31 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
     setPromptIndex((prev) => (prev + 1) % queue.length);
   };
 
+  const handlePullBusyHalqaStudent = async () => {
+    setBusy(true);
+    const res = await pullBusyHalqaStudentForIdleTeacher({
+      complexId,
+      teacherId: currentUser.id,
+      teacherName: currentUser.name,
+      halqaName: tempHalqaName || currentUser.temporaryHalqaName || 'الحلقة',
+      teacherHalqaId: currentUser.halqaId || null,
+    });
+    setBusy(false);
+
+    if (res.error) {
+      onShowToast({ type: 'warning', text: res.error });
+      return;
+    }
+
+    if (res.data) {
+      onShowToast({
+        type: 'success',
+        text: `تم استدعاء الطالب «${res.data.studentName}» من حلقة ${res.data.fromHalqaName} لتفرغك، وأُرسلت مهمة نقله للإداري.`,
+      });
+    }
+    await onRefresh();
+  };
+
   const handleSaveReview = async () => {
     if (!activeStudent) return;
     const b = resolveStudentBounds(activeStudent);
@@ -630,13 +664,21 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
     };
 
     setBusy(true);
-    await closeStudentTelemetrySession(activeStudent, chosen.page, false);
+    const closedTel = await closeStudentTelemetrySession(activeStudent, chosen.page, false);
+    const nowIso = closedTel?.lastSessionEndedAt || new Date().toISOString();
+    const earliestStart =
+      activeStudent.recitationStartedAt ||
+      closedTel?.sessions?.[0]?.startedAt ||
+      null;
     const res = await saveStudentRecitationReview({
       teacherId: currentUser.id,
       studentId: activeStudent.id,
       stopSurah: chosen.surah,
       stopAyah: chosen.ayah,
       stopPage: chosen.page,
+      recitationStartedAt: earliestStart,
+      recitationEndedAt: nowIso,
+      recitationDurationSeconds: closedTel?.totalDurationSeconds ?? null,
     });
     setBusy(false);
 
@@ -663,13 +705,21 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
   const handleSendToExam = async () => {
     if (!activeStudent) return;
     setBusy(true);
-    await closeStudentTelemetrySession(activeStudent, currentPage, true);
+    const closedTel = await closeStudentTelemetrySession(activeStudent, currentPage, true);
+    const endedAt = closedTel?.lastSessionEndedAt || new Date().toISOString();
+    const earliestStart =
+      activeStudent.recitationStartedAt ||
+      closedTel?.sessions?.[0]?.startedAt ||
+      null;
     const res = await sendStudentToCommitteeExam({
       complexId,
       teacherId: currentUser.id,
       teacherName: currentUser.name,
       halqaName: tempHalqaName || 'الحلقة',
       student: activeStudent,
+      recitationStartedAt: earliestStart,
+      recitationEndedAt: endedAt,
+      recitationDurationSeconds: closedTel?.totalDurationSeconds ?? null,
     });
     setBusy(false);
 
@@ -775,10 +825,20 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
                 >
                   غير جاهز (التالي)
                 </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handlePullBusyHalqaStudent}
+                  title="سحب طالب غير مبدوء من حلقة مضغوطة لتفرغك"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-sm bg-warning-container/70 text-on-warning-container border border-warning/30 font-label text-label-md hover:bg-warning-container disabled:opacity-50"
+                >
+                  <span className="material-symbols-outlined text-[17px]">transfer_within_a_station</span>
+                  <span>لا أحد جاهز — استدعاء طالب من حلقة مضغوطة</span>
+                </button>
               </div>
             </>
           ) : (
-            <div className="flex flex-col items-center text-center py-4 gap-2">
+            <div className="flex flex-col items-center text-center py-4 gap-2.5">
               <span
                 className={`material-symbols-outlined text-[36px] ${
                   returningToHalqaStudents.length > 0 ? 'text-warning animate-pulse' : 'text-success'
@@ -798,6 +858,15 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
                   ? `يتبقى استلام ${transferringStudents.length} طالب من الإداري للجنة الاختبار.`
                   : 'بارك الله في جهودك — لا يوجد طلاب في الانتظار حالياً.'}
               </p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handlePullBusyHalqaStudent}
+                className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-warning-container/80 text-on-warning-container border border-warning/30 font-label text-label-md hover:bg-warning-container disabled:opacity-50"
+              >
+                <span className="material-symbols-outlined text-[18px]">transfer_within_a_station</span>
+                <span>لا أحد جاهز — استقبال طالب من حلقة مضغوطة</span>
+              </button>
             </div>
           )}
         </div>

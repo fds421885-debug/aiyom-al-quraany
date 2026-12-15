@@ -5,6 +5,7 @@ import { parseTrackUnits } from '../data/sahabaNames';
 import {
   finalizeCommitteeExamResult,
   getSavedPassingPercentage,
+  markStudentCommitteeTransfer,
   updateCommitteeLiveSession,
 } from '../services/platformService';
 import {
@@ -459,11 +460,15 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
     };
 
     setBusy(true);
+    if (student.committeeTransferStatus === 'transferring') {
+      await markStudentCommitteeTransfer(student.id, 'arrived');
+    }
     const res = await updateCommitteeLiveSession(committee.id, newSession, {
       currentlyRecitingStudentId: student.id,
       currentAskerName: firstAsker.name,
       currentQuestion: `${planUnits[0]?.label || ''} — بانتظار اختيار السؤال`,
       status: soloAtStart ? 'تسميع جارٍ' : 'نشطة',
+      examStartedAt: newSession.startedAt,
     });
     setBusy(false);
     if (res.error) onShowToast({ type: 'error', text: res.error });
@@ -667,7 +672,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
       const totalMax = nextUnitResults.reduce((a, r) => a + r.max, 0);
       const finalPercent = totalMax > 0 ? Math.round((totalEarned / totalMax) * 1000) / 10 : 0;
       const durationSeconds = Math.max(
-        60,
+        1,
         Math.floor((Date.now() - new Date(session.startedAt).getTime()) / 1000)
       );
       const stuObj = userById.get(session.studentId);
@@ -927,6 +932,22 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
                     >
                       <span>{st.name} ({br})</span>
                       <span className="text-warning font-label">جاري النقل</span>
+                      {!readOnlyArchive && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            setBusy(true);
+                            const r = await markStudentCommitteeTransfer(st.id, 'arrived');
+                            setBusy(false);
+                            if (r.error) onShowToast({ type: 'error', text: r.error });
+                            else await onRefresh();
+                          }}
+                          className="px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary text-[11px] font-label hover:opacity-90"
+                        >
+                          تأكيد الوصول
+                        </button>
+                      )}
                     </span>
                   );
                 })}

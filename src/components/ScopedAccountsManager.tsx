@@ -56,6 +56,12 @@ const ROLE_META: Record<
     icon: 'co_present',
     badgeClass: 'bg-light-primary/15 text-light-primary',
   },
+  display: {
+    label: 'العارض',
+    plural: 'شاشات العرض',
+    icon: 'cast',
+    badgeClass: 'bg-info-container text-on-info-container',
+  },
 };
 
 export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
