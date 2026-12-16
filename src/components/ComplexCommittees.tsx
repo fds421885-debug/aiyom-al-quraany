@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { normalizeQuranHeading } from '../data/madinahMushafData';
 import {
-  transferOrUpdateStudent,
+  transferStudentBetweenCommittees,
   updateQuranCommittee,
 } from '../services/platformService';
 import {
@@ -192,13 +192,13 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
     const dest = committees.find((c) => c.id === targetCommitteeId);
     if (!dest) return;
     setSubmitting(true);
-    const res = await transferOrUpdateStudent(st.id, {
-      name: st.name,
-      halqaId: st.halqaId || null,
-      mosqueId: st.mosqueId || null,
-      halqaName: st.halqaName || null,
-      quranCommitteeId: dest.id,
-      assignedCommittee: dest.name,
+    const res = await transferStudentBetweenCommittees({
+      complexId: dest.complexId || st.complexId,
+      student: st,
+      fromCommitteeId: detailCommittee?.id || st.quranCommitteeId || null,
+      fromCommitteeName: detailCommittee?.name || st.assignedCommittee || null,
+      toCommittee: dest,
+      requestedByName: 'إدارة المجمع',
     });
     setSubmitting(false);
     if (res.error) {
@@ -207,7 +207,12 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
     }
     setTransferStudentId(null);
     await onRefresh();
-    onShowToast({ type: 'success', text: `تم نقل «${st.name}» إلى «${dest.name}».` });
+    onShowToast({
+      type: 'success',
+      text: res.data?.taskCreated
+        ? `تم تحويل «${st.name}» إلى «${dest.name}» وإرسال مهمة نقله للإداريين.`
+        : `تم نقل «${st.name}» إلى «${dest.name}».`,
+    });
   };
 
   return (

@@ -4252,6 +4252,160 @@ export async function transferOrUpdateStudent(
   return {};
 }
 
+export async function transferStudentBetweenCommittees(input: {
+  complexId?: string | null;
+  student: UserProfile;
+  fromCommitteeId?: string | null;
+  fromCommitteeName?: string | null;
+  toCommittee: QuranCommitteeRecord;
+  requestedById?: string | null;
+  requestedByName?: string | null;
+}): Promise<ServiceResult<{ taskCreated: boolean }>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const nowIso = new Date().toISOString();
+  const resolvedComplexId =
+    input.complexId || input.toCommittee.complexId || input.student.complexId || '';
+
+  const rawDest = input.toCommittee.name.trim();
+  const destLabel = rawDest.startsWith('لجنة') ? rawDest : `لجنة ${rawDest}`;
+
+  const rawFrom =
+    input.fromCommitteeName?.trim() || input.student.assignedCommittee?.trim() || '';
+  const fromLabel = rawFrom
+    ? rawFrom.startsWith('لجنة') || rawFrom.startsWith('حلقة')
+      ? rawFrom
+      : `لجنة ${rawFrom}`
+    : 'لجنته السابقة';
+
+  // Close any previous open committee_transfer tasks & open student_transfers for this student
+  if (resolvedComplexId) {
+    const { data: prevOpenTasks } = await supabase
+      .from('supervisor_tasks')
+      .select('id')
+      .eq('complex_id', resolvedComplexId)
+      .eq('target_student_id', input.student.id)
+      .eq('task_type', 'committee_transfer')
+      .in('status', ['pending', 'doing']);
+
+    const prevTaskIds = ((prevOpenTasks || []) as Array<{ id: string }>).map((r) => r.id);
+    if (prevTaskIds.length > 0) {
+      await supabase
+        .from('supervisor_tasks')
+        .update({ status: 'done', completed_at: nowIso })
+        .in('id', prevTaskIds);
+      for (const tid of prevTaskIds) {
+        broadcastComplexTaskEvent(resolvedComplexId, 'delete', { taskId: tid });
+      }
+    }
+
+    await closeOpenStudentTransfers(resolvedComplexId, input.student.id, nowIso);
+  }
+
+  let { data: updatedStu, error } = await supabase
+    .from('platform_users')
+    .update({
+      quran_committee_id: input.toCommittee.id,
+      assigned_committee: input.toCommittee.name,
+      committee_transfer_status: 'transferring',
+      late_delivered: false,
+    })
+    .eq('id', input.student.id)
+    .select('*')
+    .maybeSingle<DbUserRow>();
+
+  if (error && isSchemaError(error)) {
+    const fb = await supabase
+      .from('platform_users')
+      .update({
+        quran_committee_id: input.toCommittee.id,
+        assigned_committee: input.toCommittee.name,
+        late_delivered: false,
+      })
+      .eq('id', input.student.id)
+      .select('*')
+      .maybeSingle<DbUserRow>();
+    updatedStu = fb.data;
+    error = fb.error;
+  }
+
+  if (error) {
+    return { error: formatDbError(error, 'تعذر نقل الطالب إلى اللجنة المطلوبة.') };
+  }
+
+  if (updatedStu) {
+    const mappedStu = mapDbUser(updatedStu);
+    broadcastComplexTableEvent(mappedStu.complexId, 'platform_users', 'upsert', {
+      id: mappedStu.id,
+      record: mappedStu,
+    });
+  }
+
+  if (input.fromCommitteeId) {
+    await touchCommitteeLastActivity(input.fromCommitteeId, nowIso);
+  }
+  await touchCommitteeLastActivity(input.toCommittee.id, nowIso);
+
+  if (!resolvedComplexId || (await isQuranDayEndedForComplex(resolvedComplexId))) {
+    return { data: { taskCreated: false } };
+  }
+
+  const requesterLabel = input.requestedByName?.trim() || 'المشرف التعليمي';
+  const { data: taskRow, error: taskError } = await supabase
+    .from('supervisor_tasks')
+    .insert({
+      complex_id: resolvedComplexId,
+      title: `نقل طالب من ${fromLabel} إلى ${destLabel}: ${input.student.name}`,
+      description: `توجيه من ${requesterLabel} بنقل الطالب «${input.student.name}» (${
+        input.student.track || 'المقرر'
+      }) من ${fromLabel} إلى ${destLabel} لاستكمال اختباره.`,
+      task_type: 'committee_transfer',
+      target_halqa_name: destLabel,
+      target_student_id: input.student.id,
+      status: 'pending',
+      created_by_id: input.requestedById || null,
+    })
+    .select('*')
+    .maybeSingle<DbTaskRow>();
+
+  if (taskError) {
+    return {
+      error: formatDbError(taskError, 'تم نقل الطالب في السجل لكن تعذر إرسال مهمة النقل للإداريين.'),
+      schemaMissing: isSchemaError(taskError),
+    };
+  }
+
+  if (taskRow) {
+    const mappedTask = mapDbTask(taskRow);
+    broadcastComplexTaskEvent(mappedTask.complexId, 'upsert', { task: mappedTask });
+  }
+
+  const { data: trRow } = await supabase
+    .from('student_transfers')
+    .insert({
+      complex_id: resolvedComplexId,
+      student_id: input.student.id,
+      from_halqa_id: input.student.halqaId || null,
+      to_halqa_id: null,
+      teacher_id: input.student.temporaryTeacherId || null,
+      task_id: taskRow?.id || null,
+      status: 'transferring',
+      requested_at: nowIso,
+    })
+    .select('*')
+    .maybeSingle<DbTransferRow>();
+
+  if (trRow) {
+    const mappedTr = mapDbTransfer(trRow);
+    broadcastComplexTableEvent(mappedTr.complexId, 'student_transfers', 'upsert', {
+      id: mappedTr.id,
+      record: mappedTr,
+    });
+  }
+
+  return { data: { taskCreated: Boolean(taskRow) } };
+}
+
 interface DbArchiveRow {
   id: string;
   complex_id: string;

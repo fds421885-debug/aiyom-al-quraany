@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { normalizeQuranHeading } from '../data/madinahMushafData';
 import {
   applyCommitteeSupervisorDecision,
-  transferOrUpdateStudent,
+  transferStudentBetweenCommittees,
 } from '../services/platformService';
 import {
   MosqueRecord,
@@ -97,15 +97,16 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
     if (!targetCommitteeId) return;
     const dest = committees.find((c) => c.id === targetCommitteeId);
     if (!dest) return;
+    const requester = currentUserId ? userById.get(currentUserId) : undefined;
     setSubmitting(true);
-    const res = await transferOrUpdateStudent(st.id, {
-      name: st.name,
-      halqaId: st.halqaId || null,
-      mosqueId: st.mosqueId || null,
-      halqaName: st.halqaName || null,
-      quranCommitteeId: dest.id,
-      assignedCommittee: dest.name,
-      committeeTransferStatus: 'transferring',
+    const res = await transferStudentBetweenCommittees({
+      complexId,
+      student: st,
+      fromCommitteeId: detailCommittee?.id || st.quranCommitteeId || null,
+      fromCommitteeName: detailCommittee?.name || st.assignedCommittee || null,
+      toCommittee: dest,
+      requestedById: currentUserId || null,
+      requestedByName: requester?.name || 'المشرف التعليمي',
     });
     setSubmitting(false);
     if (res.error) {
@@ -114,7 +115,12 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
     }
     setTransferStudentId(null);
     await onRefresh();
-    onShowToast({ type: 'success', text: `تم نقل «${st.name}» إلى «${dest.name}».` });
+    onShowToast({
+      type: 'success',
+      text: res.data?.taskCreated
+        ? `تم تحويل «${st.name}» إلى «${dest.name}» وإرسال مهمة نقله للإداريين.`
+        : `تم نقل «${st.name}» إلى «${dest.name}».`,
+    });
   };
 
   const suspendedCommittees = useMemo(
