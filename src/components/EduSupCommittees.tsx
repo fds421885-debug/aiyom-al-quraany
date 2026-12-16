@@ -68,19 +68,47 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
       .replace(/\s+/g, ' ')
       .trim();
 
+  const isSoloCommitteeBlockedForStudent = (
+    c: QuranCommitteeRecord,
+    stu: UserProfile
+  ): boolean => {
+    const cMembers = resolveCommitteeMembers(c);
+    const isSolo = c.supervisorDecision === 'continue_solo' || cMembers.length < 2;
+    if (!isSolo) return false;
+    const blockedMosques = new Set<string>(
+      cMembers.map((m) => m.mosqueId).filter((id): id is string => Boolean(id))
+    );
+    if (c.mosqueId) blockedMosques.add(c.mosqueId);
+    const blockedHalaqat = new Set<string>(
+      cMembers.map((m) => m.halqaId).filter((id): id is string => Boolean(id))
+    );
+    if (stu.mosqueId && blockedMosques.has(stu.mosqueId)) return true;
+    if (stu.halqaId && blockedHalaqat.has(stu.halqaId)) return true;
+    return false;
+  };
+
   const resolveCommitteeVisibleStudents = (c: QuranCommitteeRecord): UserProfile[] => {
     const commNorm = normalizeCommitteeName(c.name);
-    return students.filter(
-      (s) =>
-        s.isActive !== false &&
-        !s.returnedAt &&
-        (s.quranCommitteeId === c.id ||
-          (!s.quranCommitteeId &&
-            Boolean(s.assignedCommittee) &&
-            normalizeCommitteeName(s.assignedCommittee) === commNorm)) &&
-        s.committeeTransferStatus !== 'returning' &&
-        !(s.hasTested && s.failedParts && s.failedParts.length > 0)
-    );
+    const cMembers = resolveCommitteeMembers(c);
+    const isSolo = c.supervisorDecision === 'continue_solo' || cMembers.length < 2;
+    return students.filter((s) => {
+      if (
+        s.isActive === false ||
+        s.returnedAt ||
+        s.committeeTransferStatus === 'returning' ||
+        (s.hasTested && s.failedParts && s.failedParts.length > 0)
+      ) {
+        return false;
+      }
+      const matchesComm =
+        s.quranCommitteeId === c.id ||
+        (!s.quranCommitteeId &&
+          Boolean(s.assignedCommittee) &&
+          normalizeCommitteeName(s.assignedCommittee) === commNorm);
+      if (!matchesComm) return false;
+      if (isSolo && isSoloCommitteeBlockedForStudent(c, s)) return false;
+      return true;
+    });
   };
 
   const resolveWaitingStudents = (c: QuranCommitteeRecord): UserProfile[] => {
@@ -192,7 +220,14 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
     setPartnerUserId('');
     await onRefresh();
     if (decision === 'continue_solo') {
-      onShowToast({ type: 'success', text: `تم تفعيل «${c.name}» للإكمال بمنسق واحد.` });
+      const moved = res.data?.reassignedStudents || 0;
+      onShowToast({
+        type: 'success',
+        text:
+          moved > 0
+            ? `تم تفعيل «${c.name}» بمنسق واحد، ونقل ${moved} طالب من نفس مسجد المنسق تلقائياً للجان أخرى.`
+            : `تم تفعيل «${c.name}» للإكمال بمنسق واحد.`,
+      });
     } else if (decision === 'assigned_partner' && partner) {
       onShowToast({ type: 'success', text: `تم تعيين ${partner.name} في «${c.name}» وتفعيلها.` });
     } else {
@@ -580,7 +615,20 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
                               {committees.length > 1 && !isCurrent && (
                                 <button
                                   type="button"
-                                  onClick={() => setTransferStudentId(isTransferring ? null : s.id)}
+                                  onClick={() => {
+                                    if (isTransferring) {
+                                      setTransferStudentId(null);
+                                    } else {
+                                      setTransferStudentId(s.id);
+                                      const firstEligible = committees.find(
+                                        (x) =>
+                                          x.id !== detailCommittee.id &&
+                                          x.supervisorDecision !== 'closed' &&
+                                          !isSoloCommitteeBlockedForStudent(x, s)
+                                      );
+                                      setTargetCommitteeId(firstEligible?.id || '');
+                                    }
+                                  }}
                                   className="px-3 py-1.5 min-h-[38px] rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-light-primary font-label text-label-md hover:bg-light-surface-container-low"
                                 >
                                   نقل للجنة أخرى
@@ -595,7 +643,12 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
                                     value={targetCommitteeId}
                                     onChange={setTargetCommitteeId}
                                     options={committees
-                                      .filter((x) => x.id !== detailCommittee.id)
+                                      .filter(
+                                        (x) =>
+                                          x.id !== detailCommittee.id &&
+                                          x.supervisorDecision !== 'closed' &&
+                                          !isSoloCommitteeBlockedForStudent(x, s)
+                                      )
                                       .map((x) => ({ value: x.id, label: x.name }))}
                                     placeholder="اختر اللجنة المنقول إليها"
                                   />

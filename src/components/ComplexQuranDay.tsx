@@ -773,9 +773,6 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
     });
   };
 
-  const selectedHostMosque = hostMosqueId
-    ? mosques.find((m) => m.id === hostMosqueId) || null
-    : null;
   const activeHostMosque = schedule?.hostMosqueId
     ? mosques.find((m) => m.id === schedule.hostMosqueId) || null
     : null;
@@ -825,7 +822,7 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
           <ThemedTimePicker label="ساعة الانتهاء" value={endTime} onChange={setEndTime} />
           <div className="flex flex-col gap-1.5 sm:col-span-2">
             <span className="font-label text-label-md">
-              المسجد المستضيف لليوم القرآني (وجهة الباصات والمشاركين على الخريطة)
+              المسجد المستضيف لليوم القرآني (وجهة الباصات والمشاركين)
             </span>
             <AppSelect
               value={hostMosqueId}
@@ -834,26 +831,13 @@ export const ComplexQuranDay: React.FC<ComplexQuranDayProps> = ({
               searchPlaceholder="ابحث باسم المسجد..."
               options={[
                 { value: '', label: '— اختر المسجد المستضيف —' },
-                ...mosques.map((m) => {
-                  const hasPin =
-                    m.latitude !== null &&
-                    m.latitude !== undefined &&
-                    m.longitude !== null &&
-                    m.longitude !== undefined;
-                  return {
-                    value: m.id,
-                    label: `${m.name} (${m.mosqueType})`,
-                    subLabel: hasPin ? 'موقع الخريطة محدد' : 'بدون إحداثيات خريطة',
-                  };
-                }),
+                ...mosques.map((m) => ({
+                  value: m.id,
+                  label: `${m.name} (${m.mosqueType})`,
+                  subLabel: m.mosqueType,
+                })),
               ]}
             />
-            {selectedHostMosque &&
-              (selectedHostMosque.latitude === null || selectedHostMosque.latitude === undefined) && (
-                <span className="text-body-sm text-warning">
-                  تنبيه: هذا المسجد لم يُحدد موقعه على خرائط Google بعد — حدده من قسم المساجد لتفعيل عرض مسار الباصات إليه على الخريطة.
-                </span>
-              )}
           </div>
         </div>
 

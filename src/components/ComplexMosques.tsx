@@ -4,7 +4,6 @@ import { HalqaRecord, MosqueRecord, MosqueType, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
-import { MosqueLocationPickerMap } from './GoogleMapsWidgets';
 import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 
 interface ComplexMosquesProps {
@@ -36,9 +35,6 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
   const [location, setLocation] = useState('');
   const [mosqueType, setMosqueType] = useState<MosqueType | ''>('');
   const [branchName, setBranchName] = useState('');
-  const [latitude, setLatitude] = useState<number | null>(null);
-  const [longitude, setLongitude] = useState<number | null>(null);
-  const [address, setAddress] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const [editing, setEditing] = useState<MosqueRecord | null>(null);
@@ -46,9 +42,6 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
   const [editLoc, setEditLoc] = useState('');
   const [editType, setEditType] = useState<MosqueType | ''>('');
   const [editBranch, setEditBranch] = useState('');
-  const [editLat, setEditLat] = useState<number | null>(null);
-  const [editLng, setEditLng] = useState<number | null>(null);
-  const [editAddress, setEditAddress] = useState('');
 
   const [deleting, setDeleting] = useState<MosqueRecord | null>(null);
   const [missingPopupFields, setMissingPopupFields] = useState<string[] | null>(null);
@@ -86,9 +79,6 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
     if (!name.trim()) missing.push('اسم المسجد');
     if (!location.trim()) missing.push('الحي / وصف الموقع');
     if (!mosqueType) missing.push('تصنيف المسجد (رئيسي أم تابع للرئيسي)');
-    if (latitude === null || longitude === null) {
-      missing.push('تحديد موقع المسجد على خرائط Google (بالبحث أو النقر على الخريطة)');
-    }
 
     if (missing.length > 0) {
       setMissingPopupFields(missing);
@@ -102,9 +92,6 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
       location,
       mosqueType: mosqueType as MosqueType,
       branchName: mosqueType === 'مسجد رئيسي' ? 'الجامع الرئيسي' : branchName || 'تابع للرئيسي',
-      latitude,
-      longitude,
-      address: address || location,
     });
     setSubmitting(false);
 
@@ -117,9 +104,6 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
     setLocation('');
     setMosqueType('');
     setBranchName('');
-    setLatitude(null);
-    setLongitude(null);
-    setAddress('');
     onCloseAddModal();
     await onRefresh();
     onShowToast({ type: 'success', text: `تمت إضافة «${res.data?.name}» للمجمع.` });
@@ -131,9 +115,6 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
     setEditLoc(m.location);
     setEditType(m.mosqueType);
     setEditBranch(m.branchName);
-    setEditLat(m.latitude ?? null);
-    setEditLng(m.longitude ?? null);
-    setEditAddress(m.address || '');
   };
 
   const handleSaveEdit = async () => {
@@ -142,9 +123,6 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
     if (!editName.trim()) missing.push('اسم المسجد');
     if (!editLoc.trim()) missing.push('الحي / وصف الموقع');
     if (!editType) missing.push('تصنيف المسجد (رئيسي أم تابع للرئيسي)');
-    if (editLat === null || editLng === null) {
-      missing.push('تحديد موقع المسجد على خرائط Google قبل الحفظ');
-    }
 
     if (missing.length > 0) {
       setMissingPopupFields(missing);
@@ -157,9 +135,6 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
       location: editLoc,
       mosqueType: editType as MosqueType,
       branchName: editType === 'مسجد رئيسي' ? 'الجامع الرئيسي' : editBranch || 'تابع للرئيسي',
-      latitude: editLat,
-      longitude: editLng,
-      address: editAddress || editLoc,
     });
     setSubmitting(false);
 
@@ -218,7 +193,6 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
               students: 0,
               attendancePct: 0,
             };
-            const hasCoords = m.latitude !== null && m.latitude !== undefined && m.longitude !== null && m.longitude !== undefined;
             return (
               <article
                 key={m.id}
@@ -231,16 +205,6 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
                     </h2>
                     <span className="text-body-sm text-light-on-surface-variant block mt-0.5">
                       {m.location} • {m.mosqueType}
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1 text-body-sm mt-1 ${
-                        hasCoords ? 'text-success' : 'text-warning'
-                      }`}
-                    >
-                      <span className="material-symbols-outlined text-[15px]">
-                        {hasCoords ? 'location_on' : 'location_off'}
-                      </span>
-                      <span>{hasCoords ? 'موقع الخريطة مضبوط' : 'بانتظار تحديد الخريطة'}</span>
                     </span>
                   </div>
                   <LiveUpdatePulse as="span" watch={stats.attendancePct} className="inline-block rounded-full shrink-0">
@@ -374,25 +338,6 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
                   </label>
                 )}
               </div>
-
-              <div className="flex flex-col gap-1.5 pt-1">
-                <span className="font-label text-label-md text-light-primary">
-                  تحديد موقع المسجد على خرائط Google (إلزامي لتتبع الباصات)
-                </span>
-                <MosqueLocationPickerMap
-                  lat={latitude}
-                  lng={longitude}
-                  address={address}
-                  onSelect={(loc) => {
-                    setLatitude(loc.lat);
-                    setLongitude(loc.lng);
-                    if (loc.address) {
-                      setAddress(loc.address);
-                      if (!location.trim()) setLocation(loc.address);
-                    }
-                  }}
-                />
-              </div>
             </div>
             <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
               <button
@@ -482,24 +427,6 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
                     />
                   </label>
                 )}
-              </div>
-
-              <div className="flex flex-col gap-1.5 pt-1">
-                <span className="font-label text-label-md text-light-primary">
-                  موقع المسجد على خرائط Google
-                </span>
-                <MosqueLocationPickerMap
-                  lat={editLat}
-                  lng={editLng}
-                  address={editAddress}
-                  onSelect={(loc) => {
-                    setEditLat(loc.lat);
-                    setEditLng(loc.lng);
-                    if (loc.address) {
-                      setEditAddress(loc.address);
-                    }
-                  }}
-                />
               </div>
             </div>
             <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">

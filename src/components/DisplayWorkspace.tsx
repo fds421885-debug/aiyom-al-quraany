@@ -378,82 +378,107 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
         <LivingBackground variant="platform" />
       </div>
 
-      {isWelcomeFullScreen ? (
-        <div className="fixed top-3 left-3 sm:top-5 sm:left-6 z-30 flex items-center gap-2">
-          <span
-            className={`px-3 py-1 rounded-full font-label text-label-md whitespace-nowrap shadow-xs ${phaseInfo.badgeClass}`}
+      <AnimatePresence mode="wait">
+        {isWelcomeFullScreen ? (
+          <motion.div
+            key="welcome-topbar"
+            initial={reducedMotion ? false : { opacity: 0, y: -16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reducedMotion ? undefined : { opacity: 0, y: -16 }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed top-3 left-3 sm:top-5 sm:left-6 z-30 flex items-center gap-2"
           >
-            {phaseInfo.badgeText}
-          </span>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-full bg-light-surface-container-lowest/90 backdrop-blur-sm border border-light-outline-variant text-light-error font-label text-label-md hover:bg-light-error-container/60 transition-colors whitespace-nowrap shrink-0 shadow-xs"
-          >
-            <span className="material-symbols-outlined text-[18px]">logout</span>
-            <span>خروج</span>
-          </button>
-        </div>
-      ) : (
-        /* Top Display Header Bar */
-        <header className="min-h-16 py-2.5 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant px-3 sm:px-6 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
-          <div className="flex items-center gap-3 min-w-0">
-            <BrandLogo size={36} />
-            <div className="min-w-0">
-              <h1 className="font-headline text-title-md sm:text-title-lg text-light-on-surface leading-relaxed py-0.5 truncate">
-                شاشة العرض المباشر — {complex?.name || 'اليوم القرآني'}
-              </h1>
-              <span className="text-body-sm text-light-primary leading-relaxed py-0.5 truncate block">
-                {isDistributing
-                  ? 'جاري التوزيع الآلي...'
-                  : currentSlide
-                  ? currentSlide.title
-                  : welcomeTitleText}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <span
-              className={`px-3 py-1 rounded-full font-label text-label-md whitespace-nowrap ${phaseInfo.badgeClass}`}
+              className={`px-3 py-1 rounded-full font-label text-label-md whitespace-nowrap shadow-xs ${phaseInfo.badgeClass}`}
             >
               {phaseInfo.badgeText}
             </span>
-
-            {!loading && !isDistributing && hasDistributionStarted && !initialWelcomeOpen && slides.length > 1 && (
-              <div className="flex items-center gap-1 bg-light-surface-container-low border border-light-outline-variant rounded-sm p-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)
-                  }
-                  aria-label="الشاشة السابقة"
-                  className="p-1.5 rounded-sm hover:bg-light-surface-container text-light-on-surface"
-                >
-                  <span className="material-symbols-outlined text-[18px]">chevron_right</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
-                  aria-label="الشاشة التالية"
-                  className="p-1.5 rounded-sm hover:bg-light-surface-container text-light-on-surface"
-                >
-                  <span className="material-symbols-outlined text-[18px]">chevron_left</span>
-                </button>
-              </div>
-            )}
-
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-sm text-light-error font-label text-label-md hover:bg-light-error-container/40 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-full bg-light-surface-container-lowest/90 backdrop-blur-sm border border-light-outline-variant text-light-error font-label text-label-md hover:bg-light-error-container/60 transition-colors whitespace-nowrap shrink-0 shadow-xs"
             >
               <span className="material-symbols-outlined text-[18px]">logout</span>
               <span>خروج</span>
             </button>
-          </div>
-        </header>
-      )}
+          </motion.div>
+        ) : (
+          /* Top Display Header Bar */
+          <motion.header
+            key="live-header"
+            initial={reducedMotion ? false : { opacity: 0, y: -22 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reducedMotion ? undefined : { opacity: 0, y: -22 }}
+            transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+            className="min-h-16 py-2.5 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant px-3 sm:px-6 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <BrandLogo size={36} />
+              <div className="min-w-0">
+                <h1 className="font-headline text-title-md sm:text-title-lg text-light-on-surface leading-relaxed py-0.5 truncate">
+                  شاشة العرض المباشر — {complex?.name || 'اليوم القرآني'}
+                </h1>
+                <AnimatePresence mode="wait">
+                  <motion.span
+                    key={isDistributing ? 'dist-title' : currentSlide?.key || 'welcome-title'}
+                    initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reducedMotion ? undefined : { opacity: 0, y: -6 }}
+                    transition={{ duration: 0.24 }}
+                    className="text-body-sm text-light-primary leading-relaxed py-0.5 truncate block"
+                  >
+                    {isDistributing
+                      ? 'جاري التوزيع الآلي...'
+                      : currentSlide
+                      ? currentSlide.title
+                      : welcomeTitleText}
+                  </motion.span>
+                </AnimatePresence>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <span
+                className={`px-3 py-1 rounded-full font-label text-label-md whitespace-nowrap ${phaseInfo.badgeClass}`}
+              >
+                {phaseInfo.badgeText}
+              </span>
+
+              {!loading && !isDistributing && hasDistributionStarted && !initialWelcomeOpen && slides.length > 1 && (
+                <div className="flex items-center gap-1 bg-light-surface-container-low border border-light-outline-variant rounded-sm p-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)
+                    }
+                    aria-label="الشاشة السابقة"
+                    className="p-1.5 rounded-sm hover:bg-light-surface-container text-light-on-surface"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
+                    aria-label="الشاشة التالية"
+                    className="p-1.5 rounded-sm hover:bg-light-surface-container text-light-on-surface"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={onLogout}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-sm text-light-error font-label text-label-md hover:bg-light-error-container/40 transition-colors whitespace-nowrap shrink-0"
+              >
+                <span className="material-symbols-outlined text-[18px]">logout</span>
+                <span>خروج</span>
+              </button>
+            </div>
+          </motion.header>
+        )}
+      </AnimatePresence>
 
       {/* Main Projector Canvas */}
       <main
@@ -463,184 +488,230 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
             : 'flex-1 w-full max-w-none px-4 sm:px-6 lg:px-10 py-5 sm:py-7 relative z-10 flex flex-col justify-between gap-5'
         }
       >
-        {loading ? (
-          <SectionSkeleton cardsCount={3} rowsCount={5} />
-        ) : isDistributing ? (
-          <motion.section
-            initial={reducedMotion ? false : { opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="flex-1 min-h-[55dvh] bg-light-surface-container-lowest/95 border border-light-primary/30 rounded-lg p-8 flex flex-col items-center justify-center text-center gap-5 shadow-sm"
-          >
+        <AnimatePresence mode="wait">
+          {loading ? (
             <motion.div
-              animate={reducedMotion ? undefined : { rotate: 360 }}
-              transition={{ duration: 2.2, repeat: Infinity, ease: 'linear' }}
-              className="w-20 h-20 rounded-full border-4 border-light-primary/20 border-t-light-primary flex items-center justify-center"
+              key="phase-loading"
+              initial={reducedMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={reducedMotion ? undefined : { opacity: 0, scale: 0.98 }}
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+              className="flex-1 flex flex-col"
             >
-              <span className="material-symbols-outlined text-[36px] text-light-primary">
-                auto_awesome
-              </span>
+              <SectionSkeleton cardsCount={3} rowsCount={5} />
             </motion.div>
-            <div className="flex flex-col gap-2 max-w-lg">
-              <h2 className="font-headline text-headline-md sm:text-headline-lg text-light-on-surface">
-                بدأ التوزيع العادل لليوم القرآني الآن...
-              </h2>
-              <p className="text-body-md sm:text-body-lg text-light-on-surface-variant">
-                يتم الآن توزيع الطلاب على حلقات الصحابة وتشكيل اللجان تلقائياً، وستظهر القوائم على الشاشة فور الاكتمال.
-              </p>
-            </div>
-          </motion.section>
-        ) : !hasDistributionStarted ? (
-          <AnimatePresence mode="wait">
-            <ComplexWelcomeShowcase
-              key={`predist-loop-${welcomePlayKey}`}
-              complexName={resolvedComplexName}
-              playKey={`predist-loop-${welcomePlayKey}`}
-              settleDurationMs={PRE_DIST_WELCOME_REPLAY_MS}
-              subtitle="بانتظار بدء اليوم القرآني — نسعد بتشريفكم ونتمنى لجميع طلابنا التوفيق والسداد"
-            />
-          </AnimatePresence>
-        ) : initialWelcomeOpen ? (
-          <AnimatePresence mode="wait">
-            <ComplexWelcomeShowcase
-              key={`startup-${welcomePlayKey}`}
-              complexName={resolvedComplexName}
-              playKey={`startup-${welcomePlayKey}`}
-              settleDurationMs={WELCOME_STARTUP_HOLD_MS}
-              actionLabel="الدخول للعرض المباشر الآن"
-              onAction={() => setInitialWelcomeOpen(false)}
-            />
-          </AnimatePresence>
-        ) : (
-          <AnimatePresence mode="wait">
-            {currentSlide?.kind === 'halaqat' && (
-              <motion.section
-                key={currentSlide.key}
-                initial={reducedMotion ? false : { opacity: 0, y: 18, scale: 0.99 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={reducedMotion ? undefined : { opacity: 0, y: -14, scale: 0.99 }}
-                transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-                className="flex-1 flex flex-col gap-4"
+          ) : isDistributing ? (
+            <motion.section
+              key="phase-distributing"
+              initial={reducedMotion ? false : { opacity: 0, scale: 0.94, y: 18 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={reducedMotion ? undefined : { opacity: 0, scale: 1.03, y: -16 }}
+              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+              className="flex-1 min-h-[55dvh] bg-light-surface-container-lowest/95 border border-light-primary/30 rounded-lg p-8 flex flex-col items-center justify-center text-center gap-5 shadow-sm"
+            >
+              <motion.div
+                animate={reducedMotion ? undefined : { rotate: 360 }}
+                transition={{ duration: 2.2, repeat: Infinity, ease: 'linear' }}
+                className="w-20 h-20 rounded-full border-4 border-light-primary/20 border-t-light-primary flex items-center justify-center"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-10 h-10 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center">
-                      <span className="material-symbols-outlined text-[22px]">groups</span>
-                    </span>
-                    <div>
-                      <h2 className="font-headline text-headline-sm sm:text-headline-md text-light-on-surface">
-                        {currentSlide.title}
-                      </h2>
-                      <span className="text-body-sm text-light-on-surface-variant">
-                        تحديث مباشر لحركة الطلاب بين الحلقات واللجان
-                      </span>
+                <span className="material-symbols-outlined text-[36px] text-light-primary">
+                  auto_awesome
+                </span>
+              </motion.div>
+              <div className="flex flex-col gap-2 max-w-lg">
+                <h2 className="font-headline text-headline-md sm:text-headline-lg text-light-on-surface">
+                  بدأ التوزيع العادل لليوم القرآني الآن...
+                </h2>
+                <p className="text-body-md sm:text-body-lg text-light-on-surface-variant">
+                  يتم الآن توزيع الطلاب على حلقات الصحابة وتشكيل اللجان تلقائياً، وستظهر القوائم على الشاشة فور الاكتمال.
+                </p>
+              </div>
+            </motion.section>
+          ) : !hasDistributionStarted ? (
+            <motion.div
+              key="phase-predist-welcome"
+              initial={reducedMotion ? false : { opacity: 0, scale: 0.97 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={reducedMotion ? undefined : { opacity: 0, scale: 1.03, filter: 'blur(6px)' }}
+              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+              className="flex-1 flex flex-col"
+            >
+              <AnimatePresence mode="wait">
+                <ComplexWelcomeShowcase
+                  key={`predist-loop-${welcomePlayKey}`}
+                  complexName={resolvedComplexName}
+                  playKey={`predist-loop-${welcomePlayKey}`}
+                  settleDurationMs={PRE_DIST_WELCOME_REPLAY_MS}
+                  subtitle="بانتظار بدء اليوم القرآني — نسعد بتشريفكم ونتمنى لجميع طلابنا التوفيق والسداد"
+                />
+              </AnimatePresence>
+            </motion.div>
+          ) : initialWelcomeOpen ? (
+            <motion.div
+              key="phase-startup-welcome"
+              initial={reducedMotion ? false : { opacity: 0, scale: 0.97 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={reducedMotion ? undefined : { opacity: 0, scale: 1.03, filter: 'blur(6px)' }}
+              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+              className="flex-1 flex flex-col"
+            >
+              <AnimatePresence mode="wait">
+                <ComplexWelcomeShowcase
+                  key={`startup-${welcomePlayKey}`}
+                  complexName={resolvedComplexName}
+                  playKey={`startup-${welcomePlayKey}`}
+                  settleDurationMs={WELCOME_STARTUP_HOLD_MS}
+                  actionLabel="الدخول للعرض المباشر الآن"
+                  onAction={() => setInitialWelcomeOpen(false)}
+                />
+              </AnimatePresence>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="phase-carousel"
+              initial={reducedMotion ? false : { opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reducedMotion ? undefined : { opacity: 0, y: -14 }}
+              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+              className="flex-1 flex flex-col"
+            >
+              <AnimatePresence mode="wait">
+                {currentSlide?.kind === 'halaqat' && (
+                  <motion.section
+                    key={currentSlide.key}
+                    initial={reducedMotion ? false : { opacity: 0, x: 48, scale: 0.975 }}
+                    animate={{ opacity: 1, x: 0, scale: 1 }}
+                    exit={reducedMotion ? undefined : { opacity: 0, x: -48, scale: 0.975 }}
+                    transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                    className="flex-1 flex flex-col gap-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-10 h-10 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center">
+                          <span className="material-symbols-outlined text-[22px]">groups</span>
+                        </span>
+                        <div>
+                          <h2 className="font-headline text-headline-sm sm:text-headline-md text-light-on-surface">
+                            {currentSlide.title}
+                          </h2>
+                          <span className="text-body-sm text-light-on-surface-variant">
+                            تحديث مباشر لحركة الطلاب بين الحلقات واللجان
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
 
-                {/* 3 Halaqat side-by-side with explicit divider strips between each */}
-                <div className="flex flex-col lg:flex-row items-stretch gap-4 lg:gap-0">
-                  {currentSlide.groups.map((grp, idx) => (
-                    <React.Fragment key={`${grp.halqaName}-${grp.teacher?.id || idx}`}>
-                      <motion.div
-                        initial={reducedMotion ? false : { opacity: 0, y: 16 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.4, delay: idx * 0.09 }}
-                        className="flex-1 min-w-0 bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-lg overflow-hidden flex flex-col shadow-sm"
-                      >
-                        {/* Halqa Title */}
-                        <div className="px-4 py-3.5 bg-gradient-to-l from-light-primary/12 via-info-container/45 to-light-surface-container-low border-b border-light-outline-variant flex items-center justify-between gap-2">
-                          <h3 className="font-headline text-title-lg text-light-primary leading-relaxed py-0.5 truncate">
-                            حلقة {grp.halqaName}
-                          </h3>
-                          <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-mono text-label-sm text-light-on-surface tabular-nums shrink-0">
-                            {grp.students.length} طلاب
-                          </span>
-                        </div>
-
-                        {/* FIRST ROW: Teacher Name + المعلم badge */}
-                        <div className="px-4 py-3 bg-success-container/35 border-b border-success/25 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="w-8 h-8 rounded-full bg-success text-white flex items-center justify-center shrink-0">
-                              <span className="material-symbols-outlined text-[18px]">
-                                co_present
-                              </span>
-                            </span>
-                            <strong className="font-headline text-title-md text-on-success-container leading-relaxed py-0.5 truncate">
-                              {grp.teacher?.name || 'لم يُعيّن معلم بعد'}
-                            </strong>
-                          </div>
-                          <span className="px-2.5 py-0.5 rounded-full bg-success text-white font-label text-label-sm shrink-0">
-                            المعلم
-                          </span>
-                        </div>
-
-                        {/* Students List */}
-                        <div className="divide-y divide-light-outline-variant flex-1">
-                          {grp.students.length === 0 ? (
-                            <div className="p-6 text-center text-body-md text-light-on-surface-variant">
-                              لا يوجد طلاب في هذه الحلقة حالياً
-                            </div>
-                          ) : (
-                            grp.students.map((stu, stIdx) => {
-                              const status = getHalqaStudentStatusBadge(stu, grp.teacher);
-                              return (
-                                <motion.div
-                                  layout={!reducedMotion}
-                                  key={stu.id}
-                                  className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
-                                >
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    <span className="w-6 h-6 rounded-full bg-light-surface-container text-light-on-surface-variant font-mono text-label-sm flex items-center justify-center shrink-0 tabular-nums">
-                                      {stIdx + 1}
-                                    </span>
-                                    <span className="font-title text-body-md font-medium text-light-on-surface leading-relaxed py-0.5 truncate">
-                                      {stu.name}
-                                    </span>
-                                  </div>
-                                  <span
-                                    className={`px-2.5 py-0.5 rounded-full border font-label text-[12px] shrink-0 ${
-                                      status.cls
-                                    } ${status.animated ? 'animate-pulse' : ''}`}
-                                  >
-                                    {status.text}
-                                  </span>
-                                </motion.div>
-                              );
-                            })
-                          )}
-                        </div>
-                      </motion.div>
-
-                      {/* Divider Strip (شريط) between each halqa */}
-                      {idx < currentSlide.groups.length - 1 && (
-                        <>
-                          <div
-                            aria-hidden="true"
-                            className="hidden lg:flex w-6 shrink-0 items-center justify-center"
+                    {/* 3 Halaqat side-by-side with explicit divider strips between each */}
+                    <div className="flex flex-col lg:flex-row items-stretch gap-4 lg:gap-0">
+                      {currentSlide.groups.map((grp, idx) => (
+                        <React.Fragment key={`${grp.halqaName}-${grp.teacher?.id || idx}`}>
+                          <motion.div
+                            initial={reducedMotion ? false : { opacity: 0, y: 22, scale: 0.97 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            exit={reducedMotion ? undefined : { opacity: 0, y: -16, scale: 0.97 }}
+                            transition={{ duration: 0.42, delay: idx * 0.08, ease: [0.22, 1, 0.36, 1] }}
+                            className="flex-1 min-w-0 bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-lg overflow-hidden flex flex-col shadow-sm"
                           >
-                            <div className="w-1.5 h-[88%] rounded-full bg-gradient-to-b from-light-primary/20 via-light-primary/65 to-light-primary/20" />
-                          </div>
-                          <div
-                            aria-hidden="true"
-                            className="lg:hidden h-1.5 w-3/4 mx-auto rounded-full bg-gradient-to-r from-light-primary/15 via-light-primary/60 to-light-primary/15"
-                          />
-                        </>
-                      )}
-                    </React.Fragment>
-                  ))}
-                </div>
-              </motion.section>
-            )}
+                            {/* Halqa Title */}
+                            <div className="px-4 py-3.5 bg-gradient-to-l from-light-primary/12 via-info-container/45 to-light-surface-container-low border-b border-light-outline-variant flex items-center justify-between gap-2">
+                              <h3 className="font-headline text-title-lg text-light-primary leading-relaxed py-0.5 truncate">
+                                حلقة {grp.halqaName}
+                              </h3>
+                              <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-mono text-label-sm text-light-on-surface tabular-nums shrink-0">
+                                {grp.students.length} طلاب
+                              </span>
+                            </div>
 
-            {currentSlide?.kind === 'committees' && (
-              <motion.section
-                key={currentSlide.key}
-                initial={reducedMotion ? false : { opacity: 0, y: 18, scale: 0.99 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={reducedMotion ? undefined : { opacity: 0, y: -14, scale: 0.99 }}
-                transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-                className="flex-1 flex flex-col gap-4"
-              >
+                            {/* FIRST ROW: Teacher Name + المعلم badge */}
+                            <div className="px-4 py-3 bg-success-container/35 border-b border-success/25 flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="w-8 h-8 rounded-full bg-success text-white flex items-center justify-center shrink-0">
+                                  <span className="material-symbols-outlined text-[18px]">
+                                    co_present
+                                  </span>
+                                </span>
+                                <strong className="font-headline text-title-md text-on-success-container leading-relaxed py-0.5 truncate">
+                                  {grp.teacher?.name || 'لم يُعيّن معلم بعد'}
+                                </strong>
+                              </div>
+                              <span className="px-2.5 py-0.5 rounded-full bg-success text-white font-label text-label-sm shrink-0">
+                                المعلم
+                              </span>
+                            </div>
+
+                            {/* Students List */}
+                            <div className="divide-y divide-light-outline-variant flex-1">
+                              {grp.students.length === 0 ? (
+                                <div className="p-6 text-center text-body-md text-light-on-surface-variant">
+                                  لا يوجد طلاب في هذه الحلقة حالياً
+                                </div>
+                              ) : (
+                                <AnimatePresence initial={false}>
+                                  {grp.students.map((stu, stIdx) => {
+                                    const status = getHalqaStudentStatusBadge(stu, grp.teacher);
+                                    return (
+                                      <motion.div
+                                        layout={!reducedMotion}
+                                        key={stu.id}
+                                        initial={reducedMotion ? false : { opacity: 0, x: 16 }}
+                                        animate={{ opacity: 1, x: 0 }}
+                                        exit={reducedMotion ? undefined : { opacity: 0, x: -16 }}
+                                        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                                        className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                                      >
+                                        <div className="flex items-center gap-2.5 min-w-0">
+                                          <span className="w-6 h-6 rounded-full bg-light-surface-container text-light-on-surface-variant font-mono text-label-sm flex items-center justify-center shrink-0 tabular-nums">
+                                            {stIdx + 1}
+                                          </span>
+                                          <span className="font-title text-body-md font-medium text-light-on-surface leading-relaxed py-0.5 truncate">
+                                            {stu.name}
+                                          </span>
+                                        </div>
+                                        <span
+                                          className={`px-2.5 py-0.5 rounded-full border font-label text-[12px] shrink-0 ${
+                                            status.cls
+                                          } ${status.animated ? 'animate-pulse' : ''}`}
+                                        >
+                                          {status.text}
+                                        </span>
+                                      </motion.div>
+                                    );
+                                  })}
+                                </AnimatePresence>
+                              )}
+                            </div>
+                          </motion.div>
+
+                          {/* Divider Strip (شريط) between each halqa */}
+                          {idx < currentSlide.groups.length - 1 && (
+                            <>
+                              <div
+                                aria-hidden="true"
+                                className="hidden lg:flex w-6 shrink-0 items-center justify-center"
+                              >
+                                <div className="w-1.5 h-[88%] rounded-full bg-gradient-to-b from-light-primary/20 via-light-primary/65 to-light-primary/20" />
+                              </div>
+                              <div
+                                aria-hidden="true"
+                                className="lg:hidden h-1.5 w-3/4 mx-auto rounded-full bg-gradient-to-r from-light-primary/15 via-light-primary/60 to-light-primary/15"
+                              />
+                            </>
+                          )}
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  </motion.section>
+                )}
+
+                {currentSlide?.kind === 'committees' && (
+                  <motion.section
+                    key={currentSlide.key}
+                    initial={reducedMotion ? false : { opacity: 0, x: 48, scale: 0.975 }}
+                    animate={{ opacity: 1, x: 0, scale: 1 }}
+                    exit={reducedMotion ? undefined : { opacity: 0, x: -48, scale: 0.975 }}
+                    transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                    className="flex-1 flex flex-col gap-4"
+                  >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <span className="w-10 h-10 rounded-md bg-light-secondary text-light-on-secondary flex items-center justify-center">
@@ -707,9 +778,10 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
                       return (
                         <motion.article
                           key={c.id}
-                          initial={reducedMotion ? false : { opacity: 0, y: 14 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ duration: 0.35, delay: idx * 0.08 }}
+                          initial={reducedMotion ? false : { opacity: 0, y: 20, scale: 0.97 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={reducedMotion ? undefined : { opacity: 0, y: -16, scale: 0.97 }}
+                          transition={{ duration: 0.4, delay: idx * 0.08, ease: [0.22, 1, 0.36, 1] }}
                           className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-lg overflow-hidden flex flex-col shadow-sm"
                         >
                           <div className="px-4 py-3.5 bg-gradient-to-l from-light-secondary/12 via-info-container/35 to-light-surface-container-low border-b border-light-outline-variant flex items-center justify-between gap-2">
@@ -768,58 +840,79 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
 
                           {/* Active Student + Incoming Transfers + Waiting + Tested */}
                           <div className="p-4 flex flex-col gap-3 flex-1">
-                            {activeStu && (
-                              <div className="px-3 py-2.5 rounded-md bg-success-container/60 border border-success/35 flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <span className="material-symbols-outlined text-[20px] text-success shrink-0">
-                                    record_voice_over
+                            <AnimatePresence initial={false}>
+                              {activeStu && (
+                                <motion.div
+                                  key={`active-${activeStu.id}`}
+                                  initial={reducedMotion ? false : { opacity: 0, y: 10, scale: 0.97 }}
+                                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                                  exit={reducedMotion ? undefined : { opacity: 0, y: -10, scale: 0.97 }}
+                                  transition={{ duration: 0.3 }}
+                                  className="px-3 py-2.5 rounded-md bg-success-container/60 border border-success/35 flex items-center justify-between gap-2"
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span className="material-symbols-outlined text-[20px] text-success shrink-0">
+                                      record_voice_over
+                                    </span>
+                                    <strong className="font-headline text-title-sm text-on-success-container truncate">
+                                      {activeStu.name}
+                                    </strong>
+                                  </div>
+                                  <span className="px-2.5 py-0.5 rounded-full bg-success text-white font-label text-label-sm shrink-0">
+                                    يختبر الآن
                                   </span>
-                                  <strong className="font-headline text-title-sm text-on-success-container truncate">
-                                    {activeStu.name}
-                                  </strong>
-                                </div>
-                                <span className="px-2.5 py-0.5 rounded-full bg-success text-white font-label text-label-sm shrink-0">
-                                  يختبر الآن
-                                </span>
-                              </div>
-                            )}
+                                </motion.div>
+                              )}
+                            </AnimatePresence>
 
                             {transferringIn.length > 0 && (
                               <div className="flex flex-col gap-1.5">
-                                {transferringIn.map((st) => (
-                                  <div
-                                    key={st.id}
-                                    className="px-3 py-2 rounded-sm bg-warning-container/60 border border-warning/35 flex items-center justify-between gap-2"
-                                  >
-                                    <span className="font-title text-body-md font-medium text-light-on-surface truncate">
-                                      {st.name}
-                                      {st.temporaryHalqaName ? (
-                                        <span className="text-body-sm text-light-on-surface-variant mr-1.5">
-                                          (من حلقة {st.temporaryHalqaName})
-                                        </span>
-                                      ) : null}
-                                    </span>
-                                    <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-[12px] shrink-0 animate-pulse">
-                                      جاري نقل الطالب
-                                    </span>
-                                  </div>
-                                ))}
+                                <AnimatePresence initial={false}>
+                                  {transferringIn.map((st) => (
+                                    <motion.div
+                                      key={st.id}
+                                      initial={reducedMotion ? false : { opacity: 0, x: 14 }}
+                                      animate={{ opacity: 1, x: 0 }}
+                                      exit={reducedMotion ? undefined : { opacity: 0, x: -14 }}
+                                      transition={{ duration: 0.25 }}
+                                      className="px-3 py-2 rounded-sm bg-warning-container/60 border border-warning/35 flex items-center justify-between gap-2"
+                                    >
+                                      <span className="font-title text-body-md font-medium text-light-on-surface truncate">
+                                        {st.name}
+                                        {st.temporaryHalqaName ? (
+                                          <span className="text-body-sm text-light-on-surface-variant mr-1.5">
+                                            (من حلقة {st.temporaryHalqaName})
+                                          </span>
+                                        ) : null}
+                                      </span>
+                                      <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-[12px] shrink-0 animate-pulse">
+                                        جاري نقل الطالب
+                                      </span>
+                                    </motion.div>
+                                  ))}
+                                </AnimatePresence>
                               </div>
                             )}
 
                             {waitingQueue.length > 0 && (
                               <div className="flex flex-wrap gap-1.5">
-                                {waitingQueue.map((st) => (
-                                  <span
-                                    key={st.id}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-info-container/50 border border-light-primary/25 text-body-sm text-light-on-surface"
-                                  >
-                                    <span>{st.name}</span>
-                                    <span className="text-[11px] font-label text-light-primary">
-                                      وصل للجنة
-                                    </span>
-                                  </span>
-                                ))}
+                                <AnimatePresence initial={false}>
+                                  {waitingQueue.map((st) => (
+                                    <motion.span
+                                      key={st.id}
+                                      initial={reducedMotion ? false : { opacity: 0, scale: 0.9 }}
+                                      animate={{ opacity: 1, scale: 1 }}
+                                      exit={reducedMotion ? undefined : { opacity: 0, scale: 0.9 }}
+                                      transition={{ duration: 0.24 }}
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-info-container/50 border border-light-primary/25 text-body-sm text-light-on-surface"
+                                    >
+                                      <span>{st.name}</span>
+                                      <span className="text-[11px] font-label text-light-primary">
+                                        وصل للجنة
+                                      </span>
+                                    </motion.span>
+                                  ))}
+                                </AnimatePresence>
                               </div>
                             )}
 
@@ -842,10 +935,10 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
             {currentSlide?.kind === 'honor' && (
               <motion.div
                 key={currentSlide.key}
-                initial={reducedMotion ? false : { opacity: 0, y: 18, scale: 0.99 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={reducedMotion ? undefined : { opacity: 0, y: -14, scale: 0.99 }}
-                transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                initial={reducedMotion ? false : { opacity: 0, x: 48, scale: 0.975 }}
+                animate={{ opacity: 1, x: 0, scale: 1 }}
+                exit={reducedMotion ? undefined : { opacity: 0, x: -48, scale: 0.975 }}
+                transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
                 className="flex-1 flex flex-col justify-center"
               >
                 <HonorRollBoard
@@ -867,44 +960,53 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
                 settleDurationMs={ROTATE_INTERVAL_MS}
               />
             )}
-          </AnimatePresence>
-        )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Bottom Slide Progress Dots / Tabs */}
-        {!initialWelcomeOpen && hasDistributionStarted && !isDistributing && slides.length > 1 && (
-          <nav
-            aria-label="شرائح العرض"
-            className={
-              isWelcomeFullScreen
-                ? 'fixed bottom-4 inset-x-0 z-30 flex flex-wrap items-center justify-center gap-2 px-4 pointer-events-none'
-                : 'flex flex-wrap items-center justify-center gap-2 pt-2'
-            }
-          >
-            {slides.map((sl, idx) => {
-              const active = idx === slideIndex;
-              return (
-                <button
-                  key={sl.key}
-                  type="button"
-                  onClick={() => setSlideIndex(idx)}
-                  className={`pointer-events-auto px-3 py-1.5 rounded-full font-label text-label-sm border transition-all whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-light-primary text-light-on-primary border-light-primary shadow-sm'
-                      : 'bg-light-surface-container-lowest/90 text-light-on-surface-variant border-light-outline-variant hover:border-light-primary'
-                  }`}
-                >
-                  {sl.kind === 'halaqat'
-                    ? sl.title
-                    : sl.kind === 'committees'
-                    ? 'اللجان'
-                    : sl.kind === 'honor'
-                    ? 'لوحة الشرف'
-                    : 'الترحيب'}
-                </button>
-              );
-            })}
-          </nav>
-        )}
+        <AnimatePresence>
+          {!initialWelcomeOpen && hasDistributionStarted && !isDistributing && slides.length > 1 && (
+            <motion.nav
+              key="display-bottom-nav"
+              initial={reducedMotion ? false : { opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reducedMotion ? undefined : { opacity: 0, y: 18 }}
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+              aria-label="شرائح العرض"
+              className={
+                isWelcomeFullScreen
+                  ? 'fixed bottom-4 inset-x-0 z-30 flex flex-wrap items-center justify-center gap-2 px-4 pointer-events-none'
+                  : 'flex flex-wrap items-center justify-center gap-2 pt-2'
+              }
+            >
+              {slides.map((sl, idx) => {
+                const active = idx === slideIndex;
+                return (
+                  <button
+                    key={sl.key}
+                    type="button"
+                    onClick={() => setSlideIndex(idx)}
+                    className={`pointer-events-auto px-3 py-1.5 rounded-full font-label text-label-sm border transition-all whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-light-primary text-light-on-primary border-light-primary shadow-sm'
+                        : 'bg-light-surface-container-lowest/90 text-light-on-surface-variant border-light-outline-variant hover:border-light-primary'
+                    }`}
+                  >
+                    {sl.kind === 'halaqat'
+                      ? sl.title
+                      : sl.kind === 'committees'
+                      ? 'اللجان'
+                      : sl.kind === 'honor'
+                      ? 'لوحة الشرف'
+                      : 'الترحيب'}
+                  </button>
+                );
+              })}
+            </motion.nav>
+          )}
+        </AnimatePresence>
       </main>
       <LiveSyncToast state={syncState} />
     </div>

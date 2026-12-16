@@ -14,7 +14,6 @@ import {
   UserProfile,
 } from '../types';
 import { BrandLogo, LivingBackground } from './BrandLogo';
-import { LiveTripNavigationCard } from './GoogleMapsWidgets';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 
 interface CompanionTripViewProps {
@@ -325,52 +324,53 @@ export const CompanionTripView: React.FC<CompanionTripViewProps> = ({
               )}
             </section>
 
-            {/* Live Google Maps Route to Host Mosque */}
             {hostMosque && (
-              <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
-                <h2 className="font-headline text-headline-sm text-light-on-surface">
-                  مسار الوصول المباشر إلى مقر اليوم القرآني
-                </h2>
-                <LiveTripNavigationCard
-                  mapElementId={`companion-trip-map-${currentUser.id}`}
-                  originLat={userMosque?.latitude ?? null}
-                  originLng={userMosque?.longitude ?? null}
-                  originTitle={
-                    activeBus
-                      ? `${activeBus.name} (${activeBus.status})`
-                      : userMosque?.name || 'مسجد الانطلاق'
-                  }
-                  destLat={hostMosque.latitude ?? null}
-                  destLng={hostMosque.longitude ?? null}
-                  destTitle={hostMosque.name}
-                  height="300px"
-                  busy={busy}
-                  onStartTrip={
-                    isStaffCompanionRole &&
-                    relevantStudents.some((s) => s.companionUserId === currentUser.id)
-                      ? () =>
+              <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-headline text-headline-sm text-light-on-surface">
+                    مقر اليوم القرآني المستضيف
+                  </h2>
+                  <p className="text-body-sm text-light-on-surface-variant">
+                    {activeBus
+                      ? `${activeBus.name} (${activeBus.status}) → ${hostMosque.name}`
+                      : `${userMosque?.name || 'مسجد الانطلاق'} → ${hostMosque.name}`}
+                  </p>
+                </div>
+                {isStaffCompanionRole &&
+                  relevantStudents.some((s) => s.companionUserId === currentUser.id) && (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
                           handleTripAction(
                             relevantStudents
                               .filter((s) => s.companionUserId === currentUser.id)
                               .map((s) => s.id),
                             'في الطريق'
                           )
-                      : undefined
-                  }
-                  onArriveTrip={
-                    isStaffCompanionRole &&
-                    relevantStudents.some((s) => s.companionUserId === currentUser.id)
-                      ? () =>
+                        }
+                        className="px-4 py-2 min-h-[42px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-50"
+                      >
+                        انطلق بالطلاب
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
                           handleTripAction(
                             relevantStudents
                               .filter((s) => s.companionUserId === currentUser.id)
                               .map((s) => s.id),
                             'وصل للمقر'
                           )
-                      : undefined
-                  }
-                  actionLabels={{ start: 'انطلق بالطلاب', arrive: 'تأكيد الوصول للمقر' }}
-                />
+                        }
+                        className="px-4 py-2 min-h-[42px] rounded-sm bg-success text-white font-label text-label-md disabled:opacity-50"
+                      >
+                        تأكيد الوصول للمقر
+                      </button>
+                    </div>
+                  )}
               </section>
             )}
           </>

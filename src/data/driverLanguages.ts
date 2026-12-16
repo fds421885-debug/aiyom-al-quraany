@@ -139,7 +139,7 @@ const COPY_DICTIONARY: Record<string, DriverUiCopy> = {
     goTripBadge: 'رحلة الذهاب',
     returnTripBadge: 'رحلة العودة',
     gpsActiveLabel: 'البث الحي للموقع نشط',
-    updateGpsBtn: 'تحديث موقعي على الخريطة',
+    updateGpsBtn: 'تحديث بيانات الرحلة',
     arrivedBtn: 'تم — وصلت للمقر',
     confirmingBtn: 'جارٍ تسجيل الوصول...',
     thankYouTitle: 'شكراً',

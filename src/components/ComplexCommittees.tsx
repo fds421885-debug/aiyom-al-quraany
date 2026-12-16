@@ -80,6 +80,25 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
       .filter((u): u is UserProfile => Boolean(u));
   };
 
+  const isSoloCommitteeBlockedForStudent = (
+    c: QuranCommitteeRecord,
+    stu: UserProfile
+  ): boolean => {
+    const cMembers = resolveCommitteeMembers(c);
+    const isSolo = c.supervisorDecision === 'continue_solo' || cMembers.length < 2;
+    if (!isSolo) return false;
+    const blockedMosques = new Set<string>(
+      cMembers.map((m) => m.mosqueId).filter((id): id is string => Boolean(id))
+    );
+    if (c.mosqueId) blockedMosques.add(c.mosqueId);
+    const blockedHalaqat = new Set<string>(
+      cMembers.map((m) => m.halqaId).filter((id): id is string => Boolean(id))
+    );
+    if (stu.mosqueId && blockedMosques.has(stu.mosqueId)) return true;
+    if (stu.halqaId && blockedHalaqat.has(stu.halqaId)) return true;
+    return false;
+  };
+
   const detailCommittee = useMemo(
     () => (detailCommitteeId ? committees.find((c) => c.id === detailCommitteeId) || null : null),
     [committees, detailCommitteeId]
@@ -737,7 +756,20 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
                             {committees.length > 1 && (
                               <button
                                 type="button"
-                                onClick={() => setTransferStudentId(isTransferring ? null : s.id)}
+                                onClick={() => {
+                                  if (isTransferring) {
+                                    setTransferStudentId(null);
+                                  } else {
+                                    setTransferStudentId(s.id);
+                                    const firstEligible = committees.find(
+                                      (x) =>
+                                        x.id !== detailCommittee.id &&
+                                        x.supervisorDecision !== 'closed' &&
+                                        !isSoloCommitteeBlockedForStudent(x, s)
+                                    );
+                                    setTargetCommitteeId(firstEligible?.id || '');
+                                  }
+                                }}
                                 className="text-light-primary font-label text-label-md hover:underline min-h-[36px] px-2 shrink-0"
                               >
                                 نقل للجنة أخرى
@@ -751,7 +783,12 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
                                   value={targetCommitteeId}
                                   onChange={setTargetCommitteeId}
                                   options={committees
-                                    .filter((x) => x.id !== detailCommittee.id)
+                                    .filter(
+                                      (x) =>
+                                        x.id !== detailCommittee.id &&
+                                        x.supervisorDecision !== 'closed' &&
+                                        !isSoloCommitteeBlockedForStudent(x, s)
+                                    )
                                     .map((x) => ({ value: x.id, label: x.name }))}
                                   placeholder="اختر اللجنة"
                                 />

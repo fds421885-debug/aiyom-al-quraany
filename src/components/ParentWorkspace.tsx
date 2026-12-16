@@ -29,7 +29,6 @@ import {
 } from '../types';
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import { RestoredArchiveBanner } from './ComplexQuranDay';
-import { LiveTripNavigationCard } from './GoogleMapsWidgets';
 import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
@@ -873,8 +872,8 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                       </h2>
                       <p className="text-body-sm text-on-success-container/90 mt-0.5">
                         {firstInfo.mode === 'bus'
-                          ? `عبر ${firstInfo.title} (${firstInfo.subtitle}) — يمكنك معاينة المسار والوقت المتوقع للوصول.`
-                          : `برفقة ${firstInfo.title} (${firstInfo.subtitle}) — يمكنك معاينة مسار الرحلة على الخريطة.`}
+                          ? `عبر ${firstInfo.title} (${firstInfo.subtitle}) — يمكنك متابعة حالة الرحلة والتواصل المباشر.`
+                          : `برفقة ${firstInfo.title} (${firstInfo.subtitle}) — يمكنك متابعة حالة الرحلة والتواصل المباشر.`}
                       </p>
                     </div>
                   </div>
@@ -883,8 +882,8 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                     onClick={() => setTrackedTripChildId(firstTransit.id)}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-sm bg-success text-white font-label text-label-md hover:opacity-95 shrink-0 w-full sm:w-auto justify-center"
                   >
-                    <span className="material-symbols-outlined text-[18px]">map</span>
-                    <span>مسار الرحلة على الخريطة</span>
+                    <span className="material-symbols-outlined text-[18px]">directions_bus</span>
+                    <span>متابعة حالة الرحلة</span>
                   </button>
                 </motion.section>
                 );
@@ -1116,22 +1115,16 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                     ))}
                   </div>
 
-                  {hostMosque &&
-                    hostMosque.latitude != null &&
-                    hostMosque.longitude != null && (
-                      <LiveTripNavigationCard
-                        mapElementId={`parent-self-trip-${currentUser.id}`}
-                        originLat={originMosque?.latitude ?? null}
-                        originLng={originMosque?.longitude ?? null}
-                        originTitle={originMosque?.name || 'نقطة الانطلاق'}
-                        destLat={hostMosque.latitude}
-                        destLng={hostMosque.longitude}
-                        destTitle={hostMosque.name}
-                        height="240px"
-                        onStartTrip={() => handleSelfTripProgress('في الطريق')}
-                        onArriveTrip={() => handleSelfTripProgress('وصل للمقر')}
-                      />
-                    )}
+                  {hostMosque && (
+                    <div className="p-3 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-body-sm text-light-on-surface-variant flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        من: <strong className="text-light-on-surface">{originMosque?.name || 'نقطة الانطلاق'}</strong>
+                      </span>
+                      <span>
+                        إلى: <strong className="text-light-on-surface">{hostMosque.name}</strong>
+                      </span>
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-light-outline-variant">
                     <span className="text-body-sm text-light-on-surface-variant">
@@ -1337,30 +1330,22 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
                     </span>
                     <span>
                       {info.status === 'عائد'
-                        ? 'الرحلة في طريق العودة الآن — يمكنك معاينة المسار وزمن الوصول أدناه.'
+                        ? 'الرحلة في طريق العودة الآن.'
                         : inTransit
-                        ? 'الرحلة في الطريق الآن إلى الجامع المستضيف — يمكنك معاينة المسار وزمن الوصول أدناه.'
-                        : 'لم تنطلق الرحلة بعد — يمكنك معاينة المسار المتوقع وزمن الوصول التقديري للجامع المستضيف أدناه.'}
+                        ? 'الرحلة في الطريق الآن إلى الجامع المستضيف.'
+                        : 'لم تنطلق الرحلة بعد — سيتم تحديث الحالة فور التحرك.'}
                     </span>
                   </div>
                 )}
 
-                {/* Route Preview on Google Maps */}
-                <LiveTripNavigationCard
-                  mapElementId={`parent-track-child-${trackedTripChild.id}`}
-                  originLat={info.originMosque?.latitude ?? null}
-                  originLng={info.originMosque?.longitude ?? null}
-                  originTitle={info.originMosque?.name || 'مسجد الانطلاق'}
-                  destLat={hostMosque?.latitude ?? null}
-                  destLng={hostMosque?.longitude ?? null}
-                  destTitle={hostMosque?.name || 'الجامع المستضيف'}
-                  height="280px"
-                  labels={{
-                    openExternal: 'فتح المسار في خرائط Google',
-                    missingCoords:
-                      'لم يتم تثبيت إحداثيات الجامع المستضيف على الخريطة من إعدادات المسجد بعد.',
-                  }}
-                />
+                <div className="p-3 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-body-sm text-light-on-surface-variant flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    نقطة الانطلاق: <strong className="text-light-on-surface">{info.originMosque?.name || 'مسجد الانطلاق'}</strong>
+                  </span>
+                  <span>
+                    الوجهة: <strong className="text-light-on-surface">{hostMosque?.name || 'الجامع المستضيف'}</strong>
+                  </span>
+                </div>
               </div>
             );
           })()}

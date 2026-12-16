@@ -15,7 +15,6 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
-import { LiveBusRouteMapModal, MosqueLocationPickerMap } from './GoogleMapsWidgets';
 import { ModalShell } from './ModalShell';
 import { PhoneInput } from './PhoneInput';
 
@@ -49,7 +48,6 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
   mosques,
   buses,
   users,
-  schedule = null,
   allowCreate = true,
   addModalOpen,
   onCloseAddModal,
@@ -68,9 +66,6 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
   const [newTripDir, setNewTripDir] = useState<TripDirection>('go');
   const [newIsAccompanied, setNewIsAccompanied] = useState(true);
   const [newStatus, setNewStatus] = useState<BusStatus>('توّه يعبّي');
-  const [newLat, setNewLat] = useState<number | null>(null);
-  const [newLng, setNewLng] = useState<number | null>(null);
-  const [newLocationAddress, setNewLocationAddress] = useState('');
 
   // Detail / Edit Bus Modal
   const [activeBusId, setActiveBusId] = useState<string | null>(null);
@@ -85,24 +80,12 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
   const [movingPassengerId, setMovingPassengerId] = useState<string | null>(null);
   const [targetBusId, setTargetBusId] = useState('');
 
-  // Live Google Maps Route Modal
-  const [trackingBusId, setTrackingBusId] = useState<string | null>(null);
-
   // Delete Confirm
   const [deletingBus, setDeletingBus] = useState<TransportBusRecord | null>(null);
 
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
   const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
   const students = useMemo(() => users.filter((u) => u.role === 'student'), [users]);
-
-  const hostMosque = useMemo(
-    () =>
-      (schedule?.hostMosqueId && mosqueById.get(schedule.hostMosqueId)) ||
-      mosques.find((m) => m.mosqueType === 'مسجد رئيسي') ||
-      mosques[0] ||
-      null,
-    [schedule, mosqueById, mosques]
-  );
 
   // Initialize defaults whenever Add Bus modal opens
   useEffect(() => {
@@ -116,10 +99,7 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
     setNewTripDir('go');
     setNewIsAccompanied(true);
     setNewStatus('توّه يعبّي');
-    setNewLat(defaultMosque?.latitude ?? hostMosque?.latitude ?? null);
-    setNewLng(defaultMosque?.longitude ?? hostMosque?.longitude ?? null);
-    setNewLocationAddress(defaultMosque?.address || defaultMosque?.location || '');
-  }, [addModalOpen, mosques, hostMosque]);
+  }, [addModalOpen, mosques]);
 
   const handleSelectNewMosque = (mosqueId: string) => {
     const prevMosque = newMosqueId ? mosqueById.get(newMosqueId) : null;
@@ -130,25 +110,11 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
     if (!newName.trim() || newName.trim() === prevAutoName) {
       setNewName(nextMosque ? `باص ${nextMosque.name}` : '');
     }
-    if (nextMosque) {
-      setNewLat(nextMosque.latitude ?? hostMosque?.latitude ?? null);
-      setNewLng(nextMosque.longitude ?? hostMosque?.longitude ?? null);
-      setNewLocationAddress(nextMosque.address || nextMosque.location || '');
-    } else {
-      setNewLat(hostMosque?.latitude ?? null);
-      setNewLng(hostMosque?.longitude ?? null);
-      setNewLocationAddress(hostMosque?.address || hostMosque?.location || '');
-    }
   };
 
   const activeBus = useMemo(
     () => (activeBusId ? buses.find((b) => b.id === activeBusId) || null : null),
     [buses, activeBusId]
-  );
-
-  const trackingBus = useMemo(
-    () => (trackingBusId ? buses.find((b) => b.id === trackingBusId) || null : null),
-    [buses, trackingBusId]
   );
 
   const openBusDetail = (b: TransportBusRecord) => {
@@ -314,7 +280,6 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
       return;
     }
     if (activeBusId === deletingBus.id) setActiveBusId(null);
-    if (trackingBusId === deletingBus.id) setTrackingBusId(null);
     setDeletingBus(null);
     await onRefresh();
     onShowToast({ type: 'success', text: 'تم حذف الباص بنجاح.' });
@@ -337,7 +302,7 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
             لا توجد باصات مسجلة في المجمع بعد
           </h2>
           <p className="text-body-md text-light-on-surface-variant max-w-md">
-            أضف الباصات الخاصة بكل مسجد مع تحديد السائق ورقم تواصله والموقع على الخريطة لإدارة الركاب ومسار الرحلة.
+            أضف الباصات الخاصة بكل مسجد مع تحديد السائق ورقم تواصله لإدارة الركاب ومتابعة الرحلة.
           </p>
           {allowCreate && (
             <button
@@ -355,7 +320,6 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
           {buses.map((b) => {
             const mosqueObj = b.mosqueId ? mosqueById.get(b.mosqueId) : undefined;
             const mosqueName = mosqueObj?.name || 'مقر المجمع الرئيسي';
-            const hasCoords = mosqueObj?.latitude != null && mosqueObj?.longitude != null;
             return (
               <article
                 key={b.id}
@@ -381,15 +345,6 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
                       <span className="px-2 py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-[11px] font-label">
                         {b.isAccompanied === false ? 'غير مرافق' : 'مرافق'}
                       </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-sm text-[11px] font-label ${
-                          hasCoords
-                            ? 'bg-success-container/70 text-on-success-container'
-                            : 'bg-warning-container/70 text-on-warning-container'
-                        }`}
-                      >
-                        {hasCoords ? 'الموقع مثبت' : 'بانتظار تحديد الموقع'}
-                      </span>
                     </div>
                   </div>
                   <span
@@ -405,17 +360,6 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
                     عدد الركاب: {b.passengerIds.length}
                   </span>
                   <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setTrackingBusId(b.id);
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-info-container text-on-info-container font-label text-label-md hover:opacity-90"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">map</span>
-                      <span>عرض المسار</span>
-                    </button>
                     <button
                       type="button"
                       onClick={(e) => {
@@ -561,22 +505,6 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
                 options={BUS_STATUSES.map((st) => ({ value: st, label: st }))}
               />
             </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5 pt-1">
-            <label className="font-label text-label-md text-light-on-surface">
-              نقطة انطلاق الباص والموقع على الخريطة
-            </label>
-            <MosqueLocationPickerMap
-              lat={newLat}
-              lng={newLng}
-              address={newLocationAddress}
-              onSelect={(loc) => {
-                setNewLat(loc.lat);
-                setNewLng(loc.lng);
-                if (loc.address) setNewLocationAddress(loc.address);
-              }}
-            />
           </div>
         </div>
       </ModalShell>
@@ -800,13 +728,6 @@ export const ComplexTransport: React.FC<ComplexTransportProps> = ({
           </div>
         </div>
       )}
-
-      <LiveBusRouteMapModal
-        bus={trackingBus}
-        mosques={mosques}
-        schedule={schedule}
-        onClose={() => setTrackingBusId(null)}
-      />
 
       <ConfirmModal
         open={!!deletingBus}

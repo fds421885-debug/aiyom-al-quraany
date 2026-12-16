@@ -18,7 +18,6 @@ import {
   UserProfile,
 } from '../types';
 import { ToastMessage } from './AdminLayout';
-import { LiveBusRouteMapModal } from './GoogleMapsWidgets';
 import { AppSelect } from './AppSelect';
 import { PhoneInput } from './PhoneInput';
 
@@ -167,7 +166,7 @@ export function computeUnifiedIncidents(params: {
               severityTone: 'error',
               title: `تنبيه وصول ${bus.name} — ${overdueText}`,
               subLabel: mosque ? `قادم من ${mosque.name}` : 'رحلة نقل جارية',
-              description: `السائق ${bus.driverName} لا يزال في الطريق (${passengerCount} طالب). يمكنك متابعة مسار الباص عبر خرائط جوجل والتحقق من زمن الوصول أو التواصل المباشر.`,
+              description: `السائق ${bus.driverName} لا يزال في الطريق (${passengerCount} طالب). يرجى متابعة حالة الرحلة أو التواصل المباشر معه.`,
               contactName: mosqueAdmin ? `${bus.driverName} / إداري المسجد: ${mosqueAdmin.name}` : bus.driverName,
               contactPhone: mosqueAdmin?.phone || bus.driverPhone || '',
               solved: false,
@@ -391,20 +390,12 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
   const [createFollowupTask, setCreateFollowupTask] = useState(true);
   const [submittingResolve, setSubmittingResolve] = useState(false);
 
-  // Live Route Modal from alert card
-  const [routeBusId, setRouteBusId] = useState<string | null>(null);
-
   const adminStaffList = useMemo(
     () => users.filter((u) => u.role === 'admin_staff'),
     [users]
   );
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
   const busById = useMemo(() => new Map(buses.map((b) => [b.id, b])), [buses]);
-
-  const routeBus = useMemo(
-    () => (routeBusId ? busById.get(routeBusId) || null : null),
-    [busById, routeBusId]
-  );
 
   const unifiedList = useMemo(
     () =>
@@ -735,20 +726,10 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant/50">
-                  {linkedBus ? (
-                    <button
-                      type="button"
-                      onClick={() => setRouteBusId(linkedBus.id)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-light-primary text-light-primary font-label text-label-md hover:bg-light-primary/5"
-                    >
-                      <span className="material-symbols-outlined text-[17px]">route</span>
-                      <span>تابع الرحلة على الخريطة</span>
-                    </button>
-                  ) : (
-                    <span className="text-body-sm text-light-on-surface-variant font-mono tabular-nums" dir="ltr">
-                      {formatSafeIncidentTime(item.createdAt)}
-                    </span>
-                  )}
+                  <span className="text-body-sm text-light-on-surface-variant font-mono tabular-nums" dir="ltr">
+                    {linkedBus ? `${linkedBus.name} • ` : ''}
+                    {formatSafeIncidentTime(item.createdAt)}
+                  </span>
 
                   {!item.solved && (
                     <button
@@ -997,16 +978,6 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
             </form>
           </div>
         </div>
-      )}
-
-      {/* Live Bus Route Map Modal */}
-      {routeBus && (
-        <LiveBusRouteMapModal
-          bus={routeBus}
-          mosques={mosques}
-          schedule={schedule}
-          onClose={() => setRouteBusId(null)}
-        />
       )}
     </div>
   );

@@ -115,10 +115,26 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
     (members.length < 2 || committee?.supervisorDecision === 'pending');
 
   const isSoloMode = isSoloApproved || !partner || members.length < 2;
-  const soloOwnMosqueId = isSoloMode
-    ? members[0]?.mosqueId || committee?.mosqueId || ''
-    : '';
-  const soloOwnHalqaId = isSoloMode ? members[0]?.halqaId || '' : '';
+  const soloOwnMosqueIds = useMemo(() => {
+    const set = new Set<string>();
+    if (!isSoloMode) return set;
+    if (currentUser.mosqueId) set.add(currentUser.mosqueId);
+    for (const m of members) {
+      if (m.mosqueId) set.add(m.mosqueId);
+    }
+    if (committee?.mosqueId) set.add(committee.mosqueId);
+    return set;
+  }, [isSoloMode, currentUser.mosqueId, members, committee?.mosqueId]);
+
+  const soloOwnHalqaIds = useMemo(() => {
+    const set = new Set<string>();
+    if (!isSoloMode) return set;
+    if (currentUser.halqaId) set.add(currentUser.halqaId);
+    for (const m of members) {
+      if (m.halqaId) set.add(m.halqaId);
+    }
+    return set;
+  }, [isSoloMode, currentUser.halqaId, members]);
 
   // Allowed mosque branches for label display
   const allowedBranchIds = useMemo(() => {
@@ -139,7 +155,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
     [allowedBranchIds, mosqueById]
   );
 
-  // All students belonging to this committee (with Safety Net: zero assigned students can ever disappear)
+  // All students belonging to this committee (with strict solo mosque/halqa isolation + Safety Net for eligible students)
   const committeeAssignedStudents = useMemo(() => {
     if (!committee) return [];
     const commNorm = normalizeCommitteeName(committee.name);
@@ -153,9 +169,17 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
         !u.quranCommitteeId &&
         Boolean(u.assignedCommittee) &&
         normalizeCommitteeName(u.assignedCommittee) === commNorm;
-      return matchesById || matchesByNameFallback;
+      if (!matchesById && !matchesByNameFallback) return false;
+      if (
+        isSoloMode &&
+        ((u.mosqueId && soloOwnMosqueIds.has(u.mosqueId)) ||
+          (u.halqaId && soloOwnHalqaIds.has(u.halqaId)))
+      ) {
+        return false;
+      }
+      return true;
     });
-  }, [allUsers, committee]);
+  }, [allUsers, committee, isSoloMode, soloOwnMosqueIds, soloOwnHalqaIds]);
 
   // Students still being transferred by Admins ("جاري نقل الطلاب")
   const incomingTransferringStudents = useMemo(
@@ -194,8 +218,8 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
     for (const u of committeeAssignedStudents) {
       const isSoloConflict = Boolean(
         isSoloMode &&
-          ((soloOwnMosqueId && u.mosqueId === soloOwnMosqueId) ||
-            (soloOwnHalqaId && u.halqaId === soloOwnHalqaId))
+          ((u.mosqueId && soloOwnMosqueIds.has(u.mosqueId)) ||
+            (u.halqaId && soloOwnHalqaIds.has(u.halqaId)))
       );
       const isStandardReady =
         u.committeeTransferStatus === 'arrived' ||
@@ -203,7 +227,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
         (activeId !== null && u.id === activeId);
       const isSafetyRecovered =
         u.committeeTransferStatus !== 'transferring' &&
-        (!isStandardReady || isSoloConflict || !u.quranCommitteeId);
+        (!isStandardReady || !u.quranCommitteeId);
       map.set(u.id, { isSoloConflict, isStandardReady, isSafetyRecovered });
     }
     return map;
@@ -211,8 +235,8 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
     committeeAssignedStudents,
     committee?.liveSession,
     isSoloMode,
-    soloOwnMosqueId,
-    soloOwnHalqaId,
+    soloOwnMosqueIds,
+    soloOwnHalqaIds,
   ]);
 
   // Ready waiting queue (includes Safety Net recovery so NO assigned student is ever hidden)
@@ -407,8 +431,8 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
     }
     if (
       isSoloMode &&
-      ((soloOwnMosqueId && student.mosqueId === soloOwnMosqueId) ||
-        (soloOwnHalqaId && student.halqaId === soloOwnHalqaId))
+      ((student.mosqueId && soloOwnMosqueIds.has(student.mosqueId)) ||
+        (student.halqaId && soloOwnHalqaIds.has(student.halqaId)))
     ) {
       onShowToast({
         type: 'error',

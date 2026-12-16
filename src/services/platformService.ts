@@ -4252,6 +4252,64 @@ export async function transferOrUpdateStudent(
   return {};
 }
 
+function resolveCommitteeStaffMemberIds(
+  committee: QuranCommitteeRecord,
+  allUsers: UserProfile[]
+): string[] {
+  const ids = new Set<string>(committee.memberIds || []);
+  if (committee.leadTeacherId) ids.add(committee.leadTeacherId);
+  for (const u of allUsers) {
+    if (u.quranCommitteeId === committee.id && u.role !== 'student') {
+      ids.add(u.id);
+    }
+  }
+  return Array.from(ids);
+}
+
+function resolveSoloCommitteeConstraints(
+  committee: QuranCommitteeRecord,
+  allUsers: UserProfile[]
+): {
+  isSolo: boolean;
+  memberCount: number;
+  blockedMosqueIds: Set<string>;
+  blockedHalqaIds: Set<string>;
+} {
+  const memberIds = resolveCommitteeStaffMemberIds(committee, allUsers);
+  const members = memberIds
+    .map((id) => allUsers.find((u) => u.id === id))
+    .filter((u): u is UserProfile => Boolean(u));
+
+  const isSolo =
+    committee.supervisorDecision === 'continue_solo' || memberIds.length < 2;
+
+  const blockedMosqueIds = new Set<string>();
+  const blockedHalqaIds = new Set<string>();
+  if (isSolo) {
+    for (const m of members) {
+      if (m.mosqueId) blockedMosqueIds.add(m.mosqueId);
+      if (m.halqaId) blockedHalqaIds.add(m.halqaId);
+    }
+    if (committee.mosqueId) blockedMosqueIds.add(committee.mosqueId);
+  }
+  return { isSolo, memberCount: memberIds.length, blockedMosqueIds, blockedHalqaIds };
+}
+
+function isStudentBlockedFromCommittee(
+  student: Pick<UserProfile, 'mosqueId' | 'halqaId'>,
+  committee: QuranCommitteeRecord,
+  allUsers: UserProfile[]
+): boolean {
+  const { isSolo, blockedMosqueIds, blockedHalqaIds } = resolveSoloCommitteeConstraints(
+    committee,
+    allUsers
+  );
+  if (!isSolo) return false;
+  if (student.mosqueId && blockedMosqueIds.has(student.mosqueId)) return true;
+  if (student.halqaId && blockedHalqaIds.has(student.halqaId)) return true;
+  return false;
+}
+
 export async function transferStudentBetweenCommittees(input: {
   complexId?: string | null;
   student: UserProfile;
@@ -4266,6 +4324,20 @@ export async function transferStudentBetweenCommittees(input: {
   const nowIso = new Date().toISOString();
   const resolvedComplexId =
     input.complexId || input.toCommittee.complexId || input.student.complexId || '';
+
+  if (resolvedComplexId) {
+    const { data: complexUserRows } = await supabase
+      .from('platform_users')
+      .select('*')
+      .eq('complex_id', resolvedComplexId);
+    const complexUsers = ((complexUserRows || []) as DbUserRow[]).map(mapDbUser);
+    if (isStudentBlockedFromCommittee(input.student, input.toCommittee, complexUsers)) {
+      return {
+        error:
+          'لا يمكن نقل الطالب إلى لجنة فردية تابعة لنفس مسجده أو حلقته (النظام الفردي يمنع اختبار طلاب نفس المسجد).',
+      };
+    }
+  }
 
   const rawDest = input.toCommittee.name.trim();
   const destLabel = rawDest.startsWith('لجنة') ? rawDest : `لجنة ${rawDest}`;
@@ -10949,24 +11021,136 @@ export async function applyCommitteeSupervisorDecision(input: {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
   if (input.decision === 'continue_solo') {
+    const nowIso = new Date().toISOString();
     const { data: updatedC, error } = await updateQuranCommitteeWithActivityFallback(
       input.committee.id,
       {
         status: 'نشطة',
         supervisor_decision: 'continue_solo',
-        last_activity_at: new Date().toISOString(),
+        last_activity_at: nowIso,
       }
     );
     if (error) return { error: formatDbError(error, 'تعذر تفعيل اللجنة بمنسق واحد.') };
+    const updatedCommittee = updatedC ? mapDbCommittee(updatedC) : {
+      ...input.committee,
+      status: 'نشطة' as CommitteeStatus,
+      supervisorDecision: 'continue_solo' as const,
+    };
     if (updatedC) {
-      const mapped = mapDbCommittee(updatedC);
-      broadcastComplexTableEvent(mapped.complexId, 'quran_committees', 'upsert', {
-        id: mapped.id,
-        record: mapped,
+      broadcastComplexTableEvent(updatedCommittee.complexId, 'quran_committees', 'upsert', {
+        id: updatedCommittee.id,
+        record: updatedCommittee,
       });
     }
     void resolveOpenIdleTasksForTargets(input.committee.complexId, [input.committee.name]);
-    return { data: { reassignedStudents: 0 } };
+
+    // Enforce strict solo isolation: relocate any unfinished students from own mosque/halqa out of this solo committee
+    let reassignedCount = 0;
+    const [{ data: complexUserRows }, { data: complexCommRows }] = await Promise.all([
+      supabase.from('platform_users').select('*').eq('complex_id', input.committee.complexId),
+      supabase.from('quran_committees').select('*').eq('complex_id', input.committee.complexId),
+    ]);
+    const allComplexUsers = ((complexUserRows || []) as DbUserRow[]).map(mapDbUser);
+    const allComplexComms = ((complexCommRows || []) as DbCommitteeRow[]).map(mapDbCommittee);
+
+    const conflictingStudents = allComplexUsers.filter(
+      (s) =>
+        s.role === 'student' &&
+        !s.returnedAt &&
+        !s.hasTested &&
+        s.committeeTransferStatus !== 'returning' &&
+        (s.quranCommitteeId === input.committee.id ||
+          (!s.quranCommitteeId && s.assignedCommittee === input.committee.name)) &&
+        isStudentBlockedFromCommittee(s, updatedCommittee, allComplexUsers)
+    );
+
+    if (conflictingStudents.length > 0) {
+      const candidateTargets = allComplexComms.filter((c) => {
+        if (c.id === input.committee.id) return false;
+        if (c.supervisorDecision === 'closed' || c.status === 'متوقفة') return false;
+        const info = resolveSoloCommitteeConstraints(c, allComplexUsers);
+        if (c.supervisorDecision === 'pending' && info.memberCount < 2) return false;
+        return true;
+      });
+
+      const loadByCommId = new Map<string, number>();
+      for (const c of candidateTargets) {
+        const cnt = allComplexUsers.filter(
+          (u) =>
+            u.role === 'student' &&
+            !u.returnedAt &&
+            !u.hasTested &&
+            u.quranCommitteeId === c.id
+        ).length;
+        loadByCommId.set(c.id, cnt);
+      }
+
+      for (const stu of conflictingStudents) {
+        const eligibleTargets = candidateTargets
+          .filter((t) => !isStudentBlockedFromCommittee(stu, t, allComplexUsers))
+          .sort((a, b) => {
+            const infoA = resolveSoloCommitteeConstraints(a, allComplexUsers);
+            const infoB = resolveSoloCommitteeConstraints(b, allComplexUsers);
+            if (infoA.isSolo !== infoB.isSolo) return infoA.isSolo ? 1 : -1;
+            return (loadByCommId.get(a.id) || 0) - (loadByCommId.get(b.id) || 0);
+          });
+        const dest = eligibleTargets[0] || null;
+        if (dest) {
+          loadByCommId.set(dest.id, (loadByCommId.get(dest.id) || 0) + 1);
+          const nextTransferStatus =
+            stu.committeeTransferStatus === 'arrived' || stu.committeeTransferStatus === 'transferring'
+              ? 'transferring'
+              : stu.committeeTransferStatus;
+          const updRes = await supabase
+            .from('platform_users')
+            .update({
+              quran_committee_id: dest.id,
+              assigned_committee: dest.name,
+              ...(nextTransferStatus ? { committee_transfer_status: nextTransferStatus } : {}),
+            })
+            .eq('id', stu.id)
+            .select('*')
+            .maybeSingle<DbUserRow>();
+          if (!updRes.error && updRes.data) {
+            reassignedCount++;
+            const mappedStu = mapDbUser(updRes.data);
+            broadcastComplexTableEvent(mappedStu.complexId, 'platform_users', 'upsert', {
+              id: mappedStu.id,
+              record: mappedStu,
+            });
+            if (nextTransferStatus === 'transferring') {
+              await closeOpenStudentTransfers(input.committee.complexId, stu.id, nowIso);
+              const destLabel = dest.name.startsWith('لجنة') ? dest.name : `لجنة ${dest.name}`;
+              const fromLabel = input.committee.name.startsWith('لجنة')
+                ? input.committee.name
+                : `لجنة ${input.committee.name}`;
+              const { data: taskRow } = await supabase
+                .from('supervisor_tasks')
+                .insert({
+                  complex_id: input.committee.complexId,
+                  title: `نقل طالب من ${fromLabel} إلى ${destLabel}: ${stu.name}`,
+                  description: `أصبحت ${fromLabel} فردية، ويُمنع اختبار الطالب من نفس مسجده بها؛ يرجى نقل الطالب «${stu.name}» إلى ${destLabel}.`,
+                  task_type: 'committee_transfer',
+                  target_halqa_name: destLabel,
+                  target_student_id: stu.id,
+                  status: 'pending',
+                })
+                .select('*')
+                .maybeSingle<DbTaskRow>();
+              if (taskRow) {
+                const mappedTask = mapDbTask(taskRow);
+                broadcastComplexTaskEvent(mappedTask.complexId, 'upsert', { task: mappedTask });
+              }
+            }
+          }
+        }
+      }
+      if (reassignedCount > 0) {
+        broadcastComplexTableEvent(input.committee.complexId, 'platform_users', 'refresh');
+      }
+    }
+
+    return { data: { reassignedStudents: reassignedCount } };
   }
 
   if (input.decision === 'assigned_partner') {
@@ -11047,30 +11231,76 @@ export async function applyCommitteeSupervisorDecision(input: {
   }
   void resolveOpenIdleTasksForTargets(input.committee.complexId, [input.committee.name]);
 
-  const waiting = (input.committeeStudents || []).filter(
-    (s) => !s.hasTested && s.recitationStatus !== 'سمّع كاملاً'
+  const [{ data: complexUserRows }, { data: complexCommRows }] = await Promise.all([
+    supabase.from('platform_users').select('*').eq('complex_id', input.committee.complexId),
+    supabase.from('quran_committees').select('*').eq('complex_id', input.committee.complexId),
+  ]);
+  const allComplexUsers = ((complexUserRows || []) as DbUserRow[]).map(mapDbUser);
+  const dbActiveTargets = ((complexCommRows || []) as DbCommitteeRow[])
+    .map(mapDbCommittee)
+    .filter((c) => {
+      if (c.id === input.committee.id) return false;
+      if (c.supervisorDecision === 'closed' || c.status === 'متوقفة') return false;
+      const info = resolveSoloCommitteeConstraints(c, allComplexUsers);
+      if (c.supervisorDecision === 'pending' && info.memberCount < 2) return false;
+      return true;
+    });
+
+  const waiting = (
+    allComplexUsers.length > 0
+      ? allComplexUsers.filter(
+          (s) =>
+            s.role === 'student' &&
+            !s.returnedAt &&
+            !s.hasTested &&
+            s.committeeTransferStatus !== 'returning' &&
+            (s.quranCommitteeId === input.committee.id ||
+              (!s.quranCommitteeId && s.assignedCommittee === input.committee.name))
+        )
+      : (input.committeeStudents || []).filter(
+          (s) => !s.hasTested && !s.returnedAt && s.committeeTransferStatus !== 'returning'
+        )
   );
-  const targets = (input.otherActiveCommittees || []).filter(
-    (c) => c.id !== input.committee.id && c.supervisorDecision !== 'closed'
-  );
+  const targets =
+    dbActiveTargets.length > 0
+      ? dbActiveTargets
+      : (input.otherActiveCommittees || []).filter(
+          (c) => c.id !== input.committee.id && c.supervisorDecision !== 'closed'
+        );
 
   let reassigned = 0;
   if (waiting.length > 0 && targets.length > 0) {
     for (let i = 0; i < waiting.length; i++) {
       const stu = waiting[i];
-      // Prefer a committee whose branches include this student's mosque
-      const matchingBranch = targets.find(
+      // Strictly exclude any solo committee from the student's own mosque/halqa
+      const eligibleTargets = targets.filter(
+        (t) => !isStudentBlockedFromCommittee(stu, t, allComplexUsers)
+      );
+      if (eligibleTargets.length === 0) continue;
+      // Prefer paired committees or a committee whose branches include this student's mosque
+      const matchingBranch = eligibleTargets.find(
         (t) => stu.mosqueId && (t.branchMosqueIds || []).includes(stu.mosqueId)
       );
-      const dest = matchingBranch || targets[i % targets.length];
-      const { error: uErr } = await supabase
+      const dest = matchingBranch || eligibleTargets[i % eligibleTargets.length];
+      const { data: uRow, error: uErr } = await supabase
         .from('platform_users')
         .update({
           quran_committee_id: dest.id,
           assigned_committee: dest.name,
         })
-        .eq('id', stu.id);
-      if (!uErr) reassigned++;
+        .eq('id', stu.id)
+        .select('*')
+        .maybeSingle<DbUserRow>();
+      if (!uErr) {
+        reassigned++;
+        if (uRow) {
+          const mappedStu = mapDbUser(uRow);
+          broadcastComplexTableEvent(mappedStu.complexId, 'platform_users', 'upsert', {
+            id: mappedStu.id,
+            record: mappedStu,
+          });
+        }
+      }
     }
     if (reassigned > 0) {
       broadcastComplexTableEvent(input.committee.complexId, 'platform_users', 'refresh');
@@ -12294,24 +12524,24 @@ export async function sendStudentToCommitteeExam(input: {
   const allCommittees = ((commRows || []) as DbCommitteeRow[]).map(mapDbCommittee);
   const allUsers = ((complexUserRows || []) as DbUserRow[]).map(mapDbUser);
 
-  // Select eligible active committee (never route a student to a solo coordinator from his own mosque!)
-  const activeCommittees = allCommittees.filter(
-    (c) => c.status !== 'متوقفة' && c.supervisorDecision !== 'closed'
+  // Select eligible active committee (NEVER route a student to a solo coordinator from his own mosque or halqa!)
+  const activeCommittees = allCommittees.filter((c) => {
+    if (c.status === 'متوقفة' || c.supervisorDecision === 'closed') return false;
+    const info = resolveSoloCommitteeConstraints(c, allUsers);
+    if (c.supervisorDecision === 'pending' && info.memberCount < 2) return false;
+    return true;
+  });
+
+  const eligibleCommittees = activeCommittees.filter(
+    (c) => !isStudentBlockedFromCommittee(input.student, c, allUsers)
   );
+  if (activeCommittees.length > 0 && eligibleCommittees.length === 0) {
+    return {
+      error:
+        'تعذر توجيه الطالب للاختبار: اللجنة المتاحة حالياً فردية وتخص نفس مسجد أو حلقة الطالب، ويُمنع اختبار الطالب لدى منسق من مسجده في النظام الفردي.',
+    };
+  }
 
-  const isBlockedSoloCommittee = (c: QuranCommitteeRecord): boolean => {
-    const members = c.memberIds || [];
-    if (members.length >= 2) return false;
-    const soloMember = allUsers.find((u) => u.id === members[0]);
-    const soloMosqueId = soloMember?.mosqueId || c.mosqueId || '';
-    const soloHalqaId = soloMember?.halqaId || '';
-    return Boolean(
-      (soloMosqueId && input.student.mosqueId && soloMosqueId === input.student.mosqueId) ||
-        (soloHalqaId && input.student.halqaId && soloHalqaId === input.student.halqaId)
-    );
-  };
-
-  const eligibleCommittees = activeCommittees.filter((c) => !isBlockedSoloCommittee(c));
   const queueLoad = new Map<string, number>();
   for (const c of eligibleCommittees) {
     const waitingLen = allUsers.filter(
@@ -12331,6 +12561,8 @@ export async function sendStudentToCommitteeExam(input: {
     const sorted = [...eligibleCommittees].sort((a, b) => {
       const loadA = queueLoad.get(a.id) || 0;
       const loadB = queueLoad.get(b.id) || 0;
+      const infoA = resolveSoloCommitteeConstraints(a, allUsers);
+      const infoB = resolveSoloCommitteeConstraints(b, allUsers);
       const matchA =
         input.student.mosqueId && (a.branchMosqueIds || []).includes(input.student.mosqueId)
           ? 0
@@ -12340,6 +12572,7 @@ export async function sendStudentToCommitteeExam(input: {
           ? 0
           : 1;
       if (loadA !== loadB) return loadA - loadB;
+      if (infoA.isSolo !== infoB.isSolo) return infoA.isSolo ? 1 : -1;
       return matchA - matchB;
     });
     targetCommittee = sorted[0] || null;

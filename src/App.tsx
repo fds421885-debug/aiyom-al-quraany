@@ -128,7 +128,7 @@ export default function App() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [schemaMissing, setSchemaMissing] = useState(false);
   const [adminTabSwitching, setAdminTabSwitching] = useState(false);
-  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+  const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [driverToken] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get('driverToken');
@@ -139,9 +139,9 @@ export default function App() {
   });
 
   useEffect(() => {
-    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
-    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    const onQuotaExceeded = () => setQuotaExceeded(true);
+    window.addEventListener('platform-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('platform-quota-exceeded', onQuotaExceeded);
   }, []);
 
   const prefersReducedMotion = useReducedMotion();
@@ -379,72 +379,57 @@ export default function App() {
     }, 240);
   };
 
-  const quotaBanner = mapsQuotaExceeded ? (
-    <div
-      role="alert"
-      dir="rtl"
-      className="sticky top-0 z-50 w-full bg-warning-container text-on-warning-container border-b border-warning/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
-    >
-      <div className="flex items-center gap-2 text-body-sm">
-        <span className="material-symbols-outlined text-[18px]">warning</span>
-        <span>
-          تم بلوغ الحد المجاني لحصة استخدام خرائط جوجل (Google Maps API Quota). يرجى مراجعة تفاصيل الحصة والربط السحابي لإعادة التفعيل.
-        </span>
-        <a
-          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline font-label text-light-primary"
-        >
-          تفاصيل الحصة وحل المشكلة
-        </a>
-      </div>
-      <button
-        type="button"
-        onClick={() => setMapsQuotaExceeded(false)}
-        className="p-1 rounded-sm hover:bg-light-on-surface/10"
-        aria-label="إغلاق تنبيه الخرائط"
+  const quotaBanner =
+    quotaExceeded && currentUser?.role === 'system_admin' ? (
+      <div
+        role="alert"
+        dir="rtl"
+        className="sticky top-0 z-50 w-full bg-warning-container text-on-warning-container border-b border-warning/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
       >
-        <span className="material-symbols-outlined text-[18px]">close</span>
-      </button>
-    </div>
-  ) : null;
+        <div className="flex items-center gap-2 text-body-sm">
+          <span className="material-symbols-outlined text-[18px]">warning</span>
+          <span>
+            تم بلوغ الحد المجاني لحصة الاستخدام السحابي. يرجى مراجعة تفاصيل الحصة والربط السحابي لإعادة التفعيل.
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setQuotaExceeded(false)}
+          className="p-1 rounded-sm hover:bg-light-on-surface/10"
+          aria-label="إغلاق تنبيه الحصة المجانية"
+        >
+          <span className="material-symbols-outlined text-[18px]">close</span>
+        </button>
+      </div>
+    ) : null;
 
   if (driverToken) {
-    return (
-      <>
-        {quotaBanner}
-        <DriverPortal token={driverToken} />
-      </>
-    );
+    return <DriverPortal token={driverToken} />;
   }
 
   if (groupPortalId) {
     return (
-      <>
-        {quotaBanner}
-        <GroupDirectLinksPortal
-          groupId={groupPortalId}
-          onOpenAccount={async (item: DirectLinkGroupItem) => {
-            const res = await authenticateByDirectLink(item.nationalId, item.token);
-            if (!res.user) {
-              return (
-                res.errorMessage ||
-                res.errorTitle ||
-                'تعذر فتح هذا الحساب حاليًا.'
-              );
-            }
-            window.history.replaceState({}, document.title, window.location.pathname);
-            setGroupPortalId(null);
-            handleAuthenticated(res.user);
-            return null;
-          }}
-          onExitToLogin={() => {
-            window.history.replaceState({}, document.title, window.location.pathname);
-            setGroupPortalId(null);
-          }}
-        />
-      </>
+      <GroupDirectLinksPortal
+        groupId={groupPortalId}
+        onOpenAccount={async (item: DirectLinkGroupItem) => {
+          const res = await authenticateByDirectLink(item.nationalId, item.token);
+          if (!res.user) {
+            return (
+              res.errorMessage ||
+              res.errorTitle ||
+              'تعذر فتح هذا الحساب حاليًا.'
+            );
+          }
+          window.history.replaceState({}, document.title, window.location.pathname);
+          setGroupPortalId(null);
+          handleAuthenticated(res.user);
+          return null;
+        }}
+        onExitToLogin={() => {
+          window.history.replaceState({}, document.title, window.location.pathname);
+          setGroupPortalId(null);
+        }}
+      />
     );
   }
 
@@ -577,10 +562,7 @@ export default function App() {
   if (!currentUser) {
     return renderAnimatedView(
       'login-screen',
-      <>
-        {quotaBanner}
-        <LoginScreen initialError={loginError} onAuthenticated={handleAuthenticated} />
-      </>,
+      <LoginScreen initialError={loginError} onAuthenticated={handleAuthenticated} />,
       'login'
     );
   }
@@ -589,7 +571,6 @@ export default function App() {
     return renderAnimatedView(
       `ws-complex-${currentUser.id}`,
       <>
-        {quotaBanner}
         <EscortNoticeBanner currentUser={currentUser} />
         <ComplexManagerWorkspace currentUser={currentUser} onLogout={handleLogout} />
       </>,
@@ -601,7 +582,6 @@ export default function App() {
     return renderAnimatedView(
       `ws-admin-sup-${currentUser.id}`,
       <>
-        {quotaBanner}
         <EscortNoticeBanner currentUser={currentUser} />
         <AdminSupWorkspace currentUser={currentUser} onLogout={handleLogout} />
       </>,
@@ -613,7 +593,6 @@ export default function App() {
     return renderAnimatedView(
       `ws-edu-sup-${currentUser.id}`,
       <>
-        {quotaBanner}
         <EscortNoticeBanner currentUser={currentUser} />
         <EduSupWorkspace currentUser={currentUser} onLogout={handleLogout} />
       </>,
@@ -625,7 +604,6 @@ export default function App() {
     return renderAnimatedView(
       `ws-admin-staff-${currentUser.id}`,
       <>
-        {quotaBanner}
         <EscortNoticeBanner currentUser={currentUser} />
         <AdminStaffWorkspace currentUser={currentUser} onLogout={handleLogout} />
       </>,
@@ -637,7 +615,6 @@ export default function App() {
     return renderAnimatedView(
       `ws-edu-coord-${currentUser.id}`,
       <>
-        {quotaBanner}
         <EscortNoticeBanner currentUser={currentUser} />
         <EduCoordWorkspace currentUser={currentUser} onLogout={handleLogout} />
       </>,
@@ -649,7 +626,6 @@ export default function App() {
     return renderAnimatedView(
       `ws-teacher-${currentUser.id}`,
       <>
-        {quotaBanner}
         <EscortNoticeBanner currentUser={currentUser} />
         <TeacherWorkspace currentUser={currentUser} onLogout={handleLogout} />
       </>,
@@ -660,10 +636,7 @@ export default function App() {
   if (currentUser.role === 'parent') {
     return renderAnimatedView(
       `ws-parent-${currentUser.id}`,
-      <>
-        {quotaBanner}
-        <ParentWorkspace currentUser={currentUser} onLogout={handleLogout} />
-      </>,
+      <ParentWorkspace currentUser={currentUser} onLogout={handleLogout} />,
       'workspace'
     );
   }
@@ -671,10 +644,7 @@ export default function App() {
   if (currentUser.role === 'student') {
     return renderAnimatedView(
       `ws-student-${currentUser.id}`,
-      <>
-        {quotaBanner}
-        <StudentWorkspace currentUser={currentUser} onLogout={handleLogout} />
-      </>,
+      <StudentWorkspace currentUser={currentUser} onLogout={handleLogout} />,
       'workspace'
     );
   }
@@ -682,10 +652,7 @@ export default function App() {
   if (currentUser.role === 'display') {
     return renderAnimatedView(
       `ws-display-${currentUser.id}`,
-      <>
-        {quotaBanner}
-        <DisplayWorkspace currentUser={currentUser} onLogout={handleLogout} />
-      </>,
+      <DisplayWorkspace currentUser={currentUser} onLogout={handleLogout} />,
       'workspace'
     );
   }
@@ -695,7 +662,6 @@ export default function App() {
     return renderAnimatedView(
       `ws-companion-${currentUser.id}`,
       <>
-        {quotaBanner}
         <EscortNoticeBanner currentUser={currentUser} />
         <CompanionTripView currentUser={currentUser} onLogout={handleLogout} />
       </>,

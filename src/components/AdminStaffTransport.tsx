@@ -21,7 +21,6 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
-import { LiveTripNavigationCard } from './GoogleMapsWidgets';
 import { ModalShell } from './ModalShell';
 import { PhoneInput } from './PhoneInput';
 
@@ -350,9 +349,6 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
       mosque
     );
   }, [schedule, allMosques, mosque]);
-
-  const mapOrigin = tripDir === 'go' ? mosque : hostMosque;
-  const mapDest = tripDir === 'go' ? hostMosque : mosque;
 
   const teacherOptions = useMemo(
     () =>
@@ -1448,12 +1444,6 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
                 <span className="px-2 py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-[11px] font-label">
                   {mosqueBus.isAccompanied === false ? 'غير مرافق (رابط سائق)' : 'مرافق (إشراف إداري)'}
                 </span>
-                {mapOrigin.latitude != null && (
-                  <span className="px-2 py-0.5 rounded-sm bg-success-container/70 text-on-success-container text-[11px] font-label inline-flex items-center gap-1">
-                    <span className="material-symbols-outlined text-[13px]">location_on</span>
-                    <span>الموقع والخريطة مفعّلان</span>
-                  </span>
-                )}
               </div>
             )}
           </div>
@@ -1665,48 +1655,71 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
                   </div>
                 </div>
               ) : mosqueBus.isAccompanied !== false ? (
-                <LiveTripNavigationCard
-                  mapElementId={`admin-staff-bus-map-${mosqueBus.id}-${tripDir}`}
-                  originLat={mapOrigin.latitude ?? mosque.latitude ?? null}
-                  originLng={mapOrigin.longitude ?? mosque.longitude ?? null}
-                  originTitle={mapOrigin.name}
-                  destLat={mapDest.latitude ?? mapOrigin.latitude ?? null}
-                  destLng={mapDest.longitude ?? mapOrigin.longitude ?? null}
-                  destTitle={mapDest.name}
-                  busy={busy}
-                  tripStarted={mosqueBus.status === 'في الطريق'}
-                  tripArrived={mosqueBus.status === 'وصل للمقر'}
-                  sequentialTripControls
-                  actionLabels={{
-                    start: 'انطلق',
-                    arrive:
-                      tripDir === 'return'
-                        ? 'وصول (تأكيد العودة للمسجد)'
-                        : 'وصول (تأكيد الوصول للمقر)',
-                  }}
-                  onStartTrip={() =>
-                    handleBusWorkflow(
-                      { action: 'depart', tripDirection: tripDir },
-                      tripDir === 'return'
-                        ? 'تم تأكيد انطلاق رحلة العودة بالباص.'
-                        : 'تم تأكيد انطلاق الباص في الطريق وتفعيل الملاحة.'
-                    )
-                  }
-                  onArriveTrip={() =>
-                    handleBusWorkflow(
-                      { action: 'arrive', tripDirection: tripDir },
-                      tripDir === 'return'
-                        ? 'تم تأكيد عودة الباص وجميع الركاب بسلام.'
-                        : 'تم تأكيد وصول الباص للمقر — يمكنك الآن تحضير طلاب الباص.'
-                    )
-                  }
-                />
+                <div className="p-4 rounded border border-light-outline-variant bg-light-surface-container-low/60 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-col gap-0.5">
+                    <strong className="font-headline text-title-sm text-light-on-surface">
+                      متابعة الرحلة المباشرة ({tripDir === 'return' ? 'رحلة العودة' : 'رحلة الذهاب'})
+                    </strong>
+                    <span className="text-body-sm text-light-on-surface-variant">
+                      {(tripDir === 'go' ? mosque.name : hostMosque.name)} →{' '}
+                      {(tripDir === 'go' ? hostMosque.name : mosque.name)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {mosqueBus.status !== 'في الطريق' && mosqueBus.status !== 'وصل للمقر' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          handleBusWorkflow(
+                            { action: 'depart', tripDirection: tripDir },
+                            tripDir === 'return'
+                              ? 'تم تأكيد انطلاق رحلة العودة بالباص.'
+                              : 'تم تأكيد انطلاق الباص في الطريق.'
+                          )
+                        }
+                        className="px-5 py-2.5 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-50"
+                      >
+                        انطلق
+                      </button>
+                    )}
+                    {mosqueBus.status === 'في الطريق' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          handleBusWorkflow(
+                            { action: 'arrive', tripDirection: tripDir },
+                            tripDir === 'return'
+                              ? 'تم تأكيد عودة الباص وجميع الركاب بسلام.'
+                              : 'تم تأكيد وصول الباص للمقر — يمكنك الآن تحضير طلاب الباص.'
+                          )
+                        }
+                        className="px-5 py-2.5 min-h-[44px] rounded-sm bg-success text-white font-label text-label-md hover:opacity-95 disabled:opacity-50"
+                      >
+                        {tripDir === 'return'
+                          ? 'وصول (تأكيد العودة للمسجد)'
+                          : 'وصول (تأكيد الوصول للمقر)'}
+                      </button>
+                    )}
+                    {mosqueBus.status === 'وصل للمقر' && (
+                      <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-success-container text-on-success-container font-label text-label-md">
+                        <span className="material-symbols-outlined text-[18px]">check_circle</span>
+                        <span>
+                          {tripDir === 'return'
+                            ? 'تم تأكيد العودة للمسجد بسلام'
+                            : 'تم تأكيد الوصول للمقر بسلام'}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                </div>
               ) : (
                 <div className="p-4 rounded border border-light-primary/30 bg-info-container/40 flex flex-col gap-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <strong className="font-label text-label-md text-light-primary block">
-                        رابط بوابة السائق الخارجية (يدعم 100 لغة + خرائط Google)
+                        رابط بوابة السائق الخارجية (يدعم 100 لغة)
                       </strong>
                       <span className="text-body-sm text-light-on-surface-variant">
                         يفتح بدون تسجيل دخول وينتهي تلقائياً بعد 60 ثانية من ضغط السائق على «تم».

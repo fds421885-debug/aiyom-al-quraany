@@ -9,7 +9,6 @@ import {
 } from '../services/platformService';
 import { AppSelect } from './AppSelect';
 import { BrandLogo, LivingBackground } from './BrandLogo';
-import { LiveTripNavigationCard } from './GoogleMapsWidgets';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SplashLoader } from './LoadingViews';
 
@@ -319,21 +318,14 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({ token }) => {
             </div>
           </div>
 
-          <LiveTripNavigationCard
-            mapElementId={`driver-portal-map-${context.bus.id}`}
-            originLat={context.originMosque?.latitude ?? null}
-            originLng={context.originMosque?.longitude ?? null}
-            originTitle={context.originMosque?.name || context.bus.name}
-            destLat={context.destinationMosque?.latitude ?? null}
-            destLng={context.destinationMosque?.longitude ?? null}
-            destTitle={context.destinationMosque?.name || 'الوجهة'}
-            language={selectedLang.code}
-            height="340px"
-            labels={{
-              duration: copy.etaLabel,
-              distance: copy.distanceLabel,
-            }}
-          />
+          <div className="p-3.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant flex flex-wrap items-center justify-between gap-2 text-body-sm">
+            <span className="text-light-on-surface-variant">
+              {context.originMosque?.name || context.bus.name} →{' '}
+              <strong className="text-light-on-surface">
+                {context.destinationMosque?.name || 'المسجد المستهدف'}
+              </strong>
+            </span>
+          </div>
 
           {errorMsg && (
             <div className="p-3 rounded bg-light-error-container text-light-on-error-container text-body-sm">

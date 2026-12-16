@@ -14,7 +14,6 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
-import { MosqueLocationPickerMap } from './GoogleMapsWidgets';
 
 interface ComplexMosquesTabProps {
   complexId: string;
@@ -33,9 +32,6 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
   const [location, setLocation] = useState('');
   const [mosqueType, setMosqueType] = useState<MosqueType | ''>('');
   const [branchName, setBranchName] = useState('');
-  const [latitude, setLatitude] = useState<number | null>(null);
-  const [longitude, setLongitude] = useState<number | null>(null);
-  const [address, setAddress] = useState('');
   const [busy, setBusy] = useState(false);
 
   const [editing, setEditing] = useState<MosqueRecord | null>(null);
@@ -43,9 +39,6 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
   const [editLoc, setEditLoc] = useState('');
   const [editType, setEditType] = useState<MosqueType | ''>('');
   const [editBranch, setEditBranch] = useState('');
-  const [editLat, setEditLat] = useState<number | null>(null);
-  const [editLng, setEditLng] = useState<number | null>(null);
-  const [editAddress, setEditAddress] = useState('');
 
   const [deleting, setDeleting] = useState<MosqueRecord | null>(null);
   const [missingPopupFields, setMissingPopupFields] = useState<string[] | null>(null);
@@ -55,9 +48,6 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
     if (!name.trim()) missing.push('اسم المسجد');
     if (!location.trim()) missing.push('الموقع / الحي');
     if (!mosqueType) missing.push('تصنيف المسجد (رئيسي أم تابع للرئيسي)');
-    if (latitude === null || longitude === null) {
-      missing.push('تحديد موقع المسجد على خرائط Google (بالبحث أو النقر على الخريطة)');
-    }
 
     if (missing.length > 0) {
       setMissingPopupFields(missing);
@@ -71,9 +61,6 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
       location,
       mosqueType: mosqueType as MosqueType,
       branchName,
-      latitude,
-      longitude,
-      address: address || location,
     });
     setBusy(false);
     if (res.error) {
@@ -84,9 +71,6 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
     setLocation('');
     setMosqueType('');
     setBranchName('');
-    setLatitude(null);
-    setLongitude(null);
-    setAddress('');
     await onRefresh();
     onShowToast({ type: 'success', text: `تمت إضافة «${res.data?.name}» بنجاح.` });
   };
@@ -97,9 +81,6 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
     setEditLoc(m.location);
     setEditType(m.mosqueType);
     setEditBranch(m.branchName === '—' ? '' : m.branchName);
-    setEditLat(m.latitude ?? null);
-    setEditLng(m.longitude ?? null);
-    setEditAddress(m.address || '');
   };
 
   const handleSaveEdit = async () => {
@@ -108,9 +89,6 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
     if (!editName.trim()) missing.push('اسم المسجد');
     if (!editLoc.trim()) missing.push('الموقع / الحي');
     if (!editType) missing.push('تصنيف المسجد (رئيسي أم تابع للرئيسي)');
-    if (editLat === null || editLng === null) {
-      missing.push('تحديد موقع المسجد على خرائط Google قبل الحفظ');
-    }
 
     if (missing.length > 0) {
       setMissingPopupFields(missing);
@@ -123,9 +101,6 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
       location: editLoc,
       mosqueType: editType as MosqueType,
       branchName: editBranch,
-      latitude: editLat,
-      longitude: editLng,
-      address: editAddress || editLoc,
     });
     setBusy(false);
     if (res.error) {
@@ -284,25 +259,6 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
             أضف المسجد
           </button>
         </div>
-
-        <div className="pt-2 border-t border-light-outline-variant flex flex-col gap-1.5">
-          <span className="font-label text-label-md text-light-primary">
-            تحديد موقع المسجد على خرائط Google (إلزامي عند الإضافة اليدوية)
-          </span>
-          <MosqueLocationPickerMap
-            lat={latitude}
-            lng={longitude}
-            address={address}
-            onSelect={(loc) => {
-              setLatitude(loc.lat);
-              setLongitude(loc.lng);
-              if (loc.address) {
-                setAddress(loc.address);
-                if (!location.trim()) setLocation(loc.address);
-              }
-            }}
-          />
-        </div>
       </section>
 
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md overflow-hidden">
@@ -312,7 +268,6 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
               <tr>
                 <th className="px-4 py-3 font-medium">اسم المسجد</th>
                 <th className="px-4 py-3 font-medium">الموقع</th>
-                <th className="px-4 py-3 font-medium">الخريطة</th>
                 <th className="px-4 py-3 font-medium">التصنيف</th>
                 <th className="px-4 py-3 font-medium">الفرع / الحي</th>
                 <th className="px-4 py-3 font-medium">إجراءات</th>
@@ -321,31 +276,15 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
             <tbody className="divide-y divide-light-outline-variant text-body-md">
               {mosques.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-light-on-surface-variant">
+                  <td colSpan={5} className="px-4 py-8 text-center text-light-on-surface-variant">
                     لا توجد مساجد مسجلة في هذا المجمع بعد.
                   </td>
                 </tr>
               ) : (
-                mosques.map((m) => {
-                  const hasCoords = m.latitude !== null && m.latitude !== undefined && m.longitude !== null && m.longitude !== undefined;
-                  return (
+                mosques.map((m) => (
                     <tr key={m.id}>
                       <td className="px-4 py-3 font-medium">{m.name}</td>
                       <td className="px-4 py-3 text-light-on-surface-variant">{m.location}</td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-label-md ${
-                            hasCoords
-                              ? 'bg-success-container text-on-success-container'
-                              : 'bg-warning-container text-on-warning-container'
-                          }`}
-                        >
-                          <span className="material-symbols-outlined text-[14px]">
-                            {hasCoords ? 'location_on' : 'location_off'}
-                          </span>
-                          <span>{hasCoords ? 'مضبوط' : 'غير محدد'}</span>
-                        </span>
-                      </td>
                       <td className="px-4 py-3">
                         <span
                           className={`px-2.5 py-0.5 rounded-full text-label-md ${
@@ -377,8 +316,7 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
                         </div>
                       </td>
                     </tr>
-                  );
-                })
+                  ))
               )}
             </tbody>
           </table>
@@ -444,21 +382,6 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
                   className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
                 />
               </label>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <span className="font-label text-label-md text-light-primary">
-                موقع المسجد على خرائط Google
-              </span>
-              <MosqueLocationPickerMap
-                lat={editLat}
-                lng={editLng}
-                address={editAddress}
-                onSelect={(loc) => {
-                  setEditLat(loc.lat);
-                  setEditLng(loc.lng);
-                  if (loc.address) setEditAddress(loc.address);
-                }}
-              />
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t border-light-outline-variant">
               <button

@@ -16,7 +16,6 @@ import {
   TransportBusRecord,
   UserProfile,
 } from '../types';
-import { LiveTripNavigationCard } from './GoogleMapsWidgets';
 import { ModalShell } from './ModalShell';
 
 interface EscortNoticeBannerProps {
@@ -440,24 +439,16 @@ export const EscortNoticeBanner: React.FC<EscortNoticeBannerProps> = ({ currentU
             </div>
           )}
 
-          {/* Google Maps Route when host mosque coordinates are set */}
-          {hostMosque &&
-            hostMosque.latitude != null &&
-            hostMosque.longitude != null &&
-            !isParent && (
-              <LiveTripNavigationCard
-                mapElementId={`escort-map-${currentUser.id}`}
-                originLat={originMosque?.latitude ?? null}
-                originLng={originMosque?.longitude ?? null}
-                originTitle={originMosque?.name || 'نقطة الانطلاق'}
-                destLat={hostMosque.latitude}
-                destLng={hostMosque.longitude}
-                destTitle={hostMosque.name}
-                height="220px"
-                onStartTrip={() => handleTripUpdate('في الطريق')}
-                onArriveTrip={() => handleTripUpdate('وصل للمقر')}
-              />
-            )}
+          {hostMosque && !isParent && (
+            <div className="p-3 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-body-sm text-light-on-surface-variant flex flex-wrap items-center justify-between gap-2">
+              <span>
+                الوجهة: <strong className="text-light-on-surface">{hostMosque.name}</strong>
+              </span>
+              {originMosque && (
+                <span>نقطة الانطلاق: {originMosque.name}</span>
+              )}
+            </div>
+          )}
 
           {statusMessage && (
             <div className="px-3.5 py-2.5 rounded-sm bg-info-container text-on-info-container font-label text-label-md">

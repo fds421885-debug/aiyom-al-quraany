@@ -37,10 +37,10 @@ export const ComplexWelcomeShowcase: React.FC<ComplexWelcomeShowcaseProps> = ({
   return (
     <motion.section
       key={playKey}
-      initial={reducedMotion ? false : { opacity: 0, scale: 0.985 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={reducedMotion ? undefined : { opacity: 0, scale: 0.99 }}
-      transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+      initial={reducedMotion ? false : { opacity: 0, scale: 0.96, y: 12 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      exit={reducedMotion ? undefined : { opacity: 0, scale: 1.03, y: -12 }}
+      transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
       className={`relative w-full flex-1 flex flex-col items-center justify-center bg-light-surface-container-lowest overflow-x-clip overflow-y-visible text-center px-5 py-12 sm:px-12 sm:py-16 ${
         fullBleed
           ? 'min-h-full rounded-none border-0'
