@@ -58,6 +58,18 @@ function formatDurationClock(totalSec: number): string {
   return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
+function normalizeCommitteeName(val?: string | null): string {
+  return (val || '')
+    .trim()
+    .replace(/^لجنة\s+/u, '')
+    .replace(/^لجنه\s+/u, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
   complexId,
   currentUser,
@@ -127,27 +139,23 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
     [allowedBranchIds, mosqueById]
   );
 
-  // Students assigned to this committee (respecting solo rule: NEVER own-mosque students!)
+  // All students belonging to this committee (with Safety Net: zero assigned students can ever disappear)
   const committeeAssignedStudents = useMemo(() => {
     if (!committee) return [];
+    const commNorm = normalizeCommitteeName(committee.name);
     return allUsers.filter((u) => {
-      if (u.role !== 'student') return false;
+      if (u.role !== 'student' || u.isActive === false) return false;
       if (u.returnedAt) return false;
-      if (u.tripApproved === false) return false;
       if (u.hasTested && (!u.failedParts || u.failedParts.length === 0)) return false;
-      if (u.quranCommitteeId !== committee.id) return false;
       if (u.committeeTransferStatus === 'returning') return false;
-      // Strict solo safety: solo coordinator must NEVER examine students from his own mosque or halqa
-      if (
-        isSoloMode &&
-        ((soloOwnMosqueId && u.mosqueId === soloOwnMosqueId) ||
-          (soloOwnHalqaId && u.halqaId === soloOwnHalqaId))
-      ) {
-        return false;
-      }
-      return true;
+      const matchesById = u.quranCommitteeId === committee.id;
+      const matchesByNameFallback =
+        !u.quranCommitteeId &&
+        Boolean(u.assignedCommittee) &&
+        normalizeCommitteeName(u.assignedCommittee) === commNorm;
+      return matchesById || matchesByNameFallback;
     });
-  }, [allUsers, committee, isSoloMode, soloOwnMosqueId, soloOwnHalqaId]);
+  }, [allUsers, committee]);
 
   // Students still being transferred by Admins ("جاري نقل الطلاب")
   const incomingTransferringStudents = useMemo(
@@ -161,28 +169,76 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
   // Stumbled students currently being returned by Admins back to their halqa ("جاري النقل")
   const outgoingReturningStudents = useMemo(() => {
     if (!committee) return [];
+    const commNorm = normalizeCommitteeName(committee.name);
     return allUsers.filter(
       (u) =>
         u.role === 'student' &&
         !u.returnedAt &&
-        u.quranCommitteeId === committee.id &&
+        (u.quranCommitteeId === committee.id ||
+          (!u.quranCommitteeId &&
+            Boolean(u.assignedCommittee) &&
+            normalizeCommitteeName(u.assignedCommittee) === commNorm)) &&
         u.committeeTransferStatus === 'returning'
     );
   }, [allUsers, committee]);
 
-  // Ready waiting queue (arrived / finished halqa recitation / active session)
-  const waitingStudents = useMemo(() => {
-    const activeId = committee?.liveSession && !committee.liveSession.finished
-      ? committee.liveSession.studentId
-      : null;
-    return committeeAssignedStudents.filter(
-      (u) =>
+  const safetyMetaByStudentId = useMemo(() => {
+    const activeId =
+      committee?.liveSession && !committee.liveSession.finished
+        ? committee.liveSession.studentId
+        : null;
+    const map = new Map<
+      string,
+      { isSoloConflict: boolean; isStandardReady: boolean; isSafetyRecovered: boolean }
+    >();
+    for (const u of committeeAssignedStudents) {
+      const isSoloConflict = Boolean(
+        isSoloMode &&
+          ((soloOwnMosqueId && u.mosqueId === soloOwnMosqueId) ||
+            (soloOwnHalqaId && u.halqaId === soloOwnHalqaId))
+      );
+      const isStandardReady =
+        u.committeeTransferStatus === 'arrived' ||
+        u.recitationStatus === 'سمّع كاملاً' ||
+        (activeId !== null && u.id === activeId);
+      const isSafetyRecovered =
         u.committeeTransferStatus !== 'transferring' &&
-        (u.committeeTransferStatus === 'arrived' ||
-          u.recitationStatus === 'سمّع كاملاً' ||
-          (activeId !== null && u.id === activeId))
-    );
-  }, [committeeAssignedStudents, committee?.liveSession]);
+        (!isStandardReady || isSoloConflict || !u.quranCommitteeId);
+      map.set(u.id, { isSoloConflict, isStandardReady, isSafetyRecovered });
+    }
+    return map;
+  }, [
+    committeeAssignedStudents,
+    committee?.liveSession,
+    isSoloMode,
+    soloOwnMosqueId,
+    soloOwnHalqaId,
+  ]);
+
+  // Ready waiting queue (includes Safety Net recovery so NO assigned student is ever hidden)
+  const waitingStudents = useMemo(() => {
+    const activeId =
+      committee?.liveSession && !committee.liveSession.finished
+        ? committee.liveSession.studentId
+        : null;
+    return committeeAssignedStudents
+      .filter((u) => u.committeeTransferStatus !== 'transferring')
+      .slice()
+      .sort((a, b) => {
+        if (activeId && a.id === activeId) return -1;
+        if (activeId && b.id === activeId) return 1;
+        const safetyA = safetyMetaByStudentId.get(a.id)?.isSafetyRecovered ? 1 : 0;
+        const safetyB = safetyMetaByStudentId.get(b.id)?.isSafetyRecovered ? 1 : 0;
+        if (safetyA !== safetyB) return safetyA - safetyB;
+        return a.name.localeCompare(b.name, 'ar');
+      });
+  }, [committeeAssignedStudents, committee?.liveSession, safetyMetaByStudentId]);
+
+  const safetyRecoveredCount = useMemo(
+    () =>
+      waitingStudents.filter((u) => safetyMetaByStudentId.get(u.id)?.isSafetyRecovered).length,
+    [waitingStudents, safetyMetaByStudentId]
+  );
 
   const session: CommitteeLiveSession | null = committee?.liveSession || null;
   const [busy, setBusy] = useState(false);
@@ -862,19 +918,43 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-headline text-title-md text-light-on-surface">
               {isSoloMode
-                ? 'قائمة الانتظار (طلاب من مساجد أخرى فقط)'
+                ? `قائمة الانتظار — النظام الفردي (${waitingStudents.length})`
                 : `قائمة الانتظار (${
                     allowedBranchNames.length > 0
                       ? `لجنة: ${allowedBranchNames.join(' و ')}`
                       : 'طلاب اللجنة'
                   })`}
             </h2>
-            <span className="text-body-sm text-light-on-surface-variant">
-              {isSoloMode
-                ? 'النظام الفردي: يمنع استقبال طلاب مسجدك أو حلقتك — سؤال واحد لكل وحدة'
-                : `المنتظرون: ${waitingStudents.length}`}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-body-sm text-light-on-surface-variant tabular-nums">
+                المنتظرون: {waitingStudents.length}
+                {isSoloMode ? ' • سؤال واحد لكل وحدة' : ''}
+              </span>
+              {!readOnlyArchive && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void onRefresh()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm border border-light-outline-variant bg-light-surface-container-low text-light-primary font-label text-[12px] hover:bg-light-surface-container disabled:opacity-50"
+                >
+                  <span className="material-symbols-outlined text-[15px]">refresh</span>
+                  <span>تحديث</span>
+                </button>
+              )}
+            </div>
           </div>
+
+          {safetyRecoveredCount > 0 && (
+            <div className="px-3 py-2 rounded-sm bg-info-container/45 border border-light-primary/25 text-on-info-container text-body-sm flex items-center gap-2">
+              <span className="material-symbols-outlined text-[18px] text-light-primary shrink-0">
+                verified_user
+              </span>
+              <span>
+                <strong>نظام الأمان مفعّل:</strong> تم إظهار {safetyRecoveredCount}{' '}
+                {safetyRecoveredCount === 1 ? 'طالب مسجّل' : 'طلاب مسجّلين'} في لجنتك تلقائياً لضمان عدم اختفاء أي طالب من القائمة.
+              </span>
+            </div>
+          )}
 
           {outgoingReturningStudents.length > 0 && (
             <div className="p-3 rounded-sm bg-light-error-container/50 border border-light-error/30 flex flex-col gap-1.5">
@@ -998,9 +1078,35 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">
-                        وصل الطالب
-                      </span>
+                      {(() => {
+                        const meta = safetyMetaByStudentId.get(q.id);
+                        if (meta?.isSoloConflict) {
+                          return (
+                            <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container text-label-md">
+                              نظام الأمان • نفس المسجد
+                            </span>
+                          );
+                        }
+                        if (q.committeeTransferStatus === 'arrived') {
+                          return (
+                            <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">
+                              وصل الطالب
+                            </span>
+                          );
+                        }
+                        if (q.recitationStatus === 'سمّع كاملاً') {
+                          return (
+                            <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">
+                              جاهز للاختبار
+                            </span>
+                          );
+                        }
+                        return (
+                          <span className="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container text-label-md">
+                            نظام الأمان — باللجنة
+                          </span>
+                        );
+                      })()}
                       {!readOnlyArchive && !isSuspended && !isClosed && !isObservingPartnerMidSolo && (
                         <button
                           type="button"

@@ -57,13 +57,31 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
       .filter((u): u is UserProfile => Boolean(u));
   };
 
-  const resolveCommitteeVisibleStudents = (c: QuranCommitteeRecord): UserProfile[] =>
-    students.filter(
+  const normalizeCommitteeName = (val?: string | null) =>
+    (val || '')
+      .trim()
+      .replace(/^لجنة\s+/u, '')
+      .replace(/^لجنه\s+/u, '')
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ى/g, 'ي')
+      .replace(/ة/g, 'ه')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const resolveCommitteeVisibleStudents = (c: QuranCommitteeRecord): UserProfile[] => {
+    const commNorm = normalizeCommitteeName(c.name);
+    return students.filter(
       (s) =>
-        s.quranCommitteeId === c.id &&
+        s.isActive !== false &&
+        !s.returnedAt &&
+        (s.quranCommitteeId === c.id ||
+          (!s.quranCommitteeId &&
+            Boolean(s.assignedCommittee) &&
+            normalizeCommitteeName(s.assignedCommittee) === commNorm)) &&
         s.committeeTransferStatus !== 'returning' &&
         !(s.hasTested && s.failedParts && s.failedParts.length > 0)
     );
+  };
 
   const resolveWaitingStudents = (c: QuranCommitteeRecord): UserProfile[] => {
     const assigned = resolveCommitteeVisibleStudents(c);
@@ -72,8 +90,7 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
         !s.hasTested &&
         !s.returnedAt &&
         s.id !== c.currentlyRecitingStudentId &&
-        s.committeeTransferStatus !== 'transferring' &&
-        (s.committeeTransferStatus === 'arrived' || s.recitationStatus === 'سمّع كاملاً')
+        s.committeeTransferStatus !== 'transferring'
     );
   };
 

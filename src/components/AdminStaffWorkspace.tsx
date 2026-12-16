@@ -811,6 +811,21 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     if (res.data) {
       const doneTask = res.data;
       setTasks((prev) => prev.map((t) => (t.id === doneTask.id ? doneTask : t)));
+      if (doneTask.targetStudentId) {
+        const nowDoneIso = new Date().toISOString();
+        setTransfers((prev) =>
+          prev.map((tr) =>
+            tr.status === 'transferring' &&
+            (tr.taskId === doneTask.id || tr.studentId === doneTask.targetStudentId)
+              ? { ...tr, status: 'completed', completedAt: nowDoneIso }
+              : tr
+          )
+        );
+      }
+    }
+    if (res.updatedStudent) {
+      const updatedStu = res.updatedStudent;
+      setUsers((prev) => prev.map((u) => (u.id === updatedStu.id ? updatedStu : u)));
     }
     setToast({ type: 'success', text: 'تم إنهاء المهمة بنجاح وفتح مساحة العمل.' });
     await loadWorkspace();
@@ -1227,6 +1242,16 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                   dayEnded={!activeArchive && phaseInfo.phase !== 'live'}
                   nowMs={nowMs}
                   onTaskUpsert={upsertTaskInState}
+                  onStudentUpsert={(stu) => {
+                    setUsers((prev) => prev.map((u) => (u.id === stu.id ? stu : u)));
+                    setTransfers((prev) =>
+                      prev.map((tr) =>
+                        tr.status === 'transferring' && tr.studentId === stu.id
+                          ? { ...tr, status: 'completed', completedAt: new Date().toISOString() }
+                          : tr
+                      )
+                    );
+                  }}
                   onSyncClock={() => setNowMs(Date.now())}
                   onRefresh={loadWorkspace}
                   onShowToast={setToast}

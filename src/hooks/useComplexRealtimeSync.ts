@@ -1338,9 +1338,110 @@ export function useComplexRealtimeSync({
         // 'refresh' or record omitted
         refreshTableByName(msg.table);
       })
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          hadDisconnect = true;
+        } else if (status === 'SUBSCRIBED' && hadDisconnect) {
+          hadDisconnect = false;
+          if (onRefreshAllRef.current) {
+            void runSyncRefreshRef.current(
+              'استعادة المزامنة اللحظية...',
+              'جاري جلب أي تحديثات فائتة من قاعدة البيانات'
+            );
+          }
+        }
+      });
+
+    // Silent safety-net sync every 10s while visible: catches any dropped websocket event
+    // across Coordinator / Supervisor / Admin / Display views without toast flicker or wasted renders.
+    let safetyInFlight = false;
+    const mergeIfChanged = <T extends { id: string }>(prev: T[], next: T[]): T[] => {
+      if (prev.length === next.length) {
+        const prevMap = new Map(prev.map((x) => [x.id, x]));
+        let allSame = true;
+        for (const item of next) {
+          const oldItem = prevMap.get(item.id);
+          if (!oldItem || JSON.stringify(oldItem) !== JSON.stringify(item)) {
+            allSame = false;
+            break;
+          }
+        }
+        if (allSame) return prev;
+      }
+      return next;
+    };
+
+    const runSilentSafetySync = async () => {
+      if (safetyInFlight || typeof document === 'undefined' || document.visibilityState !== 'visible') {
+        return;
+      }
+      safetyInFlight = true;
+      try {
+        const jobs: Array<Promise<void>> = [];
+        if (setUsers) {
+          jobs.push(
+            fetchComplexUsersOnly(cid).then((res) => {
+              if (res.data) {
+                const next = res.data;
+                setUsers((prev) => mergeIfChanged(prev, next));
+              }
+            })
+          );
+        }
+        if (setCommittees) {
+          jobs.push(
+            fetchComplexCommitteesOnly(cid).then((res) => {
+              if (res.data) {
+                const next = res.data;
+                setCommittees((prev) => mergeIfChanged(prev, next));
+              }
+            })
+          );
+        }
+        if (setTaskFailures) {
+          jobs.push(
+            fetchComplexTasksAndFailuresOnly(cid).then((res) => {
+              if (res.data) {
+                const { tasks: nextTasks, taskFailures: nextFailures } = res.data;
+                setTasks?.((prev) => mergeIfChanged(prev, nextTasks));
+                setTaskFailures(nextFailures);
+              }
+            })
+          );
+        } else if (setTasks) {
+          jobs.push(
+            fetchComplexTasksOnly(cid).then((res) => {
+              if (res.data) {
+                const next = res.data;
+                setTasks((prev) => mergeIfChanged(prev, next));
+              }
+            })
+          );
+        }
+        if (setTransfers) {
+          jobs.push(
+            fetchComplexTransfersOnly(cid).then((res) => {
+              if (res.data) {
+                const next = res.data;
+                setTransfers((prev) => mergeIfChanged(prev, next));
+              }
+            })
+          );
+        }
+        await Promise.all(jobs);
+      } catch {
+        // Silent fallback ignores transient network failures
+      } finally {
+        safetyInFlight = false;
+      }
+    };
+
+    const safetyIntervalId = window.setInterval(() => {
+      void runSilentSafetySync();
+    }, 10000);
 
     return () => {
+      window.clearInterval(safetyIntervalId);
       Object.values(timers).forEach((t) => {
         if (t !== undefined) window.clearTimeout(t);
       });

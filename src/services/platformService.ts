@@ -6427,6 +6427,7 @@ export async function updateSupervisorTask(
     failedPreviously?: boolean;
     failureReason?: string;
     failureRecord?: TaskFailureRecord;
+    updatedStudent?: UserProfile;
   }
 > {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
@@ -6526,6 +6527,8 @@ export async function updateSupervisorTask(
     }
   }
 
+  let updatedStudentForReturn: UserProfile | undefined;
+
   // Execute student delivery / arrival BEFORE closing the task so UI & DB never end up with a 'done' task whose student wasn't moved!
   if (input.status === 'done') {
     const isTransferOrDeliveryTask = isStudentTransferTask({
@@ -6568,46 +6571,99 @@ export async function updateSupervisorTask(
 
       const destText = (existingTask.target_halqa_name || '').trim();
       const titleText = (existingTask.title || '').trim();
-      const isReturnToHalqa =
-        titleText.includes('إرجاع') ||
-        titleText.includes('بين الحلقات') ||
-        titleText.includes('المعلم المتأخر') ||
-        titleText.includes('معلم بديل') ||
-        titleText.includes('لتعويض حلقة') ||
-        titleText.includes('لتعويض') ||
-        titleText.includes('نقل الطالب:') ||
-        titleText.includes('نقل طالب متعثر') ||
-        destText.startsWith('حلقة ') ||
-        Boolean(primaryTransfer?.to_halqa_id) ||
-        currentStuRow?.committee_transfer_status === 'returning';
+      const normCommLabel = (val?: string | null) =>
+        (val || '')
+          .trim()
+          .replace(/^لجنة\s+/u, '')
+          .replace(/^لجنه\s+/u, '')
+          .replace(/[أإآ]/g, 'ا')
+          .replace(/ى/g, 'ي')
+          .replace(/ة/g, 'ه')
+          .replace(/\s+/g, ' ')
+          .trim();
 
-      const isCommitteeDest =
-        !isReturnToHalqa &&
+      let matchedDestCommittee: { id: string; name: string } | null = null;
+      if (destText && !destText.startsWith('حلقة ') && !primaryTransfer?.to_halqa_id) {
+        const { data: complexComms } = await supabase
+          .from('quran_committees')
+          .select('id, name')
+          .eq('complex_id', existingTask.complex_id);
+        const targetNorm = normCommLabel(destText);
+        const foundComm = ((complexComms || []) as Array<{ id: string; name: string }>).find(
+          (c) =>
+            normCommLabel(c.name) === targetNorm ||
+            (currentStuRow?.quran_committee_id &&
+              c.id === currentStuRow.quran_committee_id &&
+              (destText.startsWith('لجنة') || titleText.includes('لجنة')))
+        );
+        if (foundComm) {
+          matchedDestCommittee = foundComm;
+        }
+      }
+
+      const isExplicitCommitteeTransfer =
+        Boolean(matchedDestCommittee) &&
         !primaryTransfer?.to_halqa_id &&
         !destText.startsWith('حلقة ') &&
-        (destText.startsWith('لجنة') ||
-          titleText.includes('لجنة') ||
-          titleText.includes('للاختبار'));
+        !titleText.includes('إرجاع') &&
+        !titleText.includes('نقل طالب متعثر');
+
+      const isReturnToHalqa =
+        !isExplicitCommitteeTransfer &&
+        (titleText.includes('إرجاع') ||
+          titleText.includes('بين الحلقات') ||
+          titleText.includes('المعلم المتأخر') ||
+          titleText.includes('معلم بديل') ||
+          titleText.includes('لتعويض حلقة') ||
+          titleText.includes('لتعويض') ||
+          titleText.includes('نقل الطالب:') ||
+          titleText.includes('نقل طالب متعثر') ||
+          destText.startsWith('حلقة ') ||
+          Boolean(primaryTransfer?.to_halqa_id) ||
+          currentStuRow?.committee_transfer_status === 'returning');
+
+      const isCommitteeDest =
+        isExplicitCommitteeTransfer ||
+        (!isReturnToHalqa &&
+          !primaryTransfer?.to_halqa_id &&
+          !destText.startsWith('حلقة ') &&
+          (destText.startsWith('لجنة') ||
+            titleText.includes('لجنة') ||
+            titleText.includes('للاختبار')));
 
       if (isCommitteeDest) {
+        const stuPatch: Record<string, unknown> = {
+          committee_transfer_status: 'arrived',
+          late_delivered: true,
+          delivery_verified_at: nowIso,
+        };
+        if (matchedDestCommittee) {
+          stuPatch.quran_committee_id = matchedDestCommittee.id;
+          stuPatch.assigned_committee = matchedDestCommittee.name;
+        }
+
         let stuRes = await supabase
           .from('platform_users')
-          .update({
-            committee_transfer_status: 'arrived',
-            late_delivered: true,
-            delivery_verified_at: nowIso,
-          })
+          .update(stuPatch)
           .eq('id', targetStudentId)
           .select('*')
           .maybeSingle<DbUserRow>();
 
         if (stuRes.error && isSchemaError(stuRes.error)) {
+          const fallbackStuPatch: Record<string, unknown> = {
+            late_delivered: true,
+            delivery_verified_at: nowIso,
+          };
+          if (matchedDestCommittee) {
+            fallbackStuPatch.quran_committee_id = matchedDestCommittee.id;
+            fallbackStuPatch.assigned_committee = matchedDestCommittee.name;
+          }
+          if (!currentStuRow?.recitation_status || currentStuRow.recitation_status === 'لم يبدأ') {
+            fallbackStuPatch.recitation_status = 'سمّع كاملاً';
+          }
           stuRes = await supabase
             .from('platform_users')
-            .update({
-              late_delivered: true,
-              delivery_verified_at: nowIso,
-            })
+            .update(fallbackStuPatch)
             .eq('id', targetStudentId)
             .select('*')
             .maybeSingle<DbUserRow>();
@@ -6621,13 +6677,15 @@ export async function updateSupervisorTask(
         }
 
         const mappedStu = mapDbUser(stuRes.data);
+        updatedStudentForReturn = mappedStu;
         broadcastComplexTableEvent(mappedStu.complexId, 'platform_users', 'upsert', {
           id: mappedStu.id,
           record: mappedStu,
         });
 
-        if (mappedStu.quranCommitteeId) {
-          await touchCommitteeLastActivity(mappedStu.quranCommitteeId, nowIso);
+        const resolvedCommitteeId = matchedDestCommittee?.id || mappedStu.quranCommitteeId;
+        if (resolvedCommitteeId) {
+          await touchCommitteeLastActivity(resolvedCommitteeId, nowIso);
         }
       } else {
         // Notice: sendStudentToCommitteeExam stores source teacher_id on student_transfers;
@@ -6658,6 +6716,9 @@ export async function updateSupervisorTask(
             schemaMissing: deliveryRes.schemaMissing,
           };
         }
+        if (deliveryRes.user) {
+          updatedStudentForReturn = deliveryRes.user;
+        }
       }
 
       const activeTransferIds = linkedTransfers
@@ -6679,6 +6740,9 @@ export async function updateSupervisorTask(
           });
         }
       }
+
+      // Safety cleanup: close any remaining open 'transferring' rows for this student in this complex
+      await closeOpenStudentTransfers(existingTask.complex_id, targetStudentId, nowIso);
     }
   }
 
@@ -6710,7 +6774,7 @@ export async function updateSupervisorTask(
     await finalizeEndedQuranDayTasks(mapped.complexId);
   }
 
-  return { data: mapped };
+  return { data: mapped, updatedStudent: updatedStudentForReturn };
 }
 
 export async function deleteSupervisorTask(taskId: string): Promise<ServiceResult> {

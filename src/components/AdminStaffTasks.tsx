@@ -19,6 +19,7 @@ interface AdminStaffTasksProps {
   dayEnded?: boolean;
   nowMs?: number;
   onTaskUpsert?: (task: SupervisorTaskRecord) => void;
+  onStudentUpsert?: (student: UserProfile) => void;
   onSyncClock?: () => void;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
@@ -76,6 +77,7 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
   dayEnded = false,
   nowMs = Date.now(),
   onTaskUpsert,
+  onStudentUpsert,
   onSyncClock,
   onRefresh,
   onShowToast,
@@ -263,6 +265,9 @@ export const AdminStaffTasks: React.FC<AdminStaffTasksProps> = ({
 
     if (res.data && onTaskUpsert) {
       onTaskUpsert(res.data);
+    }
+    if (res.updatedStudent && onStudentUpsert) {
+      onStudentUpsert(res.updatedStudent);
     }
     onShowToast({
       type: 'success',
