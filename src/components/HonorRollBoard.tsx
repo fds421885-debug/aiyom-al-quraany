@@ -207,10 +207,10 @@ export const HonorRollBoard: React.FC<HonorRollBoardProps> = ({
                   </div>
 
                   <div className="flex flex-col gap-1 text-center py-1">
-                    <h3 className={`font-headline text-title-lg leading-snug ${theme.nameColor}`}>
+                    <h3 className={`font-headline text-title-lg leading-relaxed py-0.5 ${theme.nameColor}`}>
                       {entry.student.name}
                     </h3>
-                    <span className="text-body-sm text-light-on-surface-variant truncate">
+                    <span className="text-body-sm text-light-on-surface-variant leading-relaxed py-0.5 truncate">
                       {entry.mosqueName}
                       {entry.student.track ? ` • ${entry.student.track}` : entry.halqaName !== '—' ? ` • ${entry.halqaName}` : ''}
                     </span>
@@ -316,7 +316,7 @@ export const HonorRollBoard: React.FC<HonorRollBoardProps> = ({
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <strong className={`font-headline text-title-sm truncate ${theme.nameColor}`}>
+                      <strong className={`font-headline text-title-sm leading-relaxed py-0.5 truncate ${theme.nameColor}`}>
                         {entry.student.name}
                       </strong>
                       {isHighlighted && (
@@ -325,7 +325,7 @@ export const HonorRollBoard: React.FC<HonorRollBoardProps> = ({
                         </span>
                       )}
                     </div>
-                    <span className="text-body-sm text-light-on-surface-variant block truncate">
+                    <span className="text-body-sm text-light-on-surface-variant leading-relaxed py-0.5 block truncate">
                       {entry.mosqueName}
                       {entry.student.track ? ` • ${entry.student.track}` : entry.halqaName !== '—' ? ` • ${entry.halqaName}` : ''}
                     </span>

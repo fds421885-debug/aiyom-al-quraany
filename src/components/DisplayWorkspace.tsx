@@ -367,75 +367,102 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
     };
   };
 
+  const isWelcomeFullScreen =
+    !loading &&
+    !isDistributing &&
+    (!hasDistributionStarted || initialWelcomeOpen || currentSlide?.kind === 'welcome');
+
   return (
     <div className="min-h-dvh relative overflow-x-clip flex flex-col bg-light-surface">
       <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
         <LivingBackground variant="platform" />
       </div>
 
-      {/* Top Display Header Bar */}
-      <header className="min-h-16 py-2.5 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant px-3 sm:px-6 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
-        <div className="flex items-center gap-3 min-w-0">
-          <BrandLogo size={36} />
-          <div className="min-w-0">
-            <h1 className="font-headline text-title-md sm:text-title-lg text-light-on-surface truncate">
-              شاشة العرض المباشر — {complex?.name || 'اليوم القرآني'}
-            </h1>
-            <span className="text-body-sm text-light-primary truncate block">
-              {isDistributing
-                ? 'جاري التوزيع الآلي...'
-                : initialWelcomeOpen || !hasDistributionStarted
-                ? welcomeTitleText
-                : currentSlide
-                ? currentSlide.title
-                : welcomeTitleText}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+      {isWelcomeFullScreen ? (
+        <div className="fixed top-3 left-3 sm:top-5 sm:left-6 z-30 flex items-center gap-2">
           <span
-            className={`px-3 py-1 rounded-full font-label text-label-md whitespace-nowrap ${phaseInfo.badgeClass}`}
+            className={`px-3 py-1 rounded-full font-label text-label-md whitespace-nowrap shadow-xs ${phaseInfo.badgeClass}`}
           >
             {phaseInfo.badgeText}
           </span>
-
-          {!loading && !isDistributing && hasDistributionStarted && !initialWelcomeOpen && slides.length > 1 && (
-            <div className="flex items-center gap-1 bg-light-surface-container-low border border-light-outline-variant rounded-sm p-1">
-              <button
-                type="button"
-                onClick={() =>
-                  setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)
-                }
-                aria-label="الشاشة السابقة"
-                className="p-1.5 rounded-sm hover:bg-light-surface-container text-light-on-surface"
-              >
-                <span className="material-symbols-outlined text-[18px]">chevron_right</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
-                aria-label="الشاشة التالية"
-                className="p-1.5 rounded-sm hover:bg-light-surface-container text-light-on-surface"
-              >
-                <span className="material-symbols-outlined text-[18px]">chevron_left</span>
-              </button>
-            </div>
-          )}
-
           <button
             type="button"
             onClick={onLogout}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-sm text-light-error font-label text-label-md hover:bg-light-error-container/40 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-full bg-light-surface-container-lowest/90 backdrop-blur-sm border border-light-outline-variant text-light-error font-label text-label-md hover:bg-light-error-container/60 transition-colors whitespace-nowrap shrink-0 shadow-xs"
           >
             <span className="material-symbols-outlined text-[18px]">logout</span>
             <span>خروج</span>
           </button>
         </div>
-      </header>
+      ) : (
+        /* Top Display Header Bar */
+        <header className="min-h-16 py-2.5 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant px-3 sm:px-6 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
+          <div className="flex items-center gap-3 min-w-0">
+            <BrandLogo size={36} />
+            <div className="min-w-0">
+              <h1 className="font-headline text-title-md sm:text-title-lg text-light-on-surface leading-relaxed py-0.5 truncate">
+                شاشة العرض المباشر — {complex?.name || 'اليوم القرآني'}
+              </h1>
+              <span className="text-body-sm text-light-primary leading-relaxed py-0.5 truncate block">
+                {isDistributing
+                  ? 'جاري التوزيع الآلي...'
+                  : currentSlide
+                  ? currentSlide.title
+                  : welcomeTitleText}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span
+              className={`px-3 py-1 rounded-full font-label text-label-md whitespace-nowrap ${phaseInfo.badgeClass}`}
+            >
+              {phaseInfo.badgeText}
+            </span>
+
+            {!loading && !isDistributing && hasDistributionStarted && !initialWelcomeOpen && slides.length > 1 && (
+              <div className="flex items-center gap-1 bg-light-surface-container-low border border-light-outline-variant rounded-sm p-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)
+                  }
+                  aria-label="الشاشة السابقة"
+                  className="p-1.5 rounded-sm hover:bg-light-surface-container text-light-on-surface"
+                >
+                  <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
+                  aria-label="الشاشة التالية"
+                  className="p-1.5 rounded-sm hover:bg-light-surface-container text-light-on-surface"
+                >
+                  <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-sm text-light-error font-label text-label-md hover:bg-light-error-container/40 transition-colors whitespace-nowrap shrink-0"
+            >
+              <span className="material-symbols-outlined text-[18px]">logout</span>
+              <span>خروج</span>
+            </button>
+          </div>
+        </header>
+      )}
 
       {/* Main Projector Canvas */}
-      <main className="flex-1 w-full max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7 relative z-10 flex flex-col justify-between gap-5">
+      <main
+        className={
+          isWelcomeFullScreen
+            ? 'flex-1 w-full min-h-dvh relative z-10 flex flex-col p-0'
+            : 'flex-1 w-full max-w-none px-4 sm:px-6 lg:px-10 py-5 sm:py-7 relative z-10 flex flex-col justify-between gap-5'
+        }
+      >
         {loading ? (
           <SectionSkeleton cardsCount={3} rowsCount={5} />
         ) : isDistributing ? (
@@ -522,7 +549,7 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
                       >
                         {/* Halqa Title */}
                         <div className="px-4 py-3.5 bg-gradient-to-l from-light-primary/12 via-info-container/45 to-light-surface-container-low border-b border-light-outline-variant flex items-center justify-between gap-2">
-                          <h3 className="font-headline text-title-lg text-light-primary truncate">
+                          <h3 className="font-headline text-title-lg text-light-primary leading-relaxed py-0.5 truncate">
                             حلقة {grp.halqaName}
                           </h3>
                           <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-mono text-label-sm text-light-on-surface tabular-nums shrink-0">
@@ -538,7 +565,7 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
                                 co_present
                               </span>
                             </span>
-                            <strong className="font-headline text-title-md text-on-success-container truncate">
+                            <strong className="font-headline text-title-md text-on-success-container leading-relaxed py-0.5 truncate">
                               {grp.teacher?.name || 'لم يُعيّن معلم بعد'}
                             </strong>
                           </div>
@@ -566,7 +593,7 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
                                     <span className="w-6 h-6 rounded-full bg-light-surface-container text-light-on-surface-variant font-mono text-label-sm flex items-center justify-center shrink-0 tabular-nums">
                                       {stIdx + 1}
                                     </span>
-                                    <span className="font-title text-body-md font-medium text-light-on-surface truncate">
+                                    <span className="font-title text-body-md font-medium text-light-on-surface leading-relaxed py-0.5 truncate">
                                       {stu.name}
                                     </span>
                                   </div>
@@ -686,7 +713,7 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
                           className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-lg overflow-hidden flex flex-col shadow-sm"
                         >
                           <div className="px-4 py-3.5 bg-gradient-to-l from-light-secondary/12 via-info-container/35 to-light-surface-container-low border-b border-light-outline-variant flex items-center justify-between gap-2">
-                            <h3 className="font-headline text-title-lg text-light-on-surface truncate">
+                            <h3 className="font-headline text-title-lg text-light-on-surface leading-relaxed py-0.5 truncate">
                               {c.name}
                             </h3>
                             <span
@@ -847,7 +874,11 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
         {!initialWelcomeOpen && hasDistributionStarted && !isDistributing && slides.length > 1 && (
           <nav
             aria-label="شرائح العرض"
-            className="flex flex-wrap items-center justify-center gap-2 pt-2"
+            className={
+              isWelcomeFullScreen
+                ? 'fixed bottom-4 inset-x-0 z-30 flex flex-wrap items-center justify-center gap-2 px-4 pointer-events-none'
+                : 'flex flex-wrap items-center justify-center gap-2 pt-2'
+            }
           >
             {slides.map((sl, idx) => {
               const active = idx === slideIndex;
@@ -856,7 +887,7 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
                   key={sl.key}
                   type="button"
                   onClick={() => setSlideIndex(idx)}
-                  className={`px-3 py-1.5 rounded-full font-label text-label-sm border transition-all whitespace-nowrap shrink-0 ${
+                  className={`pointer-events-auto px-3 py-1.5 rounded-full font-label text-label-sm border transition-all whitespace-nowrap shrink-0 ${
                     active
                       ? 'bg-light-primary text-light-on-primary border-light-primary shadow-sm'
                       : 'bg-light-surface-container-lowest/90 text-light-on-surface-variant border-light-outline-variant hover:border-light-primary'
