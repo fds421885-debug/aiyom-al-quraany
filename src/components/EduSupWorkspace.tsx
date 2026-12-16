@@ -268,6 +268,25 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
     ).length;
   }, [transfers, nowMs, activeArchive, phaseInfo.phase, isDistributionConfirmed]);
 
+  const pendingCommitteesCount = useMemo(() => {
+    if (activeArchive) return 0;
+    const userById = new Map(users.map((u) => [u.id, u]));
+    return committees.filter((c) => {
+      if (c.supervisorDecision === 'closed' || c.supervisorDecision === 'continue_solo') {
+        return false;
+      }
+      const idSet = new Set<string>(c.memberIds || []);
+      if (c.leadTeacherId) idSet.add(c.leadTeacherId);
+      for (const u of users) {
+        if (u.quranCommitteeId === c.id && u.role !== 'student') {
+          idSet.add(u.id);
+        }
+      }
+      const memberCount = Array.from(idSet).filter((id) => userById.has(id)).length;
+      return memberCount < 2 || c.supervisorDecision === 'pending';
+    }).length;
+  }, [activeArchive, committees, users]);
+
   const statusBadge = (
     <span className={`px-3 py-1 rounded-full font-label text-label-md shrink-0 whitespace-nowrap ${phaseInfo.badgeClass}`}>
       {phaseInfo.badgeText}
@@ -429,6 +448,7 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
       currentUser={liveCurrentUser}
       complexName={complex?.name}
       activeTab={activeTab}
+      pendingCommitteesCount={pendingCommitteesCount}
       delayedTransfersCount={delayedTransfersCount}
       stumblesCount={stumbleAlerts.length}
       topBanner={topStumbleBanner}

@@ -12451,8 +12451,6 @@ export async function pullBusyHalqaStudentForIdleTeacher(input: {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const nowIso = new Date().toISOString();
 
-  await setTeacherActiveRecitation({ teacherId: input.teacherId, studentId: null });
-
   const { data: complexUserRows, error: usersErr } = await supabase
     .from('platform_users')
     .select('*')
@@ -12463,7 +12461,50 @@ export async function pullBusyHalqaStudentForIdleTeacher(input: {
     return { error: formatDbError(usersErr, 'تعذر فحص بقية الحلقات المتاحة.') };
   }
 
-  const allUsers = ((complexUserRows || []) as DbUserRow[]).map(mapDbUser);
+  const allUsersSnapshot = ((complexUserRows || []) as DbUserRow[]).map(mapDbUser);
+  const teacherSnapshot = allUsersSnapshot.find((u) => u.id === input.teacherId);
+  const activeStuIdsToReset = new Set<string>();
+  if (teacherSnapshot?.activeRecitingStudentId) {
+    activeStuIdsToReset.add(teacherSnapshot.activeRecitingStudentId);
+  }
+  for (const u of allUsersSnapshot) {
+    if (
+      u.role === 'student' &&
+      !u.hasTested &&
+      u.recitationStatus === 'قيد التسميع' &&
+      u.committeeTransferStatus !== 'transferring' &&
+      u.committeeTransferStatus !== 'arrived' &&
+      u.committeeTransferStatus !== 'returning' &&
+      (u.temporaryTeacherId === input.teacherId || activeStuIdsToReset.has(u.id))
+    ) {
+      activeStuIdsToReset.add(u.id);
+    }
+  }
+
+  await setTeacherActiveRecitation({ teacherId: input.teacherId, studentId: null });
+
+  if (activeStuIdsToReset.size > 0) {
+    const resetIds = Array.from(activeStuIdsToReset);
+    const { data: resetRows } = await supabase
+      .from('platform_users')
+      .update({ recitation_status: 'لم يبدأ' })
+      .in('id', resetIds)
+      .select('*');
+
+    if (Array.isArray(resetRows)) {
+      for (const row of resetRows as DbUserRow[]) {
+        const mappedReset = mapDbUser(row);
+        broadcastComplexTableEvent(mappedReset.complexId, 'platform_users', 'upsert', {
+          id: mappedReset.id,
+          record: mappedReset,
+        });
+      }
+    }
+  }
+
+  const allUsers = allUsersSnapshot.map((u) =>
+    activeStuIdsToReset.has(u.id) ? { ...u, recitationStatus: 'لم يبدأ' as const } : u
+  );
   const buckets = new Map<
     string,
     {

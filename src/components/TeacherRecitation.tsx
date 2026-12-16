@@ -631,6 +631,14 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
 
   const handlePullBusyHalqaStudent = async () => {
     setBusy(true);
+    if (activeStudent) {
+      await closeStudentTelemetrySession(activeStudent, currentPage, false);
+      delete sessionInitialPagesCountRef.current[activeStudent.id];
+    }
+    setActiveStudentId(null);
+    setStopMark(null);
+    setPageAyahs([]);
+
     const res = await pullBusyHalqaStudentForIdleTeacher({
       complexId,
       teacherId: currentUser.id,
@@ -642,6 +650,7 @@ export const TeacherRecitation: React.FC<TeacherRecitationProps> = ({
 
     if (res.error) {
       onShowToast({ type: 'warning', text: res.error });
+      await onRefresh();
       return;
     }
 

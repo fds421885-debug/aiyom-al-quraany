@@ -8,6 +8,7 @@ interface EduSupLayoutProps {
   currentUser: UserProfile;
   complexName?: string;
   activeTab: EduSupTab;
+  pendingCommitteesCount?: number;
   delayedTransfersCount?: number;
   stumblesCount?: number;
   topBanner?: React.ReactNode;
@@ -28,6 +29,7 @@ export const EduSupLayout: React.FC<EduSupLayoutProps> = ({
   currentUser,
   complexName,
   activeTab,
+  pendingCommitteesCount = 0,
   delayedTransfersCount = 0,
   stumblesCount = 0,
   topBanner,
@@ -59,9 +61,16 @@ export const EduSupLayout: React.FC<EduSupLayoutProps> = ({
     label: string;
     icon: string;
     badgeCount?: number;
+    keepRedWhenActive?: boolean;
   }> = [
     { id: 'home', label: 'الرئيسية', icon: 'dashboard' },
-    { id: 'committees', label: 'اللجان', icon: 'groups' },
+    {
+      id: 'committees',
+      label: 'اللجان',
+      icon: 'groups',
+      badgeCount: pendingCommitteesCount,
+      keepRedWhenActive: true,
+    },
     { id: 'attendance', label: 'التحضير', icon: 'fact_check' },
     { id: 'approved_results', label: 'النتائج المعتمدة', icon: 'verified' },
     { id: 'criteria', label: 'معايير التقييم', icon: 'tune' },
@@ -166,9 +175,11 @@ export const EduSupLayout: React.FC<EduSupLayoutProps> = ({
                   </span>
                   {item.badgeCount !== undefined && item.badgeCount > 0 && (
                     <span
-                      className={`px-2 py-0.5 rounded-full font-mono text-[11px] tabular-nums shrink-0 ${
-                        active
+                      className={`px-2 py-0.5 rounded-full font-mono text-[11px] font-bold tabular-nums shrink-0 ${
+                        active && !item.keepRedWhenActive
                           ? 'bg-light-on-primary/20 text-light-on-primary'
+                          : active && item.keepRedWhenActive
+                          ? 'bg-light-error text-light-on-error ring-1 ring-white/50'
                           : 'bg-light-error text-light-on-error'
                       }`}
                     >
@@ -212,10 +223,18 @@ export const EduSupLayout: React.FC<EduSupLayoutProps> = ({
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              className="lg:hidden p-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low text-light-on-surface min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
+              className="relative lg:hidden p-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low text-light-on-surface min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
               aria-label="فتح القائمة"
             >
               <span className="material-symbols-outlined text-[20px]">menu</span>
+              {pendingCommitteesCount + stumblesCount + delayedTransfersCount > 0 && (
+                <span
+                  aria-label="تنبيهات جديدة في القائمة"
+                  className="absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-light-error text-light-on-error font-mono text-[10px] font-bold flex items-center justify-center tabular-nums"
+                >
+                  {pendingCommitteesCount + stumblesCount + delayedTransfersCount}
+                </span>
+              )}
             </button>
             <div className="min-w-0">
               <h1 className="font-title text-title-md text-light-on-surface truncate">{title}</h1>
