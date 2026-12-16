@@ -496,7 +496,7 @@ export type AdminStaffTab =
   | 'accounts'
   | 'incidents';
 
-export type EduCoordTab = 'home' | 'halaqat' | 'approvals' | 'accounts' | 'committee';
+export type EduCoordTab = 'home' | 'halaqat' | 'approvals' | 'honor_roll' | 'accounts' | 'committee';
 export type TeacherTab = 'home' | 'students' | 'nominations' | 'recitation';
 
 export type MosqueDetailTab =

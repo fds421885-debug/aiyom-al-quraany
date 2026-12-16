@@ -24,6 +24,7 @@ import { EduCoordCommittee } from './EduCoordCommittee';
 import { EduCoordDashboard } from './EduCoordDashboard';
 import { EduCoordHalaqat } from './EduCoordHalaqat';
 import { EduCoordLayout } from './EduCoordLayout';
+import { HonorRollBoard } from './HonorRollBoard';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { ScopedAccountsManager } from './ScopedAccountsManager';
@@ -219,6 +220,10 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
     pageSubtitle =
       'اعتماد مشاركة الطلاب ينقلهم للإداري لتحديد النقل، والرفض يعيدهم للمعلم مع ملاحظة اختيارية';
     headerAction = null;
+  } else if (activeTab === 'honor_roll') {
+    pageTitle = `لوحة الشرف والسحب العشوائي — ${branchLabel}`;
+    pageSubtitle = 'ترتيب الطلاب الأوائل وإجراء السحب العشوائي من غير العشرة الأوائل';
+    headerAction = null;
   } else if (activeTab === 'accounts') {
     pageTitle = `الحسابات — ${branchLabel}`;
     pageSubtitle = 'إضافة وتعديل وحذف حسابات الطلاب والمعلمين في مسجدك فقط';
@@ -322,6 +327,18 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
                 mosqueUsers={mosqueUsers}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}
+              />
+            )}
+
+            {activeTab === 'honor_roll' && (
+              <HonorRollBoard
+                users={displayUsers}
+                mosques={displayMosques}
+                title="لوحة الشرف"
+                subtitle="الترتيب التلقائي حسب سرعة التسميع والاختبار والدرجة — مع إمكانية السحب العشوائي من خارج العشرة الأوائل"
+                variant="full"
+                showEmptyState
+                enableDraw
               />
             )}
 
