@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
@@ -16,6 +16,10 @@ import {
   UserProfile,
 } from '../types';
 import { BrandLogo, LivingBackground } from './BrandLogo';
+import {
+  ComplexWelcomeShowcase,
+  formatWelcomeComplexPhrase,
+} from './ComplexWelcomeShowcase';
 import { HonorRollBoard } from './HonorRollBoard';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
@@ -34,9 +38,12 @@ interface HalqaSlideGroup {
 type DisplaySlide =
   | { kind: 'halaqat'; key: string; title: string; groups: HalqaSlideGroup[] }
   | { kind: 'committees'; key: string; title: string; committees: QuranCommitteeRecord[] }
-  | { kind: 'honor'; key: string; title: string };
+  | { kind: 'honor'; key: string; title: string }
+  | { kind: 'welcome'; key: string; title: string };
 
 const ROTATE_INTERVAL_MS = 10000;
+const WELCOME_STARTUP_HOLD_MS = 9500;
+const PRE_DIST_WELCOME_REPLAY_MS = 10500;
 
 export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
   currentUser,
@@ -45,7 +52,7 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
   const reducedMotion = useReducedMotion();
   const [complex, setComplex] = useState<ComplexRecord | null>(null);
   const [mosques, setMosques] = useState<MosqueRecord[]>([]);
-  const [halaqat, setHalaqat] = useState<HalqaRecord[]>([]);
+  const [, setHalaqat] = useState<HalqaRecord[]>([]);
   const [committees, setCommittees] = useState<QuranCommitteeRecord[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [schedule, setSchedule] = useState<QuranDayScheduleRecord | null>(null);
@@ -53,8 +60,11 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
   const [latestArchive, setLatestArchive] = useState<QuranDayArchiveRecord | null>(null);
 
   const [loading, setLoading] = useState(true);
+  const [siteReady, setSiteReady] = useState(false);
+  const [initialWelcomeOpen, setInitialWelcomeOpen] = useState(false);
+  const [welcomePlayKey, setWelcomePlayKey] = useState(1);
+  const startupHandledRef = useRef(false);
   const [slideIndex, setSlideIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
 
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { phaseInfo } = useLiveQuranDayClock({
@@ -74,6 +84,7 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
     const target = resolved.data;
     const snap = await fetchComplexWorkspaceSnapshot(target.id);
     setLoading(false);
+    setSiteReady(true);
     if (snap.data) {
       setComplex(snap.data.complex || target);
       setMosques(snap.data.mosques);
@@ -83,6 +94,8 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
       setSchedule(snap.data.schedule);
       setActiveArchive(snap.data.activeArchive || null);
       setLatestArchive(snap.data.latestArchive || null);
+    } else {
+      setComplex(target);
     }
   }, [currentUser]);
 
@@ -175,6 +188,9 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
     [displayCommittees]
   );
 
+  const resolvedComplexName = complex?.name || currentUser.assignedComplex || '';
+  const welcomeTitleText = formatWelcomeComplexPhrase(resolvedComplexName);
+
   const slides = useMemo<DisplaySlide[]>(() => {
     const list: DisplaySlide[] = [];
 
@@ -217,8 +233,15 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
       title: 'لوحة الشرف — أفضل 5 طلاب',
     });
 
+    // Periodic Welcome Replay Slide
+    list.push({
+      kind: 'welcome',
+      key: 'welcome-showcase',
+      title: welcomeTitleText,
+    });
+
     return list;
-  }, [halqaGroups, activeCommittees]);
+  }, [halqaGroups, activeCommittees, welcomeTitleText]);
 
   const isDistributing = !activeArchive && schedule?.distributionStatus === 'distributing';
   const hasDistributionStarted =
@@ -228,6 +251,41 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
     halqaGroups.length > 0 ||
     activeCommittees.length > 0;
 
+  // Confirm site opened cleanly, then launch initial Welcome showcase + settle window
+  useEffect(() => {
+    if (loading || !siteReady || startupHandledRef.current) return;
+    startupHandledRef.current = true;
+    setWelcomePlayKey((k) => k + 1);
+    setInitialWelcomeOpen(true);
+  }, [loading, siteReady]);
+
+  // Dismiss initial startup welcome smoothly once distribution has started (after settle hold)
+  useEffect(() => {
+    if (!initialWelcomeOpen || !hasDistributionStarted) return;
+    const timer = window.setTimeout(() => {
+      setInitialWelcomeOpen(false);
+    }, WELCOME_STARTUP_HOLD_MS);
+    return () => window.clearTimeout(timer);
+  }, [initialWelcomeOpen, hasDistributionStarted]);
+
+  // Dismiss startup welcome immediately if live distribution starts right now
+  useEffect(() => {
+    if (isDistributing && initialWelcomeOpen) {
+      setInitialWelcomeOpen(false);
+    }
+  }, [isDistributing, initialWelcomeOpen]);
+
+  // Before the Quran Day starts / reaches distribution, continuously replay & settle the welcome screen on its own
+  useEffect(() => {
+    if (loading || !siteReady || isDistributing || hasDistributionStarted) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setWelcomePlayKey((k) => k + 1);
+    }, PRE_DIST_WELCOME_REPLAY_MS);
+    return () => window.clearInterval(timer);
+  }, [loading, siteReady, isDistributing, hasDistributionStarted]);
+
   useEffect(() => {
     if (slideIndex >= slides.length) {
       setSlideIndex(0);
@@ -235,14 +293,23 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
   }, [slideIndex, slides.length]);
 
   useEffect(() => {
-    if (paused || isDistributing || !hasDistributionStarted || slides.length <= 1) return;
+    if (initialWelcomeOpen || isDistributing || !hasDistributionStarted || slides.length <= 1) {
+      return;
+    }
     const timer = window.setInterval(() => {
       setSlideIndex((prev) => (prev + 1) % slides.length);
     }, ROTATE_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [paused, isDistributing, hasDistributionStarted, slides.length]);
+  }, [initialWelcomeOpen, isDistributing, hasDistributionStarted, slides.length]);
 
   const currentSlide = slides[slideIndex] || slides[0];
+
+  // Replay the welcome entrance animation fresh every time rotation reaches the welcome slide
+  useEffect(() => {
+    if (!initialWelcomeOpen && hasDistributionStarted && currentSlide?.kind === 'welcome') {
+      setWelcomePlayKey((k) => k + 1);
+    }
+  }, [initialWelcomeOpen, hasDistributionStarted, currentSlide?.kind, slideIndex]);
 
   const getHalqaStudentStatusBadge = (
     stu: UserProfile,
@@ -317,9 +384,11 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
             <span className="text-body-sm text-light-primary truncate block">
               {isDistributing
                 ? 'جاري التوزيع الآلي...'
-                : hasDistributionStarted && currentSlide
+                : initialWelcomeOpen || !hasDistributionStarted
+                ? welcomeTitleText
+                : currentSlide
                 ? currentSlide.title
-                : 'بانتظار بدء توزيع اليوم القرآني'}
+                : welcomeTitleText}
             </span>
           </div>
         </div>
@@ -331,7 +400,7 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
             {phaseInfo.badgeText}
           </span>
 
-          {hasDistributionStarted && !isDistributing && slides.length > 1 && (
+          {!loading && !isDistributing && hasDistributionStarted && !initialWelcomeOpen && slides.length > 1 && (
             <div className="flex items-center gap-1 bg-light-surface-container-low border border-light-outline-variant rounded-sm p-1">
               <button
                 type="button"
@@ -342,16 +411,6 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
                 className="p-1.5 rounded-sm hover:bg-light-surface-container text-light-on-surface"
               >
                 <span className="material-symbols-outlined text-[18px]">chevron_right</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPaused((p) => !p)}
-                className="px-2.5 py-1 rounded-sm font-label text-label-sm bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface inline-flex items-center gap-1"
-              >
-                <span className="material-symbols-outlined text-[16px]">
-                  {paused ? 'play_arrow' : 'pause'}
-                </span>
-                <span>{paused ? 'تشغيل' : 'إيقاف مؤقت'}</span>
               </button>
               <button
                 type="button"
@@ -367,7 +426,7 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
           <button
             type="button"
             onClick={onLogout}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-sm text-light-error font-label text-label-md hover:bg-light-error-container/40 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-sm text-light-error font-label text-label-md hover:bg-light-error-container/40 transition-colors whitespace-nowrap shrink-0"
           >
             <span className="material-symbols-outlined text-[18px]">logout</span>
             <span>خروج</span>
@@ -404,21 +463,26 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
             </div>
           </motion.section>
         ) : !hasDistributionStarted ? (
-          <motion.section
-            initial={reducedMotion ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="flex-1 min-h-[55dvh] bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-lg p-8 flex flex-col items-center justify-center text-center gap-4"
-          >
-            <div className="w-20 h-20 rounded-full bg-info-container text-on-info-container flex items-center justify-center">
-              <span className="material-symbols-outlined text-[40px]">cast</span>
-            </div>
-            <h2 className="font-headline text-headline-md sm:text-headline-lg text-light-on-surface">
-              شاشة العرض جاهزة للمتابعة اللحظية
-            </h2>
-            <p className="text-body-md sm:text-body-lg text-light-on-surface-variant max-w-xl">
-              ستبدأ لوحة العرض تلقائياً بمجرد ضغط المشرف التعليمي على «بدء التوزيع» لاستعراض الحلقات واللجان ولوحة الشرف لحظياً.
-            </p>
-          </motion.section>
+          <AnimatePresence mode="wait">
+            <ComplexWelcomeShowcase
+              key={`predist-loop-${welcomePlayKey}`}
+              complexName={resolvedComplexName}
+              playKey={`predist-loop-${welcomePlayKey}`}
+              settleDurationMs={PRE_DIST_WELCOME_REPLAY_MS}
+              subtitle="بانتظار بدء اليوم القرآني — نسعد بتشريفكم ونتمنى لجميع طلابنا التوفيق والسداد"
+            />
+          </AnimatePresence>
+        ) : initialWelcomeOpen ? (
+          <AnimatePresence mode="wait">
+            <ComplexWelcomeShowcase
+              key={`startup-${welcomePlayKey}`}
+              complexName={resolvedComplexName}
+              playKey={`startup-${welcomePlayKey}`}
+              settleDurationMs={WELCOME_STARTUP_HOLD_MS}
+              actionLabel="الدخول للعرض المباشر الآن"
+              onAction={() => setInitialWelcomeOpen(false)}
+            />
+          </AnimatePresence>
         ) : (
           <AnimatePresence mode="wait">
             {currentSlide?.kind === 'halaqat' && (
@@ -767,11 +831,20 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
                 />
               </motion.div>
             )}
+
+            {currentSlide?.kind === 'welcome' && (
+              <ComplexWelcomeShowcase
+                key={`${currentSlide.key}-${welcomePlayKey}`}
+                complexName={resolvedComplexName}
+                playKey={`${currentSlide.key}-${welcomePlayKey}`}
+                settleDurationMs={ROTATE_INTERVAL_MS}
+              />
+            )}
           </AnimatePresence>
         )}
 
         {/* Bottom Slide Progress Dots / Tabs */}
-        {hasDistributionStarted && !isDistributing && slides.length > 1 && (
+        {!initialWelcomeOpen && hasDistributionStarted && !isDistributing && slides.length > 1 && (
           <nav
             aria-label="شرائح العرض"
             className="flex flex-wrap items-center justify-center gap-2 pt-2"
@@ -783,7 +856,7 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
                   key={sl.key}
                   type="button"
                   onClick={() => setSlideIndex(idx)}
-                  className={`px-3 py-1.5 rounded-full font-label text-label-sm border transition-all ${
+                  className={`px-3 py-1.5 rounded-full font-label text-label-sm border transition-all whitespace-nowrap shrink-0 ${
                     active
                       ? 'bg-light-primary text-light-on-primary border-light-primary shadow-sm'
                       : 'bg-light-surface-container-lowest/90 text-light-on-surface-variant border-light-outline-variant hover:border-light-primary'
@@ -793,7 +866,9 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
                     ? sl.title
                     : sl.kind === 'committees'
                     ? 'اللجان'
-                    : 'لوحة الشرف'}
+                    : sl.kind === 'honor'
+                    ? 'لوحة الشرف'
+                    : 'الترحيب'}
                 </button>
               );
             })}
