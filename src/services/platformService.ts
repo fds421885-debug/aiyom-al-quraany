@@ -12824,3 +12824,230 @@ export async function adminSupervisorUnnominateStudent(input: {
   await removeStudentFromAllComplexBuses(input.complexId, input.studentId);
   return {};
 }
+
+export interface DirectLinkGroupItem {
+  userId: string;
+  name: string;
+  nationalId: string;
+  token: string;
+  role: UserRole;
+  roleTitle: string;
+  scopeLabel: string;
+}
+
+export interface DirectLinkGroupRecord {
+  id: string;
+  createdAt: string;
+  label?: string;
+  items: DirectLinkGroupItem[];
+}
+
+const DIRECT_GROUP_LOCAL_PREFIX = 'qd_direct_link_group:';
+
+export function buildDirectGroupUrl(groupId: string): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://quranday.app';
+  return `${origin}/?group=${encodeURIComponent(groupId)}`;
+}
+
+function writeLocalDirectLinkGroup(record: DirectLinkGroupRecord): void {
+  try {
+    localStorage.setItem(
+      `${DIRECT_GROUP_LOCAL_PREFIX}${record.id}`,
+      JSON.stringify(record)
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function readLocalDirectLinkGroup(groupId: string): DirectLinkGroupRecord | null {
+  try {
+    const raw = localStorage.getItem(`${DIRECT_GROUP_LOCAL_PREFIX}${groupId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DirectLinkGroupRecord>;
+    if (!parsed || !Array.isArray(parsed.items)) return null;
+    return {
+      id: parsed.id || groupId,
+      createdAt: parsed.createdAt || new Date().toISOString(),
+      label: parsed.label,
+      items: parsed.items,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function createDirectLinkGroup(
+  users: UserProfile[],
+  label?: string
+): Promise<ServiceResult<{ groupId: string; url: string; record: DirectLinkGroupRecord }>> {
+  if (!users.length) {
+    return { error: 'يرجى تحديد حساب واحد على الأقل لإنشاء الرابط الخاص.' };
+  }
+
+  const ensuredTokens = await ensureDirectTokensForUsers(users);
+  const items: DirectLinkGroupItem[] = [];
+
+  for (const user of users) {
+    const token = user.directToken || ensuredTokens.get(user.id) || '';
+    if (!token || !user.nationalId) continue;
+    const scopeParts = [user.assignedComplex, user.halqaName].filter(Boolean);
+    items.push({
+      userId: user.id,
+      name: user.name,
+      nationalId: user.nationalId,
+      token,
+      role: user.role,
+      roleTitle: ROLE_TO_LABEL[user.role] || user.roleTitle || '',
+      scopeLabel: scopeParts.join(' — '),
+    });
+  }
+
+  if (!items.length) {
+    return { error: 'تعذر توليد روابط الدخول للحسابات المحددة (تحقق من رقم الهوية).' };
+  }
+
+  const groupId = 'grp_' + generateSecureHex(8);
+  const record: DirectLinkGroupRecord = {
+    id: groupId,
+    createdAt: new Date().toISOString(),
+    label: label?.trim() || undefined,
+    items,
+  };
+
+  writeLocalDirectLinkGroup(record);
+
+  if (supabase) {
+    const { error } = await supabase.from('app_settings').upsert(
+      {
+        key: `direct_link_group:${groupId}`,
+        value: JSON.stringify(record),
+        description: `Shared direct login link bundle (${items.length} users)`,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'key' }
+    );
+    if (error) {
+      return {
+        error: formatDbError(error, 'تعذر حفظ الرابط الخاص بالمحددين في قاعدة البيانات.'),
+      };
+    }
+  }
+
+  return {
+    data: {
+      groupId,
+      url: buildDirectGroupUrl(groupId),
+      record,
+    },
+  };
+}
+
+export async function fetchDirectLinkGroup(
+  groupId: string
+): Promise<ServiceResult<DirectLinkGroupRecord>> {
+  const cleanGroupId = groupId.trim();
+  if (!cleanGroupId) {
+    return { error: 'رمز رابط المجموعة غير صالح.' };
+  }
+
+  let baseRecord: DirectLinkGroupRecord | null = null;
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', `direct_link_group:${cleanGroupId}`)
+      .maybeSingle<{ value: string }>();
+
+    if (!error && data?.value) {
+      try {
+        const parsed = JSON.parse(data.value) as Partial<DirectLinkGroupRecord>;
+        if (parsed && Array.isArray(parsed.items)) {
+          baseRecord = {
+            id: parsed.id || cleanGroupId,
+            createdAt: parsed.createdAt || new Date().toISOString(),
+            label: parsed.label,
+            items: parsed.items,
+          };
+          writeLocalDirectLinkGroup(baseRecord);
+        }
+      } catch {
+        baseRecord = null;
+      }
+    }
+  }
+
+  if (!baseRecord) {
+    baseRecord = readLocalDirectLinkGroup(cleanGroupId);
+  }
+
+  if (!baseRecord || baseRecord.items.length === 0) {
+    return { error: 'لم يتم العثور على هذا الرابط الخاص أو لم يعد متاحًا.' };
+  }
+
+  if (supabase) {
+    const userIds = baseRecord.items.map((item) => item.userId).filter(Boolean);
+    if (userIds.length > 0) {
+      const { data: liveRows } = await supabase
+        .from('platform_users')
+        .select('id, name, national_id, direct_token, role, role_title, assigned_complex, halqa_name, is_active')
+        .in('id', userIds);
+
+      if (Array.isArray(liveRows) && liveRows.length > 0) {
+        const byId = new Map<
+          string,
+          {
+            id: string;
+            name: string;
+            national_id: string;
+            direct_token: string | null;
+            role: UserRole;
+            role_title: string | null;
+            assigned_complex: string | null;
+            halqa_name: string | null;
+            is_active: boolean | null;
+          }
+        >();
+        for (const r of liveRows) {
+          byId.set(r.id, r);
+        }
+
+        const refreshedItems: DirectLinkGroupItem[] = [];
+        for (const item of baseRecord.items) {
+          const live = byId.get(item.userId);
+          if (!live) continue;
+          if (live.is_active === false) continue;
+          const liveToken = live.direct_token || item.token;
+          if (!liveToken) continue;
+          const scopeParts = [live.assigned_complex, live.halqa_name].filter(Boolean);
+          refreshedItems.push({
+            userId: live.id,
+            name: live.name || item.name,
+            nationalId: live.national_id || item.nationalId,
+            token: liveToken,
+            role: live.role || item.role,
+            roleTitle:
+              ROLE_TO_LABEL[live.role || item.role] ||
+              live.role_title ||
+              item.roleTitle,
+            scopeLabel: scopeParts.length ? scopeParts.join(' — ') : item.scopeLabel,
+          });
+        }
+
+        return {
+          data: {
+            ...baseRecord,
+            items: refreshedItems,
+          },
+        };
+      }
+    }
+  }
+
+  return { data: baseRecord };
+}
+

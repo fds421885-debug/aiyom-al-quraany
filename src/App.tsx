@@ -17,6 +17,7 @@ import { DriverPortal } from './components/DriverPortal';
 import { EduCoordWorkspace } from './components/EduCoordWorkspace';
 import { EduSupWorkspace } from './components/EduSupWorkspace';
 import { EscortNoticeBanner } from './components/EscortNoticeBanner';
+import { GroupDirectLinksPortal } from './components/GroupDirectLinksPortal';
 import { SectionSkeleton, SplashLoader } from './components/LoadingViews';
 import { LoginScreen } from './components/LoginScreen';
 import { ParentWorkspace } from './components/ParentWorkspace';
@@ -25,6 +26,7 @@ import { TeacherWorkspace } from './components/TeacherWorkspace';
 import {
   authenticateByDirectLink,
   authenticateByNationalId,
+  DirectLinkGroupItem,
   fetchCurrentUserSession,
   markUserOffline,
   sendPresenceHeartbeat,
@@ -131,6 +133,10 @@ export default function App() {
     if (typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get('driverToken');
   });
+  const [groupPortalId, setGroupPortalId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('group');
+  });
 
   useEffect(() => {
     const onQuotaExceeded = () => setMapsQuotaExceeded(true);
@@ -195,8 +201,14 @@ export default function App() {
     const initAuth = async () => {
       try {
         const params = new URLSearchParams(window.location.search);
+        const urlGroup = params.get('group');
         const urlId = params.get('id');
         const urlToken = params.get('token');
+
+        if (urlGroup) {
+          if (active) setBootstrapping(false);
+          return;
+        }
 
         if (urlId && urlToken) {
           const res = await authenticateByDirectLink(urlId, urlToken);
@@ -403,6 +415,35 @@ export default function App() {
       <>
         {quotaBanner}
         <DriverPortal token={driverToken} />
+      </>
+    );
+  }
+
+  if (groupPortalId) {
+    return (
+      <>
+        {quotaBanner}
+        <GroupDirectLinksPortal
+          groupId={groupPortalId}
+          onOpenAccount={async (item: DirectLinkGroupItem) => {
+            const res = await authenticateByDirectLink(item.nationalId, item.token);
+            if (!res.user) {
+              return (
+                res.errorMessage ||
+                res.errorTitle ||
+                'تعذر فتح هذا الحساب حاليًا.'
+              );
+            }
+            window.history.replaceState({}, document.title, window.location.pathname);
+            setGroupPortalId(null);
+            handleAuthenticated(res.user);
+            return null;
+          }}
+          onExitToLogin={() => {
+            window.history.replaceState({}, document.title, window.location.pathname);
+            setGroupPortalId(null);
+          }}
+        />
       </>
     );
   }
@@ -820,6 +861,11 @@ export default function App() {
                 onShowToast={setToast}
                 onSchemaMissing={setSchemaMissing}
                 currentUserId={currentUser.id}
+                onPreviewGroupLink={(gid) => {
+                  const nextUrl = `${window.location.pathname}?group=${encodeURIComponent(gid)}`;
+                  window.history.replaceState({}, document.title, nextUrl);
+                  setGroupPortalId(gid);
+                }}
               />
             )}
           </motion.div>

@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useAutoRefreshOnReturn } from '../hooks/useAutoRefreshOnReturn';
 import { supabase } from '../lib/supabase';
 import {
   buildDirectLoginUrl,
   createAccount,
+  createDirectLinkGroup,
   deleteAccount,
   ensureDirectTokensForUsers,
   fetchAllAccounts,
@@ -26,6 +28,7 @@ interface AdminAccountsProps {
   onShowToast: (toast: ToastMessage) => void;
   onSchemaMissing: (missing: boolean) => void;
   currentUserId: string;
+  onPreviewGroupLink?: (groupId: string) => void;
 }
 
 const ACCOUNT_ROLE_OPTIONS: Array<{ value: UserRole; label: string }> = [
@@ -47,7 +50,9 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   onShowToast,
   onSchemaMissing,
   currentUserId,
+  onPreviewGroupLink,
 }) => {
+  const prefersReducedMotion = useReducedMotion();
   const [accounts, setAccounts] = useState<UserProfile[]>([]);
   const [complexes, setComplexes] = useState<ComplexRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -68,6 +73,13 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   const [roleFilter, setRoleFilter] = useState('الكل');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [resolvedTokens, setResolvedTokens] = useState<Map<string, string>>(new Map());
+  const [copyOptionsOpen, setCopyOptionsOpen] = useState(false);
+  const [creatingGroupLink, setCreatingGroupLink] = useState(false);
+  const [generatedGroupLink, setGeneratedGroupLink] = useState<{
+    groupId: string;
+    url: string;
+  } | null>(null);
+  const [groupUrlCopied, setGroupUrlCopied] = useState(false);
 
   // Edit modal
   const [editing, setEditing] = useState<UserProfile | null>(null);
@@ -405,7 +417,13 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   );
 
   useEffect(() => {
-    if (!linksModalOpen) return;
+    if (!linksModalOpen) {
+      setCopyOptionsOpen(false);
+      setCreatingGroupLink(false);
+      setGeneratedGroupLink(null);
+      setGroupUrlCopied(false);
+      return;
+    }
     if (selectedUsers.length === 0) {
       onShowToast({ type: 'error', text: 'يرجى تحديد فرد أو مجموعة من الجدول أولًا.' });
       onCloseLinksModal();
@@ -415,6 +433,11 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
       setResolvedTokens(map);
     });
   }, [linksModalOpen, selectedUsers, onCloseLinksModal, onShowToast]);
+
+  useEffect(() => {
+    setGeneratedGroupLink(null);
+    setGroupUrlCopied(false);
+  }, [selectedIds]);
 
   const handleCopySingleLink = async (user: UserProfile) => {
     let token = user.directToken || resolvedTokens.get(user.id);
@@ -439,22 +462,72 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   };
 
   const handleCopyAllLinks = async () => {
+    const tokenMap = await ensureDirectTokensForUsers(selectedUsers);
+    setResolvedTokens(tokenMap);
+
     const lines = selectedUsers
       .map((u) => {
-        const token = u.directToken || resolvedTokens.get(u.id) || '';
-        if (!token) return null;
-        return `${u.name} (${ROLE_TO_LABEL[u.role]}): ${buildDirectLoginUrl(u.nationalId, token)}`;
+        const token = u.directToken || tokenMap.get(u.id) || resolvedTokens.get(u.id) || '';
+        if (!token || !u.nationalId) return null;
+        return `${u.name} (${ROLE_TO_LABEL[u.role] || u.roleTitle}): ${buildDirectLoginUrl(u.nationalId, token)}`;
       })
       .filter(Boolean);
 
-    if (!lines.length) return;
+    if (!lines.length) {
+      onShowToast({ type: 'error', text: 'تعذر تجهيز روابط الدخول للمحددين.' });
+      return;
+    }
     try {
       await navigator.clipboard?.writeText(lines.join('\n'));
       onCloseLinksModal();
       onShowToast({
         type: 'success',
-        text: `تم نسخ روابط الدخول المباشر لجميع المحددين (${lines.length}).`,
+        text: `تم نسخ روابط الدخول المباشر كرسالة (${lines.length}).`,
       });
+    } catch {
+      onShowToast({ type: 'error', text: 'تعذر النسخ إلى الحافظة.' });
+    }
+  };
+
+  const handleCreatePrivateGroupLink = async () => {
+    if (creatingGroupLink || selectedUsers.length === 0) return;
+    setCreatingGroupLink(true);
+    const res = await createDirectLinkGroup(selectedUsers);
+    setCreatingGroupLink(false);
+
+    if (res.error || !res.data) {
+      onShowToast({
+        type: 'error',
+        text: res.error || 'تعذر إنشاء الرابط الخاص بالمحددين.',
+      });
+      return;
+    }
+
+    const { groupId, url } = res.data;
+    setGeneratedGroupLink({ groupId, url });
+    try {
+      await navigator.clipboard?.writeText(url);
+      setGroupUrlCopied(true);
+      window.setTimeout(() => setGroupUrlCopied(false), 2400);
+      onShowToast({
+        type: 'success',
+        text: 'تم إنشاء الرابط الخاص بالمحددين ونسخه بنجاح.',
+      });
+    } catch {
+      onShowToast({
+        type: 'success',
+        text: 'تم إنشاء الرابط الخاص بالمحددين بنجاح.',
+      });
+    }
+  };
+
+  const handleCopyGeneratedGroupUrl = async () => {
+    if (!generatedGroupLink) return;
+    try {
+      await navigator.clipboard?.writeText(generatedGroupLink.url);
+      setGroupUrlCopied(true);
+      window.setTimeout(() => setGroupUrlCopied(false), 2400);
+      onShowToast({ type: 'success', text: 'تم نسخ الرابط الخاص بالمحددين.' });
     } catch {
       onShowToast({ type: 'error', text: 'تعذر النسخ إلى الحافظة.' });
     }
@@ -732,57 +805,205 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
         open={linksModalOpen && selectedUsers.length > 0}
         onClose={onCloseLinksModal}
         title="روابط الدخول المباشر للمحددين"
-        subtitle="يمكنك نسخ رابط كل فرد وإرساله أو نسخ القائمة كاملة"
+        subtitle="يمكنك نسخ رابط كل فرد أو اختيار طريقة مشاركة القائمة للمحددين"
         maxWidthClass="max-w-2xl"
         footer={
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 w-full">
             <button
               type="button"
               onClick={onCloseLinksModal}
-              className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
+              className="min-h-[40px] px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md hover:bg-light-surface-container-low transition-colors"
             >
               إغلاق
             </button>
-            <button
+            <motion.button
               type="button"
-              onClick={handleCopyAllLinks}
-              className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
+              whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+              onClick={() => setCopyOptionsOpen((prev) => !prev)}
+              className="min-h-[40px] px-4 py-2 rounded-sm bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-md inline-flex items-center gap-2 whitespace-nowrap transition-colors"
             >
-              نسخ جميع الروابط
-            </button>
+              <span className="material-symbols-outlined text-[18px]">content_copy</span>
+              <span>نسخ جميع الروابط</span>
+              <span
+                className={`material-symbols-outlined text-[18px] transition-transform duration-200 ${
+                  copyOptionsOpen ? 'rotate-180' : ''
+                }`}
+              >
+                expand_more
+              </span>
+            </motion.button>
           </div>
         }
       >
-        <div className="flex flex-col gap-2.5 max-h-80 overflow-y-auto">
-          {selectedUsers.map((u) => {
-            const token = u.directToken || resolvedTokens.get(u.id);
-            const url = token ? buildDirectLoginUrl(u.nationalId, token) : 'جاري توليد الرابط...';
-            return (
-              <div
-                key={u.id}
-                className="p-3 rounded border border-light-outline-variant bg-light-surface-container-low flex flex-wrap items-center justify-between gap-2"
-              >
-                <div className="min-w-0 flex-1">
-                  <strong className="block text-body-md">
-                    {u.name} ({ROLE_TO_LABEL[u.role] || u.roleTitle})
-                  </strong>
-                  <span
-                    className="font-mono text-body-sm text-light-primary block truncate"
-                    dir="ltr"
+        <div className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-2.5 max-h-64 overflow-y-auto pr-0.5">
+            {selectedUsers.map((u) => {
+              const token = u.directToken || resolvedTokens.get(u.id);
+              const url = token ? buildDirectLoginUrl(u.nationalId, token) : 'جاري توليد الرابط...';
+              return (
+                <div
+                  key={u.id}
+                  className="p-3 rounded border border-light-outline-variant bg-light-surface-container-low flex flex-wrap items-center justify-between gap-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <strong className="block text-body-md leading-relaxed">
+                      {u.name} ({ROLE_TO_LABEL[u.role] || u.roleTitle})
+                    </strong>
+                    <span
+                      className="font-mono text-body-sm text-light-primary block truncate"
+                      dir="ltr"
+                    >
+                      {url}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopySingleLink(u)}
+                    className="min-h-[36px] px-3 py-1.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant text-light-primary hover:bg-light-surface-container-low font-label text-label-md shrink-0 whitespace-nowrap transition-colors"
                   >
-                    {url}
+                    نسخ
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          <AnimatePresence initial={false}>
+            {(copyOptionsOpen || generatedGroupLink) && (
+              <motion.div
+                key="copy-options-drawer"
+                initial={
+                  prefersReducedMotion
+                    ? false
+                    : { opacity: 0, y: 12, scale: 0.98 }
+                }
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={
+                  prefersReducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, y: 8, scale: 0.98 }
+                }
+                transition={{
+                  type: 'spring',
+                  stiffness: 380,
+                  damping: 30,
+                }}
+                className="rounded-lg border border-light-outline-variant bg-light-surface-container-low/80 p-3.5 flex flex-col gap-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-label text-label-md text-light-on-surface font-semibold">
+                    اختر طريقة مشاركة روابط المحددين ({selectedUsers.length})
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleCopySingleLink(u)}
-                  className="px-3 py-1.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-md shrink-0"
-                >
-                  نسخ
-                </button>
-              </div>
-            );
-          })}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <motion.button
+                    type="button"
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.22, delay: prefersReducedMotion ? 0 : 0.04 }}
+                    whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+                    whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
+                    onClick={handleCopyAllLinks}
+                    className="text-right p-3.5 rounded-md border border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary hover:bg-light-surface-container-lowest/80 transition-colors flex items-start gap-3"
+                  >
+                    <div className="w-9 h-9 rounded-md bg-light-surface-container-low text-light-primary flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[20px]">chat</span>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="block font-headline text-sm font-bold text-light-on-surface leading-relaxed">
+                        نسخ كرسالة
+                      </span>
+                      <span className="block text-xs text-light-on-surface-variant leading-relaxed mt-0.5">
+                        نسخ جميع الأسماء والروابط في رسالة نصية جاهزة للإرسال
+                      </span>
+                    </div>
+                  </motion.button>
+
+                  <motion.button
+                    type="button"
+                    disabled={creatingGroupLink}
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.22, delay: prefersReducedMotion ? 0 : 0.09 }}
+                    whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+                    whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
+                    onClick={handleCreatePrivateGroupLink}
+                    className="text-right p-3.5 rounded-md border border-light-primary/40 bg-light-primary/5 hover:border-light-primary hover:bg-light-primary/10 disabled:opacity-60 transition-colors flex items-start gap-3"
+                  >
+                    <div className="w-9 h-9 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+                      {creatingGroupLink ? (
+                        <span className="w-4 h-4 border-2 border-light-on-primary/35 border-t-light-on-primary rounded-full animate-spin" />
+                      ) : (
+                        <span className="material-symbols-outlined text-[20px]">share_reviews</span>
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <span className="block font-headline text-sm font-bold text-light-on-surface leading-relaxed">
+                        {creatingGroupLink
+                          ? 'جاري إنشاء الرابط الخاص...'
+                          : 'إنشاء رابط خاص بالمحددين'}
+                      </span>
+                      <span className="block text-xs text-light-on-surface-variant leading-relaxed mt-0.5">
+                        رابط واحد يفتح قائمة مرتبة بأسماءهم مع أزرار فتح الحساب والنسخ
+                      </span>
+                    </div>
+                  </motion.button>
+                </div>
+
+                <AnimatePresence>
+                  {generatedGroupLink && (
+                    <motion.div
+                      key={generatedGroupLink.groupId}
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 4 }}
+                      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                      className="rounded-md border border-emerald-200 bg-emerald-50/70 p-3 flex flex-col gap-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-emerald-900 inline-flex items-center gap-1.5">
+                          <span className="material-symbols-outlined text-[16px]">check_circle</span>
+                          الرابط الخاص بالمحددين جاهز
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={handleCopyGeneratedGroupUrl}
+                            className="min-h-[34px] px-3 py-1 rounded bg-white border border-emerald-300 text-emerald-900 hover:bg-emerald-100/70 font-label text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                          >
+                            <span className="material-symbols-outlined text-[15px]">
+                              {groupUrlCopied ? 'check' : 'content_copy'}
+                            </span>
+                            <span>{groupUrlCopied ? 'تم النسخ' : 'نسخ الرابط'}</span>
+                          </button>
+                          {onPreviewGroupLink && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onCloseLinksModal();
+                                onPreviewGroupLink(generatedGroupLink.groupId);
+                              }}
+                              className="min-h-[34px] px-3 py-1 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                            >
+                              <span className="material-symbols-outlined text-[15px]">visibility</span>
+                              <span>معاينة الصفحة</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <span
+                        dir="ltr"
+                        className="font-mono text-xs text-emerald-950 bg-white/80 border border-emerald-200/80 rounded px-2.5 py-1.5 truncate select-all"
+                      >
+                        {generatedGroupLink.url}
+                      </span>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </ModalShell>
 
