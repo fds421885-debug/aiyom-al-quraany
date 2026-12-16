@@ -5,6 +5,7 @@ import {
   deleteAccount,
   deleteHalqaWithDisposition,
   isValidPhoneInput,
+  normalizePhoneInput,
   updateAccount,
   updateHalqaWithMembers,
 } from '../services/platformService';
@@ -83,6 +84,8 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
   const [mRole, setMRole] = useState<UserRole>('edu_supervisor');
   const [mExtra, setMExtra] = useState('');
   const [mHalqaId, setMHalqaId] = useState('');
+  const [mCreateNewHalqa, setMCreateNewHalqa] = useState(false);
+  const [mNewHalqaName, setMNewHalqaName] = useState('');
 
   const [deletingMember, setDeletingMember] = useState<UserProfile | null>(null);
 
@@ -92,14 +95,24 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
   );
 
   const halqaIdsSet = useMemo(() => new Set(mosqueHalaqat.map((h) => h.id)), [mosqueHalaqat]);
+  const mosqueTeacherIdsSet = useMemo(() => {
+    const ids = new Set<string>();
+    for (const h of mosqueHalaqat) {
+      if (h.teacherId) ids.add(h.teacherId);
+    }
+    return ids;
+  }, [mosqueHalaqat]);
   const userById = useMemo(() => new Map(allUsers.map((u) => [u.id, u])), [allUsers]);
   const halqaById = useMemo(() => new Map(halaqat.map((h) => [h.id, h])), [halaqat]);
 
   const mosqueUsers = useMemo(() => {
     return allUsers.filter(
-      (u) => u.mosqueId === mosque.id || (u.halqaId && halqaIdsSet.has(u.halqaId))
+      (u) =>
+        u.mosqueId === mosque.id ||
+        (u.halqaId && halqaIdsSet.has(u.halqaId)) ||
+        (u.role === 'teacher' && mosqueTeacherIdsSet.has(u.id))
     );
-  }, [allUsers, mosque.id, halqaIdsSet]);
+  }, [allUsers, mosque.id, halqaIdsSet, mosqueTeacherIdsSet]);
 
   const tabUsers = useMemo(() => {
     if (activeTab === 'supervisors') {
@@ -110,7 +123,9 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
       );
     }
     if (activeTab === 'coord') {
-      return allUsers.filter((u) => u.role === 'edu_coordinator' && u.mosqueId === mosque.id);
+      return allUsers.filter(
+        (u) => (u.role === 'edu_coordinator' || u.role === 'coordinator') && u.mosqueId === mosque.id
+      );
     }
     if (activeTab === 'admin') {
       return allUsers.filter((u) => u.role === 'admin_staff' && u.mosqueId === mosque.id);
@@ -119,7 +134,20 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
       return mosqueUsers.filter((u) => u.role === 'teacher');
     }
     if (activeTab === 'parents') {
-      return mosqueUsers.filter((u) => u.role === 'parent');
+      const mStudents = mosqueUsers.filter((u) => u.role === 'student');
+      const mParentPhones = new Set(
+        mStudents.map((s) => normalizePhoneInput(s.parentPhone)).filter(Boolean)
+      );
+      const mParentNids = new Set(
+        mStudents.map((s) => (s.parentNationalId || '').trim()).filter(Boolean)
+      );
+      return allUsers.filter(
+        (u) =>
+          u.role === 'parent' &&
+          (u.mosqueId === mosque.id ||
+            (u.phone && mParentPhones.has(normalizePhoneInput(u.phone))) ||
+            (u.nationalId && mParentNids.has(u.nationalId)))
+      );
     }
     return mosqueUsers.filter((u) => u.role === 'student');
   }, [activeTab, allUsers, mosque.id, mosqueUsers]);
@@ -267,18 +295,30 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
   };
 
   const openAddMember = () => {
+    const role = defaultRoleForTab(activeTab);
     setEditingMember(null);
     setMName('');
     setMNid('');
     setMPhone('');
     setMAge('');
-    setMRole(defaultRoleForTab(activeTab));
+    setMRole(role);
     setMExtra('');
-    setMHalqaId(mosqueHalaqat[0]?.id || '');
+    const firstAvailable =
+      activeTab === 'teachers'
+        ? mosqueHalaqat.find((h) => !h.teacherId)
+        : mosqueHalaqat[0];
+    setMHalqaId(firstAvailable?.id || '');
+    setMCreateNewHalqa(
+      (activeTab === 'teachers' || activeTab === 'students') && !firstAvailable
+    );
+    setMNewHalqaName('');
     setMemberModalOpen(true);
   };
 
   const openEditMember = (u: UserProfile) => {
+    const linkedHalqa =
+      (u.halqaId && halqaById.get(u.halqaId)) ||
+      (u.role === 'teacher' ? mosqueHalaqat.find((h) => h.teacherId === u.id) : undefined);
     setEditingMember(u);
     setMName(u.name);
     setMNid(
@@ -289,7 +329,13 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
     setMPhone(u.phone || '');
     setMAge(u.age ? String(u.age) : '');
     setMRole(u.role);
-    setMHalqaId(u.halqaId || '');
+    setMHalqaId(linkedHalqa?.id || u.halqaId || '');
+    setMCreateNewHalqa(
+      (activeTab === 'teachers' || activeTab === 'students') &&
+        !linkedHalqa &&
+        !(activeTab === 'teachers' ? mosqueHalaqat.some((h) => !h.teacherId || h.teacherId === u.id) : mosqueHalaqat.length > 0)
+    );
+    setMNewHalqaName('');
     if (u.role === 'student') setMExtra(u.track || '');
     else if (u.role === 'parent') setMExtra(u.childrenNames || '');
     else setMExtra(u.halqaName || '');
@@ -326,8 +372,46 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
       }
     }
 
-    const chosenHalqa = mHalqaId ? halqaById.get(mHalqaId) : undefined;
+    const needsHalqa = activeTab === 'teachers' || activeTab === 'students';
+    if (needsHalqa) {
+      if (mCreateNewHalqa) {
+        if (!mNewHalqaName.trim()) {
+          onShowToast({ type: 'error', text: 'يرجى إدخال اسم الحلقة الجديدة لهذا المسجد.' });
+          return;
+        }
+      } else if (!mHalqaId) {
+        onShowToast({
+          type: 'error',
+          text:
+            activeTab === 'teachers'
+              ? 'إلحاق المعلم بحلقة في هذا المسجد شرط إلزامي.'
+              : 'إلحاق الطالب بحلقة في هذا المسجد شرط إلزامي.',
+        });
+        return;
+      }
+    }
+
     setSubmitting(true);
+    let targetHalqaId: string | null = mHalqaId || null;
+    let targetHalqaName: string | null = targetHalqaId ? halqaById.get(targetHalqaId)?.name || null : null;
+
+    if (needsHalqa && mCreateNewHalqa) {
+      const hRes = await createHalqaWithMembers({
+        complexId,
+        mosqueId: mosque.id,
+        name: mNewHalqaName.trim(),
+        teacherId: null,
+        studentIds: [],
+      });
+      if (hRes.error || !hRes.data) {
+        setSubmitting(false);
+        onShowToast({ type: 'error', text: hRes.error || 'تعذر إنشاء الحلقة الجديدة.' });
+        return;
+      }
+      targetHalqaId = hRes.data.id;
+      targetHalqaName = hRes.data.name;
+    }
+
     const res = editingMember
       ? await updateAccount(editingMember.id, {
           name: mName,
@@ -337,13 +421,12 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
           role: mRole,
           roleTitle: ROLE_TO_LABEL[mRole],
           mosqueId: activeTab === 'supervisors' ? null : mosque.id,
-          halqaId: activeTab === 'students' ? mHalqaId || null : editingMember.halqaId || null,
-          halqaName:
-            activeTab === 'students'
-              ? chosenHalqa?.name || editingMember.halqaName || mosque.name
-              : activeTab === 'teachers'
-              ? chosenHalqa?.name || mExtra || mosque.name
-              : mExtra || null,
+          halqaId: needsHalqa ? targetHalqaId : null,
+          halqaName: needsHalqa
+            ? targetHalqaName || mosque.name
+            : activeTab === 'coord' || activeTab === 'admin'
+            ? mosque.name
+            : mExtra || null,
           track: activeTab === 'students' ? mExtra || '5 أجزاء' : undefined,
           childrenNames: activeTab === 'parents' ? mExtra || '—' : undefined,
         })
@@ -357,11 +440,12 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
           complexId,
           assignedComplex: complexName,
           mosqueId: activeTab === 'supervisors' ? null : mosque.id,
-          halqaId: activeTab === 'students' ? mHalqaId || null : null,
-          halqaName:
-            activeTab === 'students' || activeTab === 'teachers'
-              ? chosenHalqa?.name || mExtra || mosque.name
-              : mExtra || mosque.name,
+          halqaId: needsHalqa ? targetHalqaId : null,
+          halqaName: needsHalqa
+            ? targetHalqaName || mosque.name
+            : activeTab === 'coord' || activeTab === 'admin'
+            ? mosque.name
+            : mExtra || mosque.name,
           track: activeTab === 'students' ? mExtra || '5 أجزاء' : null,
           childrenNames: activeTab === 'parents' ? mExtra || '—' : null,
         });
@@ -468,6 +552,8 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                       ? 'الأبناء'
                       : activeTab === 'students'
                       ? 'الحلقة / المسار'
+                      : activeTab === 'teachers'
+                      ? 'الحلقة / الحالة'
                       : 'الوظيفة'}
                   </th>
                   <th className="px-4 py-3 font-medium">إجراءات</th>
@@ -552,6 +638,13 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                         ? `${(u.halqaId && halqaById.get(u.halqaId)?.name) || u.halqaName || 'غير محدد'} • ${
                             u.track || '—'
                           }`
+                        : activeTab === 'teachers'
+                        ? `${
+                            (u.halqaId && halqaById.get(u.halqaId)?.name) ||
+                            mosqueHalaqat.find((h) => h.teacherId === u.id)?.name ||
+                            u.halqaName ||
+                            'غير محدد'
+                          } • ${u.attendanceStatus}`
                         : `${ROLE_TO_LABEL[u.role]} • ${u.attendanceStatus}`}
                     </td>
                     <td className="px-4 py-3 flex gap-3">
@@ -992,35 +1085,71 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                   />
                 </div>
               )}
-              {activeTab === 'students' && mosqueHalaqat.length > 0 && (
-                <div className="flex flex-col gap-1">
-                  <span className="font-label text-label-md">الحلقة الأساسية</span>
-                  <AppSelect
-                    value={mHalqaId}
-                    onChange={setMHalqaId}
-                    placeholder="— بدون حلقة —"
-                    options={[
-                      { value: '', label: '— بدون حلقة —' },
-                      ...mosqueHalaqat.map((h) => ({ value: h.id, label: h.name })),
-                    ]}
-                  />
+              {(activeTab === 'students' || activeTab === 'teachers') && (
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-label text-label-md">الحلقة الأساسية في المسجد *</span>
+                    <button
+                      type="button"
+                      onClick={() => setMCreateNewHalqa((prev) => !prev)}
+                      className="text-label-sm font-label text-light-primary hover:underline"
+                    >
+                      {mCreateNewHalqa ? 'اختيار من الحلقات الحالية' : '+ إنشاء حلقة جديدة'}
+                    </button>
+                  </div>
+                  {mCreateNewHalqa ? (
+                    <input
+                      type="text"
+                      value={mNewHalqaName}
+                      onChange={(e) => setMNewHalqaName(e.target.value)}
+                      placeholder="اكتب اسم الحلقة الجديدة..."
+                      className="rounded-sm border border-light-primary bg-light-surface-container-lowest px-3 py-2 text-body-md"
+                    />
+                  ) : (
+                    <AppSelect
+                      value={mHalqaId}
+                      onChange={setMHalqaId}
+                      placeholder={
+                        mosqueHalaqat.length === 0
+                          ? 'لا توجد حلقات في المسجد — أنشئ حلقة جديدة'
+                          : '— اختر الحلقة (إلزامي) —'
+                      }
+                      options={mosqueHalaqat.map((h) => {
+                        const takenByOther =
+                          activeTab === 'teachers' &&
+                          Boolean(h.teacherId && h.teacherId !== editingMember?.id);
+                        const takenTeacher =
+                          takenByOther && h.teacherId ? userById.get(h.teacherId) : null;
+                        return {
+                          value: h.id,
+                          label: h.name,
+                          subLabel: takenByOther
+                            ? `مرتبطة حالياً بالمعلم: ${takenTeacher?.name || 'آخر'}`
+                            : 'متاحة',
+                          disabled: takenByOther,
+                        };
+                      })}
+                    />
+                  )}
                 </div>
               )}
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md">
-                  {activeTab === 'students'
-                    ? 'المسار (الأجزاء)'
-                    : activeTab === 'parents'
-                    ? 'أسماء الأبناء'
-                    : 'الحلقة / المهام'}
-                </span>
-                <input
-                  type="text"
-                  value={mExtra}
-                  onChange={(e) => setMExtra(e.target.value)}
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
-                />
-              </label>
+              {activeTab !== 'teachers' && activeTab !== 'coord' && activeTab !== 'admin' && (
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-md">
+                    {activeTab === 'students'
+                      ? 'المسار (الأجزاء)'
+                      : activeTab === 'parents'
+                      ? 'أسماء الأبناء'
+                      : 'المهام / النطاق'}
+                  </span>
+                  <input
+                    type="text"
+                    value={mExtra}
+                    onChange={(e) => setMExtra(e.target.value)}
+                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+                  />
+                </label>
+              )}
             </div>
             <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
               <button

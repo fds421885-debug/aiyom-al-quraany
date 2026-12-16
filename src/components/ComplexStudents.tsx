@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { normalizeQuranHeading } from '../data/madinahMushafData';
 import {
   createAccount,
+  createHalqaWithMembers,
   deleteAccount,
   transferOrUpdateStudent,
   updateAccount,
@@ -70,6 +71,8 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
   const [newParentNid, setNewParentNid] = useState('');
   const [newMosqueId, setNewMosqueId] = useState('');
   const [newHalqaId, setNewHalqaId] = useState('');
+  const [newCreateHalqa, setNewCreateHalqa] = useState(false);
+  const [newCustomHalqaName, setNewCustomHalqaName] = useState('');
   const [newTrack, setNewTrack] = useState('');
 
   // Edit / transfer student modal state
@@ -82,6 +85,8 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
   const [editTrack, setEditTrack] = useState('');
   const [editMosqueId, setEditMosqueId] = useState('');
   const [editHalqaId, setEditHalqaId] = useState('');
+  const [editCreateHalqa, setEditCreateHalqa] = useState(false);
+  const [editCustomHalqaName, setEditCustomHalqaName] = useState('');
   const [editCommitteeId, setEditCommitteeId] = useState('');
 
   const [deletingStudent, setDeletingStudent] = useState<UserProfile | null>(null);
@@ -113,14 +118,18 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
   const resolvedComplexId = complexId || mosques[0]?.complexId || '';
 
   const openAddModal = () => {
+    const defaultMosqueId = mosqueFilter || mosques[0]?.id || '';
+    const firstHalqa = halaqat.find((h) => h.mosqueId === defaultMosqueId);
     setNewName('');
     setNewNid('');
     setNewAge('');
     setNewPhone('');
     setNewParentPhone('');
     setNewParentNid('');
-    setNewMosqueId(mosqueFilter || mosques[0]?.id || '');
-    setNewHalqaId('');
+    setNewMosqueId(defaultMosqueId);
+    setNewHalqaId(firstHalqa?.id || '');
+    setNewCreateHalqa(Boolean(defaultMosqueId && !firstHalqa));
+    setNewCustomHalqaName('');
     setNewTrack('');
     setAddOpen(true);
   };
@@ -143,11 +152,40 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
       onShowToast({ type: 'error', text: 'عمر الطالب إلزامي (بين 4 و 80 سنة).' });
       return;
     }
-
-    const chosenHalqa = newHalqaId ? halqaById.get(newHalqaId) : undefined;
-    const effectiveMosqueId = chosenHalqa?.mosqueId || newMosqueId || mosques[0]?.id || null;
+    if (!newMosqueId) {
+      onShowToast({ type: 'error', text: 'اختيار المسجد شرط إلزامي للطالب.' });
+      return;
+    }
+    if (newCreateHalqa) {
+      if (!newCustomHalqaName.trim()) {
+        onShowToast({ type: 'error', text: 'يرجى كتابة اسم الحلقة الجديدة.' });
+        return;
+      }
+    } else if (!newHalqaId) {
+      onShowToast({ type: 'error', text: 'اختيار الحلقة شرط إلزامي للطالب.' });
+      return;
+    }
 
     setSubmitting(true);
+    let targetHalqaId = newHalqaId;
+    let targetHalqaName = halqaById.get(newHalqaId)?.name || null;
+    if (newCreateHalqa) {
+      const hRes = await createHalqaWithMembers({
+        complexId: resolvedComplexId,
+        mosqueId: newMosqueId,
+        name: newCustomHalqaName.trim(),
+        teacherId: null,
+        studentIds: [],
+      });
+      if (hRes.error || !hRes.data) {
+        setSubmitting(false);
+        onShowToast({ type: 'error', text: hRes.error || 'تعذر إنشاء الحلقة الجديدة.' });
+        return;
+      }
+      targetHalqaId = hRes.data.id;
+      targetHalqaName = hRes.data.name;
+    }
+
     const res = await createAccount({
       name: cleanName,
       nationalId: cleanNid,
@@ -159,9 +197,9 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
       roleTitle: 'طالب',
       complexId: resolvedComplexId || null,
       assignedComplex: complexName || null,
-      mosqueId: effectiveMosqueId,
-      halqaId: newHalqaId || null,
-      halqaName: chosenHalqa?.name || null,
+      mosqueId: newMosqueId,
+      halqaId: targetHalqaId,
+      halqaName: targetHalqaName,
       track: newTrack.trim() || null,
     });
     setSubmitting(false);
@@ -177,6 +215,9 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
   };
 
   const openEdit = (s: UserProfile) => {
+    const resolvedM =
+      s.mosqueId || (s.halqaId ? halqaById.get(s.halqaId)?.mosqueId : '') || mosques[0]?.id || '';
+    const hasHalqaInM = halaqat.some((h) => h.mosqueId === resolvedM);
     setEditingStudent(s);
     setEditName(s.name);
     setEditNid(s.nationalId);
@@ -184,10 +225,10 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
     setEditPhone(s.phone || '');
     setEditParentPhone(s.parentPhone || '');
     setEditTrack(s.track || '');
-    setEditMosqueId(
-      s.mosqueId || (s.halqaId ? halqaById.get(s.halqaId)?.mosqueId : '') || ''
-    );
-    setEditHalqaId(s.halqaId || '');
+    setEditMosqueId(resolvedM);
+    setEditHalqaId(s.halqaId || halaqat.find((h) => h.mosqueId === resolvedM)?.id || '');
+    setEditCreateHalqa(Boolean(resolvedM && !hasHalqaInM));
+    setEditCustomHalqaName('');
     setEditCommitteeId(s.quranCommitteeId || '');
   };
 
@@ -208,12 +249,44 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
       onShowToast({ type: 'error', text: 'عمر الطالب يجب أن يكون بين 4 و 80 سنة.' });
       return;
     }
-
-    const chosenHalqa = editHalqaId ? halqaById.get(editHalqaId) : undefined;
-    const chosenCommittee = editCommitteeId ? committeeById.get(editCommitteeId) : undefined;
-    const resolvedMosque = chosenHalqa?.mosqueId || editMosqueId || editingStudent.mosqueId || null;
+    if (!editMosqueId) {
+      onShowToast({ type: 'error', text: 'اختيار المسجد شرط إلزامي للطالب.' });
+      return;
+    }
+    if (editCreateHalqa) {
+      if (!editCustomHalqaName.trim()) {
+        onShowToast({ type: 'error', text: 'يرجى كتابة اسم الحلقة الجديدة.' });
+        return;
+      }
+    } else if (!editHalqaId) {
+      onShowToast({ type: 'error', text: 'اختيار الحلقة شرط إلزامي للطالب.' });
+      return;
+    }
 
     setSubmitting(true);
+    let targetHalqaId = editHalqaId;
+    let targetHalqaName = halqaById.get(editHalqaId)?.name || null;
+    if (editCreateHalqa) {
+      const hRes = await createHalqaWithMembers({
+        complexId: resolvedComplexId,
+        mosqueId: editMosqueId,
+        name: editCustomHalqaName.trim(),
+        teacherId: null,
+        studentIds: [],
+      });
+      if (hRes.error || !hRes.data) {
+        setSubmitting(false);
+        onShowToast({ type: 'error', text: hRes.error || 'تعذر إنشاء الحلقة الجديدة.' });
+        return;
+      }
+      targetHalqaId = hRes.data.id;
+      targetHalqaName = hRes.data.name;
+    }
+
+    const chosenCommittee = editCommitteeId ? committeeById.get(editCommitteeId) : undefined;
+    const resolvedMosque =
+      (targetHalqaId && halqaById.get(targetHalqaId)?.mosqueId) || editMosqueId;
+
     const [uRes, tRes] = await Promise.all([
       updateAccount(editingStudent.id, {
         name: cleanName,
@@ -223,12 +296,14 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
         parentPhone: editParentPhone.trim(),
         track: editTrack.trim() || null,
         mosqueId: resolvedMosque,
+        halqaId: targetHalqaId,
+        halqaName: targetHalqaName,
       }),
       transferOrUpdateStudent(editingStudent.id, {
         name: cleanName,
-        halqaId: editHalqaId || null,
+        halqaId: targetHalqaId,
         mosqueId: resolvedMosque,
-        halqaName: chosenHalqa?.name || null,
+        halqaName: targetHalqaName,
         quranCommitteeId: editCommitteeId || null,
         assignedCommittee: chosenCommittee?.name || null,
       }),
@@ -596,30 +671,51 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="flex flex-col gap-1">
-              <span className="font-label text-label-md">المسجد</span>
+              <span className="font-label text-label-md">المسجد *</span>
               <AppSelect
                 value={newMosqueId}
                 onChange={(v) => {
                   setNewMosqueId(v);
-                  setNewHalqaId('');
+                  const firstH = halaqat.find((h) => h.mosqueId === v);
+                  setNewHalqaId(firstH?.id || '');
+                  setNewCreateHalqa(Boolean(v && !firstH));
                 }}
                 placeholder="اختر المسجد"
                 options={mosques.map((m) => ({ value: m.id, label: m.name }))}
               />
             </div>
             <div className="flex flex-col gap-1">
-              <span className="font-label text-label-md">الحلقة (اختياري)</span>
-              <AppSelect
-                value={newHalqaId}
-                onChange={setNewHalqaId}
-                placeholder="— بدون حلقة —"
-                options={[
-                  { value: '', label: '— بدون حلقة —' },
-                  ...halaqat
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-md">الحلقة *</span>
+                {newMosqueId && (
+                  <button
+                    type="button"
+                    onClick={() => setNewCreateHalqa((prev) => !prev)}
+                    className="text-label-sm font-label text-light-primary hover:underline"
+                  >
+                    {newCreateHalqa ? 'اختيار حلقة' : '+ حلقة جديدة'}
+                  </button>
+                )}
+              </div>
+              {newCreateHalqa && newMosqueId ? (
+                <input
+                  type="text"
+                  value={newCustomHalqaName}
+                  onChange={(e) => setNewCustomHalqaName(e.target.value)}
+                  placeholder="اسم الحلقة الجديدة..."
+                  className="rounded-sm border border-light-primary bg-light-surface-container-lowest px-3 py-2 text-body-sm"
+                />
+              ) : (
+                <AppSelect
+                  value={newHalqaId}
+                  onChange={setNewHalqaId}
+                  disabled={!newMosqueId}
+                  placeholder={newMosqueId ? '— اختر الحلقة (إلزامي) —' : 'اختر المسجد أولاً'}
+                  options={halaqat
                     .filter((h) => !newMosqueId || h.mosqueId === newMosqueId)
-                    .map((h) => ({ value: h.id, label: h.name })),
-                ]}
-              />
+                    .map((h) => ({ value: h.id, label: h.name }))}
+                />
+              )}
             </div>
           </div>
           <label className="flex flex-col gap-1">
@@ -739,38 +835,56 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
               </label>
 
               <div className="flex flex-col gap-1">
-                <span className="font-label text-label-md">المسجد</span>
+                <span className="font-label text-label-md">المسجد *</span>
                 <AppSelect
                   value={editMosqueId}
                   onChange={(v) => {
                     setEditMosqueId(v);
-                    setEditHalqaId('');
+                    const firstH = halaqat.find((h) => h.mosqueId === v);
+                    setEditHalqaId(firstH?.id || '');
+                    setEditCreateHalqa(Boolean(v && !firstH));
                   }}
-                  placeholder="— غير محدد —"
-                  options={[
-                    { value: '', label: '— غير محدد —' },
-                    ...mosques.map((m) => ({ value: m.id, label: m.name })),
-                  ]}
+                  placeholder="— اختر المسجد —"
+                  options={mosques.map((m) => ({ value: m.id, label: m.name }))}
                 />
               </div>
 
               <div className="flex flex-col gap-1">
-                <span className="font-label text-label-md">الحلقة الأساسية في المجمع</span>
-                <AppSelect
-                  value={editHalqaId}
-                  onChange={setEditHalqaId}
-                  placeholder="— غير مرتبط بحلقة —"
-                  options={[
-                    { value: '', label: '— غير مرتبط بحلقة —' },
-                    ...halaqat
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-label text-label-md">الحلقة الأساسية في المجمع *</span>
+                  {editMosqueId && (
+                    <button
+                      type="button"
+                      onClick={() => setEditCreateHalqa((prev) => !prev)}
+                      className="text-label-sm font-label text-light-primary hover:underline"
+                    >
+                      {editCreateHalqa ? 'اختيار من الحلقات الحالية' : '+ إنشاء حلقة جديدة'}
+                    </button>
+                  )}
+                </div>
+                {editCreateHalqa && editMosqueId ? (
+                  <input
+                    type="text"
+                    value={editCustomHalqaName}
+                    onChange={(e) => setEditCustomHalqaName(e.target.value)}
+                    placeholder="اكتب اسم الحلقة الجديدة..."
+                    className="rounded-sm border border-light-primary bg-light-surface-container-lowest px-3 py-2 text-body-sm"
+                  />
+                ) : (
+                  <AppSelect
+                    value={editHalqaId}
+                    onChange={setEditHalqaId}
+                    disabled={!editMosqueId}
+                    placeholder={editMosqueId ? '— اختر الحلقة (إلزامي) —' : 'اختر المسجد أولاً'}
+                    options={halaqat
                       .filter((h) => !editMosqueId || h.mosqueId === editMosqueId)
                       .map((h) => ({
                         value: h.id,
                         label: h.name,
                         subLabel: mosqueById.get(h.mosqueId)?.name || undefined,
-                      })),
-                  ]}
-                />
+                      }))}
+                  />
+                )}
               </div>
 
               <div className="flex flex-col gap-1">

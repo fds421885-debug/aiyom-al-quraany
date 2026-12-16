@@ -5,12 +5,14 @@ import { supabase } from '../lib/supabase';
 import {
   bulkImportComplexUsers,
   bulkImportMosques,
+  fetchComplexHalaqatOnly,
   fetchComplexMosques,
   fetchComplexUsers,
 } from '../services/platformService';
 import {
   ComplexRecord,
   ComplexSectionTab,
+  HalqaRecord,
   MosqueRecord,
   SUPERVISOR_CATEGORY_TO_ROLE,
   UserProfile,
@@ -48,18 +50,21 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
   onSchemaMissing,
 }) => {
   const [mosques, setMosques] = useState<MosqueRecord[]>([]);
+  const [halaqat, setHalaqat] = useState<HalqaRecord[]>([]);
   const [members, setMembers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
   const loadDetail = useCallback(async () => {
-    const [mRes, uRes] = await Promise.all([
+    const [mRes, hRes, uRes] = await Promise.all([
       fetchComplexMosques(complex.id),
+      fetchComplexHalaqatOnly(complex.id),
       fetchComplexUsers(complex.id),
     ]);
     setLoading(false);
-    if (mRes.schemaMissing || uRes.schemaMissing) onSchemaMissing(true);
+    if (mRes.schemaMissing || hRes.schemaMissing || uRes.schemaMissing) onSchemaMissing(true);
     if (mRes.data) setMosques(mRes.data);
+    if (hRes.data) setHalaqat(hRes.data);
     if (uRes.data) setMembers(uRes.data);
   }, [complex.id, onSchemaMissing]);
 
@@ -117,6 +122,16 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
           event: '*',
           schema: 'public',
           table: 'mosques',
+          filter: `complex_id=eq.${complex.id}`,
+        },
+        () => scheduleRefresh()
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'halaqat',
           filter: `complex_id=eq.${complex.id}`,
         },
         () => scheduleRefresh()
@@ -392,6 +407,8 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
                   kind={activeSection}
                   complexId={complex.id}
                   complexName={complex.name}
+                  mosques={mosques}
+                  halaqat={halaqat}
                   members={members}
                   onRefresh={loadDetail}
                   onShowToast={onShowToast}

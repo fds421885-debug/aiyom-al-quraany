@@ -6,14 +6,17 @@ import {
   buildDirectLoginUrl,
   createAccount,
   createDirectLinkGroup,
+  createHalqaWithMembers,
   deleteAccount,
   ensureDirectTokensForUsers,
   fetchAllAccounts,
   fetchComplexes,
+  fetchComplexHalaqatOnly,
+  fetchComplexMosquesOnly,
   isValidPhoneInput,
   updateAccount,
 } from '../services/platformService';
-import { ComplexRecord, ROLE_TO_LABEL, UserProfile, UserRole } from '../types';
+import { ComplexRecord, HalqaRecord, MosqueRecord, ROLE_TO_LABEL, UserProfile, UserRole } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
@@ -59,6 +62,10 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   const [busy, setBusy] = useState(false);
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
+  const [complexDetailsMap, setComplexDetailsMap] = useState<
+    Record<string, { mosques: MosqueRecord[]; halaqat: HalqaRecord[] }>
+  >({});
+
   // Add account form
   const [name, setName] = useState('');
   const [nationalId, setNationalId] = useState('');
@@ -66,7 +73,11 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   const [phone, setPhone] = useState('');
   const [parentPhone, setParentPhone] = useState('');
   const [role, setRole] = useState<UserRole>('complex_manager');
-  const [scope, setScope] = useState('');
+  const [selectedComplexId, setSelectedComplexId] = useState('');
+  const [selectedMosqueId, setSelectedMosqueId] = useState('');
+  const [selectedHalqaId, setSelectedHalqaId] = useState('');
+  const [createNewHalqa, setCreateNewHalqa] = useState(false);
+  const [newHalqaName, setNewHalqaName] = useState('');
 
   // Search & filter
   const [searchQuery, setSearchQuery] = useState('');
@@ -89,10 +100,41 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   const [editPhone, setEditPhone] = useState('');
   const [editParentPhone, setEditParentPhone] = useState('');
   const [editRole, setEditRole] = useState<UserRole>('complex_manager');
-  const [editScope, setEditScope] = useState('');
+  const [editComplexId, setEditComplexId] = useState('');
+  const [editMosqueId, setEditMosqueId] = useState('');
+  const [editHalqaId, setEditHalqaId] = useState('');
+  const [editCreateHalqa, setEditCreateHalqa] = useState(false);
+  const [editNewHalqaName, setEditNewHalqaName] = useState('');
 
   // Delete modal
   const [deleting, setDeleting] = useState<UserProfile | null>(null);
+
+  const ensureComplexDetails = useCallback(async (cid: string, force = false) => {
+    if (!cid) return;
+    setComplexDetailsMap((prev) => {
+      if (!force && prev[cid]) return prev;
+      return prev;
+    });
+    const [mRes, hRes] = await Promise.all([
+      fetchComplexMosquesOnly(cid),
+      fetchComplexHalaqatOnly(cid),
+    ]);
+    setComplexDetailsMap((prev) => ({
+      ...prev,
+      [cid]: {
+        mosques: mRes.data || prev[cid]?.mosques || [],
+        halaqat: hRes.data || prev[cid]?.halaqat || [],
+      },
+    }));
+  }, []);
+
+  useEffect(() => {
+    if (selectedComplexId) void ensureComplexDetails(selectedComplexId);
+  }, [selectedComplexId, ensureComplexDetails]);
+
+  useEffect(() => {
+    if (editComplexId) void ensureComplexDetails(editComplexId);
+  }, [editComplexId, ensureComplexDetails]);
 
   const loadData = useCallback(
     async (silent = false) => {
@@ -163,8 +205,54 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     };
   }, [loadData, triggerSync, completeSync]);
 
+  const complexById = useMemo(() => new Map(complexes.map((c) => [c.id, c])), [complexes]);
+  const accountById = useMemo(() => new Map(accounts.map((u) => [u.id, u])), [accounts]);
+  const activeAddDetails = selectedComplexId ? complexDetailsMap[selectedComplexId] : undefined;
+  const activeEditDetails = editComplexId ? complexDetailsMap[editComplexId] : undefined;
+
+  useEffect(() => {
+    if (!selectedComplexId || !activeAddDetails) return;
+    const { mosques, halaqat } = activeAddDetails;
+    const needsMosqueOnly =
+      role === 'edu_coordinator' || role === 'coordinator' || role === 'admin_staff';
+    const needsHalqa = role === 'teacher' || role === 'student';
+    if (!needsMosqueOnly && !needsHalqa) return;
+
+    const validM =
+      selectedMosqueId && mosques.some((m) => m.id === selectedMosqueId)
+        ? selectedMosqueId
+        : mosques[0]?.id || '';
+    if (validM !== selectedMosqueId) setSelectedMosqueId(validM);
+    if (needsHalqa) {
+      const validH = halaqat.some(
+        (h) =>
+          h.id === selectedHalqaId &&
+          h.mosqueId === validM &&
+          !(role === 'teacher' && h.teacherId)
+      );
+      if (!validH) {
+        const firstH =
+          role === 'teacher'
+            ? halaqat.find((h) => h.mosqueId === validM && !h.teacherId)
+            : halaqat.find((h) => h.mosqueId === validM);
+        setSelectedHalqaId(firstH?.id || '');
+        setCreateNewHalqa(Boolean(validM && !firstH));
+      }
+    }
+  }, [role, selectedComplexId, selectedMosqueId, selectedHalqaId, activeAddDetails]);
+
   const formatUserScope = (u: UserProfile): string => {
-    const parts = [u.assignedComplex, u.halqaName].filter(Boolean);
+    const cName = u.assignedComplex || (u.complexId ? complexById.get(u.complexId)?.name : undefined);
+    const details = u.complexId ? complexDetailsMap[u.complexId] : undefined;
+    const mName =
+      u.mosqueId && details ? details.mosques.find((m) => m.id === u.mosqueId)?.name : undefined;
+    const hName =
+      (u.halqaId && details ? details.halaqat.find((h) => h.id === u.halqaId)?.name : undefined) ||
+      u.halqaName;
+    const parts: string[] = [];
+    for (const p of [cName, mName, hName]) {
+      if (p && !parts.includes(p)) parts.push(p);
+    }
     return parts.length ? parts.join(' — ') : 'عام (المنصة)';
   };
 
@@ -214,12 +302,6 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     });
   }, [accounts, roleFilter, searchQuery]);
 
-  const matchedComplexForScope = (scopeText: string): ComplexRecord | undefined => {
-    const clean = scopeText.trim();
-    if (!clean) return undefined;
-    return complexes.find((c) => clean.includes(c.name) || c.name.includes(clean));
-  };
-
   const handleAddAccount = async () => {
     const cleanName = name.trim();
     const cleanNid = nationalId.trim();
@@ -251,10 +333,68 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
       }
     }
 
-    const matchedComplex = matchedComplexForScope(scope);
-    const cleanScope = scope.trim();
+    const needsComplex = role !== 'system_admin';
+    const needsMosqueOnly =
+      role === 'edu_coordinator' || role === 'coordinator' || role === 'admin_staff';
+    const needsHalqa = role === 'teacher' || role === 'student';
+
+    if (needsComplex && !selectedComplexId) {
+      onShowToast({ type: 'error', text: 'اختيار المجمع القرآني شرط إلزامي لهذا الدور.' });
+      return;
+    }
+    if ((needsMosqueOnly || needsHalqa) && !selectedMosqueId) {
+      onShowToast({ type: 'error', text: 'اختيار المسجد شرط إلزامي لهذا الدور.' });
+      return;
+    }
+    if (needsHalqa) {
+      if (createNewHalqa) {
+        if (!newHalqaName.trim()) {
+          onShowToast({ type: 'error', text: 'يرجى كتابة اسم الحلقة الجديدة.' });
+          return;
+        }
+      } else if (!selectedHalqaId) {
+        onShowToast({
+          type: 'error',
+          text:
+            role === 'teacher'
+              ? 'إلحاق المعلم بمسجد وحلقة شرط إلزامي.'
+              : 'إلحاق الطالب بمسجد وحلقة شرط إلزامي.',
+        });
+        return;
+      }
+    }
+
+    const chosenComplex = selectedComplexId ? complexById.get(selectedComplexId) : undefined;
+    const mosques = activeAddDetails?.mosques || [];
+    const halaqat = activeAddDetails?.halaqat || [];
 
     setBusy(true);
+    let targetHalqaId: string | null = needsHalqa ? selectedHalqaId || null : null;
+    let targetHalqaName: string | null =
+      needsHalqa && targetHalqaId
+        ? halaqat.find((h) => h.id === targetHalqaId)?.name || null
+        : needsMosqueOnly && selectedMosqueId
+        ? mosques.find((m) => m.id === selectedMosqueId)?.name || null
+        : null;
+
+    if (needsHalqa && createNewHalqa && selectedComplexId && selectedMosqueId) {
+      const hRes = await createHalqaWithMembers({
+        complexId: selectedComplexId,
+        mosqueId: selectedMosqueId,
+        name: newHalqaName.trim(),
+        teacherId: null,
+        studentIds: [],
+      });
+      if (hRes.error || !hRes.data) {
+        setBusy(false);
+        onShowToast({ type: 'error', text: hRes.error || 'تعذر إنشاء الحلقة الجديدة.' });
+        return;
+      }
+      targetHalqaId = hRes.data.id;
+      targetHalqaName = hRes.data.name;
+      void ensureComplexDetails(selectedComplexId, true);
+    }
+
     const res = await createAccount({
       name: cleanName,
       nationalId: cleanNid,
@@ -263,10 +403,11 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
       parentPhone: role === 'student' ? parentPhone : undefined,
       role,
       roleTitle: ROLE_TO_LABEL[role],
-      complexId: matchedComplex?.id || null,
-      assignedComplex: matchedComplex?.name || (cleanScope ? cleanScope : null),
-      halqaName:
-        cleanScope && matchedComplex && cleanScope !== matchedComplex.name ? cleanScope : null,
+      complexId: chosenComplex?.id || null,
+      assignedComplex: chosenComplex?.name || null,
+      mosqueId: needsMosqueOnly || needsHalqa ? selectedMosqueId : selectedMosqueId || null,
+      halqaId: targetHalqaId,
+      halqaName: targetHalqaName,
     });
     setBusy(false);
 
@@ -280,7 +421,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     setAge('');
     setPhone('');
     setParentPhone('');
-    setScope('');
+    setNewHalqaName('');
     await loadData();
     onShowToast({ type: 'success', text: `تم حفظ حساب «${cleanName}» بنجاح.` });
   };
@@ -293,9 +434,12 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     setEditPhone(a.phone || '');
     setEditParentPhone(a.parentPhone || '');
     setEditRole(a.role);
-    setEditScope(
-      [a.assignedComplex, a.halqaName].filter(Boolean).join(' — ')
-    );
+    setEditComplexId(a.complexId || '');
+    setEditMosqueId(a.mosqueId || '');
+    setEditHalqaId(a.halqaId || '');
+    setEditCreateHalqa(false);
+    setEditNewHalqaName('');
+    if (a.complexId) void ensureComplexDetails(a.complexId);
   };
 
   const handleSaveEdit = async () => {
@@ -329,10 +473,68 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
       }
     }
 
-    const matchedComplex = matchedComplexForScope(editScope);
-    const cleanScope = editScope.trim();
+    const needsComplex = editRole !== 'system_admin';
+    const needsMosqueOnly =
+      editRole === 'edu_coordinator' || editRole === 'coordinator' || editRole === 'admin_staff';
+    const needsHalqa = editRole === 'teacher' || editRole === 'student';
+
+    if (needsComplex && !editComplexId) {
+      onShowToast({ type: 'error', text: 'اختيار المجمع القرآني شرط إلزامي لهذا الدور.' });
+      return;
+    }
+    if ((needsMosqueOnly || needsHalqa) && !editMosqueId) {
+      onShowToast({ type: 'error', text: 'اختيار المسجد شرط إلزامي لهذا الدور.' });
+      return;
+    }
+    if (needsHalqa) {
+      if (editCreateHalqa) {
+        if (!editNewHalqaName.trim()) {
+          onShowToast({ type: 'error', text: 'يرجى كتابة اسم الحلقة الجديدة.' });
+          return;
+        }
+      } else if (!editHalqaId) {
+        onShowToast({
+          type: 'error',
+          text:
+            editRole === 'teacher'
+              ? 'إلحاق المعلم بمسجد وحلقة شرط إلزامي.'
+              : 'إلحاق الطالب بمسجد وحلقة شرط إلزامي.',
+        });
+        return;
+      }
+    }
+
+    const chosenComplex = editComplexId ? complexById.get(editComplexId) : undefined;
+    const mosques = activeEditDetails?.mosques || [];
+    const halaqat = activeEditDetails?.halaqat || [];
 
     setBusy(true);
+    let targetHalqaId: string | null = needsHalqa ? editHalqaId || null : null;
+    let targetHalqaName: string | null =
+      needsHalqa && targetHalqaId
+        ? halaqat.find((h) => h.id === targetHalqaId)?.name || null
+        : needsMosqueOnly && editMosqueId
+        ? mosques.find((m) => m.id === editMosqueId)?.name || null
+        : null;
+
+    if (needsHalqa && editCreateHalqa && editComplexId && editMosqueId) {
+      const hRes = await createHalqaWithMembers({
+        complexId: editComplexId,
+        mosqueId: editMosqueId,
+        name: editNewHalqaName.trim(),
+        teacherId: null,
+        studentIds: [],
+      });
+      if (hRes.error || !hRes.data) {
+        setBusy(false);
+        onShowToast({ type: 'error', text: hRes.error || 'تعذر إنشاء الحلقة الجديدة.' });
+        return;
+      }
+      targetHalqaId = hRes.data.id;
+      targetHalqaName = hRes.data.name;
+      void ensureComplexDetails(editComplexId, true);
+    }
+
     const res = await updateAccount(editing.id, {
       name: editName,
       nationalId: cleanEditNid,
@@ -341,12 +543,11 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
       parentPhone: editRole === 'student' ? editParentPhone : undefined,
       role: editRole,
       roleTitle: ROLE_TO_LABEL[editRole],
-      complexId: matchedComplex?.id || editing.complexId || null,
-      assignedComplex: matchedComplex?.name || (cleanScope ? cleanScope : null),
-      halqaName:
-        cleanScope && matchedComplex && cleanScope !== matchedComplex.name
-          ? cleanScope
-          : editing.halqaName || null,
+      complexId: chosenComplex?.id || null,
+      assignedComplex: chosenComplex?.name || null,
+      mosqueId: needsMosqueOnly || needsHalqa ? editMosqueId : editMosqueId || null,
+      halqaId: targetHalqaId,
+      halqaName: targetHalqaName,
     });
     setBusy(false);
 
@@ -583,7 +784,13 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
             <span className="font-label text-label-md">الدور</span>
             <AppSelect
               value={role}
-              onChange={(val) => setRole(val as UserRole)}
+              onChange={(val) => {
+                const nextRole = val as UserRole;
+                setRole(nextRole);
+                if (nextRole !== 'system_admin' && !selectedComplexId && complexes[0]) {
+                  setSelectedComplexId(complexes[0].id);
+                }
+              }}
               options={ACCOUNT_ROLE_OPTIONS}
             />
           </div>
@@ -612,16 +819,94 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
               </div>
             </>
           )}
-          <label className="flex flex-col gap-1">
-            <span className="font-label text-label-md">المجمع / المسجد / الحلقة</span>
-            <input
-              type="text"
-              value={scope}
-              onChange={(e) => setScope(e.target.value)}
-              placeholder="مثال: مجمع النور"
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
-            />
-          </label>
+          {role !== 'system_admin' && (
+            <div className="flex flex-col gap-1">
+              <span className="font-label text-label-md">المجمع القرآني *</span>
+              <AppSelect
+                value={selectedComplexId}
+                onChange={(val) => {
+                  setSelectedComplexId(val);
+                  setSelectedMosqueId('');
+                  setSelectedHalqaId('');
+                  setCreateNewHalqa(false);
+                  setNewHalqaName('');
+                }}
+                placeholder="— اختر المجمع —"
+                options={complexes.map((c) => ({ value: c.id, label: c.name }))}
+              />
+            </div>
+          )}
+          {(role === 'edu_coordinator' ||
+            role === 'coordinator' ||
+            role === 'admin_staff' ||
+            role === 'teacher' ||
+            role === 'student') && (
+            <div className="flex flex-col gap-1">
+              <span className="font-label text-label-md">المسجد *</span>
+              <AppSelect
+                value={selectedMosqueId}
+                onChange={(val) => {
+                  setSelectedMosqueId(val);
+                  const hList = activeAddDetails?.halaqat || [];
+                  const firstH =
+                    role === 'teacher'
+                      ? hList.find((h) => h.mosqueId === val && !h.teacherId)
+                      : hList.find((h) => h.mosqueId === val);
+                  setSelectedHalqaId(firstH?.id || '');
+                  setCreateNewHalqa(Boolean(val && !firstH));
+                }}
+                disabled={!selectedComplexId}
+                placeholder={selectedComplexId ? '— اختر المسجد (إلزامي) —' : 'اختر المجمع أولاً'}
+                options={(activeAddDetails?.mosques || []).map((m) => ({
+                  value: m.id,
+                  label: m.name,
+                }))}
+              />
+            </div>
+          )}
+          {(role === 'teacher' || role === 'student') && (
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-md">الحلقة *</span>
+                {selectedMosqueId && (
+                  <button
+                    type="button"
+                    onClick={() => setCreateNewHalqa((prev) => !prev)}
+                    className="text-label-sm font-label text-light-primary hover:underline"
+                  >
+                    {createNewHalqa ? 'اختيار حلقة' : '+ حلقة جديدة'}
+                  </button>
+                )}
+              </div>
+              {createNewHalqa && selectedMosqueId ? (
+                <input
+                  type="text"
+                  value={newHalqaName}
+                  onChange={(e) => setNewHalqaName(e.target.value)}
+                  placeholder="اسم الحلقة الجديدة..."
+                  className="rounded-sm border border-light-primary bg-light-surface-container-lowest px-3 py-2 text-body-md"
+                />
+              ) : (
+                <AppSelect
+                  value={selectedHalqaId}
+                  onChange={setSelectedHalqaId}
+                  disabled={!selectedMosqueId}
+                  placeholder={selectedMosqueId ? '— اختر الحلقة (إلزامي) —' : 'اختر المسجد أولاً'}
+                  options={(activeAddDetails?.halaqat || [])
+                    .filter((h) => !selectedMosqueId || h.mosqueId === selectedMosqueId)
+                    .map((h) => {
+                      const taken = role === 'teacher' && h.teacherId ? accountById.get(h.teacherId) : null;
+                      return {
+                        value: h.id,
+                        label: h.name,
+                        subLabel: taken ? `مرتبطة بالمعلم: ${taken.name}` : undefined,
+                        disabled: Boolean(taken),
+                      };
+                    })}
+                />
+              )}
+            </div>
+          )}
           <button
             type="button"
             disabled={busy}
@@ -1095,19 +1380,106 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
             <span className="font-label text-label-md">الدور</span>
             <AppSelect
               value={editRole}
-              onChange={(val) => setEditRole(val as UserRole)}
+              onChange={(val) => {
+                const nextRole = val as UserRole;
+                setEditRole(nextRole);
+                if (nextRole !== 'system_admin' && !editComplexId && complexes[0]) {
+                  setEditComplexId(complexes[0].id);
+                }
+              }}
               options={ACCOUNT_ROLE_OPTIONS}
             />
           </div>
-          <label className="flex flex-col gap-1">
-            <span className="font-label text-label-md">المجمع / المسجد / الحلقة</span>
-            <input
-              type="text"
-              value={editScope}
-              onChange={(e) => setEditScope(e.target.value)}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
-            />
-          </label>
+          {editRole !== 'system_admin' && (
+            <div className="flex flex-col gap-1">
+              <span className="font-label text-label-md">المجمع القرآني *</span>
+              <AppSelect
+                value={editComplexId}
+                onChange={(val) => {
+                  setEditComplexId(val);
+                  setEditMosqueId('');
+                  setEditHalqaId('');
+                  setEditCreateHalqa(false);
+                }}
+                placeholder="— اختر المجمع —"
+                options={complexes.map((c) => ({ value: c.id, label: c.name }))}
+              />
+            </div>
+          )}
+          {(editRole === 'edu_coordinator' ||
+            editRole === 'coordinator' ||
+            editRole === 'admin_staff' ||
+            editRole === 'teacher' ||
+            editRole === 'student') && (
+            <div className="flex flex-col gap-1">
+              <span className="font-label text-label-md">المسجد *</span>
+              <AppSelect
+                value={editMosqueId}
+                onChange={(val) => {
+                  setEditMosqueId(val);
+                  const hList = activeEditDetails?.halaqat || [];
+                  const firstH =
+                    editRole === 'teacher'
+                      ? hList.find((h) => h.mosqueId === val && (!h.teacherId || h.teacherId === editing?.id))
+                      : hList.find((h) => h.mosqueId === val);
+                  setEditHalqaId(firstH?.id || '');
+                  setEditCreateHalqa(Boolean(val && !firstH));
+                }}
+                disabled={!editComplexId}
+                placeholder={editComplexId ? '— اختر المسجد (إلزامي) —' : 'اختر المجمع أولاً'}
+                options={(activeEditDetails?.mosques || []).map((m) => ({
+                  value: m.id,
+                  label: m.name,
+                }))}
+              />
+            </div>
+          )}
+          {(editRole === 'teacher' || editRole === 'student') && (
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-md">الحلقة *</span>
+                {editMosqueId && (
+                  <button
+                    type="button"
+                    onClick={() => setEditCreateHalqa((prev) => !prev)}
+                    className="text-label-sm font-label text-light-primary hover:underline"
+                  >
+                    {editCreateHalqa ? 'اختيار حلقة' : '+ حلقة جديدة'}
+                  </button>
+                )}
+              </div>
+              {editCreateHalqa && editMosqueId ? (
+                <input
+                  type="text"
+                  value={editNewHalqaName}
+                  onChange={(e) => setEditNewHalqaName(e.target.value)}
+                  placeholder="اسم الحلقة الجديدة..."
+                  className="rounded-sm border border-light-primary bg-light-surface-container-lowest px-3 py-2 text-body-md"
+                />
+              ) : (
+                <AppSelect
+                  value={editHalqaId}
+                  onChange={setEditHalqaId}
+                  disabled={!editMosqueId}
+                  placeholder={editMosqueId ? '— اختر الحلقة (إلزامي) —' : 'اختر المسجد أولاً'}
+                  options={(activeEditDetails?.halaqat || [])
+                    .filter((h) => !editMosqueId || h.mosqueId === editMosqueId)
+                    .map((h) => {
+                      const taken =
+                        editRole === 'teacher' && h.teacherId && h.teacherId !== editing?.id
+                          ? accountById.get(h.teacherId)
+                          : null;
+                      return {
+                        value: h.id,
+                        label: h.name,
+                        subLabel: taken ? `مرتبطة بالمعلم: ${taken.name}` : undefined,
+                        disabled: Boolean(taken),
+                      };
+                    })}
+                />
+              )}
+            </div>
+          )}
         </div>
       </ModalShell>
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { createMosqueStudent } from '../services/platformService';
+import { createHalqaWithMembers, createMosqueStudent } from '../services/platformService';
 import { HalqaRecord, MosqueRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
@@ -55,6 +55,8 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
   const [newParentPhone, setNewParentPhone] = useState('');
   const [newStudentPhone, setNewStudentPhone] = useState('');
   const [newHalqaId, setNewHalqaId] = useState('');
+  const [createNewHalqa, setCreateNewHalqa] = useState(false);
+  const [newHalqaName, setNewHalqaName] = useState('');
   const [newTrack, setNewTrack] = useState('5 أجزاء');
   const [saving, setSaving] = useState(false);
 
@@ -75,6 +77,17 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
       return next.length === prev.length ? prev : next;
     });
   }, [mosqueStudents]);
+
+  useEffect(() => {
+    if (!addModalOpen) return;
+    if (mosqueHalaqat.length === 0) {
+      setCreateNewHalqa(true);
+      setNewHalqaId('');
+    } else if (!newHalqaId || !halqaById.has(newHalqaId)) {
+      setNewHalqaId(mosqueHalaqat[0].id);
+      setCreateNewHalqa(false);
+    }
+  }, [addModalOpen, mosqueHalaqat, halqaById, newHalqaId]);
 
   const displayedStudents = useMemo(() => {
     const base = subTab === 'inside' ? approvedStudents : mosqueStudents;
@@ -124,8 +137,36 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
       });
       return;
     }
-    const pickedHalqa = newHalqaId ? halqaById.get(newHalqaId) : undefined;
+    if (createNewHalqa) {
+      if (!newHalqaName.trim()) {
+        onShowToast({ type: 'error', text: 'يرجى إدخال اسم الحلقة الجديدة لهذا المسجد.' });
+        return;
+      }
+    } else if (!newHalqaId || !halqaById.has(newHalqaId)) {
+      onShowToast({ type: 'error', text: 'اختيار الحلقة في مسجدك شرط إلزامي لإضافة الطالب.' });
+      return;
+    }
+
     setSaving(true);
+    let targetHalqaId = newHalqaId;
+    let targetHalqaName = halqaById.get(newHalqaId)?.name || null;
+    if (createNewHalqa) {
+      const hRes = await createHalqaWithMembers({
+        complexId,
+        mosqueId: mosque.id,
+        name: newHalqaName.trim(),
+        teacherId: null,
+        studentIds: [],
+      });
+      if (hRes.error || !hRes.data) {
+        setSaving(false);
+        onShowToast({ type: 'error', text: hRes.error || 'تعذر إنشاء الحلقة الجديدة.' });
+        return;
+      }
+      targetHalqaId = hRes.data.id;
+      targetHalqaName = hRes.data.name;
+    }
+
     const res = await createMosqueStudent({
       complexId,
       assignedComplex: complexName,
@@ -135,8 +176,8 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
       age: parsedAge,
       parentPhone: newParentPhone,
       studentPhone: newStudentPhone,
-      halqaId: pickedHalqa?.id || null,
-      halqaName: pickedHalqa?.name || null,
+      halqaId: targetHalqaId,
+      halqaName: targetHalqaName,
       track: newTrack,
     });
     setSaving(false);
@@ -146,13 +187,15 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
       return;
     }
 
-    onShowToast({ type: 'success', text: 'تمت إضافة الطالب وربطه بمسجدك بنجاح.' });
+    onShowToast({ type: 'success', text: 'تمت إضافة الطالب وربطه بمسجدك وحلقته بنجاح.' });
     setNewName('');
     setNewNid('');
     setNewAge('');
     setNewParentPhone('');
     setNewStudentPhone('');
-    setNewHalqaId('');
+    setNewHalqaId(mosqueHalaqat[0]?.id || '');
+    setCreateNewHalqa(false);
+    setNewHalqaName('');
     onCloseAddModal();
     await onRefresh();
   };
@@ -436,14 +479,33 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
           </div>
 
           <div>
-            <label className="block font-label text-label-md mb-1">الحلقة (من حلقات مسجدك فقط)</label>
-            <AppSelect
-              value={newHalqaId}
-              onChange={setNewHalqaId}
-              options={halqaOptions}
-              placeholder="اختر الحلقة..."
-              searchable
-            />
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block font-label text-label-md">الحلقة (من حلقات مسجدك — إلزامي) *</label>
+              <button
+                type="button"
+                onClick={() => setCreateNewHalqa((prev) => !prev)}
+                className="text-label-sm font-label text-light-primary hover:underline"
+              >
+                {createNewHalqa ? 'اختيار من حلقات المسجد' : '+ إنشاء حلقة جديدة'}
+              </button>
+            </div>
+            {createNewHalqa ? (
+              <input
+                type="text"
+                value={newHalqaName}
+                onChange={(e) => setNewHalqaName(e.target.value)}
+                placeholder="اكتب اسم الحلقة الجديدة في مسجدك..."
+                className="w-full h-11 px-3 rounded-sm border border-light-primary bg-light-surface-container-lowest text-body-md"
+              />
+            ) : (
+              <AppSelect
+                value={newHalqaId}
+                onChange={setNewHalqaId}
+                options={halqaOptions}
+                placeholder="اختر الحلقة (إلزامي)..."
+                searchable
+              />
+            )}
           </div>
         </div>
       </ModalShell>

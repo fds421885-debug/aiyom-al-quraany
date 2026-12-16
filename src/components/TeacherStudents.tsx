@@ -109,15 +109,16 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
         });
         return;
       }
-      if (!mosque) {
+      if (!mosque || !originalHalqa?.id) {
         setBusy(false);
-        onShowToast({ type: 'error', text: 'تعذر تحديد مسجد الحلقة لإضافة الطالب.' });
+        onShowToast({ type: 'error', text: 'يجب أن يكون حسابك مرتبطاً بمسجد وحلقة قبل إضافة الطلاب.' });
         return;
       }
       const res = await createMosqueStudent({
         complexId,
         mosqueId: mosque.id,
-        halqaId: originalHalqa?.id || null,
+        halqaId: originalHalqa.id,
+        halqaName: originalHalqa.name,
         name: cleanName,
         nationalId: cleanNid,
         age: Math.round(ageNum),
