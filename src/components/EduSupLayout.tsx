@@ -73,6 +73,7 @@ export const EduSupLayout: React.FC<EduSupLayoutProps> = ({
     },
     { id: 'attendance', label: 'التحضير', icon: 'fact_check' },
     { id: 'approved_results', label: 'النتائج المعتمدة', icon: 'verified' },
+    { id: 'honor_roll', label: 'لوحة الشرف', icon: 'emoji_events' },
     { id: 'criteria', label: 'معايير التقييم', icon: 'tune' },
     {
       id: 'stumbles',

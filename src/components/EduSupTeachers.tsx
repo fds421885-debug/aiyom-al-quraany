@@ -430,7 +430,7 @@ export const EduSupTeachers: React.FC<EduSupTeachersProps> = ({
         }
         maxWidthClass="max-w-2xl"
       >
-        {modalStudent && <StudentEvaluationDetails student={modalStudent} />}
+        {modalStudent && <StudentEvaluationDetails student={modalStudent} showEvaluatorNames={true} />}
       </ModalShell>
 
       <TeacherContactModal target={contactTarget} onClose={() => setContactTarget(null)} />

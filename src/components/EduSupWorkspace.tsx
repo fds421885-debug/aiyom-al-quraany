@@ -38,6 +38,7 @@ import { EduSupMembersPerf } from './EduSupMembersPerf';
 import { EduSupMosques } from './EduSupMosques';
 import { EduSupStumbles } from './EduSupStumbles';
 import { EduSupTeachers } from './EduSupTeachers';
+import { HonorRollBoard } from './HonorRollBoard';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { ScopedAccountsManager } from './ScopedAccountsManager';
@@ -324,6 +325,10 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
     pageTitle = 'النتائج المعتمدة — التدقيق والاعتماد';
     pageSubtitle = 'التصفية حسب المسجد أو الحلقة أو الشيخ، ومعاينة تقييمات المحكّمين وتعديل الدرجة';
     headerAction = undefined;
+  } else if (activeTab === 'honor_roll') {
+    pageTitle = 'لوحة الشرف والسحب العشوائي';
+    pageSubtitle = 'ترتيب الطلاب الأوائل وإجراء السحب العشوائي من غير العشرة الأوائل';
+    headerAction = undefined;
   } else if (activeTab === 'criteria') {
     pageTitle = 'معايير التقييم — إدارة بنود التحكيم';
     pageSubtitle = 'إضافة وتعديل معايير التقييم بالأرقام أو النجوم للجان اليوم القرآني';
@@ -539,6 +544,18 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
               />
             )}
 
+            {activeTab === 'honor_roll' && (
+              <HonorRollBoard
+                users={displayUsers}
+                mosques={displayMosques}
+                title="لوحة الشرف"
+                subtitle="الترتيب التلقائي حسب سرعة التسميع والاختبار والدرجة — مع إمكانية السحب العشوائي من خارج العشرة الأوائل"
+                variant="full"
+                showEmptyState
+                enableDraw
+              />
+            )}
+
             {activeTab === 'criteria' && (
               <EduSupCriteria
                 complexId={complex.id}
@@ -648,6 +665,7 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
                 halaqat={displayHalaqat}
                 committees={displayCommittees}
                 users={displayUsers}
+                showEvaluatorNames={true}
                 pdfTrigger={reportPdfTrigger}
                 excelTrigger={reportExcelTrigger}
                 onReportKindChange={setReportKind}

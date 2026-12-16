@@ -47,6 +47,7 @@ import { AdminStaffTasks } from './AdminStaffTasks';
 import { AdminStaffTransport } from './AdminStaffTransport';
 import { ComplexDashboard } from './ComplexDashboard';
 import { RestoredArchiveBanner } from './ComplexQuranDay';
+import { HonorRollBoard } from './HonorRollBoard';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { ScopedAccountsManager } from './ScopedAccountsManager';
@@ -878,6 +879,10 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     pageTitle = 'سجل مهامي المنجزة';
     pageSubtitle = 'توثيق زمني لكل المهام التي استلمتها وأتممتها في اليوم القرآني';
     headerAction = undefined;
+  } else if (activeTab === 'honor_roll') {
+    pageTitle = 'لوحة الشرف والسحب العشوائي';
+    pageSubtitle = 'ترتيب الطلاب الأوائل وإجراء السحب العشوائي من غير العشرة الأوائل';
+    headerAction = undefined;
   } else if (activeTab === 'accounts') {
     pageTitle = `الحسابات — ${mosqueName}`;
     pageSubtitle = 'إضافة وتعديل وحذف حسابات الطلاب والمعلمين في مسجدك فقط';
@@ -1263,6 +1268,18 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                   currentUserId={liveCurrentUser.id}
                   tasks={displayTasks}
                   taskFailures={displayTaskFailures}
+                />
+              )}
+
+              {activeTab === 'honor_roll' && (
+                <HonorRollBoard
+                  users={displayUsers}
+                  mosques={displayMosques}
+                  title="لوحة الشرف"
+                  subtitle="الترتيب التلقائي حسب سرعة التسميع والاختبار والدرجة — مع إمكانية السحب العشوائي من خارج العشرة الأوائل"
+                  variant="full"
+                  showEmptyState
+                  enableDraw
                 />
               )}
 

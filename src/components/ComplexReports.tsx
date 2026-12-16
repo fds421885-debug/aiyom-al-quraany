@@ -19,6 +19,7 @@ interface ComplexReportsProps {
   halaqat: HalqaRecord[];
   committees: QuranCommitteeRecord[];
   users: UserProfile[];
+  showEvaluatorNames?: boolean;
   pdfTrigger: number;
   excelTrigger: number;
   onReportKindChange: (kind: ReportKind) => void;
@@ -40,6 +41,7 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
   halaqat,
   committees,
   users,
+  showEvaluatorNames = false,
   pdfTrigger,
   excelTrigger,
   onReportKindChange,
@@ -77,6 +79,9 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
 
   const resolveSheikhInQuranDay = (s: UserProfile) => {
     const c = s.quranCommitteeId ? committeeById.get(s.quranCommitteeId) : undefined;
+    if (!showEvaluatorNames) {
+      return c?.name || s.assignedCommittee || '—';
+    }
     if (c?.leadTeacherId && userById.get(c.leadTeacherId)) {
       return userById.get(c.leadTeacherId)!.name;
     }
@@ -162,9 +167,17 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
           ...(selectedStudent.examEvaluations && selectedStudent.examEvaluations.length > 0
             ? selectedStudent.examEvaluations.map((ev, idx) => [
                 `تقييم س${idx + 1}: ${normalizeQuranHeading(ev.questionLabel || '')}`,
-                `المقيم الأول (${ev.evaluator1Name || '—'}): ${
+                `${
+                  showEvaluatorNames
+                    ? `المقيم الأول (${ev.evaluator1Name || '—'})`
+                    : 'المقيم الأول'
+                }: ${
                   ev.evaluator1Scores.map((sc) => `${sc.criterionName} ${sc.score}/${sc.maxValue}`).join('، ') || '—'
-                } | المقيم الثاني (${ev.evaluator2Name || '—'}): ${
+                } | ${
+                  showEvaluatorNames
+                    ? `المقيم الثاني (${ev.evaluator2Name || '—'})`
+                    : 'المقيم الثاني'
+                }: ${
                   ev.evaluator2Scores.map((sc) => `${sc.criterionName} ${sc.score}/${sc.maxValue}`).join('، ') || '—'
                 }`,
               ])
@@ -184,7 +197,12 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
       return {
         title: `تقرير الحلقة — ${selectedHalqa.name}`,
         subtitle: `${complexName} • المسجد: ${mName} • المعلم: ${tName}`,
-        headers: ['الطالب', 'الحالة', 'الدرجة', 'الشيخ في اليوم القرآني'],
+        headers: [
+          'الطالب',
+          'الحالة',
+          'الدرجة',
+          showEvaluatorNames ? 'الشيخ في اليوم القرآني' : 'اللجنة في اليوم القرآني',
+        ],
         rows: halqaStudents.map((s) => [
           s.name,
           s.attendanceStatus,
@@ -225,7 +243,13 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
       return {
         title: `تقرير المسجد (الطلاب) — ${selectedMosque.name}`,
         subtitle: `${complexName} • إجمالي طلاب المسجد: ${mosqueStudents.length}`,
-        headers: ['الطالب', 'الحلقة الأساسية', 'الحالة', 'الدرجة', 'الشيخ في اليوم القرآني'],
+        headers: [
+          'الطالب',
+          'الحلقة الأساسية',
+          'الحالة',
+          'الدرجة',
+          showEvaluatorNames ? 'الشيخ في اليوم القرآني' : 'اللجنة في اليوم القرآني',
+        ],
         rows: mosqueStudents.map((s) => [
           s.name,
           (s.halqaId && halqaById.get(s.halqaId)?.name) || s.halqaName || '—',
@@ -304,7 +328,14 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
     return {
       title: `التقرير الشامل لليوم القرآني (كشف الطلاب) — ${complexName}`,
       subtitle: `إجمالي الطلاب: ${students.length} • المختبرون: ${allStats.testedCount}`,
-      headers: ['الطالب', 'المسجد', 'الحلقة', 'الحالة', 'الدرجة', 'الشيخ في اليوم القرآني'],
+      headers: [
+        'الطالب',
+        'المسجد',
+        'الحلقة',
+        'الحالة',
+        'الدرجة',
+        showEvaluatorNames ? 'الشيخ في اليوم القرآني' : 'اللجنة في اليوم القرآني',
+      ],
       rows: students.map((s) => {
         const h = s.halqaId ? halqaById.get(s.halqaId) : undefined;
         const mId = s.mosqueId || h?.mosqueId;
@@ -561,7 +592,10 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
                     : 'لا توجد أسئلة مسجلة بعد'}
                 </div>
               </div>
-              <StudentEvaluationDetails student={selectedStudent} />
+              <StudentEvaluationDetails
+                student={selectedStudent}
+                showEvaluatorNames={showEvaluatorNames}
+              />
             </>
           ) : (
             <p className="text-light-on-surface-variant">لا يوجد طلاب مسجلون لاستخراج التقرير.</p>
@@ -586,7 +620,9 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
                       <th className="px-4 py-2.5">الطالب</th>
                       <th className="px-4 py-2.5">الحالة</th>
                       <th className="px-4 py-2.5">الدرجة</th>
-                      <th className="px-4 py-2.5">الشيخ في اليوم القرآني</th>
+                      <th className="px-4 py-2.5">
+                        {showEvaluatorNames ? 'الشيخ في اليوم القرآني' : 'اللجنة في اليوم القرآني'}
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-light-outline-variant text-body-md">
@@ -706,7 +742,9 @@ export const ComplexReports: React.FC<ComplexReportsProps> = ({
                         <th className="px-4 py-2.5">الحلقة</th>
                         <th className="px-4 py-2.5">الحالة</th>
                         <th className="px-4 py-2.5">الدرجة</th>
-                        <th className="px-4 py-2.5">الشيخ في اليوم القرآني</th>
+                        <th className="px-4 py-2.5">
+                          {showEvaluatorNames ? 'الشيخ في اليوم القرآني' : 'اللجنة في اليوم القرآني'}
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-light-outline-variant text-body-md">

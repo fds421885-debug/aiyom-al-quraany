@@ -60,6 +60,7 @@ export const ComplexLayout: React.FC<ComplexLayoutProps> = ({
     { id: 'attendance', label: 'الحضور والغياب', icon: 'fact_check' },
     { id: 'committees', label: 'اللجان', icon: 'groups' },
     { id: 'results', label: 'النتائج', icon: 'workspace_premium' },
+    { id: 'honor_roll', label: 'لوحة الشرف', icon: 'emoji_events' },
     { id: 'comparisons', label: 'المقارنات', icon: 'compare_arrows' },
     { id: 'reports', label: 'التقارير', icon: 'description' },
   ];

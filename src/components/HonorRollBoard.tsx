@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { MosqueRecord, UserProfile } from '../types';
 import {
@@ -7,6 +7,7 @@ import {
   formatMinutesSecondsArabic,
   formatMinutesSecondsClock,
 } from '../utils/honorRoll';
+import { ModalShell } from './ModalShell';
 
 interface HonorRollBoardProps {
   users: UserProfile[];
@@ -17,6 +18,17 @@ interface HonorRollBoardProps {
   highlightStudentIds?: string[];
   variant?: 'projector' | 'full' | 'compact';
   showEmptyState?: boolean;
+  enableDraw?: boolean;
+}
+
+function pickSecureRandomIndex(length: number): number {
+  if (length <= 1) return 0;
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    const arr = new Uint32Array(1);
+    window.crypto.getRandomValues(arr);
+    return arr[0] % length;
+  }
+  return Math.floor(Math.random() * length);
 }
 
 const RANK_THEME: Record<
@@ -101,6 +113,7 @@ export const HonorRollBoard: React.FC<HonorRollBoardProps> = ({
   highlightStudentIds = [],
   variant = 'full',
   showEmptyState = true,
+  enableDraw = false,
 }) => {
   const reducedMotion = useReducedMotion();
   const highlightSet = useMemo(() => new Set(highlightStudentIds), [highlightStudentIds]);
@@ -115,7 +128,123 @@ export const HonorRollBoard: React.FC<HonorRollBoardProps> = ({
     [allEntries, maxEntries]
   );
 
-  if (visibleEntries.length === 0 && !showEmptyState) {
+  const topTenIds = useMemo(
+    () => new Set(allEntries.slice(0, 10).map((e) => e.student.id)),
+    [allEntries]
+  );
+
+  const entryByStudentId = useMemo(
+    () => new Map(allEntries.map((e) => [e.student.id, e])),
+    [allEntries]
+  );
+
+  const mosqueNameById = useMemo(
+    () => new Map(mosques.map((m) => [m.id, m.branchName || m.name])),
+    [mosques]
+  );
+
+  const eligibleDrawStudents = useMemo(
+    () =>
+      users.filter(
+        (u) =>
+          u.role === 'student' &&
+          u.isActive !== false &&
+          !topTenIds.has(u.id) &&
+          (u.hasTested === true ||
+            u.attendanceStatus === 'حاضر' ||
+            u.attendanceStatus === 'متأخر')
+      ),
+    [users, topTenIds]
+  );
+
+  const [drawnIds, setDrawnIds] = useState<string[]>([]);
+  const [drawModalOpen, setDrawModalOpen] = useState(false);
+  const [drawRolling, setDrawRolling] = useState(false);
+  const [rollingDisplayName, setRollingDisplayName] = useState('');
+  const [drawnStudent, setDrawnStudent] = useState<UserProfile | null>(null);
+  const [drawEmptyReason, setDrawEmptyReason] = useState<'none' | 'exhausted' | null>(null);
+  const drawTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (drawTimerRef.current !== null) {
+        window.clearInterval(drawTimerRef.current);
+        drawTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const drawnIdsSet = useMemo(() => new Set(drawnIds), [drawnIds]);
+  const remainingDrawPool = useMemo(
+    () => eligibleDrawStudents.filter((s) => !drawnIdsSet.has(s.id)),
+    [eligibleDrawStudents, drawnIdsSet]
+  );
+
+  const startDrawWithPool = (pool: UserProfile[]) => {
+    if (drawTimerRef.current !== null) {
+      window.clearInterval(drawTimerRef.current);
+      drawTimerRef.current = null;
+    }
+
+    // Strict safeguard: double-check Top 10 exclusion at draw time
+    const safePool = pool.filter((s) => !topTenIds.has(s.id));
+    if (safePool.length === 0) {
+      setDrawnStudent(null);
+      setDrawRolling(false);
+      setDrawEmptyReason(eligibleDrawStudents.length === 0 ? 'none' : 'exhausted');
+      setDrawModalOpen(true);
+      return;
+    }
+
+    const winner = safePool[pickSecureRandomIndex(safePool.length)];
+    setDrawEmptyReason(null);
+    setDrawnStudent(winner);
+    setDrawModalOpen(true);
+
+    if (reducedMotion || safePool.length === 1) {
+      setDrawRolling(false);
+      setRollingDisplayName(winner.name);
+      return;
+    }
+
+    setDrawRolling(true);
+    let ticks = 0;
+    const totalTicks = 8;
+    setRollingDisplayName(safePool[pickSecureRandomIndex(safePool.length)].name);
+    drawTimerRef.current = window.setInterval(() => {
+      ticks += 1;
+      if (ticks >= totalTicks) {
+        if (drawTimerRef.current !== null) {
+          window.clearInterval(drawTimerRef.current);
+          drawTimerRef.current = null;
+        }
+        setRollingDisplayName(winner.name);
+        setDrawRolling(false);
+        return;
+      }
+      setRollingDisplayName(safePool[pickSecureRandomIndex(safePool.length)].name);
+    }, 65);
+  };
+
+  const handleOpenDraw = () => {
+    startDrawWithPool(remainingDrawPool);
+  };
+
+  const handleConfirmDrawn = () => {
+    if (drawTimerRef.current !== null) {
+      window.clearInterval(drawTimerRef.current);
+      drawTimerRef.current = null;
+    }
+    if (drawnStudent && !drawnIdsSet.has(drawnStudent.id)) {
+      setDrawnIds((prev) => [...prev, drawnStudent.id]);
+    }
+    setDrawRolling(false);
+    setDrawModalOpen(false);
+    setDrawnStudent(null);
+    setDrawEmptyReason(null);
+  };
+
+  if (visibleEntries.length === 0 && !showEmptyState && !enableDraw) {
     return null;
   }
 
@@ -276,13 +405,42 @@ export const HonorRollBoard: React.FC<HonorRollBoardProps> = ({
             )}
           </div>
         </div>
-        {allEntries.length > 0 && (
-          <span className="px-2.5 py-1 rounded-full bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant tabular-nums shrink-0">
-            {typeof maxEntries === 'number' && allEntries.length > maxEntries
-              ? `أعلى ${visibleEntries.length} من ${allEntries.length}`
-              : `${allEntries.length} ${allEntries.length === 1 ? 'طالب' : 'طلاب'}`}
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {allEntries.length > 0 && (
+            <span className="px-2.5 py-1 rounded-full bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant tabular-nums shrink-0">
+              {typeof maxEntries === 'number' && allEntries.length > maxEntries
+                ? `أعلى ${visibleEntries.length} من ${allEntries.length}`
+                : `${allEntries.length} ${allEntries.length === 1 ? 'طالب' : 'طلاب'}`}
+            </span>
+          )}
+          {enableDraw && (
+            <>
+              {drawnIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setDrawnIds([])}
+                  title="إعادة تصفير قائمة المسحوبين لهذه الجلسة"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-sm border border-light-outline-variant bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    restart_alt
+                  </span>
+                  <span>إعادة السحب</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleOpenDraw}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 min-h-[38px] rounded-sm bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-md font-semibold shadow-xs transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  casino
+                </span>
+                <span>سحب</span>
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {visibleEntries.length === 0 ? (
@@ -377,6 +535,124 @@ export const HonorRollBoard: React.FC<HonorRollBoardProps> = ({
             );
           })}
         </div>
+      )}
+
+      {enableDraw && (
+        <ModalShell
+          open={drawModalOpen}
+          title="السحب العشوائي — لوحة الشرف"
+          subtitle="اختيار اسم عشوائي من المشاركين خارج قائمة العشرة الأوائل"
+          maxWidthClass="max-w-md"
+          closeOnBackdropClick={false}
+          footer={
+            drawEmptyReason === 'exhausted' ? (
+              <div className="flex flex-wrap items-center justify-end gap-2 w-full">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawnIds([]);
+                    startDrawWithPool(eligibleDrawStudents);
+                  }}
+                  className="px-4 py-2 min-h-[42px] rounded-sm border border-light-outline-variant font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low cursor-pointer"
+                >
+                  بدء جولة سحب جديدة
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDrawn}
+                  className="px-6 py-2 min-h-[42px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md font-semibold hover:bg-light-primary-container cursor-pointer"
+                >
+                  موافق
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={drawRolling}
+                onClick={handleConfirmDrawn}
+                className="w-full sm:w-auto px-7 py-2.5 min-h-[44px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md font-semibold hover:bg-light-primary-container disabled:opacity-60 cursor-pointer"
+              >
+                موافق
+              </button>
+            )
+          }
+        >
+          {drawEmptyReason === 'none' ? (
+            <div className="py-5 text-center flex flex-col items-center gap-3">
+              <span className="w-12 h-12 rounded-full bg-warning-container text-on-warning-container flex items-center justify-center">
+                <span className="material-symbols-outlined text-[26px]" aria-hidden="true">
+                  info
+                </span>
+              </span>
+              <p className="font-headline text-title-md text-light-on-surface">
+                لا يوجد طلاب متاحون للسحب حالياً
+              </p>
+              <p className="text-body-sm text-light-on-surface-variant leading-relaxed">
+                يشترط وجود طلاب حاضرين أو مختبرين خارج قائمة العشرة الأوائل في لوحة الشرف.
+              </p>
+            </div>
+          ) : drawEmptyReason === 'exhausted' ? (
+            <div className="py-5 text-center flex flex-col items-center gap-3">
+              <span className="w-12 h-12 rounded-full bg-success-container text-on-success-container flex items-center justify-center">
+                <span className="material-symbols-outlined text-[26px]" aria-hidden="true">
+                  check_circle
+                </span>
+              </span>
+              <p className="font-headline text-title-md text-light-on-surface">
+                تم سحب جميع الطلاب المؤهلين خارج العشرة الأوائل
+              </p>
+              <p className="text-body-sm text-light-on-surface-variant leading-relaxed">
+                اضغط «بدء جولة سحب جديدة» لإعادة إتاحة جميع المشاركين غير العشرة الأوائل للسحب من جديد.
+              </p>
+            </div>
+          ) : drawnStudent ? (
+            <div className="py-3 flex flex-col items-center text-center gap-4">
+              <span className="w-14 h-14 rounded-full bg-gradient-to-br from-[#D97706] to-[#F59E0B] text-white flex items-center justify-center shadow-sm">
+                <span className="material-symbols-outlined text-[30px]" aria-hidden="true">
+                  {drawRolling ? 'autorenew' : 'celebration'}
+                </span>
+              </span>
+
+              <div className="w-full rounded-md border border-[#F59E0B]/40 bg-gradient-to-br from-[#FFFBEB] via-[#FEF3C7]/60 to-[#FFFFFF] p-5 flex flex-col items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] font-label text-label-sm">
+                  {drawRolling ? 'جارٍ الاختيار العشوائي...' : 'الفائز في السحب العشوائي'}
+                </span>
+                <strong className="font-headline text-headline-sm sm:text-headline-md text-[#78350F] leading-relaxed py-1">
+                  {rollingDisplayName || drawnStudent.name}
+                </strong>
+
+                {!drawRolling && (
+                  <>
+                    <span className="text-body-sm text-light-on-surface-variant">
+                      {(drawnStudent.mosqueId && mosqueNameById.get(drawnStudent.mosqueId)) || '—'}
+                      {drawnStudent.temporaryHalqaName
+                        ? ` • حلقة ${drawnStudent.temporaryHalqaName}`
+                        : drawnStudent.halqaName
+                        ? ` • ${drawnStudent.halqaName}`
+                        : ''}
+                      {drawnStudent.track ? ` • ${drawnStudent.track}` : ''}
+                    </span>
+                    {(() => {
+                      const entry = entryByStudentId.get(drawnStudent.id);
+                      if (entry) {
+                        return (
+                          <span className="mt-1 px-3 py-1 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface tabular-nums">
+                            المركز #{entry.rank} (خارج العشرة الأوائل) • {entry.finalPercentage}%
+                          </span>
+                        );
+                      }
+                      return (
+                        <span className="mt-1 px-3 py-1 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant">
+                          مشارك في اليوم القرآني — خارج العشرة الأوائل
+                        </span>
+                      );
+                    })()}
+                  </>
+                )}
+              </div>
+            </div>
+          ) : null}
+        </ModalShell>
       )}
     </section>
   );

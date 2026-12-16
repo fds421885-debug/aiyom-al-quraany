@@ -274,7 +274,7 @@ export const EduSupMosques: React.FC<EduSupMosquesProps> = ({
         }
         maxWidthClass="max-w-2xl"
       >
-        {selectedStudent && <StudentEvaluationDetails student={selectedStudent} />}
+        {selectedStudent && <StudentEvaluationDetails student={selectedStudent} showEvaluatorNames={true} />}
       </ModalShell>
     </div>
   );

@@ -663,7 +663,7 @@ export const ComplexAllDaysSummary: React.FC<ComplexAllDaysSummaryProps> = ({
 
                 {entry.studentSnapshot.examEvaluations.length > 0 ||
                 entry.studentSnapshot.examQuestions.length > 0 ? (
-                  <StudentEvaluationDetails student={entry.studentSnapshot} />
+                  <StudentEvaluationDetails student={entry.studentSnapshot} showEvaluatorNames={true} />
                 ) : (
                   <p className="text-body-sm text-light-on-surface-variant">
                     لم تُسجل أسئلة أو تفاصيل تقييم لهذا الطالب في هذا اليوم.

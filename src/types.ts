@@ -453,6 +453,7 @@ export type ComplexManagerTab =
   | 'attendance'
   | 'committees'
   | 'results'
+  | 'honor_roll'
   | 'comparisons'
   | 'reports';
 
@@ -463,6 +464,7 @@ export type AdminSupTab =
   | 'attendance'
   | 'incidents'
   | 'tasks'
+  | 'honor_roll'
   | 'accounts'
   | 'reports';
 
@@ -471,6 +473,7 @@ export type EduSupTab =
   | 'committees'
   | 'attendance'
   | 'approved_results'
+  | 'honor_roll'
   | 'criteria'
   | 'stumbles'
   | 'members_perf'
@@ -489,6 +492,7 @@ export type AdminStaffTab =
   | 'allocation'
   | 'live_tasks'
   | 'history'
+  | 'honor_roll'
   | 'accounts'
   | 'incidents';
 

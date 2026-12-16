@@ -4,6 +4,7 @@ import { QuestionEvaluation, UserProfile } from '../types';
 
 interface StudentEvaluationDetailsProps {
   student: UserProfile;
+  showEvaluatorNames?: boolean;
 }
 
 const CriterionBadge: React.FC<{
@@ -63,7 +64,10 @@ export const FormattedQuranText: React.FC<{ text: string }> = ({ text }) => {
   );
 };
 
-export const StudentEvaluationDetails: React.FC<StudentEvaluationDetailsProps> = ({ student }) => {
+export const StudentEvaluationDetails: React.FC<StudentEvaluationDetailsProps> = ({
+  student,
+  showEvaluatorNames = false,
+}) => {
   const evaluations: QuestionEvaluation[] = Array.isArray(student.examEvaluations)
     ? student.examEvaluations
     : [];
@@ -116,9 +120,11 @@ export const StudentEvaluationDetails: React.FC<StudentEvaluationDetailsProps> =
                     <span className="font-label text-label-md text-light-primary">
                       المقيم الأول
                     </span>
-                    <span className="text-body-sm text-light-on-surface-variant">
-                      {ev.evaluator1Name || 'غير محدد'}
-                    </span>
+                    {showEvaluatorNames && (
+                      <span className="text-body-sm text-light-on-surface-variant">
+                        {ev.evaluator1Name || 'غير محدد'}
+                      </span>
+                    )}
                   </div>
                   {(ev.evaluator1Scores || []).length > 0 ? (
                     <div className="flex flex-col gap-1.5">
@@ -145,9 +151,11 @@ export const StudentEvaluationDetails: React.FC<StudentEvaluationDetailsProps> =
                     <span className="font-label text-label-md text-light-primary">
                       المقيم الثاني
                     </span>
-                    <span className="text-body-sm text-light-on-surface-variant">
-                      {ev.evaluator2Name || 'غير محدد'}
-                    </span>
+                    {showEvaluatorNames && (
+                      <span className="text-body-sm text-light-on-surface-variant">
+                        {ev.evaluator2Name || 'غير محدد'}
+                      </span>
+                    )}
                   </div>
                   {(ev.evaluator2Scores || []).length > 0 ? (
                     <div className="flex flex-col gap-1.5">

@@ -72,6 +72,7 @@ export const AdminStaffLayout: React.FC<AdminStaffLayoutProps> = ({
       badgeCount: pendingTasksCount,
     },
     { id: 'history', label: 'سجل مهامي', icon: 'history' },
+    { id: 'honor_roll', label: 'لوحة الشرف', icon: 'emoji_events' },
     { id: 'accounts', label: 'الحسابات', icon: 'manage_accounts' },
     { id: 'incidents', label: 'البلاغات', icon: 'report_problem' },
   ];

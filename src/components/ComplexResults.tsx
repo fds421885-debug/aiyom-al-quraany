@@ -319,7 +319,7 @@ export const ComplexResults: React.FC<ComplexResultsProps> = ({
               </div>
             </div>
 
-            <StudentEvaluationDetails student={modalStudent} />
+            <StudentEvaluationDetails student={modalStudent} showEvaluatorNames={true} />
           </div>
         )}
       </ModalShell>

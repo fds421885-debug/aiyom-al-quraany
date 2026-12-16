@@ -35,6 +35,7 @@ import { ComplexDashboard } from './ComplexDashboard';
 import { RestoredArchiveBanner } from './ComplexQuranDay';
 import { ComplexReports, ReportKind } from './ComplexReports';
 import { ComplexTransport } from './ComplexTransport';
+import { HonorRollBoard } from './HonorRollBoard';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { ScopedAccountsManager } from './ScopedAccountsManager';
@@ -369,6 +370,9 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
   } else if (activeTab === 'tasks') {
     pageTitle = 'تعيين المهام — التوزيع والمتابعة الحية';
     pageSubtitle = 'إسناد المهام للإداريين واستلامها وإتمامها ومتابعة المتفرغين';
+  } else if (activeTab === 'honor_roll') {
+    pageTitle = 'لوحة الشرف والسحب العشوائي';
+    pageSubtitle = 'ترتيب الطلاب الأوائل وإجراء السحب العشوائي من غير العشرة الأوائل';
   } else if (activeTab === 'reports') {
     pageTitle = 'التقارير — الاستخراج والطباعة الشاملة';
     pageSubtitle = 'تقارير الطالب والحلقة والمسجد واليوم القرآني الشامل بصيغة PDF أو Excel';
@@ -532,6 +536,18 @@ export const AdminSupWorkspace: React.FC<AdminSupWorkspaceProps> = ({
                 nowMs={nowMs}
                 onRefresh={loadWorkspace}
                 onShowToast={setToast}
+              />
+            )}
+
+            {activeTab === 'honor_roll' && (
+              <HonorRollBoard
+                users={displayUsers}
+                mosques={displayMosques}
+                title="لوحة الشرف"
+                subtitle="الترتيب التلقائي حسب سرعة التسميع والاختبار والدرجة — مع إمكانية السحب العشوائي من خارج العشرة الأوائل"
+                variant="full"
+                showEmptyState
+                enableDraw
               />
             )}
 

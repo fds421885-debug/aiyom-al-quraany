@@ -39,6 +39,7 @@ import { ComplexStaff } from './ComplexStaff';
 import { ComplexStudents } from './ComplexStudents';
 import { ComplexTeachers } from './ComplexTeachers';
 import { ComplexTransport } from './ComplexTransport';
+import { HonorRollBoard } from './HonorRollBoard';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 
@@ -386,6 +387,10 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
   } else if (activeTab === 'results') {
     pageTitle = 'النتائج — الترتيب التفصيلي والبحث السريع';
     pageSubtitle = 'استعراض نتائج المساجد والحلقات والطلاب وتفاصيل الاختبار والأخطاء';
+    headerAction = undefined;
+  } else if (activeTab === 'honor_roll') {
+    pageTitle = 'لوحة الشرف والسحب العشوائي';
+    pageSubtitle = 'ترتيب الطلاب الأوائل وإجراء السحب العشوائي من غير العشرة الأوائل';
     headerAction = undefined;
   } else if (activeTab === 'comparisons') {
     pageTitle = 'المقارنات — التحليل المقارن للأداء';
@@ -738,6 +743,18 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
                 />
               )}
 
+              {activeTab === 'honor_roll' && (
+                <HonorRollBoard
+                  users={displayUsers}
+                  mosques={displayMosques}
+                  title="لوحة الشرف"
+                  subtitle="الترتيب التلقائي حسب سرعة التسميع والاختبار والدرجة — مع إمكانية السحب العشوائي من خارج العشرة الأوائل"
+                  variant="full"
+                  showEmptyState
+                  enableDraw
+                />
+              )}
+
               {activeTab === 'comparisons' && (
                 <ComplexComparisons
                   mosques={displayMosques}
@@ -753,6 +770,7 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
                   halaqat={displayHalaqat}
                   committees={displayCommittees}
                   users={displayUsers}
+                  showEvaluatorNames={true}
                   pdfTrigger={reportPdfTrigger}
                   excelTrigger={reportExcelTrigger}
                   onReportKindChange={setReportKind}

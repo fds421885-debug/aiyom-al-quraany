@@ -364,7 +364,7 @@ export const EduSupApprovedResults: React.FC<EduSupApprovedResultsProps> = ({
               </div>
             </div>
 
-            <StudentEvaluationDetails student={selectedStudent} />
+            <StudentEvaluationDetails student={selectedStudent} showEvaluatorNames={true} />
 
             {/* Editable Approved Final Score */}
             <div className="p-4 rounded-md bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-3">
