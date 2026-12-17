@@ -15,6 +15,10 @@ import {
   StudentTransferRecord,
   UserProfile,
 } from '../types';
+import {
+  formatUserMosquesLabel,
+  userBelongsToMosque,
+} from '../utils/mosqueHelpers';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
@@ -174,7 +178,7 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
         teacherId: t.id,
         teacherName: t.name,
         teacherStatus: t.attendanceStatus || 'حاضر',
-        teacherMosque: t.mosqueId ? mosqueById.get(t.mosqueId)?.name || '' : '',
+        teacherMosque: formatUserMosquesLabel(t, mosqueById, undefined, ''),
         students: [],
         remainingStudents: [],
         finishedStudents: [],
@@ -193,7 +197,7 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
           teacherId: t?.id || u.temporaryTeacherId || null,
           teacherName: t?.name || 'غير محدد',
           teacherStatus: t?.attendanceStatus || 'حاضر',
-          teacherMosque: t?.mosqueId ? mosqueById.get(t.mosqueId)?.name || '' : '',
+          teacherMosque: t ? formatUserMosquesLabel(t, mosqueById, undefined, '') : '',
           students: [],
           remainingStudents: [],
           finishedStudents: [],
@@ -216,7 +220,7 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
           teacherId: t?.id || stu.temporaryTeacherId || null,
           teacherName: t?.name || 'غير محدد',
           teacherStatus: t?.attendanceStatus || 'حاضر',
-          teacherMosque: t?.mosqueId ? mosqueById.get(t.mosqueId)?.name || '' : '',
+          teacherMosque: t ? formatUserMosquesLabel(t, mosqueById, undefined, '') : '',
           students: [],
           remainingStudents: [],
           finishedStudents: [],
@@ -523,11 +527,11 @@ export const EduSupAllocation: React.FC<EduSupAllocationProps> = ({
           {mosques.map((m) => {
             const coords = users.filter(
               (u) =>
-                u.mosqueId === m.id &&
-                (u.role === 'edu_coordinator' || u.role === 'coordinator')
+                (u.role === 'edu_coordinator' || u.role === 'coordinator') &&
+                userBelongsToMosque(u, m.id)
             );
             const admins = users.filter(
-              (u) => u.mosqueId === m.id && u.role === 'admin_staff'
+              (u) => u.role === 'admin_staff' && userBelongsToMosque(u, m.id)
             );
             const mStudents = allApprovedStudents.filter((u) => u.mosqueId === m.id);
             const presentMStudents = mStudents.filter(

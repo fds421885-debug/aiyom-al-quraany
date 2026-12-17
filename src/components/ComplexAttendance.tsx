@@ -9,6 +9,7 @@ import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
 import { LateArrivalResultModal } from './LateArrivalResultModal';
+import { formatUserMosquesLabel, userBelongsToMosque } from '../utils/mosqueHelpers';
 
 interface ComplexAttendanceProps {
   mosques: MosqueRecord[];
@@ -55,6 +56,7 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
   const [lateSummary, setLateSummary] = useState<LateArrivalBatchSummary | null>(null);
 
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m.name])), [mosques]);
+  const mosqueObjMap = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
   const halqaById = useMemo(() => new Map(halaqat.map((h) => [h.id, h])), [halaqat]);
 
   const pendingChanges = useMemo(() => {
@@ -142,7 +144,35 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
   };
 
   const resolveUserMosqueAndHalqa = (u: UserProfile) => {
-    const halqaObj = u.halqaId ? halqaById.get(u.halqaId) : halaqat.find((h) => h.teacherId === u.id);
+    if (u.role === 'teacher') {
+      const teacherHalaqat = halaqat.filter(
+        (h) => h.teacherId === u.id || (u.halqaId && h.id === u.halqaId)
+      );
+      const scopedHalaqat = mosqueFilter
+        ? teacherHalaqat.filter((h) => h.mosqueId === mosqueFilter)
+        : teacherHalaqat;
+      const mosqueName = formatUserMosquesLabel(u, mosqueObjMap, halaqat, '');
+      const halqaName =
+        scopedHalaqat.map((h) => h.name).join('، ') || u.halqaName || '';
+      return {
+        mId: u.mosqueId || teacherHalaqat[0]?.mosqueId,
+        hId: scopedHalaqat[0]?.id || u.halqaId,
+        mosqueName,
+        halqaName,
+      };
+    }
+
+    if (u.role === 'admin_staff' || u.role === 'edu_coordinator' || u.role === 'coordinator') {
+      const mosqueName = formatUserMosquesLabel(u, mosqueObjMap, halaqat, '');
+      return {
+        mId: u.mosqueId,
+        hId: u.halqaId,
+        mosqueName,
+        halqaName: '',
+      };
+    }
+
+    const halqaObj = u.halqaId ? halqaById.get(u.halqaId) : undefined;
     const mId = u.mosqueId || halqaObj?.mosqueId;
     const hId = halqaObj?.id || u.halqaId;
     const mosqueName = (mId && mosqueById.get(mId)) || '';
@@ -152,9 +182,18 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
 
   const filteredGroups = useMemo(() => {
     const matchesFilters = (u: UserProfile) => {
-      const { mId, hId } = resolveUserMosqueAndHalqa(u);
-      if (mosqueFilter && mId !== mosqueFilter) return false;
-      if (halqaFilter && hId !== halqaFilter) return false;
+      if (mosqueFilter && !userBelongsToMosque(u, mosqueFilter, halaqat)) return false;
+      if (halqaFilter) {
+        if (u.role === 'teacher') {
+          const matchesTeacherHalqa = halaqat.some(
+            (h) => h.id === halqaFilter && (h.teacherId === u.id || u.halqaId === h.id)
+          );
+          if (!matchesTeacherHalqa) return false;
+        } else {
+          const { hId } = resolveUserMosqueAndHalqa(u);
+          if (hId !== halqaFilter) return false;
+        }
+      }
       return true;
     };
 
@@ -181,7 +220,9 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
         {
           title: 'الإداريون',
           items: users.filter(
-            (u) => u.role === 'admin_staff' && (!mosqueFilter || u.mosqueId === mosqueFilter)
+            (u) =>
+              u.role === 'admin_staff' &&
+              (!mosqueFilter || userBelongsToMosque(u, mosqueFilter, halaqat))
           ),
         },
       ];
@@ -194,7 +235,7 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
           items: users.filter(
             (u) =>
               (u.role === 'edu_coordinator' || u.role === 'coordinator') &&
-              (!mosqueFilter || u.mosqueId === mosqueFilter)
+              (!mosqueFilter || userBelongsToMosque(u, mosqueFilter, halaqat))
           ),
         },
       ];
@@ -219,13 +260,15 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
         items: users.filter(
           (u) =>
             (u.role === 'edu_coordinator' || u.role === 'coordinator') &&
-            (!mosqueFilter || u.mosqueId === mosqueFilter)
+            (!mosqueFilter || userBelongsToMosque(u, mosqueFilter, halaqat))
         ),
       },
       {
         title: 'الإداريون',
         items: users.filter(
-          (u) => u.role === 'admin_staff' && (!mosqueFilter || u.mosqueId === mosqueFilter)
+          (u) =>
+            u.role === 'admin_staff' &&
+            (!mosqueFilter || userBelongsToMosque(u, mosqueFilter, halaqat))
         ),
       },
     ];
@@ -237,6 +280,7 @@ export const ComplexAttendance: React.FC<ComplexAttendanceProps> = ({
     halqaFilter,
     halaqat,
     mosqueById,
+    mosqueObjMap,
     restrictSupervisorsToAdminsOnly,
     restrictSupervisorsToCoordinatorsOnly,
   ]);

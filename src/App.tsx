@@ -300,6 +300,7 @@ export default function App() {
           prev.complexId !== next.complexId ||
           prev.assignedComplex !== next.assignedComplex ||
           prev.mosqueId !== next.mosqueId ||
+          JSON.stringify(prev.mosqueIds || []) !== JSON.stringify(next.mosqueIds || []) ||
           prev.halqaId !== next.halqaId ||
           prev.halqaName !== next.halqaName ||
           prev.quranCommitteeId !== next.quranCommitteeId ||
@@ -329,6 +330,7 @@ export default function App() {
   useEffect(() => {
     const sb = supabase;
     const uid = currentUser?.id;
+    const cid = currentUser?.complexId;
     if (!sb || !uid || driverToken) return;
 
     const ch = sb
@@ -339,13 +341,29 @@ export default function App() {
         () => {
           void syncCurrentUserFromDb();
         }
-      )
-      .subscribe();
+      );
+
+    if (cid) {
+      ch.on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'app_settings',
+          filter: `key=eq.user_mosque_ids:${cid}`,
+        },
+        () => {
+          void syncCurrentUserFromDb();
+        }
+      );
+    }
+
+    ch.subscribe();
 
     return () => {
       void sb.removeChannel(ch);
     };
-  }, [currentUser?.id, driverToken, syncCurrentUserFromDb]);
+  }, [currentUser?.id, currentUser?.complexId, driverToken, syncCurrentUserFromDb]);
 
   const handleLogout = async () => {
     if (authTransition?.mode === 'leaving') return;

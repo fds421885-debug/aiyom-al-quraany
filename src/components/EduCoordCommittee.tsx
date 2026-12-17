@@ -27,6 +27,7 @@ import {
   UserProfile,
 } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { getUserMosqueIds, userBelongsToMosque } from '../utils/mosqueHelpers';
 
 interface EduCoordCommitteeProps {
   complexId: string;
@@ -118,13 +119,13 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
   const soloOwnMosqueIds = useMemo(() => {
     const set = new Set<string>();
     if (!isSoloMode) return set;
-    if (currentUser.mosqueId) set.add(currentUser.mosqueId);
+    for (const id of getUserMosqueIds(currentUser)) set.add(id);
     for (const m of members) {
-      if (m.mosqueId) set.add(m.mosqueId);
+      for (const id of getUserMosqueIds(m)) set.add(id);
     }
     if (committee?.mosqueId) set.add(committee.mosqueId);
     return set;
-  }, [isSoloMode, currentUser.mosqueId, members, committee?.mosqueId]);
+  }, [isSoloMode, currentUser, members, committee?.mosqueId]);
 
   const soloOwnHalqaIds = useMemo(() => {
     const set = new Set<string>();
@@ -141,7 +142,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
     if (!committee) return [];
     const set = new Set<string>(committee.branchMosqueIds || []);
     for (const m of members) {
-      if (m.mosqueId) set.add(m.mosqueId);
+      for (const id of getUserMosqueIds(m)) set.add(id);
     }
     if (committee.mosqueId && set.size === 0) set.add(committee.mosqueId);
     return Array.from(set);
@@ -414,7 +415,7 @@ export const EduCoordCommittee: React.FC<EduCoordCommitteeProps> = ({
   const pickFirstAskerForStudent = (student: UserProfile): UserProfile => {
     // Rule: First question is ALWAYS asked by the student's own branch coordinator!
     if (student.mosqueId) {
-      const sameBranch = members.find((m) => m.mosqueId === student.mosqueId);
+      const sameBranch = members.find((m) => userBelongsToMosque(m, student.mosqueId!));
       if (sameBranch) return sameBranch;
     }
     return currentUser;

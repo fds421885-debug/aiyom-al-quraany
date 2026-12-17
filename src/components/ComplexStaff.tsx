@@ -10,7 +10,9 @@ import { MosqueRecord, UserProfile, UserRole } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect, AppSelectOption } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
+import { MultiMosqueSelector } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
+import { formatUserMosquesLabel, getUserMosqueIds } from '../utils/mosqueHelpers';
 
 interface ComplexStaffProps {
   complexId: string;
@@ -43,12 +45,12 @@ const STAFF_ROLE_OPTIONS: AppSelectOption[] = [
   {
     value: 'edu_coordinator',
     label: 'منسق تعليمي',
-    subLabel: 'مرتبط بمسجد محدد',
+    subLabel: 'يرتبط بمسجد واحد أو أكثر',
   },
   {
     value: 'admin_staff',
     label: 'إداري',
-    subLabel: 'مرتبط بمسجد محدد',
+    subLabel: 'يرتبط بمسجد واحد أو أكثر',
   },
   {
     value: 'display',
@@ -68,26 +70,14 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
   onRefresh,
   onShowToast,
 }) => {
-  const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m.name])), [mosques]);
-
-  const mosqueOptions = useMemo<AppSelectOption[]>(
-    () => [
-      { value: '', label: '— اختر المسجد التابع له —' },
-      ...mosques.map((m) => ({
-        value: m.id,
-        label: m.name,
-        subLabel: m.location,
-      })),
-    ],
-    [mosques]
-  );
+  const mosqueObjById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
 
   // Add Form State
   const [name, setName] = useState('');
   const [nationalId, setNationalId] = useState('');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<StaffRoleValue | ''>('');
-  const [mosqueId, setMosqueId] = useState('');
+  const [mosqueIds, setMosqueIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   // Edit Modal State
@@ -96,7 +86,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
   const [editNid, setEditNid] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editRole, setEditRole] = useState<StaffRoleValue>('edu_supervisor');
-  const [editMosqueId, setEditMosqueId] = useState('');
+  const [editMosqueIds, setEditMosqueIds] = useState<string[]>([]);
 
   // Delete & Missing-Fields Popup State
   const [deleting, setDeleting] = useState<UserProfile | null>(null);
@@ -123,14 +113,18 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
     if (!name.trim()) missing.push('الاسم الكامل');
     if (!/^\d{10}$/.test(nationalId.trim())) missing.push('رقم الهوية (10 أرقام صحيحة)');
     if (!role) missing.push('الصفة (مشرف تعليمي، مشرف إداري، منسق تعليمي، إداري، أو العارض)');
-    if (role && needsMosque(role) && !mosqueId) {
-      missing.push('اختيار المسجد التابع له');
+    if (role && needsMosque(role) && mosqueIds.length === 0) {
+      missing.push('اختيار مسجد واحد على الأقل');
     }
 
     if (missing.length > 0) {
       setMissingFields(missing);
       return;
     }
+
+    const mNames = mosqueIds
+      .map((mid) => mosqueObjById.get(mid)?.name)
+      .filter((v): v is string => Boolean(v));
 
     setSubmitting(true);
     const res = await createAccount({
@@ -140,7 +134,9 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
       role: role as UserRole,
       complexId,
       assignedComplex: complexName,
-      mosqueId: needsMosque(role) ? mosqueId || null : null,
+      mosqueId: needsMosque(role) ? mosqueIds[0] || null : null,
+      mosqueIds: needsMosque(role) ? mosqueIds : [],
+      halqaName: needsMosque(role) && mNames.length > 0 ? mNames.join('، ') : null,
     });
     setSubmitting(false);
 
@@ -153,7 +149,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
     setNationalId('');
     setPhone('');
     setRole('');
-    setMosqueId('');
+    setMosqueIds([]);
     onShowToast({ type: 'success', text: `تمت إضافة «${res.data?.name}» بنجاح.` });
     await onRefresh();
   };
@@ -174,7 +170,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
               ? 'display'
               : 'edu_supervisor';
     setEditRole(mappedRole);
-    setEditMosqueId(u.mosqueId || '');
+    setEditMosqueIds(getUserMosqueIds(u));
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -184,8 +180,8 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
     const missing: string[] = [];
     if (!editName.trim()) missing.push('الاسم الكامل');
     if (!/^\d{10}$/.test(editNid.trim())) missing.push('رقم الهوية (10 أرقام صحيحة)');
-    if (needsMosque(editRole) && !editMosqueId) {
-      missing.push('اختيار المسجد التابع له');
+    if (needsMosque(editRole) && editMosqueIds.length === 0) {
+      missing.push('اختيار مسجد واحد على الأقل');
     }
 
     if (missing.length > 0) {
@@ -193,13 +189,19 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
       return;
     }
 
+    const mNames = editMosqueIds
+      .map((mid) => mosqueObjById.get(mid)?.name)
+      .filter((v): v is string => Boolean(v));
+
     setSubmitting(true);
     const res = await updateAccount(editing.id, {
       name: editName.trim(),
       nationalId: editNid.trim(),
       phone: editPhone.trim(),
       role: editRole,
-      mosqueId: needsMosque(editRole) ? editMosqueId || null : null,
+      mosqueId: needsMosque(editRole) ? editMosqueIds[0] || null : null,
+      mosqueIds: needsMosque(editRole) ? editMosqueIds : [],
+      halqaName: needsMosque(editRole) && mNames.length > 0 ? mNames.join('، ') : null,
     });
     setSubmitting(false);
 
@@ -359,27 +361,31 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
               value={role}
               onChange={(val) => {
                 setRole(val as StaffRoleValue | '');
-                if (!needsMosque(val)) setMosqueId('');
+                if (!needsMosque(val)) {
+                  setMosqueIds([]);
+                } else if (mosqueIds.length === 0 && mosques[0]?.id) {
+                  setMosqueIds([mosques[0].id]);
+                }
               }}
               options={STAFF_ROLE_OPTIONS}
               placeholder="— اختر الصفة —"
             />
           </div>
 
-          {needsMosque(role) ? (
-            <div className="flex flex-col gap-1">
-              <span className="font-label text-label-md">المسجد التابع له *</span>
-              <AppSelect
-                value={mosqueId}
-                onChange={setMosqueId}
-                options={mosqueOptions}
-                placeholder="— اختر المسجد —"
-                searchPlaceholder="ابحث باسم المسجد..."
-              />
-            </div>
-          ) : (
+          {!needsMosque(role) && (
             <div className="h-10 px-3 rounded-sm bg-light-surface-container-low border border-light-outline-variant/60 flex items-center text-body-sm text-light-on-surface-variant">
               {role ? 'عام على جميع مساجد المجمع' : 'اختر الصفة لتحديد النطاق'}
+            </div>
+          )}
+
+          {needsMosque(role) && (
+            <div className="sm:col-span-2 lg:col-span-3">
+              <MultiMosqueSelector
+                mosques={mosques}
+                selectedMosqueIds={mosqueIds}
+                onChangeMosqueIds={setMosqueIds}
+                isTeacher={false}
+              />
             </div>
           )}
 
@@ -439,7 +445,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
             <h2 className="font-headline text-headline-sm text-light-on-surface">
               المنسقون التعليميون ({eduCoordinators.length})
             </h2>
-            <span className="text-body-sm text-light-on-surface-variant">مرتبطون بمسجد محدد</span>
+            <span className="text-body-sm text-light-on-surface-variant">مسجد واحد أو أكثر</span>
           </div>
           <div className="flex flex-col gap-2.5">
             {eduCoordinators.length === 0 ? (
@@ -450,7 +456,12 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
               eduCoordinators.map((u) =>
                 renderMemberCard(
                   u,
-                  (u.mosqueId && mosqueById.get(u.mosqueId)) || u.halqaName || 'مسجد غير محدد'
+                  formatUserMosquesLabel(
+                    u,
+                    mosqueObjById,
+                    undefined,
+                    u.halqaName || 'مسجد غير محدد'
+                  )
                 )
               )
             )}
@@ -462,7 +473,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
             <h2 className="font-headline text-headline-sm text-light-on-surface">
               الإداريون ({adminStaff.length})
             </h2>
-            <span className="text-body-sm text-light-on-surface-variant">مرتبطون بمسجد محدد</span>
+            <span className="text-body-sm text-light-on-surface-variant">مسجد واحد أو أكثر</span>
           </div>
           <div className="flex flex-col gap-2.5">
             {adminStaff.length === 0 ? (
@@ -473,7 +484,12 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
               adminStaff.map((u) =>
                 renderMemberCard(
                   u,
-                  (u.mosqueId && mosqueById.get(u.mosqueId)) || u.halqaName || 'مسجد غير محدد'
+                  formatUserMosquesLabel(
+                    u,
+                    mosqueObjById,
+                    undefined,
+                    u.halqaName || 'مسجد غير محدد'
+                  )
                 )
               )
             )}
@@ -563,22 +579,23 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                   onChange={(val) => {
                     const next = (val || 'edu_supervisor') as StaffRoleValue;
                     setEditRole(next);
-                    if (!needsMosque(next)) setEditMosqueId('');
+                    if (!needsMosque(next)) {
+                      setEditMosqueIds([]);
+                    } else if (editMosqueIds.length === 0 && mosques[0]?.id) {
+                      setEditMosqueIds([mosques[0].id]);
+                    }
                   }}
                   options={STAFF_ROLE_OPTIONS.filter((o) => o.value !== '')}
                 />
               </div>
 
               {needsMosque(editRole) && (
-                <div className="flex flex-col gap-1">
-                  <span className="font-label text-label-md">المسجد التابع له *</span>
-                  <AppSelect
-                    value={editMosqueId}
-                    onChange={setEditMosqueId}
-                    options={mosqueOptions}
-                    placeholder="— اختر المسجد —"
-                  />
-                </div>
+                <MultiMosqueSelector
+                  mosques={mosques}
+                  selectedMosqueIds={editMosqueIds}
+                  onChangeMosqueIds={setEditMosqueIds}
+                  isTeacher={false}
+                />
               )}
 
               <div className="flex justify-end gap-2 pt-2 border-t border-light-outline-variant">

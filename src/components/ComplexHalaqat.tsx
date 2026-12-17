@@ -603,7 +603,7 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
 
               <div className="flex flex-col gap-1">
                 <span className="font-label text-label-md">
-                  المعلم (متاح فقط — غير مرفق بحلقة أخرى)
+                  المعلم (متاح في هذا المسجد — حد أقصى حلقة واحدة لكل مسجد)
                 </span>
                 <AppSelect
                   value={formTeacherId}
@@ -612,15 +612,26 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
                   options={[
                     { value: '', label: '— بدون معلم محدد —' },
                     ...teachers.map((t) => {
-                      const takenByOther =
-                        Boolean(t.halqaId && t.halqaId !== editingHalqa?.id) ||
-                        halaqat.some((h) => h.teacherId === t.id && h.id !== editingHalqa?.id);
-                      const otherName = t.halqaId ? halqaById.get(t.halqaId)?.name : t.halqaName;
+                      const targetMosqueId = formMosqueId || mosques[0]?.id || '';
+                      const takenInMosque = targetMosqueId
+                        ? halaqat.find(
+                            (h) =>
+                              h.mosqueId === targetMosqueId &&
+                              h.teacherId === t.id &&
+                              h.id !== editingHalqa?.id
+                          )
+                        : undefined;
+                      const otherMosqueHalqa = halaqat.find(
+                        (h) => h.mosqueId !== targetMosqueId && h.teacherId === t.id
+                      );
+                      const takenByOther = Boolean(takenInMosque);
                       return {
                         value: t.id,
                         label: t.name,
                         subLabel: takenByOther
-                          ? `ممنوع — مرفق بـ ${otherName || 'حلقة أخرى'}`
+                          ? `ممنوع — مرفق بـ ${takenInMosque?.name || 'حلقة أخرى'} في هذا المسجد`
+                          : otherMosqueHalqa
+                          ? 'مرتبط بمسجد آخر (متاح هنا)'
                           : 'متاح',
                         disabled: takenByOther,
                       };

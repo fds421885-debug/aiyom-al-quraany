@@ -23,6 +23,7 @@ import { AppSelect } from './AppSelect';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
 import { ModalShell } from './ModalShell';
 import { PhoneInput } from './PhoneInput';
+import { userBelongsToMosque } from '../utils/mosqueHelpers';
 
 interface AdminStaffTransportProps {
   complexId: string;
@@ -355,14 +356,14 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
       complexTeachers
         .slice()
         .sort((a, b) => {
-          const aOwn = a.mosqueId === mosque.id ? 0 : 1;
-          const bOwn = b.mosqueId === mosque.id ? 0 : 1;
+          const aOwn = userBelongsToMosque(a, mosque.id) ? 0 : 1;
+          const bOwn = userBelongsToMosque(b, mosque.id) ? 0 : 1;
           return aOwn - bOwn;
         })
         .map((t) => ({
           value: t.id,
           label: t.name,
-          subLabel: `${t.mosqueId === mosque.id ? 'معلم في مسجدك' : 'معلم بالمجمع'} • ${t.phone || t.nationalId}`,
+          subLabel: `${userBelongsToMosque(t, mosque.id) ? 'معلم في مسجدك' : 'معلم بالمجمع'} • ${t.phone || t.nationalId}`,
         })),
     [complexTeachers, mosque.id]
   );
@@ -372,14 +373,14 @@ export const AdminStaffTransport: React.FC<AdminStaffTransportProps> = ({
       complexCoordinators
         .slice()
         .sort((a, b) => {
-          const aOwn = a.mosqueId === mosque.id ? 0 : 1;
-          const bOwn = b.mosqueId === mosque.id ? 0 : 1;
+          const aOwn = userBelongsToMosque(a, mosque.id) ? 0 : 1;
+          const bOwn = userBelongsToMosque(b, mosque.id) ? 0 : 1;
           return aOwn - bOwn;
         })
         .map((c) => ({
           value: c.id,
           label: c.name,
-          subLabel: `${c.mosqueId === mosque.id ? 'منسق في مسجدك' : 'منسق تعليمي بالمجمع'} • ${c.phone || c.nationalId}`,
+          subLabel: `${userBelongsToMosque(c, mosque.id) ? 'منسق في مسجدك' : 'منسق تعليمي بالمجمع'} • ${c.phone || c.nationalId}`,
         })),
     [complexCoordinators, mosque.id]
   );

@@ -13,6 +13,7 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ModalShell } from './ModalShell';
+import { getUserMosqueIds } from '../utils/mosqueHelpers';
 
 interface ComplexCommitteesProps {
   mosques: MosqueRecord[];
@@ -88,7 +89,7 @@ export const ComplexCommittees: React.FC<ComplexCommitteesProps> = ({
     const isSolo = c.supervisorDecision === 'continue_solo' || cMembers.length < 2;
     if (!isSolo) return false;
     const blockedMosques = new Set<string>(
-      cMembers.map((m) => m.mosqueId).filter((id): id is string => Boolean(id))
+      cMembers.flatMap((m) => getUserMosqueIds(m))
     );
     if (c.mosqueId) blockedMosques.add(c.mosqueId);
     const blockedHalaqat = new Set<string>(

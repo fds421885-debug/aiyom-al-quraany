@@ -15,6 +15,7 @@ import {
   QuranDayScheduleRecord,
   UserProfile,
 } from '../types';
+import { getUserMosqueIds } from '../utils/mosqueHelpers';
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import {
   ComplexWelcomeShowcase,
@@ -809,10 +810,13 @@ export const DisplayWorkspace: React.FC<DisplayWorkspaceProps> = ({
                             {coordinators.length > 0 ? (
                               <div className="flex flex-wrap gap-1.5">
                                 {coordinators.map((coord) => {
-                                  const mName = coord.mosqueId
-                                    ? mosqueById.get(coord.mosqueId)?.branchName ||
-                                      mosqueById.get(coord.mosqueId)?.name
-                                    : '';
+                                  const mName = getUserMosqueIds(coord)
+                                    .map(
+                                      (mid) =>
+                                        mosqueById.get(mid)?.branchName || mosqueById.get(mid)?.name
+                                    )
+                                    .filter(Boolean)
+                                    .join('، ');
                                   return (
                                     <span
                                       key={coord.id}

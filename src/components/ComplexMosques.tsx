@@ -6,6 +6,7 @@ import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
 import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 import { MosqueLocationPicker, MosqueLocationValue } from './MosqueLocationPicker';
+import { userBelongsToMosque } from '../utils/mosqueHelpers';
 
 interface ComplexMosquesProps {
   complexId: string;
@@ -67,7 +68,9 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
       const mHalaqat = halaqat.filter((h) => h.mosqueId === m.id);
       const halqaIds = new Set(mHalaqat.map((h) => h.id));
       const mTeachers = users.filter(
-        (u) => u.role === 'teacher' && (u.mosqueId === m.id || (u.halqaId && halqaIds.has(u.halqaId)))
+        (u) =>
+          u.role === 'teacher' &&
+          (userBelongsToMosque(u, m.id, halaqat) || (u.halqaId && halqaIds.has(u.halqaId)))
       );
       const mStudents = users.filter(
         (u) => u.role === 'student' && (u.mosqueId === m.id || (u.halqaId && halqaIds.has(u.halqaId)))

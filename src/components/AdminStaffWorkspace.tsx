@@ -22,6 +22,12 @@ import {
   getLatestHalqaActivityIso,
 } from '../utils/committeeIdleTracker';
 import {
+  getStoredActiveMosqueId,
+  resolveUserMosques,
+  setStoredActiveMosqueId,
+  userBelongsToMosque,
+} from '../utils/mosqueHelpers';
+import {
   AdminIncidentRecord,
   AdminStaffTab,
   ComplexRecord,
@@ -36,6 +42,7 @@ import {
   TransportBusRecord,
   UserProfile,
 } from '../types';
+import { ActiveMosqueSwitcher } from './ActiveMosqueSwitcher';
 import { ToastMessage } from './AdminLayout';
 import { AdminStaffAllocation } from './AdminStaffAllocation';
 import { AdminStaffAttendance } from './AdminStaffAttendance';
@@ -64,6 +71,9 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<AdminStaffTab>('home');
   const [tabSwitching, setTabSwitching] = useState(false);
+  const [selectedMosqueId, setSelectedMosqueId] = useState<string>(
+    () => getStoredActiveMosqueId(currentUser.id) || ''
+  );
 
   const [complex, setComplex] = useState<ComplexRecord | null>(null);
   const [mosques, setMosques] = useState<MosqueRecord[]>([]);
@@ -242,7 +252,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     setTaskFailures,
     setIncidents,
     setTransfers,
-    refreshKey: `${activeTab}-${activeArchive?.id || 'live'}`,
+    refreshKey: `${activeTab}-${activeArchive?.id || 'live'}-${selectedMosqueId || 'default'}`,
     onArchiveChange: loadWorkspace,
     onRefreshAll: loadWorkspace,
     onTaskClaimable: handleTaskClaimable,
@@ -563,17 +573,55 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     }
   }, [complex?.id, phaseInfo.phase, activeArchive, isDistributionConfirmed, displaySchedule?.startsAt, displaySchedule?.updatedAt, committees, users, tasks, nowMs, liveCurrentUser.id, setNowMs]);
 
-  // Strict Mosque Scoping for liveCurrentUser.mosqueId
+  // Multi-mosque assignment with strict per-mosque workspace isolation
+  const assignedMosques = useMemo(
+    () => resolveUserMosques(liveCurrentUser, displayMosques),
+    [liveCurrentUser, displayMosques]
+  );
+
   const adminMosque = useMemo(
     () =>
-      displayMosques.find((m) => m.id === liveCurrentUser.mosqueId) || null,
-    [displayMosques, liveCurrentUser.mosqueId]
+      assignedMosques.find((m) => m.id === selectedMosqueId) ||
+      assignedMosques[0] ||
+      null,
+    [assignedMosques, selectedMosqueId]
+  );
+
+  useEffect(() => {
+    if (adminMosque && adminMosque.id !== selectedMosqueId) {
+      setSelectedMosqueId(adminMosque.id);
+      setStoredActiveMosqueId(liveCurrentUser.id, adminMosque.id);
+    }
+  }, [adminMosque, selectedMosqueId, liveCurrentUser.id]);
+
+  const effectiveAdminUser = useMemo(
+    () => (adminMosque ? { ...liveCurrentUser, mosqueId: adminMosque.id } : liveCurrentUser),
+    [liveCurrentUser, adminMosque]
+  );
+
+  const handleSelectMosque = useCallback(
+    (nextMosqueId: string) => {
+      setSelectedMosqueId(nextMosqueId);
+      setStoredActiveMosqueId(liveCurrentUser.id, nextMosqueId);
+      setAddStudentModalOpen(false);
+      setAddHalqaModalOpen(false);
+      setTransportPreselectedIds([]);
+      setFocusedAllocationTeacherId(null);
+      setFocusedAllocationCoordId(null);
+    },
+    [liveCurrentUser.id]
   );
 
   const mosqueUsers = useMemo(
     () =>
-      adminMosque ? displayUsers.filter((u) => u.mosqueId === adminMosque.id) : [],
-    [displayUsers, adminMosque]
+      adminMosque
+        ? displayUsers.filter((u) =>
+            u.role === 'student'
+              ? u.mosqueId === adminMosque.id
+              : userBelongsToMosque(u, adminMosque.id, displayHalaqat)
+          )
+        : [],
+    [displayUsers, adminMosque, displayHalaqat]
   );
 
   const mosqueStudents = useMemo(
@@ -589,7 +637,13 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
 
   const mosqueCommittees = useMemo(
     () =>
-      adminMosque ? displayCommittees.filter((c) => c.mosqueId === adminMosque.id) : [],
+      adminMosque
+        ? displayCommittees.filter(
+            (c) =>
+              c.mosqueId === adminMosque.id ||
+              (c.branchMosqueIds || []).includes(adminMosque.id)
+          )
+        : [],
     [displayCommittees, adminMosque]
   );
 
@@ -1118,7 +1172,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
       </AnimatePresence>
 
       <AdminStaffLayout
-        currentUser={liveCurrentUser}
+        currentUser={effectiveAdminUser}
         mosqueName={adminMosque?.name}
         complexName={complex?.name}
         activeTab={activeTab}
@@ -1126,6 +1180,13 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
         myDoingTask={myDoingTask}
         title={pageTitle}
         subtitle={pageSubtitle}
+        mosqueSwitcher={
+          <ActiveMosqueSwitcher
+            mosques={assignedMosques}
+            activeMosque={adminMosque}
+            onSelectMosque={handleSelectMosque}
+          />
+        }
         statusBadge={statusBadge}
         headerAction={headerAction}
         toast={toast}
@@ -1152,7 +1213,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
         ) : (
           <AnimatePresence mode="wait">
             <motion.div
-              key={`${activeTab}-${activeArchive?.id || 'live'}`}
+              key={`${activeTab}-${activeArchive?.id || 'live'}-${adminMosque.id}`}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -1213,7 +1274,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
               {activeTab === 'transport' && (
                 <AdminStaffTransport
                   complexId={complex.id}
-                  currentUser={liveCurrentUser}
+                  currentUser={effectiveAdminUser}
                   mosque={adminMosque}
                   allMosques={displayMosques}
                   mosqueStudents={mosqueStudents}
@@ -1250,7 +1311,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
               {activeTab === 'allocation' && (
                 <AdminStaffAllocation
                   complexId={complex.id}
-                  currentUser={liveCurrentUser}
+                  currentUser={effectiveAdminUser}
                   mosque={adminMosque}
                   allMosques={displayMosques}
                   allUsers={displayUsers}
@@ -1333,8 +1394,9 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
               {activeTab === 'incidents' && (
                 <AdminStaffIncidents
                   complexId={complex.id}
-                  currentUser={liveCurrentUser}
+                  currentUser={effectiveAdminUser}
                   mosque={adminMosque}
+                  allMosques={displayMosques}
                   incidents={displayIncidents}
                   onRefresh={loadWorkspace}
                   onShowToast={setToast}

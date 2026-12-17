@@ -90,6 +90,7 @@ const SIGNIFICANT_USER_COLUMNS = [
   'complex_id',
   'assigned_complex',
   'mosque_id',
+  'mosque_ids',
   'halqa_id',
   'halqa_name',
   'quran_committee_id',
@@ -391,19 +392,39 @@ export function useComplexRealtimeSync({
       });
     };
 
+    const mergeRealtimeUserPreservingMosques = (prev: UserProfile[], user: UserProfile): UserProfile[] => {
+      const existing = prev.find((u) => u.id === user.id);
+      if (existing && (!user.mosqueIds || user.mosqueIds.length === 0)) {
+        const mergedIds = Array.from(
+          new Set([
+            ...(existing.mosqueIds || []),
+            ...(existing.mosqueId ? [existing.mosqueId] : []),
+            ...(user.mosqueId ? [user.mosqueId] : []),
+          ].filter(Boolean))
+        );
+        if (mergedIds.length > 0) {
+          user = {
+            ...user,
+            mosqueIds: mergedIds,
+          };
+        }
+      }
+      return upsertById(prev, user);
+    };
+
     const applyUserUpsert = (user: UserProfile, silent = false) => {
       if (!setUsers) return;
       if (!user.isActive || user.complexId !== cid) {
         applyUserDelete(user.id);
         return;
       }
-      const sig = `user:${user.id}:${user.name}:${user.phone || ''}:${user.parentPhone || ''}:${user.parentNationalId || ''}:${user.role}:${user.track || ''}:${user.planMode || ''}:${user.planApprovalStatus || ''}:${user.planRejectionNote || ''}:${user.planStartSurah ?? ''}-${user.planStartAyah ?? ''}:${user.planEndSurah ?? ''}-${user.planEndAyah ?? ''}:${user.planStartPage ?? ''}-${user.planEndPage ?? ''}:${user.planPagesCount ?? ''}:${user.recitationStopPage ?? ''}:${user.recitationStopSurah ?? ''}-${user.recitationStopAyah ?? ''}:${user.activeRecitingSurah || ''}:${user.activeRecitingPage ?? ''}:${user.attendanceStatus}:${user.tripStatus}:${user.transportAssignment}:${user.temporaryHalqaName || ''}:${user.temporaryTeacherId || ''}:${user.lateDelivered ? '1' : '0'}:${user.returnedAt || ''}:${user.recitationStatus}:${user.hasTested ? '1' : '0'}:${user.failedParts?.join('|') || ''}:${user.examScore ?? ''}:${user.examQuestions.length}:${user.activeRecitingStudentId || ''}:${user.recitationTelemetry?.updatedAt || ''}:${user.recitationTelemetry?.totalPagesRecited ?? ''}:${user.recitationDurationSeconds ?? ''}:${user.examDurationSeconds ?? ''}:${user.isOnline ? '1' : '0'}:${user.mosqueId || ''}:${user.halqaId || ''}:${user.quranCommitteeId || ''}:${user.assignedCommittee || ''}:${user.committeeTransferStatus || ''}`;
+      const sig = `user:${user.id}:${user.name}:${user.phone || ''}:${user.parentPhone || ''}:${user.parentNationalId || ''}:${user.role}:${user.track || ''}:${user.planMode || ''}:${user.planApprovalStatus || ''}:${user.planRejectionNote || ''}:${user.planStartSurah ?? ''}-${user.planStartAyah ?? ''}:${user.planEndSurah ?? ''}-${user.planEndAyah ?? ''}:${user.planStartPage ?? ''}-${user.planEndPage ?? ''}:${user.planPagesCount ?? ''}:${user.recitationStopPage ?? ''}:${user.recitationStopSurah ?? ''}-${user.recitationStopAyah ?? ''}:${user.activeRecitingSurah || ''}:${user.activeRecitingPage ?? ''}:${user.attendanceStatus}:${user.tripStatus}:${user.transportAssignment}:${user.temporaryHalqaName || ''}:${user.temporaryTeacherId || ''}:${user.lateDelivered ? '1' : '0'}:${user.returnedAt || ''}:${user.recitationStatus}:${user.hasTested ? '1' : '0'}:${user.failedParts?.join('|') || ''}:${user.examScore ?? ''}:${user.examQuestions.length}:${user.activeRecitingStudentId || ''}:${user.recitationTelemetry?.updatedAt || ''}:${user.recitationTelemetry?.totalPagesRecited ?? ''}:${user.recitationDurationSeconds ?? ''}:${user.examDurationSeconds ?? ''}:${user.isOnline ? '1' : '0'}:${user.mosqueId || ''}:${(user.mosqueIds || []).join(',')}:${user.halqaId || ''}:${user.quranCommitteeId || ''}:${user.assignedCommittee || ''}:${user.committeeTransferStatus || ''}`;
       if (silent) {
-        setUsers((prev) => upsertById(prev, user));
+        setUsers((prev) => mergeRealtimeUserPreservingMosques(prev, user));
         return;
       }
       if (isDupSig(sig, 600)) return;
-      setUsers((prev) => upsertById(prev, user));
+      setUsers((prev) => mergeRealtimeUserPreservingMosques(prev, user));
       flashSync(
         'تحديث بيانات الحسابات والطلاب...',
         user.name,
@@ -1222,6 +1243,18 @@ export function useComplexRealtimeSync({
         },
         () => {
           refreshTableByName('supervisor_tasks');
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'app_settings',
+          filter: `key=eq.user_mosque_ids:${cid}`,
+        },
+        () => {
+          refreshTableByName('platform_users');
         }
       )
       .subscribe((status) => {

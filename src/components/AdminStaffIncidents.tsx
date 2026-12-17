@@ -13,6 +13,7 @@ interface AdminStaffIncidentsProps {
   complexId: string;
   currentUser: UserProfile;
   mosque: MosqueRecord;
+  allMosques?: MosqueRecord[];
   incidents: AdminIncidentRecord[];
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
@@ -29,6 +30,7 @@ export const AdminStaffIncidents: React.FC<AdminStaffIncidentsProps> = ({
   complexId,
   currentUser,
   mosque,
+  allMosques = [],
   incidents,
   onRefresh,
   onShowToast,
@@ -38,16 +40,25 @@ export const AdminStaffIncidents: React.FC<AdminStaffIncidentsProps> = ({
   const [description, setDescription] = useState('');
   const [sending, setSending] = useState(false);
 
-  const mosqueIncidents = useMemo(
-    () =>
-      incidents.filter(
-        (i) =>
-          i.contactName === currentUser.name ||
-          i.subLabel.includes(mosque.name) ||
-          i.title.includes(mosque.name)
-      ),
-    [incidents, currentUser.name, mosque.name]
-  );
+  const mosqueIncidents = useMemo(() => {
+    const otherMosqueNames = allMosques
+      .filter((m) => m.id !== mosque.id)
+      .map((m) => m.name)
+      .filter(Boolean);
+    return incidents.filter((i) => {
+      if (i.subLabel.includes(mosque.name) || i.title.includes(mosque.name)) {
+        return true;
+      }
+      if (
+        otherMosqueNames.some(
+          (otherName) => i.subLabel.includes(otherName) || i.title.includes(otherName)
+        )
+      ) {
+        return false;
+      }
+      return i.contactName === currentUser.name;
+    });
+  }, [incidents, currentUser.name, mosque.id, mosque.name, allMosques]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -15,6 +15,12 @@ import {
   TeacherTab,
   UserProfile,
 } from '../types';
+import {
+  getStoredActiveMosqueId,
+  resolveUserMosques,
+  setStoredActiveMosqueId,
+} from '../utils/mosqueHelpers';
+import { ActiveMosqueSwitcher } from './ActiveMosqueSwitcher';
 import { ToastMessage } from './AdminLayout';
 import { RestoredArchiveBanner } from './ComplexQuranDay';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
@@ -46,6 +52,9 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [addStudentModalOpen, setAddStudentModalOpen] = useState(false);
+  const [selectedMosqueId, setSelectedMosqueId] = useState<string>(() =>
+    getStoredActiveMosqueId(currentUser.id)
+  );
 
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { setNowMs, phaseInfo } = useLiveQuranDayClock({
@@ -131,29 +140,64 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
     [displayUsers, currentUser]
   );
 
-  const teacherMosque = useMemo(
-    () => displayMosques.find((m) => m.id === liveTeacher.mosqueId) || displayMosques[0] || null,
-    [displayMosques, liveTeacher.mosqueId]
+  const assignedMosques = useMemo(
+    () => resolveUserMosques(liveTeacher, displayMosques, displayHalaqat),
+    [liveTeacher, displayMosques, displayHalaqat]
   );
 
-  const originalHalqa = useMemo(
+  const teacherMosque = useMemo(() => {
+    if (assignedMosques.length === 0) {
+      return displayMosques.find((m) => m.id === liveTeacher.mosqueId) || null;
+    }
+    return assignedMosques.find((m) => m.id === selectedMosqueId) || assignedMosques[0];
+  }, [assignedMosques, selectedMosqueId, displayMosques, liveTeacher.mosqueId]);
+
+  useEffect(() => {
+    if (teacherMosque?.id && teacherMosque.id !== selectedMosqueId) {
+      setSelectedMosqueId(teacherMosque.id);
+      setStoredActiveMosqueId(liveTeacher.id, teacherMosque.id);
+    }
+  }, [teacherMosque?.id, selectedMosqueId, liveTeacher.id]);
+
+  const handleSelectMosque = (nextMosqueId: string) => {
+    if (!nextMosqueId || nextMosqueId === teacherMosque?.id) return;
+    setSelectedMosqueId(nextMosqueId);
+    setStoredActiveMosqueId(liveTeacher.id, nextMosqueId);
+    setAddStudentModalOpen(false);
+  };
+
+  const originalHalqa = useMemo(() => {
+    if (!teacherMosque) return null;
+    const mosqueHalaqat = displayHalaqat.filter((h) => h.mosqueId === teacherMosque.id);
+    return (
+      mosqueHalaqat.find((h) => h.teacherId === liveTeacher.id) ||
+      mosqueHalaqat.find((h) => liveTeacher.halqaId && h.id === liveTeacher.halqaId) ||
+      null
+    );
+  }, [displayHalaqat, teacherMosque, liveTeacher.id, liveTeacher.halqaId]);
+
+  const effectiveTeacher = useMemo(
     () =>
-      displayHalaqat.find((h) => h.teacherId === liveTeacher.id) ||
-      displayHalaqat.find((h) => liveTeacher.halqaId && h.id === liveTeacher.halqaId) ||
-      null,
-    [displayHalaqat, liveTeacher.id, liveTeacher.halqaId]
+      teacherMosque
+        ? {
+            ...liveTeacher,
+            mosqueId: teacherMosque.id,
+            halqaId: originalHalqa?.id,
+            halqaName: originalHalqa?.name,
+          }
+        : liveTeacher,
+    [liveTeacher, teacherMosque, originalHalqa]
   );
 
   const originalStudents = useMemo(() => {
-    const allStudents = displayUsers.filter((u) => u.role === 'student');
-    if (originalHalqa) {
-      return allStudents.filter((s) => s.halqaId === originalHalqa.id);
-    }
-    if (liveTeacher.halqaId) {
-      return allStudents.filter((s) => s.halqaId === liveTeacher.halqaId);
-    }
-    return [];
-  }, [displayUsers, originalHalqa, liveTeacher.halqaId]);
+    if (!teacherMosque || !originalHalqa) return [];
+    return displayUsers.filter(
+      (u) =>
+        u.role === 'student' &&
+        u.halqaId === originalHalqa.id &&
+        (!u.mosqueId || u.mosqueId === teacherMosque.id)
+    );
+  }, [displayUsers, originalHalqa, teacherMosque]);
 
   const dayStudents = useMemo(
     () =>
@@ -297,11 +341,13 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
   return (
     <>
     <TeacherLayout
-      currentUser={liveTeacher}
+      currentUser={effectiveTeacher}
       mosqueName={teacherMosque?.name || ''}
       halqaSubtitle={
         isInsideQuranDay && tempHalqaName
           ? `المعلم — حلقة ${tempHalqaName}`
+          : originalHalqa
+          ? `${originalHalqa.name} — ${teacherMosque?.name || ''}`
           : `المعلم — ${liveTeacher.name}`
       }
       isInsideQuranDay={isInsideQuranDay}
@@ -310,6 +356,15 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
       activeTab={activeTab}
       title={pageTitle}
       subtitle={pageSubtitle}
+      mosqueSwitcher={
+        assignedMosques.length > 0 ? (
+          <ActiveMosqueSwitcher
+            mosques={assignedMosques}
+            activeMosque={teacherMosque}
+            onSelectMosque={handleSelectMosque}
+          />
+        ) : undefined
+      }
       headerAction={headerAction}
       rejectedCount={rejectedCount}
       transferringStudents={transferringStudents}
@@ -327,7 +382,7 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
       ) : (
         <AnimatePresence mode="wait">
           <motion.div
-            key={`${activeArchive?.id || 'live'}-${isInsideQuranDay ? 'in' : 'out'}-${activeTab}`}
+            key={`${activeArchive?.id || 'live'}-${isInsideQuranDay ? 'in' : 'out'}-${activeTab}-${teacherMosque?.id || 'none'}`}
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
@@ -337,7 +392,7 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
             <RestoredArchiveBanner archive={activeArchive} />
             {activeTab === 'home' && (
               <TeacherDashboard
-                currentUser={liveTeacher}
+                currentUser={effectiveTeacher}
                 mosque={teacherMosque}
                 originalHalqa={originalHalqa}
                 originalStudents={originalStudents}

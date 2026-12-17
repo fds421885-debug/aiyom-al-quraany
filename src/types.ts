@@ -166,6 +166,7 @@ export interface UserProfile {
   assignedCommittee?: string;
   complexId?: string;
   mosqueId?: string;
+  mosqueIds?: string[];
   halqaId?: string;
   quranCommitteeId?: string;
   halqaName?: string;

@@ -17,6 +17,14 @@ import {
   QuranDayScheduleRecord,
   UserProfile,
 } from '../types';
+import {
+  formatUserMosquesLabel,
+  getStoredActiveMosqueId,
+  resolveUserMosques,
+  setStoredActiveMosqueId,
+  userBelongsToMosque,
+} from '../utils/mosqueHelpers';
+import { ActiveMosqueSwitcher } from './ActiveMosqueSwitcher';
 import { ToastMessage } from './AdminLayout';
 import { RestoredArchiveBanner } from './ComplexQuranDay';
 import { EduCoordApprovals } from './EduCoordApprovals';
@@ -52,6 +60,9 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [addHalqaModalOpen, setAddHalqaModalOpen] = useState(false);
+  const [selectedMosqueId, setSelectedMosqueId] = useState<string>(() =>
+    getStoredActiveMosqueId(currentUser.id)
+  );
 
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
   const { nowMs, setNowMs, phaseInfo } = useLiveQuranDayClock({
@@ -136,22 +147,51 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
     [displayUsers, currentUser]
   );
 
-  const coordMosque = useMemo(
-    () =>
-      displayMosques.find((m) => m.id === liveCurrentUser.mosqueId) ||
-      displayMosques[0] ||
-      null,
-    [displayMosques, liveCurrentUser.mosqueId]
+  const assignedMosques = useMemo(
+    () => resolveUserMosques(liveCurrentUser, displayMosques, displayHalaqat),
+    [liveCurrentUser, displayMosques, displayHalaqat]
   );
 
-  const mosqueUsers = useMemo(
-    () => (coordMosque ? displayUsers.filter((u) => u.mosqueId === coordMosque.id) : []),
-    [displayUsers, coordMosque]
-  );
+  const coordMosque = useMemo(() => {
+    if (assignedMosques.length === 0) {
+      return displayMosques.find((m) => m.id === liveCurrentUser.mosqueId) || null;
+    }
+    return assignedMosques.find((m) => m.id === selectedMosqueId) || assignedMosques[0];
+  }, [assignedMosques, selectedMosqueId, displayMosques, liveCurrentUser.mosqueId]);
+
+  useEffect(() => {
+    if (coordMosque?.id && coordMosque.id !== selectedMosqueId) {
+      setSelectedMosqueId(coordMosque.id);
+      setStoredActiveMosqueId(liveCurrentUser.id, coordMosque.id);
+    }
+  }, [coordMosque?.id, selectedMosqueId, liveCurrentUser.id]);
+
+  const handleSelectMosque = (nextMosqueId: string) => {
+    if (!nextMosqueId || nextMosqueId === coordMosque?.id) return;
+    setSelectedMosqueId(nextMosqueId);
+    setStoredActiveMosqueId(liveCurrentUser.id, nextMosqueId);
+    setAddHalqaModalOpen(false);
+  };
 
   const mosqueHalaqat = useMemo(
     () => (coordMosque ? displayHalaqat.filter((h) => h.mosqueId === coordMosque.id) : []),
     [displayHalaqat, coordMosque]
+  );
+
+  const mosqueUsers = useMemo(
+    () =>
+      coordMosque
+        ? displayUsers.filter((u) => {
+            if (u.role === 'student') return u.mosqueId === coordMosque.id;
+            return userBelongsToMosque(u, coordMosque.id, displayHalaqat);
+          })
+        : [],
+    [displayUsers, coordMosque, displayHalaqat]
+  );
+
+  const effectiveCoordUser = useMemo(
+    () => (coordMosque ? { ...liveCurrentUser, mosqueId: coordMosque.id } : liveCurrentUser),
+    [liveCurrentUser, coordMosque]
   );
 
   const myCommittee = useMemo(() => {
@@ -168,14 +208,17 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
   const committeeMembersLabel = useMemo(() => {
     if (!myCommittee) return '';
     const map = new Map(displayUsers.map((u) => [u.id, u]));
-    const mMap = new Map(displayMosques.map((m) => [m.id, m.branchName || m.name]));
+    const mMap = new Map(displayMosques.map((m) => [m.id, m]));
     const ids = Array.from(
       new Set([...(myCommittee.memberIds || []), ...(myCommittee.leadTeacherId ? [myCommittee.leadTeacherId] : [])])
     );
     const list = ids
       .map((id) => map.get(id))
       .filter((u): u is UserProfile => Boolean(u))
-      .map((u) => `${u.name}${u.mosqueId && mMap.get(u.mosqueId) ? ` (${mMap.get(u.mosqueId)})` : ''}`);
+      .map((u) => {
+        const mNames = formatUserMosquesLabel(u, mMap, undefined, '');
+        return `${u.name}${mNames ? ` (${mNames})` : ''}`;
+      });
     return list.length > 0 ? `المنسقان: ${list.join(' • ')}` : myCommittee.sheikhNames;
   }, [myCommittee, displayUsers, displayMosques]);
 
@@ -257,11 +300,20 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
   return (
     <>
     <EduCoordLayout
-      currentUser={liveCurrentUser}
+      currentUser={effectiveCoordUser}
       mosqueName={branchLabel}
       activeTab={activeTab}
       pageTitle={pageTitle}
       pageSubtitle={pageSubtitle}
+      mosqueSwitcher={
+        assignedMosques.length > 0 ? (
+          <ActiveMosqueSwitcher
+            mosques={assignedMosques}
+            activeMosque={coordMosque}
+            onSelectMosque={handleSelectMosque}
+          />
+        ) : undefined
+      }
       statusBadge={statusBadge}
       headerAction={headerAction}
       pendingApprovalsCount={pendingApprovalsCount}
@@ -286,7 +338,7 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
       ) : (
         <AnimatePresence mode="wait">
           <motion.div
-            key={`${activeArchive?.id || 'live'}-${activeTab}`}
+            key={`${activeArchive?.id || 'live'}-${activeTab}-${coordMosque.id}`}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
@@ -360,7 +412,7 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
             {activeTab === 'committee' && (
               <EduCoordCommittee
                 complexId={complex.id}
-                currentUser={liveCurrentUser}
+                currentUser={effectiveCoordUser}
                 committee={myCommittee}
                 mosques={displayMosques}
                 allUsers={displayUsers}

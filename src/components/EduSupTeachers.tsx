@@ -8,6 +8,11 @@ import {
 import { ModalShell } from './ModalShell';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
 import { TeacherContactModal, TeacherContactTarget } from './TeacherContactModal';
+import {
+  formatUserMosquesLabel,
+  getUserMosqueIds,
+  userBelongsToMosque,
+} from '../utils/mosqueHelpers';
 
 interface EduSupTeachersProps {
   mosques: MosqueRecord[];
@@ -28,6 +33,7 @@ export const EduSupTeachers: React.FC<EduSupTeachersProps> = ({
   const halqaById = useMemo(() => new Map(halaqat.map((h) => [h.id, h])), [halaqat]);
 
   const [selectedTeacherId, setSelectedTeacherId] = useState<string>('');
+  const [selectedMosqueId, setSelectedMosqueId] = useState<string>('');
   const [scopeTab, setScopeTab] = useState<'inside' | 'outside'>('inside');
   const [modalStudent, setModalStudent] = useState<UserProfile | null>(null);
   const [contactTarget, setContactTarget] = useState<TeacherContactTarget | null>(null);
@@ -35,8 +41,9 @@ export const EduSupTeachers: React.FC<EduSupTeachersProps> = ({
   useEffect(() => {
     if (!selectedTeacherId && teachers[0]) {
       setSelectedTeacherId(teachers[0].id);
+      setSelectedMosqueId(getUserMosqueIds(teachers[0], halaqat)[0] || '');
     }
-  }, [teachers, selectedTeacherId]);
+  }, [teachers, selectedTeacherId, halaqat]);
 
   const selectedTeacher = teachers.find((t) => t.id === selectedTeacherId) || null;
 
@@ -54,10 +61,18 @@ export const EduSupTeachers: React.FC<EduSupTeachersProps> = ({
 
   const studentsInScope = useMemo(() => {
     if (!selectedTeacher) return [];
-    const ownHalqaIds = new Set(
-      (teacherHalaqatMap.get(selectedTeacher.id) || []).map((h) => h.id)
-    );
-    if (selectedTeacher.halqaId) ownHalqaIds.add(selectedTeacher.halqaId);
+    const allTeacherHalaqat = teacherHalaqatMap.get(selectedTeacher.id) || [];
+    const mosqueScopedHalaqat = selectedMosqueId
+      ? allTeacherHalaqat.filter((h) => h.mosqueId === selectedMosqueId)
+      : allTeacherHalaqat;
+    const ownHalqaIds = new Set(mosqueScopedHalaqat.map((h) => h.id));
+    if (
+      selectedTeacher.halqaId &&
+      (!selectedMosqueId ||
+        halqaById.get(selectedTeacher.halqaId)?.mosqueId === selectedMosqueId)
+    ) {
+      ownHalqaIds.add(selectedTeacher.halqaId);
+    }
 
     if (scopeTab === 'outside') {
       // Original halqa students
@@ -94,7 +109,7 @@ export const EduSupTeachers: React.FC<EduSupTeachersProps> = ({
         score: s.examScore ?? null,
       }))
       .sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
-  }, [selectedTeacher, scopeTab, students, committees, teacherHalaqatMap]);
+  }, [selectedTeacher, selectedMosqueId, scopeTab, students, committees, teacherHalaqatMap, halqaById]);
 
   const metrics = useMemo(() => {
     const scored = studentsInScope.filter((x) => x.score !== null && x.score !== undefined);
@@ -136,10 +151,7 @@ export const EduSupTeachers: React.FC<EduSupTeachersProps> = ({
         <div className="flex flex-col gap-3 max-h-[560px] overflow-y-auto">
           {mosques.map((m) => {
             const mHalaqat = halaqat.filter((h) => h.mosqueId === m.id);
-            const mTeachers = teachers.filter((t) => {
-              const tMosqueId = t.mosqueId || (t.halqaId ? halqaById.get(t.halqaId)?.mosqueId : undefined);
-              return tMosqueId === m.id;
-            });
+            const mTeachers = teachers.filter((t) => userBelongsToMosque(t, m.id, halaqat));
 
             return (
               <div
@@ -158,16 +170,27 @@ export const EduSupTeachers: React.FC<EduSupTeachersProps> = ({
                 ) : (
                   <div className="flex flex-col gap-1.5">
                     {mTeachers.map((t) => {
-                      const tHalaqat = teacherHalaqatMap.get(t.id) || [];
+                      const tHalaqat = (teacherHalaqatMap.get(t.id) || []).filter(
+                        (h) => h.mosqueId === m.id
+                      );
                       const halqaLabel =
-                        tHalaqat.map((h) => h.name).join('، ') || t.halqaName || 'بدون حلقة';
-                      const active = t.id === selectedTeacherId;
+                        tHalaqat.map((h) => h.name).join('، ') ||
+                        (t.halqaId && halqaById.get(t.halqaId)?.mosqueId === m.id
+                          ? halqaById.get(t.halqaId)?.name
+                          : '') ||
+                        'بدون حلقة';
+                      const active =
+                        t.id === selectedTeacherId &&
+                        (!selectedMosqueId || selectedMosqueId === m.id);
 
                       return (
                         <button
-                          key={t.id}
+                          key={`${m.id}:${t.id}`}
                           type="button"
-                          onClick={() => setSelectedTeacherId(t.id)}
+                          onClick={() => {
+                            setSelectedTeacherId(t.id);
+                            setSelectedMosqueId(m.id);
+                          }}
                           className={`w-full text-right px-3 py-2 min-h-[44px] rounded-sm border transition-colors flex flex-col ${
                             active
                               ? 'bg-light-primary text-light-on-primary border-light-primary'
@@ -191,27 +214,23 @@ export const EduSupTeachers: React.FC<EduSupTeachersProps> = ({
             );
           })}
 
-          {teachers.some((t) => {
-            const tMosqueId = t.mosqueId || (t.halqaId ? halqaById.get(t.halqaId)?.mosqueId : undefined);
-            return !tMosqueId || !mosqueById.has(tMosqueId);
-          }) && (
+          {teachers.some((t) => !getUserMosqueIds(t, halaqat).some((id) => mosqueById.has(id))) && (
             <div className="rounded border border-light-outline-variant bg-light-surface-container-low/70 p-3 flex flex-col gap-2">
               <span className="font-headline text-label-md text-light-on-surface-variant">
                 معلمون غير مرتبطين بمسجد
               </span>
               {teachers
-                .filter((t) => {
-                  const tMosqueId =
-                    t.mosqueId || (t.halqaId ? halqaById.get(t.halqaId)?.mosqueId : undefined);
-                  return !tMosqueId || !mosqueById.has(tMosqueId);
-                })
+                .filter((t) => !getUserMosqueIds(t, halaqat).some((id) => mosqueById.has(id)))
                 .map((t) => {
-                  const active = t.id === selectedTeacherId;
+                  const active = t.id === selectedTeacherId && !selectedMosqueId;
                   return (
                     <button
-                      key={t.id}
+                      key={`unassigned:${t.id}`}
                       type="button"
-                      onClick={() => setSelectedTeacherId(t.id)}
+                      onClick={() => {
+                        setSelectedTeacherId(t.id);
+                        setSelectedMosqueId('');
+                      }}
                       className={`w-full text-right px-3 py-2 min-h-[44px] rounded-sm border transition-colors ${
                         active
                           ? 'bg-light-primary text-light-on-primary border-light-primary'
@@ -237,10 +256,11 @@ export const EduSupTeachers: React.FC<EduSupTeachersProps> = ({
                   {selectedTeacher.name}
                 </h2>
                 <span className="text-body-sm text-light-on-surface-variant">
-                  {(selectedTeacher.mosqueId && mosqueById.get(selectedTeacher.mosqueId)?.name) ||
-                    '—'}{' '}
+                  {(selectedMosqueId && mosqueById.get(selectedMosqueId)?.name) ||
+                    formatUserMosquesLabel(selectedTeacher, mosqueById, halaqat, '—')}{' '}
                   •{' '}
                   {(teacherHalaqatMap.get(selectedTeacher.id) || [])
+                    .filter((h) => !selectedMosqueId || h.mosqueId === selectedMosqueId)
                     .map((h) => h.name)
                     .join('، ') ||
                     selectedTeacher.halqaName ||
@@ -255,6 +275,7 @@ export const EduSupTeachers: React.FC<EduSupTeachersProps> = ({
                     setContactTarget({
                       halqaLabel:
                         (teacherHalaqatMap.get(selectedTeacher.id) || [])
+                          .filter((h) => !selectedMosqueId || h.mosqueId === selectedMosqueId)
                           .map((h) => h.name)
                           .join('، ') ||
                         selectedTeacher.halqaName ||
@@ -262,8 +283,8 @@ export const EduSupTeachers: React.FC<EduSupTeachersProps> = ({
                       teacherName: selectedTeacher.name,
                       phone: selectedTeacher.phone,
                       mosqueName:
-                        (selectedTeacher.mosqueId &&
-                          mosqueById.get(selectedTeacher.mosqueId)?.name) ||
+                        (selectedMosqueId && mosqueById.get(selectedMosqueId)?.name) ||
+                        formatUserMosquesLabel(selectedTeacher, mosqueById, halaqat, '') ||
                         undefined,
                     })
                   }

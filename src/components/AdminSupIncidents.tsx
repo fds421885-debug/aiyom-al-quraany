@@ -20,6 +20,7 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { PhoneInput } from './PhoneInput';
+import { formatUserMosquesLabel, getUserMosqueIds } from '../utils/mosqueHelpers';
 
 export interface UnifiedIncidentItem {
   id: string;
@@ -94,8 +95,12 @@ export function computeUnifiedIncidents(params: {
   const userById = new Map(users.map((u) => [u.id, u]));
   const adminStaffByMosque = new Map<string, UserProfile>();
   for (const u of users) {
-    if (u.role === 'admin_staff' && u.mosqueId && !adminStaffByMosque.has(u.mosqueId)) {
-      adminStaffByMosque.set(u.mosqueId, u);
+    if (u.role === 'admin_staff') {
+      for (const mId of getUserMosqueIds(u)) {
+        if (!adminStaffByMosque.has(mId)) {
+          adminStaffByMosque.set(mId, u);
+        }
+      }
     }
   }
 
@@ -187,7 +192,9 @@ export function computeUnifiedIncidents(params: {
     if (!Number.isFinite(claimedMs)) continue;
     const elapsedMs = Math.max(0, nowMs - claimedMs);
     const assignee = task.assignedToId ? userById.get(task.assignedToId) : undefined;
-    const mosque = assignee?.mosqueId ? mosqueById.get(assignee.mosqueId) : undefined;
+    const assigneeMosquesLabel = assignee
+      ? formatUserMosquesLabel(assignee, mosqueById, undefined, '')
+      : '';
 
     if (isStudentTransferTask(task) && elapsedMs > TRANSFER_STUMBLE_THRESHOLD_MS) {
       const sourceKey = `transfer_stumble:${task.id}:${task.assignedToId || 'unknown'}`;
@@ -200,7 +207,7 @@ export function computeUnifiedIncidents(params: {
           severityLabel: `تعثر نقل طالب (${formatElapsedClock(elapsedMs)})`,
           severityTone: 'error',
           title: `تنبيه تعثر: تأخر الإداري «${assignee?.name || 'غير معروف'}» في نقل الطالب (> 3 دقائق)`,
-          subLabel: mosque ? `مسجد ${mosque.name}` : 'مهمة نقل طالب جارية',
+          subLabel: assigneeMosquesLabel || 'مهمة نقل طالب جارية',
           description: `استلم الإداري المهمة «${task.title}» منذ ${formatElapsedClock(elapsedMs)} ولم يسلّمها بعد. تواصل معه عبر واتساب أو الاتصال للتحقق وحل التعثر.`,
           contactName: assignee?.name || 'الإداري المعني',
           contactPhone: assignee?.phone || '',
@@ -250,7 +257,9 @@ export function computeUnifiedIncidents(params: {
       continue;
     }
     const admin = userById.get(f.adminId);
-    const mosque = admin?.mosqueId ? mosqueById.get(admin.mosqueId) : undefined;
+    const adminMosquesLabel = admin
+      ? formatUserMosquesLabel(admin, mosqueById, undefined, '')
+      : '';
     items.push({
       id: `auto:${failSourceKey}`,
       sourceKey: failSourceKey,
@@ -258,7 +267,7 @@ export function computeUnifiedIncidents(params: {
       severityLabel: `تعثر تجاوز المهلة`,
       severityTone: 'error',
       title: `تعثر نقل طالب — ${f.adminName}`,
-      subLabel: mosque ? `مسجد ${mosque.name}` : 'سحب المهمة لتجاوز المهلة',
+      subLabel: adminMosquesLabel || 'سحب المهمة لتجاوز المهلة',
       description: `المهمة «${f.taskTitle}» — ${f.reason}. يرجى التواصل مع الإداري لمتابعة سبب التعثر.`,
       contactName: f.adminName,
       contactPhone: admin?.phone || '',
@@ -918,7 +927,7 @@ export const AdminSupIncidents: React.FC<AdminSupIncidentsProps> = ({
                   options={[
                     { value: '', label: 'أحل المشكلة بنفسي (المشرف الإداري)' },
                     ...adminStaffList.map((admin) => {
-                      const mName = admin.mosqueId ? mosqueById.get(admin.mosqueId)?.name : '';
+                      const mName = formatUserMosquesLabel(admin, mosqueById, undefined, '');
                       return {
                         value: admin.id,
                         label: `توجيه للإداري: ${admin.name || 'إداري'}`,

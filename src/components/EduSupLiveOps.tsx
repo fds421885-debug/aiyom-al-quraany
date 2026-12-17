@@ -15,6 +15,7 @@ import {
   StudentTransferRecord,
   UserProfile,
 } from '../types';
+import { formatUserMosquesLabel } from '../utils/mosqueHelpers';
 import {
   analyzeQuranDayHalaqatPace,
   formatMinutesDuration,
@@ -209,7 +210,7 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
         teacherId: t.id,
         teacherName: t.name,
         teacherPhone: t.phone || null,
-        teacherMosque: t.mosqueId ? mosqueById.get(t.mosqueId)?.name || '' : '',
+        teacherMosque: formatUserMosquesLabel(t, mosqueById, halaqat, ''),
         activeRecitingStudent: activeStu,
         students: [],
         remainingStudents: [],
@@ -241,7 +242,7 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
           teacherId: t?.id || stu.temporaryTeacherId || null,
           teacherName: t?.name || 'غير محدد',
           teacherPhone: t?.phone || null,
-          teacherMosque: t?.mosqueId ? mosqueById.get(t.mosqueId)?.name || '' : '',
+          teacherMosque: t ? formatUserMosquesLabel(t, mosqueById, halaqat, '') : '',
           activeRecitingStudent: activeStu,
           students: [],
           remainingStudents: [],
@@ -1249,7 +1250,7 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                 ...adminStaffUsers.map((a) => ({
                   value: a.id,
                   label: a.name,
-                  subLabel: (a.mosqueId && mosqueById.get(a.mosqueId)?.name) || '',
+                  subLabel: formatUserMosquesLabel(a, mosqueById, undefined, ''),
                 })),
               ]}
             />

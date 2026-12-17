@@ -3,6 +3,7 @@ import { buildTelLink, buildWhatsAppLink } from '../services/platformService';
 import { HalqaRecord, MosqueRecord, UserProfile } from '../types';
 import { ModalShell } from './ModalShell';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
+import { formatUserMosquesLabel } from '../utils/mosqueHelpers';
 
 interface EduSupMosquesProps {
   mosques: MosqueRecord[];
@@ -213,8 +214,17 @@ export const EduSupMosques: React.FC<EduSupMosquesProps> = ({
         title={selectedTeacher?.name || ''}
         subtitle={
           selectedTeacher
-            ? `${(selectedTeacher.mosqueId && mosqueById.get(selectedTeacher.mosqueId)?.name) || '—'} • ${
-                selectedTeacher.halqaName || 'معلم حلقة'
+            ? `${formatUserMosquesLabel(selectedTeacher, mosqueById, halaqat, '—')} • ${
+                halaqat
+                  .filter(
+                    (h) =>
+                      h.teacherId === selectedTeacher.id ||
+                      (selectedTeacher.halqaId && h.id === selectedTeacher.halqaId)
+                  )
+                  .map((h) => h.name)
+                  .join('، ') ||
+                selectedTeacher.halqaName ||
+                'معلم حلقة'
               }`
             : undefined
         }

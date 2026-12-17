@@ -19,6 +19,7 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
+import { formatUserMosquesLabel } from '../utils/mosqueHelpers';
 
 interface AdminStaffAllocationProps {
   complexId: string;
@@ -198,7 +199,7 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
         teacherId: t.id,
         teacherName: t.name,
         teacherStatus: t.attendanceStatus || 'حاضر',
-        teacherMosque: t.mosqueId ? mosqueById.get(t.mosqueId)?.name || '' : '',
+        teacherMosque: formatUserMosquesLabel(t, mosqueById, undefined, ''),
         studentsCount: 0,
         totalJuz: 0,
         students: [],
@@ -219,7 +220,7 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
           teacherId: t?.id || null,
           teacherName: t?.name || '—',
           teacherStatus: t?.attendanceStatus || 'حاضر',
-          teacherMosque: t?.mosqueId ? mosqueById.get(t.mosqueId)?.name || '' : '',
+          teacherMosque: t ? formatUserMosquesLabel(t, mosqueById, undefined, '') : '',
           studentsCount: 0,
           totalJuz: 0,
           students: [],
@@ -861,7 +862,7 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
                 {unassignedTeachers.map((t) => {
                   const isPresent =
                     t.attendanceStatus === 'حاضر' || t.attendanceStatus === 'متأخر';
-                  const mName = t.mosqueId ? mosqueById.get(t.mosqueId)?.name || '' : '';
+                  const mName = formatUserMosquesLabel(t, mosqueById, undefined, '');
                   return (
                     <div
                       key={t.id}
@@ -910,7 +911,7 @@ export const AdminStaffAllocation: React.FC<AdminStaffAllocationProps> = ({
                 {unassignedCoordinators.map((coord) => {
                   const isPresent =
                     coord.attendanceStatus === 'حاضر' || coord.attendanceStatus === 'متأخر';
-                  const mName = coord.mosqueId ? mosqueById.get(coord.mosqueId)?.name || '' : '';
+                  const mName = formatUserMosquesLabel(coord, mosqueById, undefined, '');
                   return (
                     <div
                       key={coord.id}

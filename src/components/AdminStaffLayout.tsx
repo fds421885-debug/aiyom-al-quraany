@@ -15,6 +15,7 @@ interface AdminStaffLayoutProps {
   subtitle?: string;
   statusBadge?: React.ReactNode;
   headerAction?: React.ReactNode;
+  mosqueSwitcher?: React.ReactNode;
   toast: ToastMessage | null;
   schemaMissing?: boolean;
   onDismissToast: () => void;
@@ -35,6 +36,7 @@ export const AdminStaffLayout: React.FC<AdminStaffLayoutProps> = ({
   subtitle,
   statusBadge,
   headerAction,
+  mosqueSwitcher,
   toast,
   schemaMissing,
   onDismissToast,
@@ -235,8 +237,9 @@ export const AdminStaffLayout: React.FC<AdminStaffLayoutProps> = ({
             </div>
           </div>
 
-          {(statusBadge || headerAction) && (
+          {(mosqueSwitcher || statusBadge || headerAction) && (
             <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
+              {mosqueSwitcher}
               {statusBadge}
               {headerAction}
             </div>

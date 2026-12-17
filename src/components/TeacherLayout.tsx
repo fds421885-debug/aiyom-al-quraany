@@ -15,6 +15,7 @@ interface TeacherLayoutProps {
   activeTab: TeacherTab;
   title: string;
   subtitle?: string;
+  mosqueSwitcher?: React.ReactNode;
   headerAction?: React.ReactNode;
   rejectedCount?: number;
   transferringStudents?: UserProfile[];
@@ -35,6 +36,7 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
   activeTab,
   title,
   subtitle,
+  mosqueSwitcher,
   headerAction,
   rejectedCount = 0,
   transferringStudents = [],
@@ -233,6 +235,7 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
+            {mosqueSwitcher}
             {headerAction}
             <span
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-label text-label-md whitespace-nowrap ${

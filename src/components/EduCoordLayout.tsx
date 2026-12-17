@@ -9,6 +9,7 @@ interface EduCoordLayoutProps {
   activeTab: EduCoordTab;
   pageTitle: string;
   pageSubtitle?: string;
+  mosqueSwitcher?: React.ReactNode;
   statusBadge?: React.ReactNode;
   headerAction?: React.ReactNode;
   pendingApprovalsCount?: number;
@@ -35,6 +36,7 @@ export const EduCoordLayout: React.FC<EduCoordLayoutProps> = ({
   activeTab,
   pageTitle,
   pageSubtitle,
+  mosqueSwitcher,
   statusBadge,
   headerAction,
   pendingApprovalsCount = 0,
@@ -190,8 +192,9 @@ export const EduCoordLayout: React.FC<EduCoordLayoutProps> = ({
             </div>
           </div>
 
-          {(statusBadge || headerAction) && (
+          {(mosqueSwitcher || statusBadge || headerAction) && (
             <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
+              {mosqueSwitcher}
               {statusBadge}
               {headerAction}
             </div>

@@ -13,6 +13,11 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
 import { LateArrivalResultModal } from './LateArrivalResultModal';
+import {
+  formatUserMosquesLabel,
+  getUserMosqueIds,
+  userBelongsToMosque,
+} from '../utils/mosqueHelpers';
 
 interface AdminStaffAttendanceProps {
   mosque: MosqueRecord;
@@ -52,7 +57,7 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
   const isLive = phaseInfo.phase === 'live';
   const effectiveScope = isLive ? scope : 'mosque';
   const sourcePool = effectiveScope === 'complex' ? allUsers : mosqueUsers;
-  const mosqueById = useMemo(() => new Map(allMosques.map((m) => [m.id, m.name])), [allMosques]);
+  const mosqueObjMap = useMemo(() => new Map(allMosques.map((m) => [m.id, m])), [allMosques]);
 
   const students = useMemo(
     () =>
@@ -70,7 +75,7 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
       sourcePool.filter(
         (u) =>
           u.role === 'teacher' &&
-          (effectiveScope === 'mosque' || u.mosqueId !== mosque.id)
+          (effectiveScope === 'mosque' || !userBelongsToMosque(u, mosque.id))
       ),
     [sourcePool, effectiveScope, mosque.id]
   );
@@ -79,7 +84,7 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
       sourcePool.filter(
         (u) =>
           (u.role === 'edu_coordinator' || u.role === 'coordinator') &&
-          (effectiveScope === 'mosque' || u.mosqueId !== mosque.id)
+          (effectiveScope === 'mosque' || !userBelongsToMosque(u, mosque.id))
       ),
     [sourcePool, effectiveScope, mosque.id]
   );
@@ -444,9 +449,9 @@ export const AdminStaffAttendance: React.FC<AdminStaffAttendanceProps> = ({
                     <tr key={u.id}>
                       <td className="px-4 py-3 font-medium">
                         <span>{u.name}</span>
-                        {effectiveScope === 'complex' && u.mosqueId && (
+                        {effectiveScope === 'complex' && getUserMosqueIds(u).length > 0 && (
                           <span className="block text-[11px] text-light-primary font-normal">
-                            {mosqueById.get(u.mosqueId) || 'مسجد بالمجمع'}
+                            {formatUserMosquesLabel(u, mosqueObjMap, undefined, 'مسجد بالمجمع')}
                           </span>
                         )}
                       </td>

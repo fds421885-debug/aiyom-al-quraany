@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS public.platform_users (
   assigned_committee TEXT,
   complex_id UUID REFERENCES public.complexes(id) ON DELETE SET NULL,
   mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL,
+  mosque_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
   halqa_id UUID REFERENCES public.halaqat(id) ON DELETE SET NULL,
   quran_committee_id UUID REFERENCES public.quran_committees(id) ON DELETE SET NULL,
   halqa_name TEXT,
@@ -315,6 +316,7 @@ ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL D
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS parent_phone TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS complex_id UUID REFERENCES public.complexes(id) ON DELETE SET NULL;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS mosque_id UUID REFERENCES public.mosques(id) ON DELETE SET NULL;
+ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS mosque_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS halqa_id UUID REFERENCES public.halaqat(id) ON DELETE SET NULL;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS quran_committee_id UUID REFERENCES public.quran_committees(id) ON DELETE SET NULL;
 ALTER TABLE public.platform_users ADD COLUMN IF NOT EXISTS halqa_name TEXT;
@@ -547,11 +549,13 @@ ALTER TABLE IF EXISTS public.complexes REPLICA IDENTITY FULL;
 ALTER TABLE IF EXISTS public.student_transfers REPLICA IDENTITY FULL;
 ALTER TABLE IF EXISTS public.evaluation_criteria REPLICA IDENTITY FULL;
 ALTER TABLE IF EXISTS public.quran_day_archives REPLICA IDENTITY FULL;
+ALTER TABLE IF EXISTS public.app_settings REPLICA IDENTITY FULL;
 
 DO $$
 DECLARE
   tbl text;
   target_tables text[] := ARRAY[
+    'app_settings',
     'complexes',
     'mosques',
     'halaqat',

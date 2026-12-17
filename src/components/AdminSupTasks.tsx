@@ -14,6 +14,7 @@ import { MosqueRecord, SupervisorTaskRecord, TaskFailureRecord, UserProfile } fr
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
 import { AppSelect } from './AppSelect';
+import { formatUserMosquesLabel } from '../utils/mosqueHelpers';
 
 interface AdminSupTasksProps {
   complexId: string;
@@ -74,7 +75,7 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
   const [claimTargets, setClaimTargets] = useState<Record<string, string>>({});
   const [taskToDelete, setTaskToDelete] = useState<SupervisorTaskRecord | null>(null);
 
-  const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m.name])), [mosques]);
+  const mosqueObjMap = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
   const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
   const adminStaffList = useMemo(
     () => users.filter((u) => u.role === 'admin_staff'),
@@ -235,7 +236,7 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
                 options={[
                   { value: '', label: 'مهمة عامة (متاحة لأي إداري)' },
                   ...adminStaffList.map((admin) => {
-                    const mName = admin.mosqueId ? mosqueById.get(admin.mosqueId) : '';
+                    const mName = formatUserMosquesLabel(admin, mosqueObjMap, undefined, '');
                     return {
                       value: admin.id,
                       label: admin.name,
@@ -581,7 +582,7 @@ export const AdminSupTasks: React.FC<AdminSupTasksProps> = ({
                 (t) => t.assignedToId === admin.id && t.status === 'doing'
               );
               const adminFailures = taskFailures.filter((f) => f.adminId === admin.id);
-              const mosqueName = admin.mosqueId ? mosqueById.get(admin.mosqueId) : '';
+              const mosqueName = formatUserMosquesLabel(admin, mosqueObjMap, undefined, '');
               const waUrl = buildWhatsAppLink(admin.phone);
               const adminOnline = isUserOnlineAt(admin, nowMs);
 

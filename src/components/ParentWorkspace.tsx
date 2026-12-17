@@ -27,6 +27,7 @@ import {
   TransportBusRecord,
   UserProfile,
 } from '../types';
+import { formatUserMosquesLabel, getUserMosqueIds } from '../utils/mosqueHelpers';
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import { RestoredArchiveBanner } from './ComplexQuranDay';
 import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
@@ -174,7 +175,9 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
     const allAdminStaff = displayUsers.filter((u) => u.role === 'admin_staff');
     const mosqueMatched =
       childMosqueIds.size > 0
-        ? allAdminStaff.filter((u) => u.mosqueId && childMosqueIds.has(u.mosqueId))
+        ? allAdminStaff.filter((u) =>
+            getUserMosqueIds(u).some((mid) => childMosqueIds.has(mid))
+          )
         : allAdminStaff;
     return mosqueMatched.length > 0 ? mosqueMatched : allAdminStaff;
   }, [children, currentUser.mosqueId, displayUsers]);
@@ -1431,9 +1434,12 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
             </div>
           ) : (
             mosqueAdminsForChildren.map((admin) => {
-              const mosqueName = admin.mosqueId
-                ? mosqueById.get(admin.mosqueId)?.name || 'مسجدك'
-                : 'المسجد';
+              const mosqueName = formatUserMosquesLabel(
+                admin,
+                mosqueById,
+                undefined,
+                'مسجدك'
+              );
               const waHref = buildWhatsAppLink(admin.phone);
               const telHref = buildTelLink(admin.phone);
               return (

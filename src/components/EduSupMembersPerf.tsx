@@ -7,6 +7,7 @@ import {
   ROLE_TO_LABEL,
   UserProfile,
 } from '../types';
+import { formatUserMosquesLabel, getUserMosqueIds } from '../utils/mosqueHelpers';
 
 interface EduSupMembersPerfProps {
   mosques: MosqueRecord[];
@@ -34,13 +35,35 @@ export const EduSupMembersPerf: React.FC<EduSupMembersPerfProps> = ({
   const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
   const students = useMemo(() => users.filter((u) => u.role === 'student'), [users]);
 
-  const resolveMemberObjects = (c: QuranCommitteeRecord): Array<{ id: string; name: string; mosqueId?: string; roleLabel: string }> => {
-    const map = new Map<string, { id: string; name: string; mosqueId?: string; roleLabel: string }>();
+  const resolveMemberObjects = (
+    c: QuranCommitteeRecord
+  ): Array<{
+    id: string;
+    name: string;
+    mosqueId?: string;
+    mosqueIds: string[];
+    mosquesLabel: string;
+    roleLabel: string;
+  }> => {
+    const map = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        mosqueId?: string;
+        mosqueIds: string[];
+        mosquesLabel: string;
+        roleLabel: string;
+      }
+    >();
     const addUser = (u: UserProfile) => {
+      const mIds = getUserMosqueIds(u, halaqat);
       map.set(u.id, {
         id: u.id,
         name: u.name,
-        mosqueId: u.mosqueId,
+        mosqueId: mIds[0] || u.mosqueId,
+        mosqueIds: mIds,
+        mosquesLabel: formatUserMosquesLabel(u, mosqueById, halaqat, ''),
         roleLabel: ROLE_TO_LABEL[u.role] || u.roleTitle,
       });
     };
@@ -70,6 +93,8 @@ export const EduSupMembersPerf: React.FC<EduSupMembersPerfProps> = ({
               id: `name:${idx}:${name}`,
               name,
               mosqueId: c.mosqueId || undefined,
+              mosqueIds: c.mosqueId ? [c.mosqueId] : [],
+              mosquesLabel: c.mosqueId ? mosqueById.get(c.mosqueId)?.name || '' : '',
               roleLabel: 'عضو لجنة',
             });
           }
@@ -156,9 +181,7 @@ export const EduSupMembersPerf: React.FC<EduSupMembersPerfProps> = ({
             ) : (
               <div className="p-4 sm:p-5 flex flex-col gap-4">
                 {members.map((member) => {
-                  const ownMosqueName = member.mosqueId
-                    ? mosqueById.get(member.mosqueId)?.name
-                    : undefined;
+                  const ownMosqueName = member.mosquesLabel || undefined;
 
                   // Group committee evaluated students by mosque + 'other'
                   const byMosque = new Map<string, number[]>();
@@ -173,7 +196,7 @@ export const EduSupMembersPerf: React.FC<EduSupMembersPerfProps> = ({
                     arr.push(score);
                     byMosque.set(groupKey, arr);
 
-                    if (member.mosqueId && stMosqueId === member.mosqueId) {
+                    if (stMosqueId && member.mosqueIds.includes(stMosqueId)) {
                       ownMosqueScores.push(score);
                     }
                   }
@@ -224,7 +247,7 @@ export const EduSupMembersPerf: React.FC<EduSupMembersPerfProps> = ({
                               gKey === '__other__'
                                 ? 'أخرى'
                                 : mosqueById.get(gKey)?.name || 'مسجد';
-                            const isOwn = member.mosqueId === gKey;
+                            const isOwn = member.mosqueIds.includes(gKey);
 
                             return (
                               <div

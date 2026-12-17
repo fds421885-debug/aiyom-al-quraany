@@ -10,6 +10,7 @@ import { MosqueRecord, SupervisorTaskRecord, TaskFailureRecord, UserProfile } fr
 import { ToastMessage } from './AdminLayout';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
 import { AppSelect } from './AppSelect';
+import { formatUserMosquesLabel, userBelongsToMosque } from '../utils/mosqueHelpers';
 
 interface AdminSupAdminsProps {
   mosques: MosqueRecord[];
@@ -60,7 +61,7 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
   const [expandedAdminIds, setExpandedAdminIds] = useState<Set<string>>(new Set());
   const [expandedFailIds, setExpandedFailIds] = useState<Set<string>>(new Set());
 
-  const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m.name])), [mosques]);
+  const mosqueObjMap = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
   const admins = useMemo(() => users.filter((u) => u.role === 'admin_staff'), [users]);
 
   const totalComplexDone = useMemo(
@@ -84,9 +85,9 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
   const filteredAdmins = useMemo(() => {
     const q = search.trim().toLowerCase();
     return admins.filter((u) => {
-      if (mosqueFilter && u.mosqueId !== mosqueFilter) return false;
+      if (mosqueFilter && !userBelongsToMosque(u, mosqueFilter)) return false;
       if (!q) return true;
-      const mosqueName = (u.mosqueId ? mosqueById.get(u.mosqueId) : '') || '';
+      const mosqueName = formatUserMosquesLabel(u, mosqueObjMap, undefined, '');
       return (
         u.name.toLowerCase().includes(q) ||
         u.nationalId.includes(q) ||
@@ -94,7 +95,7 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
         mosqueName.toLowerCase().includes(q)
       );
     });
-  }, [admins, search, mosqueFilter, mosqueById]);
+  }, [admins, search, mosqueFilter, mosqueObjMap]);
 
   const toggleExpandDone = (adminId: string) => {
     setExpandedAdminIds((prev) => {
@@ -209,7 +210,7 @@ export const AdminSupAdmins: React.FC<AdminSupAdminsProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredAdmins.map((admin) => {
-            const mosqueName = (admin.mosqueId ? mosqueById.get(admin.mosqueId) : '') || 'غير محدد لمسجد';
+            const mosqueName = formatUserMosquesLabel(admin, mosqueObjMap, undefined, 'غير محدد لمسجد');
             const doingTask = tasks.find(
               (t) => t.assignedToId === admin.id && t.status === 'doing'
             );

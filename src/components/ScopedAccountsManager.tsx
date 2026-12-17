@@ -12,7 +12,14 @@ import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
 import { ModalShell } from './ModalShell';
+import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
+import {
+  formatUserMosquesLabel,
+  getUserMosqueIds,
+  isMultiMosqueRole,
+  userBelongsToMosque,
+} from '../utils/mosqueHelpers';
 
 interface ScopedAccountsManagerProps {
   complexId: string;
@@ -101,6 +108,11 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
   const [formHalqaId, setFormHalqaId] = useState('');
   const [formCreateHalqa, setFormCreateHalqa] = useState(false);
   const [formNewHalqaName, setFormNewHalqaName] = useState('');
+  const [formMosqueIds, setFormMosqueIds] = useState<string[]>(
+    lockedMosqueId ? [lockedMosqueId] : mosques[0]?.id ? [mosques[0].id] : []
+  );
+  const [formTeacherHalqaByMosque, setFormTeacherHalqaByMosque] = useState<Record<string, string>>({});
+  const [formNewHalqaNamesByMosque, setFormNewHalqaNamesByMosque] = useState<Record<string, string>>({});
   const [formTrack, setFormTrack] = useState('');
 
   // Delete modal
@@ -115,13 +127,11 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
     return users.filter((u) => {
       if (!isRoleAllowed(u.role)) return false;
       if (lockedMosqueId) {
-        const uMosqueId =
-          u.mosqueId || (u.halqaId ? halqaById.get(u.halqaId)?.mosqueId : undefined);
-        if (uMosqueId !== lockedMosqueId) return false;
+        if (!userBelongsToMosque(u, lockedMosqueId, halaqat)) return false;
       }
       return true;
     });
-  }, [users, allowedSet, lockedMosqueId, halqaById]);
+  }, [users, allowedSet, lockedMosqueId, halaqat]);
 
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -129,13 +139,19 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
       const nr = normalizeRole(u.role);
       if (roleFilter !== 'all' && nr !== roleFilter) return false;
       if (!lockedMosqueId && mosqueFilter) {
-        const uMosqueId =
-          u.mosqueId || (u.halqaId ? halqaById.get(u.halqaId)?.mosqueId : undefined);
-        if (uMosqueId !== mosqueFilter) return false;
+        if (!userBelongsToMosque(u, mosqueFilter, halaqat)) return false;
       }
       if (!q) return true;
-      const mName = (u.mosqueId ? mosqueById.get(u.mosqueId)?.name : '') || '';
-      const hName = (u.halqaId ? halqaById.get(u.halqaId)?.name : u.halqaName) || '';
+      const mName = formatUserMosquesLabel(u, mosqueById, halaqat, '');
+      const tHalaqatNames =
+        nr === 'teacher'
+          ? halaqat
+              .filter((h) => h.teacherId === u.id || h.id === u.halqaId)
+              .map((h) => h.name)
+              .join(' ')
+          : '';
+      const hName =
+        tHalaqatNames || (u.halqaId ? halqaById.get(u.halqaId)?.name : u.halqaName) || '';
       return (
         u.name.toLowerCase().includes(q) ||
         u.nationalId.includes(q) ||
@@ -145,7 +161,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
         hName.toLowerCase().includes(q)
       );
     });
-  }, [scopedUsers, search, roleFilter, mosqueFilter, lockedMosqueId, mosqueById, halqaById]);
+  }, [scopedUsers, search, roleFilter, mosqueFilter, lockedMosqueId, mosqueById, halqaById, halaqat]);
 
   const roleCounts = useMemo(() => {
     const map = new Map<UserRole, { total: number; online: number }>();
@@ -185,7 +201,14 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
     setFormParentPhone('');
     setFormParentNid('');
     setFormMosqueId(defaultMosque);
+    setFormMosqueIds(defaultMosque ? [defaultMosque] : []);
     setFormHalqaId(r === 'student' || r === 'teacher' ? firstHalqa?.id || '' : '');
+    setFormTeacherHalqaByMosque(
+      r === 'teacher' && defaultMosque
+        ? { [defaultMosque]: firstHalqa?.id || NEW_HALQA_SENTINEL }
+        : {}
+    );
+    setFormNewHalqaNamesByMosque({});
     setFormCreateHalqa((r === 'student' || r === 'teacher') && Boolean(defaultMosque && !firstHalqa));
     setFormNewHalqaName('');
     setFormTrack('');
@@ -205,12 +228,38 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
       mosques[0]?.id ||
       '';
     const linkedHalqa =
-      (u.halqaId && halqaById.get(u.halqaId)) ||
-      (nr === 'teacher' ? halaqat.find((h) => h.teacherId === u.id) : undefined);
+      (nr === 'teacher'
+        ? halaqat.find(
+            (h) =>
+              h.mosqueId === resolvedMosque &&
+              (h.teacherId === u.id || (u.halqaId && h.id === u.halqaId))
+          )
+        : u.halqaId
+        ? halqaById.get(u.halqaId)
+        : undefined) || undefined;
     const hasAvailHalqa =
       nr === 'teacher'
         ? halaqat.some((h) => h.mosqueId === resolvedMosque && (!h.teacherId || h.teacherId === u.id))
         : halaqat.some((h) => h.mosqueId === resolvedMosque);
+
+    const existingMosqueIds = getUserMosqueIds(u, halaqat);
+    const initialMosqueIds =
+      existingMosqueIds.length > 0
+        ? existingMosqueIds
+        : resolvedMosque
+        ? [resolvedMosque]
+        : [];
+    const halqaMap: Record<string, string> = {};
+    if (nr === 'teacher') {
+      for (const mid of initialMosqueIds) {
+        const own =
+          halaqat.find(
+            (h) => h.mosqueId === mid && (h.teacherId === u.id || h.id === u.halqaId)
+          ) || halaqat.find((h) => h.mosqueId === mid && !h.teacherId);
+        halqaMap[mid] = own?.id || NEW_HALQA_SENTINEL;
+      }
+    }
+
     setEditingUser(u);
     setFormRole(nr);
     setFormName(u.name);
@@ -225,7 +274,10 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
     setFormParentPhone(u.parentPhone || '');
     setFormParentNid(u.parentNationalId || '');
     setFormMosqueId(resolvedMosque);
-    setFormHalqaId(linkedHalqa?.id || u.halqaId || '');
+    setFormMosqueIds(initialMosqueIds);
+    setFormHalqaId(linkedHalqa?.id || (lockedMosqueId ? '' : u.halqaId || ''));
+    setFormTeacherHalqaByMosque(halqaMap);
+    setFormNewHalqaNamesByMosque({});
     setFormCreateHalqa((nr === 'student' || nr === 'teacher') && !linkedHalqa && !hasAvailHalqa);
     setFormNewHalqaName('');
     setFormTrack(u.track || '');
@@ -278,13 +330,113 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
       parsedAge = Math.round(n);
     }
 
-    const needsMosque =
-      formRole === 'edu_coordinator' ||
-      formRole === 'coordinator' ||
-      formRole === 'admin_staff' ||
-      formRole === 'teacher' ||
-      formRole === 'student';
+    const isMulti = isMultiMosqueRole(formRole);
+    const needsMosque = isMulti || formRole === 'student';
     const isHalqaRole = formRole === 'student' || formRole === 'teacher';
+
+    // Unlocked multi-mosque save path (supervisors)
+    if (!lockedMosqueId && isMulti) {
+      if (formMosqueIds.length === 0) {
+        onShowToast({ type: 'error', text: 'اختيار مسجد واحد على الأقل شرط إلزامي لهذا الدور.' });
+        return;
+      }
+      if (formRole === 'teacher') {
+        for (const mid of formMosqueIds) {
+          const val = formTeacherHalqaByMosque[mid] || '';
+          const mName = mosqueById.get(mid)?.name || 'المسجد';
+          if (!val) {
+            onShowToast({ type: 'error', text: `يرجى تحديد حلقة للمعلم في «${mName}».` });
+            return;
+          }
+          if (val === NEW_HALQA_SENTINEL && !(formNewHalqaNamesByMosque[mid] || '').trim()) {
+            onShowToast({ type: 'error', text: `يرجى كتابة اسم الحلقة الجديدة في «${mName}».` });
+            return;
+          }
+        }
+      }
+
+      setBusy(true);
+      const finalHalqaIds: string[] = [];
+      const finalHalqaNames: string[] = [];
+      if (formRole === 'teacher') {
+        for (const mid of formMosqueIds) {
+          const val = formTeacherHalqaByMosque[mid];
+          if (val === NEW_HALQA_SENTINEL) {
+            const hRes = await createHalqaWithMembers({
+              complexId,
+              mosqueId: mid,
+              name: (formNewHalqaNamesByMosque[mid] || '').trim(),
+              teacherId: null,
+              studentIds: [],
+            });
+            if (hRes.error || !hRes.data) {
+              setBusy(false);
+              onShowToast({ type: 'error', text: hRes.error || 'تعذر إنشاء الحلقة الجديدة.' });
+              return;
+            }
+            finalHalqaIds.push(hRes.data.id);
+            finalHalqaNames.push(hRes.data.name);
+          } else {
+            finalHalqaIds.push(val);
+            const hObj = halqaById.get(val);
+            if (hObj?.name) finalHalqaNames.push(hObj.name);
+          }
+        }
+      } else {
+        for (const mid of formMosqueIds) {
+          const mObj = mosqueById.get(mid);
+          if (mObj?.name) finalHalqaNames.push(mObj.name);
+        }
+      }
+
+      if (editingUser) {
+        const res = await updateAccount(editingUser.id, {
+          name: cleanName,
+          nationalId: cleanNid,
+          role: formRole,
+          roleTitle: ROLE_TO_LABEL[formRole] || formRole,
+          phone: formPhone.trim(),
+          mosqueId: formMosqueIds[0] || null,
+          mosqueIds: formMosqueIds,
+          halqaId: formRole === 'teacher' ? finalHalqaIds[0] || null : null,
+          halqaIds: formRole === 'teacher' ? finalHalqaIds : null,
+          halqaName: finalHalqaNames.length > 0 ? finalHalqaNames.join('، ') : null,
+        });
+        setBusy(false);
+        if (res.error) {
+          onShowToast({ type: 'error', text: res.error });
+          return;
+        }
+        setModalOpen(false);
+        await onRefresh();
+        onShowToast({ type: 'success', text: `تم تحديث حساب «${cleanName}» بنجاح.` });
+      } else {
+        const res = await createAccount({
+          name: cleanName,
+          nationalId: cleanNid,
+          role: formRole,
+          roleTitle: ROLE_TO_LABEL[formRole] || formRole,
+          phone: formPhone.trim(),
+          complexId,
+          assignedComplex: complexName,
+          mosqueId: formMosqueIds[0] || null,
+          mosqueIds: formMosqueIds,
+          halqaId: formRole === 'teacher' ? finalHalqaIds[0] || null : null,
+          halqaIds: formRole === 'teacher' ? finalHalqaIds : null,
+          halqaName: finalHalqaNames.length > 0 ? finalHalqaNames.join('، ') : null,
+        });
+        setBusy(false);
+        if (res.error) {
+          onShowToast({ type: 'error', text: res.error });
+          return;
+        }
+        setModalOpen(false);
+        await onRefresh();
+        onShowToast({ type: 'success', text: `تم إضافة حساب «${cleanName}» بنجاح.` });
+      }
+      return;
+    }
+
     const effectiveMosqueId = lockedMosqueId || formMosqueId || null;
 
     if (needsMosque && !effectiveMosqueId) {
@@ -336,6 +488,36 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
     }
 
     if (editingUser) {
+      // Preserve other mosques & halaqat if editing a multi-mosque user from a locked-mosque workspace
+      const preservedOtherMosques =
+        lockedMosqueId && isMultiMosqueRole(formRole)
+          ? getUserMosqueIds(editingUser, halaqat).filter((id) => id !== lockedMosqueId)
+          : [];
+      const mergedMosqueIds = effectiveMosqueId
+        ? [effectiveMosqueId, ...preservedOtherMosques]
+        : preservedOtherMosques;
+      const preservedOtherHalqaIds =
+        lockedMosqueId && formRole === 'teacher'
+          ? halaqat
+              .filter(
+                (h) =>
+                  h.teacherId === editingUser.id && h.mosqueId && h.mosqueId !== lockedMosqueId
+              )
+              .map((h) => h.id)
+          : [];
+      const mergedHalqaIds = targetHalqaId
+        ? [targetHalqaId, ...preservedOtherHalqaIds]
+        : preservedOtherHalqaIds;
+      const mergedHalqaName =
+        formRole === 'teacher' && mergedHalqaIds.length > 1
+          ? mergedHalqaIds
+              .map((hid) =>
+                hid === targetHalqaId ? targetHalqaName : halqaById.get(hid)?.name
+              )
+              .filter(Boolean)
+              .join('، ')
+          : targetHalqaName;
+
       const res = await updateAccount(editingUser.id, {
         name: cleanName,
         nationalId: cleanNid,
@@ -347,8 +529,10 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
         parentNationalId:
           formRole === 'student' ? formParentNid.replace(/\D/g, '').trim() || null : null,
         mosqueId: effectiveMosqueId,
+        mosqueIds: mergedMosqueIds,
         halqaId: targetHalqaId,
-        halqaName: targetHalqaName,
+        halqaIds: formRole === 'teacher' ? mergedHalqaIds : undefined,
+        halqaName: mergedHalqaName,
         track: formRole === 'student' ? formTrack.trim() || null : null,
       });
       setBusy(false);
@@ -373,7 +557,9 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
         complexId,
         assignedComplex: complexName,
         mosqueId: effectiveMosqueId,
+        mosqueIds: effectiveMosqueId ? [effectiveMosqueId] : [],
         halqaId: targetHalqaId,
+        halqaIds: formRole === 'teacher' && targetHalqaId ? [targetHalqaId] : undefined,
         halqaName: targetHalqaName,
         track: formRole === 'student' ? formTrack.trim() || null : null,
       });
@@ -577,14 +763,21 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
                 {filteredUsers.map((u) => {
                   const nr = normalizeRole(u.role);
                   const meta = ROLE_META[nr];
-                  const mName =
-                    (u.mosqueId ? mosqueById.get(u.mosqueId)?.name : null) ||
-                    (u.halqaId
-                      ? mosqueById.get(halqaById.get(u.halqaId)?.mosqueId || '')?.name
-                      : null) ||
-                    '—';
+                  const mName = lockedMosqueId
+                    ? mosqueById.get(lockedMosqueId)?.name || '—'
+                    : formatUserMosquesLabel(u, mosqueById, halaqat, '—');
+                  const teacherHalaqat =
+                    nr === 'teacher'
+                      ? halaqat.filter(
+                          (h) =>
+                            (h.teacherId === u.id || h.id === u.halqaId) &&
+                            (!lockedMosqueId || h.mosqueId === lockedMosqueId)
+                        )
+                      : [];
                   const hName =
-                    (u.halqaId ? halqaById.get(u.halqaId)?.name : null) || u.halqaName || '';
+                    teacherHalaqat.length > 0
+                      ? teacherHalaqat.map((h) => h.name).join('، ')
+                      : (u.halqaId ? halqaById.get(u.halqaId)?.name : null) || u.halqaName || '';
                   const canDelete = u.id !== currentUserId;
                   const isOnline = isUserOnlineAt(u, nowMs);
 
@@ -700,6 +893,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
                 setFormRole(nextRole);
                 const targetM = lockedMosqueId || formMosqueId || mosques[0]?.id || '';
                 if (!formMosqueId && targetM) setFormMosqueId(targetM);
+                if (formMosqueIds.length === 0 && targetM) setFormMosqueIds([targetM]);
                 if (nextRole === 'teacher' || nextRole === 'student') {
                   const firstH =
                     nextRole === 'teacher'
@@ -707,6 +901,17 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
                       : halaqat.find((h) => h.mosqueId === targetM);
                   setFormHalqaId(firstH?.id || '');
                   setFormCreateHalqa(Boolean(targetM && !firstH));
+                  if (nextRole === 'teacher') {
+                    const targets = formMosqueIds.length > 0 ? formMosqueIds : targetM ? [targetM] : [];
+                    const map: Record<string, string> = {};
+                    for (const mid of targets) {
+                      const fh = halaqat.find(
+                        (h) => h.mosqueId === mid && (!h.teacherId || h.teacherId === editingUser?.id)
+                      );
+                      map[mid] = fh?.id || NEW_HALQA_SENTINEL;
+                    }
+                    setFormTeacherHalqaByMosque(map);
+                  }
                 } else {
                   setFormCreateHalqa(false);
                 }
@@ -810,25 +1015,53 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
             </div>
           )}
 
-          {!lockedMosqueId && (
+          {!lockedMosqueId && isMultiMosqueRole(formRole) && (
+            <MultiMosqueSelector
+              mosques={mosques}
+              selectedMosqueIds={formMosqueIds}
+              onChangeMosqueIds={(nextIds) => {
+                setFormMosqueIds(nextIds);
+                if (formRole === 'teacher') {
+                  setFormTeacherHalqaByMosque((prev) => {
+                    const next = { ...prev };
+                    for (const mid of nextIds) {
+                      if (!next[mid]) {
+                        const firstH = halaqat.find(
+                          (h) => h.mosqueId === mid && (!h.teacherId || h.teacherId === editingUser?.id)
+                        );
+                        next[mid] = firstH?.id || NEW_HALQA_SENTINEL;
+                      }
+                    }
+                    return next;
+                  });
+                }
+              }}
+              isTeacher={formRole === 'teacher'}
+              halaqat={halaqat}
+              teacherHalqaByMosque={formTeacherHalqaByMosque}
+              onChangeTeacherHalqa={(mid, hid) =>
+                setFormTeacherHalqaByMosque((prev) => ({ ...prev, [mid]: hid }))
+              }
+              allowCreateHalqa
+              newHalqaNamesByMosque={formNewHalqaNamesByMosque}
+              onChangeNewHalqaName={(mid, val) =>
+                setFormNewHalqaNamesByMosque((prev) => ({ ...prev, [mid]: val }))
+              }
+              editingTeacherId={editingUser?.id}
+            />
+          )}
+
+          {!lockedMosqueId && !isMultiMosqueRole(formRole) && (
             <div className="flex flex-col gap-1">
               <span className="font-label text-label-md text-light-on-surface">
-                {formRole === 'edu_coordinator' ||
-                formRole === 'admin_staff' ||
-                formRole === 'teacher' ||
-                formRole === 'student'
-                  ? 'المسجد *'
-                  : 'المسجد'}
+                {formRole === 'student' ? 'المسجد *' : 'المسجد'}
               </span>
               <AppSelect
                 value={formMosqueId}
                 onChange={(val) => {
                   setFormMosqueId(val);
-                  if (formRole === 'teacher' || formRole === 'student') {
-                    const firstH =
-                      formRole === 'teacher'
-                        ? halaqat.find((h) => h.mosqueId === val && (!h.teacherId || h.teacherId === editingUser?.id))
-                        : halaqat.find((h) => h.mosqueId === val);
+                  if (formRole === 'student') {
+                    const firstH = halaqat.find((h) => h.mosqueId === val);
                     setFormHalqaId(firstH?.id || '');
                     setFormCreateHalqa(Boolean(val && !firstH));
                   } else {
@@ -837,10 +1070,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
                 }}
                 placeholder="اختر المسجد"
                 options={[
-                  ...(formRole === 'edu_coordinator' ||
-                  formRole === 'admin_staff' ||
-                  formRole === 'teacher' ||
-                  formRole === 'student'
+                  ...(formRole === 'student'
                     ? []
                     : [{ value: '', label: '— عام على المجمع —' }]),
                   ...mosques.map((m) => ({ value: m.id, label: m.name })),
@@ -849,7 +1079,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
             </div>
           )}
 
-          {(formRole === 'student' || formRole === 'teacher') && (
+          {(formRole === 'student' || (lockedMosqueId && formRole === 'teacher')) && (
             <div className="flex flex-col gap-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-label text-label-md text-light-on-surface">

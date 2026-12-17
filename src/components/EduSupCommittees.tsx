@@ -10,6 +10,7 @@ import {
   ROLE_TO_LABEL,
   UserProfile,
 } from '../types';
+import { formatUserMosquesLabel, getUserMosqueIds } from '../utils/mosqueHelpers';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ModalShell } from './ModalShell';
@@ -41,6 +42,7 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
   const [submitting, setSubmitting] = useState(false);
 
   const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
+  const mosqueObjMap = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m.name])), [mosques]);
   const students = useMemo(() => users.filter((u) => u.role === 'student'), [users]);
 
@@ -76,7 +78,7 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
     const isSolo = c.supervisorDecision === 'continue_solo' || cMembers.length < 2;
     if (!isSolo) return false;
     const blockedMosques = new Set<string>(
-      cMembers.map((m) => m.mosqueId).filter((id): id is string => Boolean(id))
+      cMembers.flatMap((m) => getUserMosqueIds(m))
     );
     if (c.mosqueId) blockedMosques.add(c.mosqueId);
     const blockedHalaqat = new Set<string>(
@@ -454,9 +456,12 @@ export const EduSupCommittees: React.FC<EduSupCommitteesProps> = ({
                           options={availablePartners.map((u) => ({
                             value: u.id,
                             label: `${u.name}${u.id === currentUserId ? ' (أنت)' : ''}`,
-                            subLabel: `${ROLE_TO_LABEL[u.role] || u.roleTitle}${
-                              u.mosqueId ? ` • ${mosqueById.get(u.mosqueId) || ''}` : ''
-                            }`,
+                            subLabel: (() => {
+                              const mLabel = formatUserMosquesLabel(u, mosqueObjMap, undefined, '');
+                              return `${ROLE_TO_LABEL[u.role] || u.roleTitle}${
+                                mLabel ? ` • ${mLabel}` : ''
+                              }`;
+                            })(),
                           }))}
                         />
                       </div>
