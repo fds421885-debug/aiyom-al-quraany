@@ -8,6 +8,7 @@ import {
   createDirectLinkGroup,
   createHalqaWithMembers,
   deleteAccount,
+  deleteAccountsBulk,
   ensureDirectTokensForUsers,
   fetchAllAccounts,
   fetchComplexes,
@@ -114,8 +115,9 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   const [editCreateHalqa, setEditCreateHalqa] = useState(false);
   const [editNewHalqaName, setEditNewHalqaName] = useState('');
 
-  // Delete modal
+  // Delete modals
   const [deleting, setDeleting] = useState<UserProfile | null>(null);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
 
   const ensureComplexDetails = useCallback(async (cid: string, force = false) => {
     if (!cid) return;
@@ -625,6 +627,43 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     [accounts, selectedIds]
   );
 
+  const deletableSelectedUsers = useMemo(
+    () => selectedUsers.filter((u) => u.id !== currentUserId),
+    [selectedUsers, currentUserId]
+  );
+
+  const handleConfirmBulkDelete = async () => {
+    if (deletableSelectedUsers.length === 0) {
+      setBulkDeleteOpen(false);
+      onShowToast({ type: 'error', text: 'لا يمكن حذف حسابك النشط حاليًا.' });
+      return;
+    }
+
+    const idsToDelete = deletableSelectedUsers.map((u) => u.id);
+    setBusy(true);
+    const res = await deleteAccountsBulk(idsToDelete, currentUserId);
+    setBusy(false);
+
+    if (res.error) {
+      onShowToast({ type: 'error', text: res.error });
+      return;
+    }
+
+    const deletedSet = new Set(idsToDelete);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of deletedSet) next.delete(id);
+      return next;
+    });
+    setBulkDeleteOpen(false);
+    await loadData();
+    const count = res.data ?? idsToDelete.length;
+    onShowToast({
+      type: 'success',
+      text: `تم حذف ${count} حساب بنجاح.`,
+    });
+  };
+
   useEffect(() => {
     if (!linksModalOpen) {
       setCopyOptionsOpen(false);
@@ -979,6 +1018,40 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
             />
           </div>
         </div>
+
+        {selectedUsers.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-low">
+            <div className="flex flex-wrap items-center gap-2 text-body-sm text-light-on-surface">
+              <span className="font-label text-label-md text-light-primary">
+                تم تحديد {selectedUsers.length} حساب
+              </span>
+              {selectedUsers.some((u) => u.id === currentUserId) && (
+                <span className="text-body-sm text-light-on-surface-variant">
+                  (سيتم استثناء حسابك النشط تلقائيًا عند الحذف)
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setSelectedIds(new Set())}
+                className="px-3 py-1.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container font-label text-label-sm disabled:opacity-60"
+              >
+                إلغاء التحديد
+              </button>
+              <button
+                type="button"
+                disabled={busy || deletableSelectedUsers.length === 0}
+                onClick={() => setBulkDeleteOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm bg-light-error text-light-on-error font-label text-label-sm hover:opacity-90 disabled:opacity-50"
+              >
+                <span className="material-symbols-outlined text-[17px]">delete_sweep</span>
+                <span>حذف المحدد ({deletableSelectedUsers.length})</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="overflow-x-auto border border-light-outline-variant rounded">
           <table className="w-full text-right">
@@ -1505,6 +1578,19 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
         isBusy={busy}
         onCancel={() => setDeleting(null)}
         onConfirm={handleConfirmDelete}
+      />
+      <ConfirmModal
+        open={bulkDeleteOpen && deletableSelectedUsers.length > 0}
+        title="تأكيد حذف الحسابات المحددة"
+        description={
+          selectedUsers.some((u) => u.id === currentUserId)
+            ? `سيتم حذف ${deletableSelectedUsers.length} حساب دفعة واحدة بشكل نهائي (مع استثناء حسابك النشط حاليًا). هل تريد المتابعة؟`
+            : `هل أنت متأكد من حذف ${deletableSelectedUsers.length} حساب دفعة واحدة بشكل نهائي؟`
+        }
+        confirmLabel={`حذف ${deletableSelectedUsers.length} حساب`}
+        isBusy={busy}
+        onCancel={() => setBulkDeleteOpen(false)}
+        onConfirm={handleConfirmBulkDelete}
       />
       <LiveSyncToast state={syncState} />
     </div>

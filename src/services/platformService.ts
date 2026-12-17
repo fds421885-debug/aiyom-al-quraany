@@ -3497,6 +3497,55 @@ export async function deleteAccount(id: string): Promise<ServiceResult> {
   return {};
 }
 
+export async function deleteAccountsBulk(
+  ids: string[],
+  excludeUserId?: string
+): Promise<ServiceResult<number>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const cleanIds = Array.from(
+    new Set(
+      ids
+        .map((id) => id.trim())
+        .filter((id) => Boolean(id) && (!excludeUserId || id !== excludeUserId))
+    )
+  );
+  if (cleanIds.length === 0) {
+    return { error: 'لا توجد حسابات صالحة للحذف.' };
+  }
+
+  let deletedCount = 0;
+  const affectedComplexIds = new Set<string>();
+  const CHUNK_SIZE = 100;
+
+  for (let i = 0; i < cleanIds.length; i += CHUNK_SIZE) {
+    const chunk = cleanIds.slice(i, i + CHUNK_SIZE);
+    const { data, error } = await supabase
+      .from('platform_users')
+      .delete()
+      .in('id', chunk)
+      .select('id, complex_id');
+
+    if (error) {
+      return {
+        error: formatDbError(error, 'تعذر حذف الحسابات المحددة.'),
+        schemaMissing: isSchemaError(error),
+      };
+    }
+
+    const rows = (data || []) as Array<{ id: string; complex_id: string | null }>;
+    deletedCount += rows.length;
+    for (const r of rows) {
+      if (r.complex_id) affectedComplexIds.add(r.complex_id);
+    }
+  }
+
+  for (const cid of affectedComplexIds) {
+    broadcastComplexTableEvent(cid, 'platform_users', 'refresh');
+  }
+
+  return { data: deletedCount };
+}
+
 export async function ensureDirectTokensForUsers(
   users: UserProfile[]
 ): Promise<Map<string, string>> {
