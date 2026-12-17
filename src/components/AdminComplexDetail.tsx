@@ -27,6 +27,7 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { ComplexMosquesTab } from './ComplexMosquesTab';
 import { ComplexPeopleTab } from './ComplexPeopleTab';
+import { ComplexSpreadsheetWorkspace } from './ComplexSpreadsheetWorkspace';
 import {
   JsonImportReportModal,
   JsonSchemaGuideModal,
@@ -240,6 +241,13 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
     badgeBg: string;
   }> = [
     {
+      id: 'data_sheet',
+      label: 'تعديل جداول البيانات',
+      icon: 'table_view',
+      countLabel: `${members.length} سجل`,
+      badgeBg: 'bg-light-primary text-light-on-primary',
+    },
+    {
       id: 'mosques',
       label: 'المساجد المرفقة',
       icon: 'mosque',
@@ -315,6 +323,31 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
             </div>
           )}
 
+          {/* Featured Data Spreadsheet Bar */}
+          <section className="bg-light-surface-container-lowest/95 border border-light-primary/35 rounded-md p-5 flex flex-wrap items-center justify-between gap-4 shadow-xs">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-sm bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[24px]">table_view</span>
+              </div>
+              <div>
+                <h2 className="font-headline text-headline-sm text-light-on-surface">
+                  تعديل جداول البيانات للمجمع
+                </h2>
+                <p className="text-body-sm text-light-on-surface-variant">
+                  جدول مباشر شبيه بـ Excel مع حفظ فوري في قاعدة البيانات، تصفية بيانات الناقصين، لصق ورفع JSON مرن، ومشاركة روابط بالصلاحيات والمدة.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onChangeSection('data_sheet')}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors shrink-0"
+            >
+              <span className="material-symbols-outlined text-[20px]">edit_note</span>
+              <span>فتح تعديل جداول البيانات</span>
+            </button>
+          </section>
+
           {/* Complex Backup Bar (Full Complex JSON) */}
           <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-wrap items-center justify-between gap-4">
             <div>
@@ -356,8 +389,8 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
             </div>
           </section>
 
-          {/* 5 Square Tabs Side-by-Side (Exact Order) */}
-          <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+          {/* Square Section Tabs */}
+          <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
             {squareTabs.map((tab) => (
               <button
                 key={tab.id}
@@ -420,8 +453,8 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
             </div>
           </div>
 
-          {/* Compact 5-Tab Square Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          {/* Compact Tab Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
             {squareTabs.map((tab) => {
               const active = activeSection === tab.id;
               return (
@@ -449,6 +482,19 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.16, ease: 'easeOut' }}
             >
+              {activeSection === 'data_sheet' && (
+                <ComplexSpreadsheetWorkspace
+                  complex={complex}
+                  mosques={mosques}
+                  halaqat={halaqat}
+                  members={members}
+                  viewerRole="system_admin"
+                  allowJsonUpload={true}
+                  allowShareLinks={true}
+                  onRefresh={loadDetail}
+                  onShowToast={onShowToast}
+                />
+              )}
               {activeSection === 'mosques' && (
                 <ComplexMosquesTab
                   complexId={complex.id}

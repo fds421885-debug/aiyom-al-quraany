@@ -21,6 +21,7 @@ import { GroupDirectLinksPortal } from './components/GroupDirectLinksPortal';
 import { SectionSkeleton, SplashLoader } from './components/LoadingViews';
 import { LoginScreen } from './components/LoginScreen';
 import { ParentWorkspace } from './components/ParentWorkspace';
+import { SpreadsheetSharePortal } from './components/SpreadsheetSharePortal';
 import { StudentRegistrationPortal } from './components/StudentRegistrationPortal';
 import { StudentWorkspace } from './components/StudentWorkspace';
 import { TeacherWorkspace } from './components/TeacherWorkspace';
@@ -147,6 +148,10 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return params.get('reg') || params.get('studentReg');
   });
+  const [sheetToken, setSheetToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('sheet');
+  });
 
   useEffect(() => {
     const onQuotaExceeded = () => setQuotaExceeded(true);
@@ -216,12 +221,13 @@ export default function App() {
     const initAuth = async () => {
       try {
         const params = new URLSearchParams(window.location.search);
-        const urlStudentReg = params.get('studentReg');
+        const urlStudentReg = params.get('reg') || params.get('studentReg');
         const urlGroup = params.get('group');
+        const urlSheet = params.get('sheet');
         const urlId = params.get('id');
         const urlToken = params.get('token');
 
-        if (urlStudentReg || urlGroup) {
+        if (urlStudentReg || urlGroup || urlSheet) {
           if (active) setBootstrapping(false);
           return;
         }
@@ -465,6 +471,18 @@ export default function App() {
         onExitToLogin={() => {
           window.history.replaceState({}, document.title, window.location.pathname);
           setStudentRegToken(null);
+        }}
+      />
+    );
+  }
+
+  if (sheetToken) {
+    return (
+      <SpreadsheetSharePortal
+        token={sheetToken}
+        onExitToLogin={() => {
+          window.history.replaceState({}, document.title, window.location.pathname);
+          setSheetToken(null);
         }}
       />
     );
@@ -801,6 +819,7 @@ export default function App() {
       );
     } else {
       const sectionNames: Record<Exclude<ComplexSectionTab, 'overview'>, string> = {
+        data_sheet: 'تعديل جداول البيانات',
         mosques: 'مساجد المجمع',
         supervisors: 'المشرفون والمنسقون',
         teachers: 'معلمو المجمع',

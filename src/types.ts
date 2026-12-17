@@ -452,11 +452,25 @@ export interface LivePlatformStats {
 export type AdminNavTab = 'home' | 'complexes' | 'accounts';
 export type ComplexSectionTab =
   | 'overview'
+  | 'data_sheet'
   | 'mosques'
   | 'supervisors'
   | 'teachers'
   | 'parents'
   | 'students';
+
+export interface SpreadsheetShareLinkRecord {
+  token: string;
+  complexId: string;
+  complexName: string;
+  targetRole: UserRole;
+  mosqueIds: string[];
+  label: string;
+  isActive: boolean;
+  expiresAt: string | null;
+  createdAt: string;
+  createdById?: string | null;
+}
 
 export type ComplexManagerTab =
   | 'home'
