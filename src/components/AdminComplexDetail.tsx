@@ -39,6 +39,7 @@ interface AdminComplexDetailProps {
   complex: ComplexRecord;
   activeSection: ComplexSectionTab;
   onChangeSection: (section: ComplexSectionTab) => void;
+  onBackToComplexes?: () => void;
   onShowToast: (toast: ToastMessage) => void;
   onSchemaMissing: (missing: boolean) => void;
 }
@@ -47,6 +48,7 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
   complex,
   activeSection,
   onChangeSection,
+  onBackToComplexes,
   onShowToast,
   onSchemaMissing,
 }) => {
@@ -287,6 +289,32 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
     <div className="flex flex-col gap-6">
       {activeSection === 'overview' ? (
         <>
+          {onBackToComplexes && (
+            <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="material-symbols-outlined text-[20px] text-light-primary shrink-0">
+                  domain
+                </span>
+                <div className="min-w-0">
+                  <strong className="font-headline text-title-md text-light-on-surface block truncate">
+                    {complex.name}
+                  </strong>
+                  <span className="text-body-sm text-light-on-surface-variant block truncate">
+                    أقسام المجمع والإدارة التفصيلية
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onBackToComplexes}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors shrink-0"
+              >
+                <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+                <span>رجوع للمجمعات</span>
+              </button>
+            </div>
+          )}
+
           {/* Complex Backup Bar (Full Complex JSON) */}
           <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-wrap items-center justify-between gap-4">
             <div>
@@ -356,6 +384,42 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
         </>
       ) : (
         <>
+          {/* Top Back Bar for Subsections */}
+          <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="material-symbols-outlined text-[20px] text-light-primary shrink-0">
+                {squareTabs.find((t) => t.id === activeSection)?.icon || 'domain'}
+              </span>
+              <div className="min-w-0">
+                <strong className="font-headline text-title-md text-light-on-surface block truncate">
+                  {complex.name}
+                </strong>
+                <span className="text-body-sm text-light-on-surface-variant block truncate">
+                  {squareTabs.find((t) => t.id === activeSection)?.label || 'تفاصيل المجمع'}
+                </span>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onChangeSection('overview')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors"
+              >
+                <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+                <span>رجوع لتفاصيل المجمع</span>
+              </button>
+              {onBackToComplexes && (
+                <button
+                  type="button"
+                  onClick={onBackToComplexes}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-sm border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors"
+                >
+                  <span>كل المجمعات</span>
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* Compact 5-Tab Square Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             {squareTabs.map((tab) => {

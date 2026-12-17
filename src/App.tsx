@@ -774,9 +774,10 @@ export default function App() {
         <button
           type="button"
           onClick={() => setSelectedComplex(null)}
-          className="px-3 py-2 rounded-sm border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low transition-colors shrink-0"
         >
-          العودة للمجمعات
+          <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+          <span>رجوع للمجمعات</span>
         </button>
       );
     } else {
@@ -793,9 +794,10 @@ export default function App() {
         <button
           type="button"
           onClick={() => setComplexSection('overview')}
-          className="px-3 py-2 rounded-sm border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low transition-colors shrink-0"
         >
-          تفاصيل المجمع
+          <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+          <span>رجوع لتفاصيل المجمع</span>
         </button>
       );
     }
@@ -895,6 +897,7 @@ export default function App() {
               complex={selectedComplex}
               activeSection={complexSection}
               onChangeSection={setComplexSection}
+              onBackToComplexes={() => setSelectedComplex(null)}
               onShowToast={setToast}
               onSchemaMissing={setSchemaMissing}
             />
