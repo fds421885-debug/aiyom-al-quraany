@@ -50,7 +50,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         type: 'error',
         title: 'بيانات الدخول غير مكتملة',
         message:
-          'يرجى إدخال رقم هوية صحيح من 10 أرقام، أو رقم الجوال المسجل لولي الأمر (مثال: 05XXXXXXXX).',
+          'يرجى إدخال رقم هوية صحيح من 10 أرقام، أو رقم الهاتف المسجل (مثال: 05XXXXXXXX).',
       });
       return;
     }
@@ -123,7 +123,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
             verified_user
           </span>
-          <span>الدخول بالهوية أو جوال ولي الأمر</span>
+          <span>الدخول بالهوية أو رقم الهاتف</span>
         </span>
       </header>
 
@@ -134,7 +134,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             مرحبًا بك في اليوم القرآني
           </h1>
           <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-            أدخل رقم الهوية الوطنية أو الإقامة، ولولي الأمر أدخل رقم الجوال المسجل لتسجيل الدخول والانتقال مباشرةً إلى واجهتك.
+            أدخل رقم الهوية الوطنية أو الإقامة، أو رقم الهاتف المسجل (للإدارة والمشرفين والمنسق التعليمي والإداري وولي الأمر) للانتقال مباشرةً إلى واجهتك.
           </p>
         </div>
 
@@ -160,7 +160,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         <form onSubmit={handleSubmit} className="flex flex-col gap-5" noValidate>
           <label className="flex flex-col gap-2">
             <span className="font-label text-label-lg text-light-on-surface">
-              رقم الهوية الوطنية / الإقامة (ولولي الأمر: رقم الجوال)
+              رقم الهوية الوطنية / الإقامة أو رقم الهاتف
             </span>
             <div className="relative flex items-center">
               <span
@@ -185,7 +185,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   setCredential(clean);
                   if (alert) setAlert(null);
                 }}
-                placeholder="10 أرقام للهوية — أو 05XXXXXXXX لولي الأمر"
+                placeholder="10 أرقام للهوية — أو رقم الهاتف المسجل 05XXXXXXXX"
                 className="w-full rounded-sm border border-light-outline-variant bg-light-surface-container-lowest pr-11 pl-4 py-3 font-mono text-body-lg text-right text-light-on-surface placeholder:font-body placeholder:text-body-md placeholder:text-light-on-surface-variant/70 focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary tabular-nums"
               />
             </div>

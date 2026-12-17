@@ -16,7 +16,15 @@ import {
   isValidPhoneInput,
   updateAccount,
 } from '../services/platformService';
-import { ComplexRecord, HalqaRecord, MosqueRecord, ROLE_TO_LABEL, UserProfile, UserRole } from '../types';
+import {
+  ComplexRecord,
+  HalqaRecord,
+  MosqueRecord,
+  ROLE_TO_LABEL,
+  STAFF_PHONE_LOGIN_ROLES,
+  UserProfile,
+  UserRole,
+} from '../types';
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
@@ -771,7 +779,11 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
           </label>
           <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md">
-              {role === 'parent' ? 'رقم الجوال (لتسجيل الدخول) *' : 'رقم الجوال'}
+              {role === 'parent'
+                ? 'رقم الجوال (لتسجيل الدخول) *'
+                : STAFF_PHONE_LOGIN_ROLES.includes(role)
+                ? 'رقم الهاتف (متاح للدخول به أو بالهوية)'
+                : 'رقم الجوال'}
             </span>
             <PhoneInput
               value={phone}
@@ -1344,7 +1356,11 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
           </label>
           <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md">
-              {editRole === 'parent' ? 'رقم الجوال (لتسجيل الدخول) *' : 'رقم الجوال'}
+              {editRole === 'parent'
+                ? 'رقم الجوال (لتسجيل الدخول) *'
+                : STAFF_PHONE_LOGIN_ROLES.includes(editRole)
+                ? 'رقم الهاتف (متاح للدخول به أو بالهوية)'
+                : 'رقم الجوال'}
             </span>
             <PhoneInput
               value={editPhone}

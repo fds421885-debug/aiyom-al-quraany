@@ -639,6 +639,8 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                 ? 'رقم الجوال (لتسجيل الدخول) *'
                 : kind === 'students'
                 ? 'جوال الطالب (اختياري)'
+                : kind === 'supervisors'
+                ? 'رقم الهاتف (متاح للدخول به أو بالهوية)'
                 : 'رقم الجوال'}
             </span>
             <PhoneInput

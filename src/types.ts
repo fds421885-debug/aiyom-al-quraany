@@ -38,6 +38,22 @@ export const ROLE_TO_LABEL: Record<UserRole, string> = {
   coordinator: 'منسق مجمع',
 };
 
+export const STAFF_PHONE_LOGIN_ROLES: readonly UserRole[] = [
+  'system_admin',
+  'complex_manager',
+  'edu_supervisor',
+  'admin_supervisor',
+  'edu_coordinator',
+  'admin_staff',
+  'supervisor',
+  'coordinator',
+];
+
+export const PHONE_LOGIN_ELIGIBLE_ROLES: readonly UserRole[] = [
+  ...STAFF_PHONE_LOGIN_ROLES,
+  'parent',
+];
+
 export type AttendanceStatus = 'حاضر' | 'متأخر' | 'غائب';
 export type RecitationStatus = 'لم يبدأ' | 'قيد التسميع' | 'سمّع كاملاً';
 export type CommitteeStatus = 'نشطة' | 'تسميع جارٍ' | 'متوقفة';

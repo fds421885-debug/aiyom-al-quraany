@@ -42,6 +42,7 @@ import {
   LivePlatformStats,
   MosqueRecord,
   MosqueType,
+  PHONE_LOGIN_ELIGIBLE_ROLES,
   QuestionEvaluation,
   QuranCommitteeRecord,
   QuranDayArchiveRecord,
@@ -1912,7 +1913,7 @@ export async function authenticateByNationalId(credential: string): Promise<Auth
     return {
       errorTitle: 'بيانات الدخول غير مكتملة',
       errorMessage:
-        'يرجى إدخال رقم هوية صحيح من 10 أرقام، أو رقم الجوال المسجل لولي الأمر (مثال: 05XXXXXXXX).',
+        'يرجى إدخال رقم هوية صحيح من 10 أرقام، أو رقم الهاتف المسجل (مثال: 05XXXXXXXX).',
     };
   }
 
@@ -1926,7 +1927,7 @@ export async function authenticateByNationalId(credential: string): Promise<Auth
   let existingRow: DbUserRow | null = null;
   let lookupError: { message?: string; code?: string; details?: string; hint?: string } | null = null;
 
-  // 1) Try exact national_id match when 10 digits are entered (covers non-parents and legacy parent national IDs)
+  // 1) Try exact national_id match when 10 digits are entered
   if (isTenDigits) {
     const res = await supabase
       .from('platform_users')
@@ -1937,29 +1938,47 @@ export async function authenticateByNationalId(credential: string): Promise<Auth
     lookupError = res.error;
   }
 
-  // 2) Try parent account lookup by normalized phone number (supports 05..., 5..., 9665..., +9665...)
+  // 2) Try phone-based login for eligible roles (system_admin -> admin_staff/edu_coordinator + parent)
   if (!lookupError && (!existingRow || existingRow.is_trial) && phoneKey.length >= 8) {
-    const parentRes = await supabase
+    const phoneRes = await supabase
       .from('platform_users')
       .select('*')
-      .eq('role', 'parent')
+      .in('role', [...PHONE_LOGIN_ELIGIBLE_ROLES])
       .eq('is_trial', false);
 
-    if (parentRes.error) {
-      lookupError = parentRes.error;
+    if (phoneRes.error) {
+      lookupError = phoneRes.error;
     } else {
-      const parentRows = (parentRes.data || []) as DbUserRow[];
-      const matchedParents = parentRows.filter(
+      const candidateRows = (phoneRes.data || []) as DbUserRow[];
+      const matchedRows = candidateRows.filter(
         (r) =>
           normalizePhoneLookupKey(r.phone) === phoneKey ||
           (r.national_id.startsWith('05') && normalizePhoneLookupKey(r.national_id) === phoneKey)
       );
-      existingRow =
-        matchedParents.find((r) => r.is_active) || matchedParents[0] || existingRow;
+
+      if (matchedRows.length > 0) {
+        const activeMatches = matchedRows.filter((r) => r.is_active);
+        if (activeMatches.length === 1) {
+          existingRow = activeMatches[0];
+        } else if (activeMatches.length > 1) {
+          const allParents = activeMatches.every((r) => r.role === 'parent');
+          if (allParents) {
+            existingRow = activeMatches[0];
+          } else {
+            return {
+              errorTitle: 'رقم الهاتف مرتبط بأكثر من حساب',
+              errorMessage:
+                'هذا الرقم مسجل لأكثر من حساب في المنصة؛ يرجى تسجيل الدخول برقم الهوية الوطنية لتحديد الحساب المطلوب.',
+            };
+          }
+        } else {
+          existingRow = matchedRows[0];
+        }
+      }
     }
   }
 
-  // 3) If still not found by parent account, check if an active student has this parent_phone and auto-create the parent account on the spot
+  // 3) If still not found by account phone, check if an active student has this parent_phone and auto-create the parent account on the spot
   if (!lookupError && (!existingRow || existingRow.is_trial) && phoneKey.length >= 8) {
     const stuRes = await supabase
       .from('platform_users')
@@ -2003,11 +2022,11 @@ export async function authenticateByNationalId(credential: string): Promise<Auth
       (cleanId.startsWith('0') || cleanId.startsWith('+') || cleanId.startsWith('966') || !isTenDigits);
     return {
       errorTitle: looksLikePhone
-        ? 'رقم الجوال غير مسجل لولي أمر'
-        : 'الهوية أو الجوال غير مسجل في المنصة',
+        ? 'رقم الهاتف غير مسجل للدخول'
+        : 'الهوية أو الهاتف غير مسجل في المنصة',
       errorMessage: looksLikePhone
-        ? `لم يُعثر على ولي أمر مسجل برقم الجوال ${cleanId}. تأكد من تسجيل الرقم في ملف الطالب أو تواصل مع إدارة المجمع.`
-        : `لم يُعثر على رقم الهوية أو الجوال ${cleanId} ضمن قوائم المستخدمين المسجلين. تواصل مع مدير النظام.`,
+        ? `لم يُعثر على حساب مؤهل للدخول برقم الهاتف ${cleanId}. تأكد من تسجيل الرقم في بيانات الحساب أو أدخل رقم الهوية.`
+        : `لم يُعثر على رقم الهوية أو الهاتف ${cleanId} ضمن قوائم المستخدمين المسجلين. تواصل مع مدير النظام.`,
     };
   }
 
