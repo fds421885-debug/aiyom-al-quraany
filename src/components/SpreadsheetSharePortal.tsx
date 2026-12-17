@@ -76,11 +76,40 @@ export const SpreadsheetSharePortal: React.FC<SpreadsheetSharePortalProps> = ({
         { event: '*', schema: 'public', table: 'app_settings', filter: `key=eq.sheet_share_token:${token}` },
         schedule
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'app_settings', filter: `key=eq.spreadsheet_drafts:${complexId}` },
+        schedule
+      )
       .subscribe();
+
+    const fastTopic = `complex-fast-sync-${complexId}`;
+    const existingFast = sb.getChannels().find((c) => c.topic === `realtime:${fastTopic}`);
+    const fastChannel = (existingFast || sb.channel(fastTopic)).on(
+      'broadcast',
+      { event: 'table_sync' },
+      ({ payload }) => {
+        const msg = payload as { table?: string } | null;
+        if (
+          msg?.table === 'platform_users' ||
+          msg?.table === 'halaqat' ||
+          msg?.table === 'mosques' ||
+          msg?.table === 'spreadsheet_drafts'
+        ) {
+          schedule();
+        }
+      }
+    );
+    if (!existingFast) {
+      fastChannel.subscribe();
+    }
 
     return () => {
       if (timer !== undefined) window.clearTimeout(timer);
       sb.removeChannel(channel);
+      if (!existingFast) {
+        sb.removeChannel(fastChannel);
+      }
     };
   }, [complexId, token, loadContext]);
 
@@ -176,6 +205,7 @@ export const SpreadsheetSharePortal: React.FC<SpreadsheetSharePortalProps> = ({
           mosques={context.mosques}
           halaqat={context.halaqat}
           members={context.users}
+          drafts={context.drafts}
           viewerRole={context.link.targetRole}
           allowedMosqueIds={context.allowedMosqueIds}
           allowJsonUpload={false}

@@ -22,7 +22,7 @@ interface AppSelectProps {
   searchable?: boolean;
   searchPlaceholder?: string;
   size?: 'md' | 'sm' | 'xs';
-  variant?: 'default' | 'cell' | 'warning';
+  variant?: 'default' | 'cell' | 'warning' | 'error';
   className?: string;
   id?: string;
   'aria-label'?: string;
@@ -156,11 +156,13 @@ export const AppSelect: React.FC<AppSelectProps> = ({
         : 'min-h-[42px] px-3 py-2 text-body-md rounded-sm';
 
   const variantClasses =
-    variant === 'warning'
-      ? 'border-amber-400/80 bg-warning-container/25 hover:border-light-primary focus:ring-light-primary/25'
-      : variant === 'cell'
-        ? 'border-transparent bg-transparent hover:border-light-outline-variant hover:bg-light-surface-container-lowest/60 focus:border-light-primary focus:bg-light-surface-container-lowest focus:ring-light-primary/20'
-        : 'border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary focus:ring-light-primary/25';
+    variant === 'error'
+      ? 'border-light-error/70 bg-light-error-container/35 hover:border-light-error focus:border-light-error focus:ring-light-error/25'
+      : variant === 'warning'
+        ? 'border-amber-400/80 bg-warning-container/25 hover:border-light-primary focus:ring-light-primary/25'
+        : variant === 'cell'
+          ? 'border-transparent bg-transparent hover:border-light-outline-variant hover:bg-light-surface-container-lowest/60 focus:border-light-primary focus:bg-light-surface-container-lowest focus:ring-light-primary/20'
+          : 'border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary focus:ring-light-primary/25';
 
   return (
     <>

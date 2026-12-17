@@ -227,6 +227,7 @@ export interface UserProfile {
   isActive: boolean;
   lastLoginAt?: string;
   redirectMessage: string;
+  isDraft?: boolean;
 }
 
 export interface ComplexRecord {

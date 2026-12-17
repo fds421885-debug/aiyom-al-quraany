@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase';
 import {
   fetchComplexHalaqatOnly,
   fetchComplexMosques,
+  fetchComplexSpreadsheetDrafts,
   fetchComplexUsers,
   smartImportScopedJsonToComplex,
 } from '../services/platformService';
@@ -56,6 +57,7 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
   const [mosques, setMosques] = useState<MosqueRecord[]>([]);
   const [halaqat, setHalaqat] = useState<HalqaRecord[]>([]);
   const [members, setMembers] = useState<UserProfile[]>([]);
+  const [drafts, setDrafts] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [guideModalOpen, setGuideModalOpen] = useState(false);
@@ -65,16 +67,20 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
   const loadDetail = useCallback(async () => {
-    const [mRes, hRes, uRes] = await Promise.all([
+    const [mRes, hRes, uRes, dRes] = await Promise.all([
       fetchComplexMosques(complex.id),
       fetchComplexHalaqatOnly(complex.id),
       fetchComplexUsers(complex.id),
+      fetchComplexSpreadsheetDrafts(complex.id),
     ]);
     setLoading(false);
-    if (mRes.schemaMissing || hRes.schemaMissing || uRes.schemaMissing) onSchemaMissing(true);
+    if (mRes.schemaMissing || hRes.schemaMissing || uRes.schemaMissing || dRes.schemaMissing) {
+      onSchemaMissing(true);
+    }
     if (mRes.data) setMosques(mRes.data);
     if (hRes.data) setHalaqat(hRes.data);
     if (uRes.data) setMembers(uRes.data);
+    if (dRes.data) setDrafts(dRes.data);
   }, [complex.id, onSchemaMissing]);
 
   const { runSyncRefresh } = useAutoRefreshOnReturn({
@@ -155,6 +161,16 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
         },
         () => scheduleRefresh('تحديث بيانات المجمع...')
       )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'app_settings',
+          filter: `key=eq.spreadsheet_drafts:${complex.id}`,
+        },
+        () => scheduleRefresh('تحديث صفوف الجدول...')
+      )
       .subscribe((status) => {
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
           hadDisconnect = true;
@@ -164,9 +180,33 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
         }
       });
 
+    const fastTopic = `complex-fast-sync-${complex.id}`;
+    const existingFast = sb.getChannels().find((c) => c.topic === `realtime:${fastTopic}`);
+    const fastChannel = (existingFast || sb.channel(fastTopic)).on(
+      'broadcast',
+      { event: 'table_sync' },
+      ({ payload }) => {
+        const msg = payload as { table?: string } | null;
+        if (
+          msg?.table === 'platform_users' ||
+          msg?.table === 'halaqat' ||
+          msg?.table === 'mosques' ||
+          msg?.table === 'spreadsheet_drafts'
+        ) {
+          scheduleRefresh('تحديث بيانات المجمع لحظياً...');
+        }
+      }
+    );
+    if (!existingFast) {
+      fastChannel.subscribe();
+    }
+
     return () => {
       if (timer !== undefined) window.clearTimeout(timer);
       sb.removeChannel(channel);
+      if (!existingFast) {
+        sb.removeChannel(fastChannel);
+      }
     };
   }, [complex.id, loadDetail, triggerSync, completeSync]);
 
@@ -244,7 +284,10 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
       id: 'data_sheet',
       label: 'تعديل جداول البيانات',
       icon: 'table_view',
-      countLabel: `${members.length} سجل`,
+      countLabel:
+        drafts.length > 0
+          ? `${members.length} مفعل · ${drafts.length} ناقص`
+          : `${members.length} سجل`,
       badgeBg: 'bg-light-primary text-light-on-primary',
     },
     {
@@ -488,6 +531,7 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
                   mosques={mosques}
                   halaqat={halaqat}
                   members={members}
+                  drafts={drafts}
                   viewerRole="system_admin"
                   allowJsonUpload={true}
                   allowShareLinks={true}

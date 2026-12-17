@@ -1,17 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  buildSpreadsheetShareUrl,
   createHalqaWithMembers,
   createMosque,
   createSpreadsheetAccountRow,
   createSpreadsheetShareLink,
-  deleteAccount,
+  deleteSpreadsheetAccountRow,
   deleteSpreadsheetShareLink,
   fetchComplexSpreadsheetLinks,
   FlexibleJsonImportReport,
   importFlexibleComplexJson,
+  isSpreadsheetDraftId,
   toggleSpreadsheetShareLink,
   updateSpreadsheetAccountRow,
-  buildSpreadsheetShareUrl,
 } from '../services/platformService';
 import {
   ComplexRecord,
@@ -51,6 +52,7 @@ interface ComplexSpreadsheetWorkspaceProps {
   mosques: MosqueRecord[];
   halaqat: HalqaRecord[];
   members: UserProfile[];
+  drafts?: UserProfile[];
   viewerRole: UserRole;
   allowedMosqueIds?: string[];
   allowJsonUpload?: boolean;
@@ -154,7 +156,7 @@ const SyncCellInput: React.FC<SyncCellInputProps> = ({
         disabled
           ? 'bg-transparent border-transparent text-light-on-surface-variant cursor-not-allowed'
           : missing
-          ? 'bg-warning-container/25 border-amber-400/80 text-light-on-surface placeholder:text-amber-800/80 focus:border-light-primary focus:bg-light-surface-container-lowest'
+          ? 'bg-light-error-container/35 border-light-error/70 text-light-on-surface placeholder:text-light-error/85 focus:border-light-error focus:bg-light-surface-container-lowest'
           : 'bg-transparent border-transparent hover:border-light-outline-variant focus:border-light-primary focus:bg-light-surface-container-lowest text-light-on-surface'
       }`}
     />
@@ -166,6 +168,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
   mosques,
   halaqat,
   members,
+  drafts = [],
   viewerRole,
   allowedMosqueIds,
   allowJsonUpload = true,
@@ -180,9 +183,10 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
   const [mosqueFilter, setMosqueFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Row status + blocking error modal
+  // Row status + green completion sweep animation + blocking error modal
   const [savingRowIds, setSavingRowIds] = useState<Record<string, boolean>>({});
   const [savedRowIds, setSavedRowIds] = useState<Record<string, boolean>>({});
+  const [justCompletedIds, setJustCompletedIds] = useState<Record<string, boolean>>({});
   const [errorDialog, setErrorDialog] = useState<{ title: string; message: string } | null>(null);
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<UserProfile | null>(null);
 
@@ -283,8 +287,18 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
     }
   }, [visibleMosques, topHalqaMosqueId, newMosqueId]);
 
+  const allRows = useMemo(() => [...members, ...drafts], [members, drafts]);
   const mosqueMap = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
-  const memberById = useMemo(() => new Map(members.map((u) => [u.id, u])), [members]);
+  const memberById = useMemo(() => new Map(allRows.map((u) => [u.id, u])), [allRows]);
+  const draftTeacherByHalqaId = useMemo(() => {
+    const map = new Map<string, UserProfile>();
+    for (const d of drafts) {
+      if (d.role === 'teacher' && d.halqaId && !map.has(d.halqaId)) {
+        map.set(d.halqaId, d);
+      }
+    }
+    return map;
+  }, [drafts]);
   const halqaByTeacherId = useMemo(() => {
     const map = new Map<string, HalqaRecord[]>();
     for (const h of halaqat) {
@@ -296,7 +310,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
     return map;
   }, [halaqat]);
 
-  // Scope visible members to viewer's rank + allowed mosques, then sort strictly top-to-bottom by hierarchy
+  // Scope visible rows (active members + staged incomplete drafts) to viewer's rank + allowed mosques
   const scopedSortedMembers = useMemo(() => {
     const viewerRank = getRoleHierarchyRank(viewerRole);
     const allowedRoleSet = new Set(manageableRoles);
@@ -306,7 +320,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
       viewerRole === 'admin_staff';
     const mSet = new Set(visibleMosques.map((m) => m.id));
 
-    const filtered = members.filter((u) => {
+    const filtered = allRows.filter((u) => {
       if (getRoleHierarchyRank(u.role) <= viewerRank) return false;
       if (viewerRole !== 'system_admin' && !allowedRoleSet.has(u.role)) return false;
       if (isMosqueScoped) {
@@ -329,7 +343,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
       if (mc !== 0) return mc;
       return (a.name || '').localeCompare(b.name || '', 'ar');
     });
-  }, [members, viewerRole, manageableRoles, visibleMosques, mosqueMap]);
+  }, [allRows, viewerRole, manageableRoles, visibleMosques, mosqueMap]);
 
   const incompleteCount = useMemo(
     () => scopedSortedMembers.filter((u) => isAccountDataIncomplete(u)).length,
@@ -339,7 +353,13 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
   const displayedRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return scopedSortedMembers.filter((u) => {
-      if (completionFilter === 'incomplete' && !isAccountDataIncomplete(u)) return false;
+      if (
+        completionFilter === 'incomplete' &&
+        !isAccountDataIncomplete(u) &&
+        !justCompletedIds[u.id]
+      ) {
+        return false;
+      }
       if (roleFilter !== 'all' && u.role !== roleFilter) return false;
       if (mosqueFilter !== 'all') {
         const uMids = getUserMosqueIds(u);
@@ -354,7 +374,15 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
       }
       return true;
     });
-  }, [scopedSortedMembers, completionFilter, roleFilter, mosqueFilter, searchQuery, mosqueMap]);
+  }, [
+    scopedSortedMembers,
+    completionFilter,
+    justCompletedIds,
+    roleFilter,
+    mosqueFilter,
+    searchQuery,
+    mosqueMap,
+  ]);
 
   // Group displayed rows sequentially by role so teachers appear together, supervisors together, students together
   const groupedSections = useMemo(() => {
@@ -386,6 +414,18 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
     }, 1800);
   };
 
+  const triggerRowGreenSweep = (rowId: string) => {
+    setJustCompletedIds((prev) => ({ ...prev, [rowId]: true }));
+    window.setTimeout(() => {
+      setJustCompletedIds((prev) => {
+        if (!prev[rowId]) return prev;
+        const next = { ...prev };
+        delete next[rowId];
+        return next;
+      });
+    }, 1500);
+  };
+
   const commitRowPatch = async (
     rowId: string,
     patch: Parameters<typeof updateSpreadsheetAccountRow>[0]['patch']
@@ -402,12 +442,22 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
       return next;
     });
 
-    if (res.error) {
-      notifyError('تعذر حفظ التعديل', res.error);
+    if (res.error || !res.data) {
+      notifyError('تعذر حفظ التعديل', res.error || 'حدث خطأ غير متوقع.');
       return false;
     }
 
-    markRowSaved(rowId);
+    const result = res.data;
+    if (result.promoted) {
+      triggerRowGreenSweep(result.user.id);
+      markRowSaved(result.user.id);
+      notifySuccess(
+        `تم إكمال بيانات «${result.user.name}» وإنشاء حسابه وظهوره في المنصة للجميع.`
+      );
+    } else {
+      markRowSaved(result.user.id);
+    }
+
     await onRefresh();
     return true;
   };
@@ -546,6 +596,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
       notifyError('تعذر إضافة الصف', res.error || 'حدث خطأ غير متوقع.');
       return;
     }
+    const createdResult = res.data;
     setNewName('');
     setNewNid('');
     setNewPhone('');
@@ -553,7 +604,16 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
     setNewAge('');
     setNewHalqaId('');
     setAddRowOpen(false);
-    notifySuccess(`تمت إضافة «${res.data.name}» وحفظه مباشرة في قاعدة البيانات.`);
+    if (createdResult.promoted) {
+      triggerRowGreenSweep(createdResult.user.id);
+      notifySuccess(
+        `تمت إضافة «${createdResult.user.name}» وإنشاء حسابه وظهوره في المنصة للجميع.`
+      );
+    } else {
+      notifySuccess(
+        `تمت إضافة «${createdResult.user.name}» في الجدول (صف أبيض) لحين استكمال بياناته وتفعيله بالمنصة.`
+      );
+    }
     await onRefresh();
   };
 
@@ -609,7 +669,11 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
 
     setImportReport(res.data);
     await onRefresh();
-    notifySuccess(`تم استيراد ${res.data.totalImported} سجل في الجدول بنجاح.`);
+    const activeAdded = res.data.activatedAccountsCount ?? 0;
+    const draftsAdded = res.data.stagedDraftsCount ?? 0;
+    notifySuccess(
+      `تم استيراد ${res.data.totalImported} سجل (${activeAdded} مكتمل ومفعّل بالمنصة، ${draftsAdded} ناقص في الجدول).`
+    );
   };
 
   const loadShareLinks = useCallback(async () => {
@@ -690,12 +754,16 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
     if (!confirmDeleteUser) return;
     const target = confirmDeleteUser;
     setConfirmDeleteUser(null);
-    const res = await deleteAccount(target.id);
+    const res = await deleteSpreadsheetAccountRow(target.id, complex.id);
     if (res.error) {
       notifyError('تعذر حذف السجل', res.error);
       return;
     }
-    notifySuccess(`تم حذف «${target.name}» من المجمع.`);
+    notifySuccess(
+      isSpreadsheetDraftId(target.id) || target.isDraft
+        ? `تم حذف الصف غير المكتمل «${target.name}» من الجدول.`
+        : `تم حذف حساب «${target.name}» من المجمع.`
+    );
     await onRefresh();
   };
 
@@ -733,13 +801,17 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
     { value: '', label: 'بدون حلقة حالياً' },
     ...newRowMosqueHalaqat.map((h) => {
       const occTeacher = h.teacherId ? memberById.get(h.teacherId) : undefined;
-      const blockedForTeacher = newRole === 'teacher' && Boolean(h.teacherId);
+      const draftTeacher = !occTeacher ? draftTeacherByHalqaId.get(h.id) : undefined;
+      const holder = occTeacher || draftTeacher;
+      const blockedForTeacher = newRole === 'teacher' && Boolean(holder);
       return {
         value: h.id,
         label: h.name,
         disabled: blockedForTeacher,
         subLabel: blockedForTeacher
-          ? `مشغولة — المعلم: ${occTeacher?.name || 'آخر'}`
+          ? occTeacher
+            ? `مشغولة — المعلم: ${occTeacher.name}`
+            : `محجوزة — المسودة: ${draftTeacher?.name || 'آخر'}`
           : occTeacher
             ? `المعلم: ${occTeacher.name}`
             : undefined,
@@ -1047,7 +1119,8 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
           </section>
 
           {/* Filter & Controls Toolbar */}
-          <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 sm:gap-3">
+          <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3 flex flex-col gap-2.5">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 sm:gap-3">
             {/* Completion Filter Toggle (All vs Incomplete Only) */}
             <div className="grid grid-cols-2 sm:inline-flex rounded-sm border border-light-outline-variant bg-light-surface-container-low p-0.5 w-full lg:w-auto shrink-0">
               <button
@@ -1066,12 +1139,20 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                 onClick={() => setCompletionFilter('incomplete')}
                 className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-[3px] font-label text-label-sm sm:text-label-md transition-colors whitespace-nowrap ${
                   completionFilter === 'incomplete'
-                    ? 'bg-amber-600 text-white shadow-sm'
+                    ? 'bg-light-error text-white shadow-sm'
                     : 'text-light-on-surface hover:bg-light-surface-container'
                 }`}
               >
                 <span>الناقصين فقط</span>
-                <span className="font-mono tabular-nums px-1.5 py-0.5 rounded-sm bg-black/15 text-[11px]">
+                <span
+                  className={`font-mono tabular-nums px-1.5 py-0.5 rounded-sm text-[11px] ${
+                    completionFilter === 'incomplete'
+                      ? 'bg-black/20 text-white'
+                      : incompleteCount > 0
+                        ? 'bg-light-error-container text-light-error'
+                        : 'bg-light-surface-container text-light-on-surface-variant'
+                  }`}
+                >
                   {incompleteCount}
                 </span>
               </button>
@@ -1123,6 +1204,23 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                 <span className="material-symbols-outlined text-[18px]">person_add</span>
                 <span>إضافة صف جديد</span>
               </button>
+            </div>
+            </div>
+
+            {/* Row Status Color Legend */}
+            <div className="pt-2 border-t border-light-outline-variant/60 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] sm:text-label-sm text-light-on-surface-variant">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3.5 h-3.5 rounded-[3px] bg-success-container border border-success/50 shrink-0" />
+                <span>
+                  <strong className="text-on-success-container">صف أخضر:</strong> مكتمل البيانات ومفعّل حسابه في المنصة للجميع
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3.5 h-3.5 rounded-[3px] bg-light-surface-container-lowest border border-light-error/50 shrink-0" />
+                <span>
+                  <strong className="text-light-error">صف أبيض + خانات حمراء:</strong> بيانات ناقصة داخل الجدول فقط ولا يُنشأ حسابه حتى يكتمل
+                </span>
+              </span>
             </div>
           </section>
 
@@ -1273,7 +1371,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                   {(() => {
                     let mobileIdx = 0;
                     return groupedSections.map((group) => (
-                      <div key={`m-${group.role}-${group.rows[0]?.id}`} className="flex flex-col gap-2.5">
+                      <div key={`m-${group.role}`} className="flex flex-col gap-2.5">
                         <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant/80">
                           <div className="flex items-center gap-2">
                             <span
@@ -1350,6 +1448,9 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                               ...mosqueSelectOptions,
                             ];
 
+                            const isJustCompleted = Boolean(justCompletedIds[row.id]);
+                            const isRowDraft = Boolean(row.isDraft || isSpreadsheetDraftId(row.id));
+
                             const rowHalqaOptions: AppSelectOption[] = [
                               {
                                 value: '',
@@ -1359,10 +1460,13 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                 const occTeacher = h.teacherId
                                   ? memberById.get(h.teacherId)
                                   : undefined;
+                                const draftTeacher = !occTeacher
+                                  ? draftTeacherByHalqaId.get(h.id)
+                                  : undefined;
                                 const isOccupiedByOther =
                                   isTeacher &&
-                                  Boolean(h.teacherId) &&
-                                  h.teacherId !== row.id;
+                                  ((Boolean(h.teacherId) && h.teacherId !== row.id) ||
+                                    (Boolean(draftTeacher) && draftTeacher?.id !== row.id));
                                 const mPrefix = !rowMosqueId
                                   ? `${mosqueMap.get(h.mosqueId)?.name || ''} — `
                                   : '';
@@ -1374,7 +1478,9 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                     ? isOccupiedByOther
                                       ? `مشغولة — المعلم: ${occTeacher.name}`
                                       : `المعلم: ${occTeacher.name}`
-                                    : undefined,
+                                    : draftTeacher && draftTeacher.id !== row.id
+                                      ? `محجوزة — المسودة: ${draftTeacher.name}`
+                                      : undefined,
                                   badge: !occTeacher
                                     ? { text: 'لا تحتوي على معلم', tone: 'error' as const }
                                     : undefined,
@@ -1385,16 +1491,24 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                             return (
                               <article
                                 key={`card-${row.id}`}
-                                className={`rounded-md border p-3 flex flex-col gap-2.5 transition-colors ${
-                                  isIncomplete
-                                    ? 'border-amber-400/70 bg-warning-container/10'
-                                    : 'border-light-outline-variant bg-light-surface-container-lowest'
+                                className={`rounded-md border p-3 flex flex-col gap-2.5 transition-all duration-300 ${
+                                  isJustCompleted
+                                    ? 'animate-row-green-sweep border-success/55'
+                                    : isIncomplete
+                                      ? 'border-light-outline-variant bg-light-surface-container-lowest'
+                                      : 'border-success/45 bg-success-container/35'
                                 }`}
                               >
                                 {/* Card Top Header: Index, Status, Name, Delete */}
                                 <div className="flex items-center gap-2 border-b border-light-outline-variant/60 pb-2">
                                   <div className="flex items-center gap-1.5 shrink-0">
-                                    <span className="w-6 h-6 rounded-sm bg-light-surface-container font-mono text-label-sm tabular-nums text-light-on-surface flex items-center justify-center">
+                                    <span
+                                      className={`w-6 h-6 rounded-sm font-mono text-label-sm tabular-nums flex items-center justify-center ${
+                                        !isIncomplete
+                                          ? 'bg-success/15 text-on-success-container font-bold'
+                                          : 'bg-light-surface-container text-light-on-surface'
+                                      }`}
+                                    >
                                       {mobileIdx}
                                     </span>
                                     {isSaving ? (
@@ -1402,21 +1516,25 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                         className="w-3.5 h-3.5 border-2 border-light-primary border-t-transparent rounded-full animate-spin"
                                         title="جارٍ الحفظ..."
                                       />
-                                    ) : isSaved ? (
-                                      <span
-                                        className="material-symbols-outlined text-[17px] text-emerald-600"
-                                        title="تم الحفظ في قاعدة البيانات"
-                                      >
-                                        check_circle
-                                      </span>
                                     ) : isIncomplete ? (
                                       <span
-                                        className="material-symbols-outlined text-[17px] text-amber-600"
+                                        className="material-symbols-outlined text-[17px] text-light-error"
                                         title={`ناقص: ${missingFields.join('، ')}`}
                                       >
                                         error
                                       </span>
-                                    ) : null}
+                                    ) : (
+                                      <span
+                                        className="material-symbols-outlined text-[17px] text-success"
+                                        title={
+                                          isSaved
+                                            ? 'تم إكمال البيانات والحفظ في المنصة'
+                                            : 'مكتمل البيانات ومفعّل في المنصة'
+                                        }
+                                      >
+                                        check_circle
+                                      </span>
+                                    )}
                                   </div>
 
                                   <div className="flex-1 min-w-0">
@@ -1442,9 +1560,21 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                   </button>
                                 </div>
 
-                                {isIncomplete && (
-                                  <div className="text-[11px] font-label text-on-warning-container bg-warning-container/45 border border-amber-400/40 rounded-sm px-2.5 py-1">
-                                    ناقص: {missingFields.join('، ')}
+                                {isIncomplete ? (
+                                  <div className="text-[11px] font-label text-light-error bg-light-error-container/50 border border-light-error/35 rounded-sm px-2.5 py-1 flex flex-wrap items-center gap-1.5">
+                                    <span>ناقص: {missingFields.join('، ')}</span>
+                                    {isRowDraft && (
+                                      <span className="text-[10px] opacity-85">
+                                        (في الجدول فقط حتى يكتمل)
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <div className="text-[11px] font-label text-on-success-container bg-success-container/60 border border-success/30 rounded-sm px-2.5 py-1 flex items-center gap-1.5">
+                                    <span className="material-symbols-outlined text-[14px] text-success">
+                                      verified
+                                    </span>
+                                    <span>بيانات مكتملة ومفعّل بالمنصة</span>
                                   </div>
                                 )}
 
@@ -1540,7 +1670,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                           <div className="flex-1 min-w-0">
                                             <AppSelect
                                               size="sm"
-                                              variant={missingMosque ? 'warning' : 'default'}
+                                              variant={missingMosque ? 'error' : 'default'}
                                               value={rowMosqueId}
                                               onChange={(val) =>
                                                 void commitRowPatch(row.id, {
@@ -1589,7 +1719,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                           <div className="flex-1 min-w-0">
                                             <AppSelect
                                               size="sm"
-                                              variant={missingHalqa ? 'warning' : 'default'}
+                                              variant={missingHalqa ? 'error' : 'default'}
                                               value={effectiveHalqaId}
                                               onChange={(val) =>
                                                 void commitRowPatch(row.id, {
@@ -1862,7 +1992,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                       {(() => {
                         let globalRowIdx = 0;
                         return groupedSections.map((group) => (
-                          <React.Fragment key={`${group.role}-${group.rows[0]?.id}`}>
+                          <React.Fragment key={group.role}>
                             <tr className="bg-light-surface-container-low/95 border-y border-light-outline-variant/80">
                               <td colSpan={10} className="px-3 py-1.5">
                                 <div className="flex items-center gap-2">
@@ -1944,6 +2074,11 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                 ...mosqueSelectOptions,
                               ];
 
+                              const isJustCompleted = Boolean(justCompletedIds[row.id]);
+                              const isRowDraft = Boolean(
+                                row.isDraft || isSpreadsheetDraftId(row.id)
+                              );
+
                               const rowHalqaOptions: AppSelectOption[] = [
                                 {
                                   value: '',
@@ -1953,10 +2088,13 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                   const occTeacher = h.teacherId
                                     ? memberById.get(h.teacherId)
                                     : undefined;
+                                  const draftTeacher = !occTeacher
+                                    ? draftTeacherByHalqaId.get(h.id)
+                                    : undefined;
                                   const isOccupiedByOther =
                                     isTeacher &&
-                                    Boolean(h.teacherId) &&
-                                    h.teacherId !== row.id;
+                                    ((Boolean(h.teacherId) && h.teacherId !== row.id) ||
+                                      (Boolean(draftTeacher) && draftTeacher?.id !== row.id));
                                   const mPrefix = !rowMosqueId
                                     ? `${mosqueMap.get(h.mosqueId)?.name || ''} — `
                                     : '';
@@ -1968,7 +2106,9 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                       ? isOccupiedByOther
                                         ? `مشغولة — المعلم: ${occTeacher.name}`
                                         : `المعلم: ${occTeacher.name}`
-                                      : undefined,
+                                      : draftTeacher && draftTeacher.id !== row.id
+                                        ? `محجوزة — المسودة: ${draftTeacher.name}`
+                                        : undefined,
                                     badge: !occTeacher
                                       ? { text: 'لا تحتوي على معلم', tone: 'error' as const }
                                       : undefined,
@@ -1979,16 +2119,24 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                               return (
                                 <tr
                                   key={row.id}
-                                  className={`border-b border-light-outline-variant/50 transition-colors group ${
-                                    globalRowIdx % 2 === 0
-                                      ? 'bg-light-surface-container-lowest'
-                                      : 'bg-light-surface-container-low/30'
-                                  } hover:bg-info-container/15`}
+                                  className={`transition-colors group ${
+                                    isJustCompleted
+                                      ? 'animate-row-green-sweep border-b border-success/45'
+                                      : isIncomplete
+                                        ? 'border-b border-light-outline-variant/60 bg-light-surface-container-lowest hover:bg-light-surface-container-low/35'
+                                        : 'border-b border-success/25 bg-success-container/40 hover:bg-success-container/55'
+                                  }`}
                                 >
                                   {/* Row Number + Live Save Status + Delete */}
                                   <td className="px-2 py-1 border-l border-light-outline-variant/50 text-center">
                                     <div className="flex items-center justify-center gap-1">
-                                      <span className="font-mono text-label-sm tabular-nums text-light-on-surface-variant">
+                                      <span
+                                        className={`font-mono text-label-sm tabular-nums ${
+                                          !isIncomplete
+                                            ? 'text-on-success-container font-semibold'
+                                            : 'text-light-on-surface-variant'
+                                        }`}
+                                      >
                                         {globalRowIdx}
                                       </span>
                                       {isSaving ? (
@@ -1996,19 +2144,25 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                           className="w-3 h-3 border-2 border-light-primary border-t-transparent rounded-full animate-spin"
                                           title="جارٍ الحفظ..."
                                         />
-                                      ) : isSaved ? (
+                                      ) : isIncomplete ? (
                                         <span
-                                          className="material-symbols-outlined text-[15px] text-emerald-600"
-                                          title="تم الحفظ في قاعدة البيانات"
+                                          className="w-2.5 h-2.5 rounded-full bg-light-error shrink-0"
+                                          title={`ناقص: ${missingFields.join('، ')}${
+                                            isRowDraft ? ' — بانتظار الإكمال للتفعيل بالمنصة' : ''
+                                          }`}
+                                        />
+                                      ) : (
+                                        <span
+                                          className="material-symbols-outlined text-[15px] text-success"
+                                          title={
+                                            isSaved
+                                              ? 'تم إكمال البيانات وتفعيل الحساب في المنصة'
+                                              : 'مكتمل ومفعّل في المنصة'
+                                          }
                                         >
                                           check_circle
                                         </span>
-                                      ) : isIncomplete ? (
-                                        <span
-                                          className="w-2 h-2 rounded-full bg-amber-500"
-                                          title={`ناقص: ${missingFields.join('، ')}`}
-                                        />
-                                      ) : null}
+                                      )}
                                       <button
                                         type="button"
                                         onClick={() => setConfirmDeleteUser(row)}
@@ -2113,7 +2267,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                           <div className="flex-1 min-w-0">
                                             <AppSelect
                                               size="xs"
-                                              variant={missingMosque ? 'warning' : 'cell'}
+                                              variant={missingMosque ? 'error' : 'cell'}
                                               value={rowMosqueId}
                                               onChange={(val) =>
                                                 void commitRowPatch(row.id, {
@@ -2210,7 +2364,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                           <div className="flex-1 min-w-0">
                                             <AppSelect
                                               size="xs"
-                                              variant={missingHalqa ? 'warning' : 'cell'}
+                                              variant={missingHalqa ? 'error' : 'cell'}
                                               value={effectiveHalqaId}
                                               onChange={(val) =>
                                                 void commitRowPatch(row.id, {
@@ -2504,13 +2658,21 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-body-sm">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-body-sm">
+                  <div className="p-2 rounded-sm bg-success-container/40 border border-success/30">
+                    <span className="text-on-success-container block text-label-sm">
+                      مكتمل ومفعّل بالمنصة:
+                    </span>
+                    <strong className="font-mono text-title-md tabular-nums text-success">
+                      {importReport.activatedAccountsCount ?? 0}
+                    </strong>
+                  </div>
                   <div className="p-2 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant/70">
                     <span className="text-light-on-surface-variant block text-label-sm">
-                      تم استيرادهم:
+                      صفوف ناقصة (بانتظار الإكمال):
                     </span>
                     <strong className="font-mono text-title-md tabular-nums">
-                      {importReport.totalImported}
+                      {importReport.stagedDraftsCount ?? 0}
                     </strong>
                   </div>
                   <div className="p-2 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant/70">

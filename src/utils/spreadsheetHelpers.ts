@@ -240,7 +240,8 @@ export function getAccountMissingFields(u: UserProfile): string[] {
   } else if (
     u.role === 'edu_coordinator' ||
     u.role === 'coordinator' ||
-    u.role === 'admin_staff'
+    u.role === 'admin_staff' ||
+    u.role === 'display'
   ) {
     const hasMosque = Boolean(u.mosqueId) || (u.mosqueIds && u.mosqueIds.length > 0);
     if (!hasMosque) missing.push('المسجد');
@@ -325,7 +326,7 @@ export const FLEXIBLE_JSON_TEMPLATE = `{
 
 export const FLEXIBLE_JSON_GUIDE_NOTES = [
   'الحد الأدنى المطلوب لكل سجل: الاسم (name) + التصنيف/الرتبة (role)، مع اسم المسجد (mosque) لتصنيف الأشخاص داخل مساجدهم.',
-  'يمكنك ترك رقم الهوية، الجوال، العمر، الحلقة، أو جوال ولي الأمر فارغاً الآن — ستدخل السجلات مباشرة إلى «بيانات الناقصين» لإكمالها من الجدول.',
+  'يمكنك ترك رقم الهوية، الجوال، العمر، الحلقة، أو جوال ولي الأمر فارغاً الآن — ستُحفظ الصفوف باللون الأبيض داخل الجدول دون إنشاء حسابات في المنصة حتى تكتمل بياناتها وتتحول تلقائياً للأخضر وتنزل في المنصة للجميع.',
   'إن لم يكن المسجد أو الحلقة موجوداً في المجمع بعد، سيتم إنشاؤه تلقائياً عند الرفع وربط السجلات به.',
   'التكرارات المتطابقة 100% أو الأسماء المكررة بنفس التصنيف والمسجد تُحذف تلقائياً أثناء الرفع.',
   'يُقبل أيضاً لصق مصفوفة مباشرة [...] أو كائن مقسم: supervisors, coordinators, admins, teachers, students, parents.',

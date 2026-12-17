@@ -72,6 +72,7 @@ import {
 import {
   getManageableRolesForViewer,
   getRoleHierarchyRank,
+  isAccountDataIncomplete,
   isMosqueScopedViewerRole,
   isPlaceholderNationalId,
 } from '../utils/spreadsheetHelpers';
@@ -1493,7 +1494,8 @@ export type SyncTableName =
   | 'complexes'
   | 'student_transfers'
   | 'evaluation_criteria'
-  | 'quran_day_archives';
+  | 'quran_day_archives'
+  | 'spreadsheet_drafts';
 
 export interface ComplexTableSyncPayload {
   complexId: string;
@@ -17623,6 +17625,162 @@ async function allocateFreshDbPlaceholderNid(prefix: '00' | '99' = '00'): Promis
   return `${prefix}${String(Date.now()).slice(-8).padStart(8, '0')}`;
 }
 
+const SPREADSHEET_DRAFTS_PREFIX = 'spreadsheet_drafts:';
+const LOCAL_SPREADSHEET_DRAFTS_PREFIX = 'qd_spreadsheet_drafts_';
+export const SPREADSHEET_DRAFT_ID_PREFIX = 'draft_';
+
+export function isSpreadsheetDraftId(id?: string | null): boolean {
+  return Boolean(id && id.startsWith(SPREADSHEET_DRAFT_ID_PREFIX));
+}
+
+function readLocalSpreadsheetDrafts(complexId: string): UserProfile[] {
+  if (!complexId || typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(`${LOCAL_SPREADSHEET_DRAFTS_PREFIX}${complexId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as UserProfile[]).map((item) => ({ ...item, isDraft: true }));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalSpreadsheetDrafts(complexId: string, drafts: UserProfile[]): void {
+  if (!complexId || typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(
+      `${LOCAL_SPREADSHEET_DRAFTS_PREFIX}${complexId}`,
+      JSON.stringify(drafts.map((d) => ({ ...d, isDraft: true })))
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function fetchComplexSpreadsheetDrafts(
+  complexId: string
+): Promise<ServiceResult<UserProfile[]>> {
+  if (!complexId) return { data: [] };
+  if (!supabase) return { data: readLocalSpreadsheetDrafts(complexId) };
+
+  const { data, error } = await supabase
+    .from('app_settings')
+    .select('value')
+    .eq('key', `${SPREADSHEET_DRAFTS_PREFIX}${complexId}`)
+    .maybeSingle<{ value: string }>();
+
+  if (error) {
+    return {
+      data: readLocalSpreadsheetDrafts(complexId),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+
+  if (!data?.value) {
+    writeLocalSpreadsheetDrafts(complexId, []);
+    return { data: [] };
+  }
+
+  try {
+    const parsed = JSON.parse(data.value) as unknown;
+    if (!Array.isArray(parsed)) {
+      writeLocalSpreadsheetDrafts(complexId, []);
+      return { data: [] };
+    }
+    const clean = (parsed as UserProfile[])
+      .filter((x) => Boolean(x && typeof x === 'object' && x.id))
+      .map((x) => ({ ...x, isDraft: true }));
+    writeLocalSpreadsheetDrafts(complexId, clean);
+    return { data: clean };
+  } catch {
+    return { data: readLocalSpreadsheetDrafts(complexId) };
+  }
+}
+
+async function saveComplexSpreadsheetDrafts(
+  complexId: string,
+  drafts: UserProfile[]
+): Promise<ServiceResult> {
+  const normalized = drafts.map((d) => ({ ...d, isDraft: true }));
+  writeLocalSpreadsheetDrafts(complexId, normalized);
+
+  if (!supabase) return {};
+  const { error } = await supabase.from('app_settings').upsert(
+    {
+      key: `${SPREADSHEET_DRAFTS_PREFIX}${complexId}`,
+      value: JSON.stringify(normalized),
+      description: `Staged incomplete spreadsheet drafts for complex ${complexId}`,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'key' }
+  );
+
+  if (error) {
+    return {
+      error: formatDbError(error, 'تعذر حفظ مسودات الجدول في قاعدة البيانات.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+
+  broadcastComplexTableEvent(complexId, 'spreadsheet_drafts', 'refresh');
+  return {};
+}
+
+function buildSpreadsheetDraftUser(params: {
+  id?: string;
+  complexId: string;
+  complexName: string;
+  role: UserRole;
+  name: string;
+  nationalId?: string;
+  phone?: string;
+  parentPhone?: string;
+  age?: number | null;
+  mosqueId?: string | null;
+  mosqueIds?: string[];
+  halqaId?: string | null;
+  halqaName?: string | null;
+  track?: string | null;
+}): UserProfile {
+  const mosqueIds = normalizeMosqueIds(params.mosqueId, params.mosqueIds);
+  return {
+    id: params.id || `${SPREADSHEET_DRAFT_ID_PREFIX}${generateSecureHex(8)}`,
+    nationalId: params.nationalId || '',
+    name: params.name,
+    age: params.age ?? null,
+    phone: params.phone || '',
+    parentPhone: params.parentPhone || '',
+    role: params.role,
+    roleTitle: ROLE_TO_LABEL[params.role] || params.role,
+    assignedComplex: params.complexName,
+    complexId: params.complexId,
+    mosqueId: mosqueIds[0] || undefined,
+    mosqueIds,
+    halqaId: params.halqaId || undefined,
+    halqaName: params.halqaName || undefined,
+    track: params.track || undefined,
+    attendanceStatus: 'غائب',
+    arrivalMethod: 'لم يحضر بعد',
+    recitationStatus: 'لم يبدأ',
+    hasTested: false,
+    examQuestions: [],
+    examMistakes: [],
+    examEvaluations: [],
+    isOnline: false,
+    isActive: true,
+    redirectMessage: '',
+    isDraft: true,
+  };
+}
+
+export interface SpreadsheetRowMutationResult {
+  user: UserProfile;
+  promoted: boolean;
+  promotedFromDraftId?: string;
+  isDraft: boolean;
+}
+
 export async function createSpreadsheetAccountRow(input: {
   complexId: string;
   complexName: string;
@@ -17636,30 +17794,52 @@ export async function createSpreadsheetAccountRow(input: {
   mosqueIds?: string[];
   halqaId?: string | null;
   track?: string | null;
-}): Promise<ServiceResult<UserProfile>> {
+}): Promise<ServiceResult<SpreadsheetRowMutationResult>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const cleanName = input.name.trim();
   if (!cleanName) return { error: 'يرجى كتابة الاسم الكامل.' };
 
-  let cleanNid = normalizeArabicDigits(input.nationalId || '').replace(/\D/g, '').trim();
-  if (cleanNid) {
-    if (!/^\d{10}$/.test(cleanNid)) {
+  const existingDraftsRes = await fetchComplexSpreadsheetDrafts(input.complexId);
+  const existingDrafts = existingDraftsRes.data || [];
+
+  const cleanNidInput = normalizeArabicDigits(input.nationalId || '').replace(/\D/g, '').trim();
+  if (cleanNidInput) {
+    if (!/^\d{10}$/.test(cleanNidInput)) {
       return { error: 'رقم الهوية يجب أن يتكون من 10 أرقام (أو اتركه فارغاً لإكماله لاحقاً).' };
     }
     const { data: dup } = await supabase
       .from('platform_users')
       .select('id, name')
-      .eq('national_id', cleanNid)
+      .eq('national_id', cleanNidInput)
       .limit(1);
     if (dup && dup.length > 0) {
-      return { error: `رقم الهوية (${cleanNid}) مسجل بالفعل لحساب «${dup[0].name}».` };
+      return { error: `رقم الهوية (${cleanNidInput}) مسجل بالفعل لحساب «${dup[0].name}».` };
     }
-  } else {
-    cleanNid = await allocateFreshDbPlaceholderNid(input.role === 'parent' ? '99' : '00');
+    const draftDup = existingDrafts.find(
+      (d) => !isPlaceholderNationalId(d.nationalId, d.role) && d.nationalId === cleanNidInput
+    );
+    if (draftDup) {
+      return { error: `رقم الهوية (${cleanNidInput}) موجود بالفعل في صف «${draftDup.name}».` };
+    }
   }
 
-  const cleanPhone = input.phone ? normalizePhoneInput(input.phone) : '';
-  const cleanParentPhone = input.parentPhone ? normalizePhoneInput(input.parentPhone) : '';
+  let cleanPhone = '';
+  if (input.phone && input.phone.trim()) {
+    const normalizedPhone = normalizePhoneInput(input.phone.trim());
+    if (normalizedPhone.replace(/\D/g, '').length < 9) {
+      return { error: 'يرجى إدخال رقم جوال صحيح (مثال: 05XXXXXXXX).' };
+    }
+    cleanPhone = normalizedPhone;
+  }
+
+  let cleanParentPhone = '';
+  if (input.parentPhone && input.parentPhone.trim()) {
+    const normalizedParent = normalizePhoneInput(input.parentPhone.trim());
+    if (normalizedParent.replace(/\D/g, '').length < 9) {
+      return { error: 'يرجى إدخال رقم جوال ولي أمر صحيح.' };
+    }
+    cleanParentPhone = normalizedParent;
+  }
 
   let resolvedMosqueIds = normalizeMosqueIds(input.mosqueId, input.mosqueIds);
   let resolvedHalqaId: string | null = input.halqaId ? input.halqaId.trim() : null;
@@ -17674,15 +17854,25 @@ export async function createSpreadsheetAccountRow(input: {
     if (!halqaRow) {
       return { error: 'الحلقة المختارة غير موجودة.' };
     }
-    if (input.role === 'teacher' && halqaRow.teacher_id) {
-      const { data: tRow } = await supabase
-        .from('platform_users')
-        .select('name')
-        .eq('id', halqaRow.teacher_id)
-        .maybeSingle<{ name: string }>();
-      return {
-        error: `الحلقة «${halqaRow.name}» مشغولة بالفعل بالمعلم «${tRow?.name || 'آخر'}» ولا يمكن ربط معلمين بنفس الحلقة.`,
-      };
+    if (input.role === 'teacher') {
+      if (halqaRow.teacher_id) {
+        const { data: tRow } = await supabase
+          .from('platform_users')
+          .select('name')
+          .eq('id', halqaRow.teacher_id)
+          .maybeSingle<{ name: string }>();
+        return {
+          error: `الحلقة «${halqaRow.name}» مشغولة بالفعل بالمعلم «${tRow?.name || 'آخر'}» ولا يمكن ربط معلمين بنفس الحلقة.`,
+        };
+      }
+      const draftHolder = existingDrafts.find(
+        (d) => d.role === 'teacher' && d.halqaId === resolvedHalqaId
+      );
+      if (draftHolder) {
+        return {
+          error: `الحلقة «${halqaRow.name}» محجوزة بالفعل للمعلم «${draftHolder.name}» ولا يمكن ربط معلمين بنفس الحلقة.`,
+        };
+      }
     }
     resolvedHalqaName = halqaRow.name;
     if (!resolvedMosqueIds.includes(halqaRow.mosque_id)) {
@@ -17703,12 +17893,48 @@ export async function createSpreadsheetAccountRow(input: {
       ? Math.round(Number(input.age))
       : null;
 
+  const candidateUser = buildSpreadsheetDraftUser({
+    complexId: input.complexId,
+    complexName: input.complexName,
+    role: input.role,
+    name: cleanName,
+    nationalId: cleanNidInput,
+    phone: cleanPhone,
+    parentPhone: input.role === 'student' ? cleanParentPhone : '',
+    age: input.role === 'student' ? finalAge : null,
+    mosqueId: finalMosqueId,
+    mosqueIds: finalMosqueIds,
+    halqaId: input.role === 'teacher' || input.role === 'student' ? resolvedHalqaId : null,
+    halqaName: input.role === 'teacher' || input.role === 'student' ? resolvedHalqaName : null,
+    track: input.role === 'student' ? (input.track?.trim() || '5 أجزاء') : null,
+  });
+
+  if (isAccountDataIncomplete(candidateUser)) {
+    const saveRes = await saveComplexSpreadsheetDrafts(input.complexId, [
+      candidateUser,
+      ...existingDrafts,
+    ]);
+    if (saveRes.error) {
+      return { error: saveRes.error, schemaMissing: saveRes.schemaMissing };
+    }
+    return {
+      data: {
+        user: candidateUser,
+        promoted: false,
+        isDraft: true,
+      },
+    };
+  }
+
+  const finalDbNid =
+    cleanNidInput || (await allocateFreshDbPlaceholderNid(input.role === 'parent' ? '99' : '00'));
+
   const { data: inserted, error } = await insertPlatformUserSafe({
     name: cleanName,
-    national_id: cleanNid,
-    age: finalAge,
+    national_id: finalDbNid,
+    age: input.role === 'student' ? finalAge : null,
     phone: cleanPhone,
-    parent_phone: cleanParentPhone,
+    parent_phone: input.role === 'student' ? cleanParentPhone : '',
     role: input.role,
     role_title: ROLE_TO_LABEL[input.role] || input.role,
     complex_id: input.complexId,
@@ -17746,7 +17972,13 @@ export async function createSpreadsheetAccountRow(input: {
     record: mapped,
     label: mapped.name,
   });
-  return { data: mapped };
+  return {
+    data: {
+      user: mapped,
+      promoted: true,
+      isDraft: false,
+    },
+  };
 }
 
 export interface SpreadsheetRowPatch {
@@ -17763,12 +17995,364 @@ export interface SpreadsheetRowPatch {
   track?: string | null;
 }
 
+export async function deleteSpreadsheetAccountRow(
+  id: string,
+  complexId: string
+): Promise<ServiceResult> {
+  if (isSpreadsheetDraftId(id)) {
+    const existing = (await fetchComplexSpreadsheetDrafts(complexId)).data || [];
+    const remaining = existing.filter((d) => d.id !== id);
+    return await saveComplexSpreadsheetDrafts(complexId, remaining);
+  }
+  return await deleteAccount(id);
+}
+
 export async function updateSpreadsheetAccountRow(input: {
   id: string;
   complexId: string;
   patch: SpreadsheetRowPatch;
-}): Promise<ServiceResult<UserProfile>> {
+}): Promise<ServiceResult<SpreadsheetRowMutationResult>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const allDrafts = (await fetchComplexSpreadsheetDrafts(input.complexId)).data || [];
+
+  if (isSpreadsheetDraftId(input.id)) {
+    const draftIndex = allDrafts.findIndex((d) => d.id === input.id);
+    if (draftIndex === -1) {
+      return { error: 'تعذر العثور على الصف المطلوب تعديله.' };
+    }
+    const existingDraft = allDrafts[draftIndex];
+    const effectiveRole: UserRole = input.patch.role ?? existingDraft.role;
+    const nextDraft: UserProfile = {
+      ...existingDraft,
+      role: effectiveRole,
+      roleTitle: ROLE_TO_LABEL[effectiveRole] || effectiveRole,
+      isDraft: true,
+    };
+
+    if (input.patch.name !== undefined) {
+      const cleanName = input.patch.name.trim();
+      if (!cleanName) return { error: 'لا يمكن ترك الاسم فارغاً.' };
+      nextDraft.name = cleanName;
+    }
+
+    if (input.patch.nationalId !== undefined) {
+      const cleanNid = normalizeArabicDigits(input.patch.nationalId).replace(/\D/g, '').trim();
+      if (!cleanNid) {
+        nextDraft.nationalId = '';
+      } else {
+        if (!/^\d{10}$/.test(cleanNid)) {
+          return { error: 'رقم الهوية يجب أن يتكون من 10 أرقام (أو اتركه فارغاً).' };
+        }
+        const { data: collision } = await supabase
+          .from('platform_users')
+          .select('id, name')
+          .eq('national_id', cleanNid)
+          .limit(1);
+        if (collision && collision.length > 0) {
+          return {
+            error: `رقم الهوية (${cleanNid}) مستخدم بالفعل في حساب «${collision[0].name}».`,
+          };
+        }
+        const draftCollision = allDrafts.find(
+          (d) =>
+            d.id !== input.id &&
+            !isPlaceholderNationalId(d.nationalId, d.role) &&
+            d.nationalId === cleanNid
+        );
+        if (draftCollision) {
+          return {
+            error: `رقم الهوية (${cleanNid}) مستخدم بالفعل في صف «${draftCollision.name}».`,
+          };
+        }
+        nextDraft.nationalId = cleanNid;
+      }
+    }
+
+    if (input.patch.phone !== undefined) {
+      const trimmed = input.patch.phone.trim();
+      if (!trimmed) {
+        nextDraft.phone = '';
+      } else {
+        const normalized = normalizePhoneInput(trimmed);
+        if (normalized.replace(/\D/g, '').length < 9) {
+          return { error: 'يرجى إدخال رقم جوال صحيح (مثال: 05XXXXXXXX).' };
+        }
+        nextDraft.phone = normalized;
+      }
+    }
+
+    if (input.patch.parentPhone !== undefined) {
+      const trimmed = input.patch.parentPhone.trim();
+      if (!trimmed) {
+        nextDraft.parentPhone = '';
+      } else {
+        const normalized = normalizePhoneInput(trimmed);
+        if (normalized.replace(/\D/g, '').length < 9) {
+          return { error: 'يرجى إدخال رقم جوال ولي أمر صحيح.' };
+        }
+        nextDraft.parentPhone = normalized;
+      }
+    }
+
+    if (input.patch.age !== undefined) {
+      if (input.patch.age === null) {
+        nextDraft.age = null;
+      } else {
+        const num = Math.round(Number(input.patch.age));
+        if (!Number.isFinite(num) || num < 4 || num > 95) {
+          return { error: 'العمر يجب أن يكون رقماً بين 4 و 95.' };
+        }
+        nextDraft.age = num;
+      }
+    }
+
+    if (input.patch.track !== undefined) {
+      nextDraft.track = input.patch.track ? input.patch.track.trim() : undefined;
+    }
+
+    const touchesAssignment =
+      input.patch.role !== undefined ||
+      input.patch.mosqueId !== undefined ||
+      input.patch.mosqueIds !== undefined ||
+      input.patch.halqaId !== undefined ||
+      input.patch.halqaIds !== undefined;
+
+    let nextMosqueIds = normalizeMosqueIds(nextDraft.mosqueId, nextDraft.mosqueIds);
+    let nextTeacherHalqaIds: string[] = [];
+
+    if (touchesAssignment) {
+      const isComplexWide =
+        effectiveRole === 'complex_manager' ||
+        effectiveRole === 'edu_supervisor' ||
+        effectiveRole === 'admin_supervisor' ||
+        effectiveRole === 'supervisor';
+
+      if (isComplexWide) {
+        nextMosqueIds = [];
+        nextDraft.mosqueId = undefined;
+        nextDraft.mosqueIds = [];
+        nextDraft.halqaId = undefined;
+        nextDraft.halqaName = undefined;
+      } else if (effectiveRole === 'teacher') {
+        const { data: complexHalaqat } = await supabase
+          .from('halaqat')
+          .select('*')
+          .eq('complex_id', input.complexId);
+        const halaqat = ((complexHalaqat || []) as DbHalqaRow[]).map(mapDbHalqa);
+        const halqaById = new Map(halaqat.map((h) => [h.id, h]));
+
+        let requestedHalqaIds: string[];
+        if (input.patch.halqaIds !== undefined) {
+          requestedHalqaIds = Array.from(new Set(input.patch.halqaIds.filter(Boolean)));
+        } else if (input.patch.halqaId !== undefined) {
+          requestedHalqaIds = input.patch.halqaId ? [input.patch.halqaId] : [];
+        } else {
+          requestedHalqaIds = existingDraft.halqaId ? [existingDraft.halqaId] : [];
+        }
+
+        if (input.patch.mosqueIds !== undefined) {
+          const targetMids = normalizeMosqueIds(undefined, input.patch.mosqueIds);
+          requestedHalqaIds = requestedHalqaIds.filter((hid) => {
+            const h = halqaById.get(hid);
+            return h && targetMids.includes(h.mosqueId);
+          });
+          nextMosqueIds = targetMids;
+        } else if (input.patch.mosqueId !== undefined) {
+          const targetMid = input.patch.mosqueId || '';
+          requestedHalqaIds = requestedHalqaIds.filter((hid) => {
+            const h = halqaById.get(hid);
+            return h && h.mosqueId === targetMid;
+          });
+          nextMosqueIds = targetMid ? [targetMid] : [];
+        }
+
+        const seenTeacherMosques = new Set<string>();
+        const validHalqaObjs: HalqaRecord[] = [];
+        for (const hid of requestedHalqaIds) {
+          const h = halqaById.get(hid);
+          if (!h) {
+            return { error: 'إحدى الحلقات المختارة غير موجودة.' };
+          }
+          if (h.teacherId) {
+            const { data: occTeacher } = await supabase
+              .from('platform_users')
+              .select('name')
+              .eq('id', h.teacherId)
+              .maybeSingle<{ name: string }>();
+            return {
+              error: `ممنوع: الحلقة «${h.name}» يشغلها المعلم «${occTeacher?.name || 'آخر'}» ولا يمكن الجمع بين معلمين في نفس الحلقة.`,
+            };
+          }
+          const draftOcc = allDrafts.find(
+            (d) => d.id !== input.id && d.role === 'teacher' && d.halqaId === h.id
+          );
+          if (draftOcc) {
+            return {
+              error: `ممنوع: الحلقة «${h.name}» محجوزة بالفعل للمعلم «${draftOcc.name}» ولا يمكن الجمع بين معلمين في نفس الحلقة.`,
+            };
+          }
+          if (seenTeacherMosques.has(h.mosqueId)) {
+            return { error: 'ممنوع: لا يمكن إسناد أكثر من حلقة واحدة للمعلم داخل نفس المسجد.' };
+          }
+          seenTeacherMosques.add(h.mosqueId);
+          validHalqaObjs.push(h);
+          if (!nextMosqueIds.includes(h.mosqueId)) {
+            nextMosqueIds = normalizeMosqueIds(h.mosqueId, nextMosqueIds);
+          }
+        }
+
+        nextTeacherHalqaIds = validHalqaObjs.map((h) => h.id);
+        nextDraft.mosqueId = nextMosqueIds[0] || undefined;
+        nextDraft.mosqueIds = nextMosqueIds;
+        nextDraft.halqaId = validHalqaObjs[0]?.id || undefined;
+        nextDraft.halqaName =
+          validHalqaObjs.length > 0 ? validHalqaObjs.map((h) => h.name).join('، ') : undefined;
+      } else if (effectiveRole === 'student') {
+        const requestedHalqaId =
+          input.patch.halqaId !== undefined ? input.patch.halqaId : existingDraft.halqaId;
+
+        if (requestedHalqaId) {
+          const { data: hRow } = await supabase
+            .from('halaqat')
+            .select('id, name, mosque_id')
+            .eq('id', requestedHalqaId)
+            .maybeSingle<{ id: string; name: string; mosque_id: string }>();
+
+          if (!hRow) return { error: 'الحلقة المختارة غير موجودة.' };
+
+          if (
+            input.patch.mosqueId !== undefined &&
+            input.patch.mosqueId &&
+            input.patch.mosqueId !== hRow.mosque_id &&
+            input.patch.halqaId === undefined
+          ) {
+            nextMosqueIds = [input.patch.mosqueId];
+            nextDraft.mosqueId = input.patch.mosqueId;
+            nextDraft.mosqueIds = nextMosqueIds;
+            nextDraft.halqaId = undefined;
+            nextDraft.halqaName = undefined;
+          } else {
+            nextMosqueIds = [hRow.mosque_id];
+            nextDraft.mosqueId = hRow.mosque_id;
+            nextDraft.mosqueIds = nextMosqueIds;
+            nextDraft.halqaId = hRow.id;
+            nextDraft.halqaName = hRow.name;
+          }
+        } else {
+          const requestedMosque =
+            input.patch.mosqueId !== undefined ? input.patch.mosqueId : existingDraft.mosqueId;
+          nextMosqueIds = requestedMosque ? [requestedMosque] : [];
+          nextDraft.mosqueId = requestedMosque || undefined;
+          nextDraft.mosqueIds = nextMosqueIds;
+          nextDraft.halqaId = undefined;
+          nextDraft.halqaName = undefined;
+        }
+        if (!nextDraft.track) nextDraft.track = '5 أجزاء';
+      } else {
+        if (input.patch.mosqueIds !== undefined) {
+          nextMosqueIds = normalizeMosqueIds(undefined, input.patch.mosqueIds);
+        } else if (input.patch.mosqueId !== undefined) {
+          nextMosqueIds = input.patch.mosqueId ? [input.patch.mosqueId] : [];
+        }
+        if (effectiveRole === 'display' && nextMosqueIds.length > 1) {
+          nextMosqueIds = [nextMosqueIds[0]];
+        }
+        nextDraft.mosqueId = nextMosqueIds[0] || undefined;
+        nextDraft.mosqueIds = nextMosqueIds;
+        nextDraft.halqaId = undefined;
+        nextDraft.halqaName = undefined;
+      }
+    }
+
+    if (isAccountDataIncomplete(nextDraft)) {
+      const nextDrafts = [...allDrafts];
+      nextDrafts[draftIndex] = nextDraft;
+      const saveRes = await saveComplexSpreadsheetDrafts(input.complexId, nextDrafts);
+      if (saveRes.error) {
+        return { error: saveRes.error, schemaMissing: saveRes.schemaMissing };
+      }
+      return {
+        data: {
+          user: nextDraft,
+          promoted: false,
+          isDraft: true,
+        },
+      };
+    }
+
+    // All required fields are now complete -> Promote draft to live platform account!
+    if (effectiveRole === 'teacher' && nextDraft.halqaId && nextTeacherHalqaIds.length === 0) {
+      nextTeacherHalqaIds = [nextDraft.halqaId];
+    }
+
+    const finalDbNid =
+      nextDraft.nationalId && /^\d{10}$/.test(nextDraft.nationalId)
+        ? nextDraft.nationalId
+        : await allocateFreshDbPlaceholderNid(effectiveRole === 'parent' ? '99' : '00');
+
+    const { data: inserted, error: insErr } = await insertPlatformUserSafe({
+      name: nextDraft.name,
+      national_id: finalDbNid,
+      age: effectiveRole === 'student' ? (nextDraft.age ?? null) : null,
+      phone: nextDraft.phone || '',
+      parent_phone: effectiveRole === 'student' ? (nextDraft.parentPhone || '') : '',
+      role: effectiveRole,
+      role_title: ROLE_TO_LABEL[effectiveRole] || effectiveRole,
+      complex_id: input.complexId,
+      assigned_complex: nextDraft.assignedComplex || null,
+      mosque_id: nextDraft.mosqueId || null,
+      mosque_ids: nextMosqueIds,
+      halqa_id:
+        effectiveRole === 'teacher' || effectiveRole === 'student'
+          ? nextDraft.halqaId || null
+          : null,
+      halqa_name:
+        effectiveRole === 'teacher' || effectiveRole === 'student'
+          ? nextDraft.halqaName || null
+          : null,
+      track: effectiveRole === 'student' ? (nextDraft.track || '5 أجزاء') : null,
+      direct_token: generateDirectToken(),
+      is_trial: false,
+      is_active: true,
+    });
+
+    if (insErr || !inserted) {
+      return {
+        error: formatDbError(insErr, 'تعذر تفعيل الحساب في قاعدة البيانات.'),
+        schemaMissing: isSchemaError(insErr),
+      };
+    }
+
+    const mapped = mapDbUser(inserted);
+    const remainingDrafts = allDrafts.filter((d) => d.id !== input.id);
+    await saveComplexSpreadsheetDrafts(input.complexId, remainingDrafts);
+
+    if (isMultiMosqueRole(mapped.role) && nextMosqueIds.length > 0) {
+      await saveUserMosqueMapEntries(input.complexId, { [mapped.id]: nextMosqueIds });
+    }
+    if (mapped.role === 'teacher' && nextTeacherHalqaIds.length > 0) {
+      await syncTeacherHalaqatLinks(mapped.id, nextTeacherHalqaIds);
+    }
+    if (mapped.role === 'student' && (mapped.parentPhone || mapped.parentNationalId)) {
+      await ensureParentAccountForStudent(mapped);
+    }
+
+    broadcastComplexTableEvent(input.complexId, 'platform_users', 'upsert', {
+      id: mapped.id,
+      record: mapped,
+      label: mapped.name,
+    });
+
+    return {
+      data: {
+        user: mapped,
+        promoted: true,
+        promotedFromDraftId: input.id,
+        isDraft: false,
+      },
+    };
+  }
 
   const { data: existingRow, error: fetchErr } = await supabase
     .from('platform_users')
@@ -17779,6 +18363,9 @@ export async function updateSpreadsheetAccountRow(input: {
   if (fetchErr || !existingRow) {
     return { error: formatDbError(fetchErr, 'تعذر العثور على الحساب المطلوب تعديله.') };
   }
+
+  const previousMappedUser = mapDbUser(existingRow);
+  const wasIncomplete = isAccountDataIncomplete(previousMappedUser);
 
   const effectiveRole: UserRole = input.patch.role ?? existingRow.role;
   const dbPatch: Record<string, unknown> = {};
@@ -17818,6 +18405,14 @@ export async function updateSpreadsheetAccountRow(input: {
         if (collision && collision.length > 0) {
           return {
             error: `رقم الهوية (${cleanNid}) مستخدم بالفعل في حساب «${collision[0].name}».`,
+          };
+        }
+        const draftCollision = allDrafts.find(
+          (d) => !isPlaceholderNationalId(d.nationalId, d.role) && d.nationalId === cleanNid
+        );
+        if (draftCollision) {
+          return {
+            error: `رقم الهوية (${cleanNid}) مستخدم بالفعل في صف «${draftCollision.name}».`,
           };
         }
       }
@@ -17918,7 +18513,6 @@ export async function updateSpreadsheetAccountRow(input: {
         }
       }
 
-      // If mosque was changed explicitly and didn't specify a halqa, clear old halaqat from other mosques if incompatible
       if (input.patch.mosqueIds !== undefined) {
         const targetMids = normalizeMosqueIds(undefined, input.patch.mosqueIds);
         requestedHalqaIds = requestedHalqaIds.filter((hid) => {
@@ -17952,6 +18546,14 @@ export async function updateSpreadsheetAccountRow(input: {
             .maybeSingle<{ name: string }>();
           return {
             error: `ممنوع: الحلقة «${h.name}» يشغلها المعلم «${occTeacher?.name || 'آخر'}» ولا يمكن الجمع بين معلمين في نفس الحلقة.`,
+          };
+        }
+        const draftOcc = allDrafts.find(
+          (d) => d.role === 'teacher' && d.halqaId === h.id
+        );
+        if (draftOcc) {
+          return {
+            error: `ممنوع: الحلقة «${h.name}» محجوزة بالفعل للمعلم «${draftOcc.name}» ولا يمكن الجمع بين معلمين في نفس الحلقة.`,
           };
         }
         if (seenTeacherMosques.has(h.mosqueId)) {
@@ -17989,7 +18591,6 @@ export async function updateSpreadsheetAccountRow(input: {
           input.patch.mosqueId !== hRow.mosque_id &&
           input.patch.halqaId === undefined
         ) {
-          // User switched student's mosque without picking a new halqa -> clear halqa so they can pick a halqa in the new mosque
           nextMosqueIds = [input.patch.mosqueId];
           dbPatch.mosque_id = input.patch.mosqueId;
           dbPatch.mosque_ids = nextMosqueIds;
@@ -18012,7 +18613,6 @@ export async function updateSpreadsheetAccountRow(input: {
         dbPatch.halqa_name = null;
       }
     } else {
-      // edu_coordinator, coordinator, admin_staff, display, parent, judge
       if (input.patch.mosqueIds !== undefined) {
         nextMosqueIds = normalizeMosqueIds(undefined, input.patch.mosqueIds);
       } else if (input.patch.mosqueId !== undefined) {
@@ -18071,11 +18671,20 @@ export async function updateSpreadsheetAccountRow(input: {
     label: mapped.name,
   });
 
-  return { data: mapped };
+  const nowComplete = !isAccountDataIncomplete(mapped);
+  return {
+    data: {
+      user: mapped,
+      promoted: wasIncomplete && nowComplete,
+      isDraft: false,
+    },
+  };
 }
 
 export interface FlexibleJsonImportReport {
   totalImported: number;
+  activatedAccountsCount?: number;
+  stagedDraftsCount?: number;
   importedByRole: Record<string, number>;
   autoCreatedMosques: number;
   autoCreatedHalaqat: number;
@@ -18226,6 +18835,8 @@ export async function importFlexibleComplexJson(input: {
 
   const report: FlexibleJsonImportReport = {
     totalImported: 0,
+    activatedAccountsCount: 0,
+    stagedDraftsCount: 0,
     importedByRole: {},
     autoCreatedMosques: 0,
     autoCreatedHalaqat: 0,
@@ -18235,17 +18846,26 @@ export async function importFlexibleComplexJson(input: {
     warnings: [],
   };
 
+  const existingDrafts = (await fetchComplexSpreadsheetDrafts(input.complexId)).data || [];
   const usedNids = new Set<string>(Array.from(state.existingAllNids.keys()));
   const allMosques: MosqueRecord[] = [...state.mosques];
   const allHalaqat: HalqaRecord[] = [...state.halaqat];
   const claimedHalqaIds = new Set<string>(allHalaqat.filter((h) => Boolean(h.teacherId)).map((h) => h.id));
+  for (const d of existingDrafts) {
+    if (!isPlaceholderNationalId(d.nationalId, d.role)) {
+      usedNids.add(d.nationalId);
+    }
+    if (d.role === 'teacher' && d.halqaId) {
+      claimedHalqaIds.add(d.halqaId);
+    }
+  }
 
-  // Build deduplication indices for existing records in this complex
+  // Build deduplication indices for existing active records + staged drafts in this complex
   const existingExactSigs = new Set<string>();
   const existingNameRoleMosqueKeys = new Set<string>();
   const existingNameRoleWithUnknownNid = new Set<string>();
 
-  for (const u of state.existingAllNids.values()) {
+  for (const u of [...Array.from(state.existingAllNids.values()), ...existingDrafts]) {
     if (u.complexId !== input.complexId) continue;
     const normN = normalizeArabicLookup(u.name);
     const mName = allMosques.find((m) => m.id === u.mosqueId)?.name || '';
@@ -18269,6 +18889,7 @@ export async function importFlexibleComplexJson(input: {
   }
 
   const batchRawJsonSeen = new Set<string>();
+  const newDraftsToStage: UserProfile[] = [];
   const ensureMosque = async (mosqueName: string): Promise<MosqueRecord | null> => {
     const clean = mosqueName.trim();
     if (!clean) return null;
@@ -18436,15 +19057,40 @@ export async function importFlexibleComplexJson(input: {
       }
     }
 
-    const finalNid = hasValidNid
-      ? rawNid
-      : allocatePlaceholderNid(usedNids, role === 'parent' ? '99' : '00');
-    usedNids.add(finalNid);
+    if (hasValidNid) {
+      usedNids.add(rawNid);
+    }
     existingExactSigs.add(rawBatchSig);
     existingNameRoleMosqueKeys.add(nameRoleMosqueKey);
     if (!hasValidNid) {
       existingNameRoleWithUnknownNid.add(nameRoleMosqueKey);
     }
+
+    const candidateUser = buildSpreadsheetDraftUser({
+      complexId: input.complexId,
+      complexName: input.complexName,
+      role,
+      name: uName,
+      nationalId: hasValidNid ? rawNid : '',
+      phone: cleanPhone,
+      parentPhone: role === 'student' ? cleanParentPhone : '',
+      age: role === 'student' ? safeAge : null,
+      mosqueId: resolvedMosque ? resolvedMosque.id : null,
+      mosqueIds: resolvedMosque ? [resolvedMosque.id] : [],
+      halqaId: role === 'teacher' || role === 'student' ? resolvedHalqa?.id || null : null,
+      halqaName: role === 'teacher' || role === 'student' ? resolvedHalqa?.name || null : null,
+      track: role === 'student' ? rawTrack || '5 أجزاء' : null,
+    });
+
+    if (isAccountDataIncomplete(candidateUser)) {
+      newDraftsToStage.push(candidateUser);
+      continue;
+    }
+
+    const finalNid = hasValidNid
+      ? rawNid
+      : allocatePlaceholderNid(usedNids, role === 'parent' ? '99' : '00');
+    usedNids.add(finalNid);
 
     rowsToInsert.push({
       role,
@@ -18460,6 +19106,7 @@ export async function importFlexibleComplexJson(input: {
         complex_id: input.complexId,
         assigned_complex: input.complexName,
         mosque_id: resolvedMosque ? resolvedMosque.id : null,
+        mosque_ids: resolvedMosque ? [resolvedMosque.id] : [],
         halqa_id: role === 'teacher' || role === 'student' ? resolvedHalqa?.id || null : null,
         halqa_name: role === 'teacher' || role === 'student' ? resolvedHalqa?.name || null : null,
         track: role === 'student' ? rawTrack || '5 أجزاء' : null,
@@ -18470,35 +19117,54 @@ export async function importFlexibleComplexJson(input: {
     });
   }
 
+  let hasCompleteStudentWithParent = false;
+
   if (rowsToInsert.length > 0) {
     const teacherLinks = new Map<string, string>();
+    const mosqueMapUpdates: Record<string, string[]> = {};
     for (let i = 0; i < rowsToInsert.length; i += 200) {
       const batch = rowsToInsert.slice(i, i + 200);
       const { data: insertedRows, error: insErr } = await sb
         .from('platform_users')
         .insert(batch.map((b) => b.row))
-        .select('id, role, halqa_id');
+        .select('id, role, mosque_id, halqa_id, parent_phone');
 
       if (!insErr && Array.isArray(insertedRows)) {
-        for (const r of insertedRows as Array<{ id: string; role: UserRole; halqa_id: string | null }>) {
+        for (const r of insertedRows as Array<{
+          id: string;
+          role: UserRole;
+          mosque_id?: string | null;
+          halqa_id: string | null;
+          parent_phone?: string | null;
+        }>) {
           report.totalImported += 1;
+          report.activatedAccountsCount = (report.activatedAccountsCount || 0) + 1;
           report.importedByRole[r.role] = (report.importedByRole[r.role] || 0) + 1;
+          if (isMultiMosqueRole(r.role) && r.mosque_id) {
+            mosqueMapUpdates[r.id] = [r.mosque_id];
+          }
           if (r.role === 'teacher' && r.halqa_id) {
             teacherLinks.set(r.halqa_id, r.id);
+          }
+          if (r.role === 'student' && r.parent_phone) {
+            hasCompleteStudentWithParent = true;
           }
         }
       } else {
         for (const entry of batch) {
-          const { data: single, error: sErr } = await sb
-            .from('platform_users')
-            .insert(entry.row)
-            .select('id, role, halqa_id')
-            .maybeSingle<{ id: string; role: UserRole; halqa_id: string | null }>();
+          const { data: single, error: sErr } = await insertPlatformUserSafe(entry.row);
           if (!sErr && single) {
             report.totalImported += 1;
+            report.activatedAccountsCount = (report.activatedAccountsCount || 0) + 1;
             report.importedByRole[single.role] = (report.importedByRole[single.role] || 0) + 1;
+            if (isMultiMosqueRole(single.role) && single.mosque_id) {
+              mosqueMapUpdates[single.id] = [single.mosque_id];
+            }
             if (single.role === 'teacher' && single.halqa_id) {
               teacherLinks.set(single.halqa_id, single.id);
+            }
+            if (single.role === 'student' && single.parent_phone) {
+              hasCompleteStudentWithParent = true;
             }
           } else {
             report.warnings.push(
@@ -18509,15 +19175,42 @@ export async function importFlexibleComplexJson(input: {
       }
     }
 
+    if (Object.keys(mosqueMapUpdates).length > 0) {
+      await saveUserMosqueMapEntries(input.complexId, mosqueMapUpdates);
+    }
+
     if (teacherLinks.size > 0) {
       for (const [hid, tid] of teacherLinks.entries()) {
         await sb.from('halaqat').update({ teacher_id: tid }).eq('id', hid);
       }
     }
 
+    if (hasCompleteStudentWithParent) {
+      await syncMissingParentAccounts(input.complexId);
+    }
+  }
+
+  if (newDraftsToStage.length > 0) {
+    const saveDraftsRes = await saveComplexSpreadsheetDrafts(input.complexId, [
+      ...newDraftsToStage,
+      ...existingDrafts,
+    ]);
+    if (saveDraftsRes.error) {
+      report.warnings.push(saveDraftsRes.error);
+    } else {
+      for (const d of newDraftsToStage) {
+        report.totalImported += 1;
+        report.stagedDraftsCount = (report.stagedDraftsCount || 0) + 1;
+        report.importedByRole[d.role] = (report.importedByRole[d.role] || 0) + 1;
+      }
+    }
+  }
+
+  if (rowsToInsert.length > 0 || newDraftsToStage.length > 0 || report.autoCreatedMosques > 0 || report.autoCreatedHalaqat > 0) {
     broadcastComplexTableEvent(input.complexId, 'mosques', 'refresh');
     broadcastComplexTableEvent(input.complexId, 'halaqat', 'refresh');
     broadcastComplexTableEvent(input.complexId, 'platform_users', 'refresh');
+    broadcastComplexTableEvent(input.complexId, 'spreadsheet_drafts', 'refresh');
   }
 
   return { data: report };
@@ -18780,6 +19473,7 @@ export interface PublicSpreadsheetShareContext {
   mosques: MosqueRecord[];
   halaqat: HalqaRecord[];
   users: UserProfile[];
+  drafts: UserProfile[];
   allowedRoles: UserRole[];
   allowedMosqueIds: string[];
 }
@@ -18826,7 +19520,7 @@ export async function fetchPublicSpreadsheetShareContext(
 
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
-  const [complexRes, mosquesRes, halaqatRes, usersRes] = await Promise.all([
+  const [complexRes, mosquesRes, halaqatRes, usersRes, draftsRes] = await Promise.all([
     supabase
       .from('complexes')
       .select('*')
@@ -18835,6 +19529,7 @@ export async function fetchPublicSpreadsheetShareContext(
     fetchComplexMosques(link.complexId),
     fetchComplexHalaqatOnly(link.complexId),
     fetchComplexUsers(link.complexId),
+    fetchComplexSpreadsheetDrafts(link.complexId),
   ]);
 
   if (complexRes.error || !complexRes.data) {
@@ -18844,6 +19539,7 @@ export async function fetchPublicSpreadsheetShareContext(
   const allMosques = mosquesRes.data || [];
   const allHalaqat = halaqatRes.data || [];
   const allUsers = usersRes.data || [];
+  const allDrafts = draftsRes.data || [];
   const allowedRoles = getManageableRolesForViewer(link.targetRole);
   const viewerRank = getRoleHierarchyRank(link.targetRole);
   const scopedMosques = isMosqueScopedViewerRole(link.targetRole) && link.mosqueIds.length > 0;
@@ -18859,7 +19555,7 @@ export async function fetchPublicSpreadsheetShareContext(
     ? allHalaqat.filter((h) => allowedMosqueIds.includes(h.mosqueId))
     : allHalaqat;
 
-  const visibleUsers = allUsers.filter((u) => {
+  const filterVisibleRecord = (u: UserProfile) => {
     if (getRoleHierarchyRank(u.role) <= viewerRank) return false;
     if (!allowedRoles.includes(u.role)) return false;
     if (scopedMosques) {
@@ -18867,7 +19563,10 @@ export async function fetchPublicSpreadsheetShareContext(
       return userMids.some((mid) => allowedMosqueIds.includes(mid));
     }
     return true;
-  });
+  };
+
+  const visibleUsers = allUsers.filter(filterVisibleRecord);
+  const visibleDrafts = allDrafts.filter(filterVisibleRecord);
 
   const complexRecord: ComplexRecord = {
     id: complexRes.data.id,
@@ -18888,6 +19587,7 @@ export async function fetchPublicSpreadsheetShareContext(
       mosques: visibleMosques,
       halaqat: visibleHalaqat,
       users: visibleUsers,
+      drafts: visibleDrafts,
       allowedRoles,
       allowedMosqueIds,
     },
