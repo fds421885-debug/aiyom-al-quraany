@@ -214,25 +214,44 @@ export const AppSelect: React.FC<AppSelectProps> = ({
                       }}
                       className={`w-full text-right px-3 py-2 rounded-sm flex items-center justify-between gap-2 text-body-md transition-colors ${
                         opt.disabled
-                          ? 'opacity-45 cursor-not-allowed text-light-on-surface-variant'
+                          ? 'bg-light-surface-container-high/85 text-light-on-surface-variant opacity-80 cursor-not-allowed border border-light-outline-variant/40 my-0.5'
                           : isSelected
                             ? 'bg-light-primary/12 text-light-primary font-label'
                             : 'text-light-on-surface hover:bg-light-surface-container-low'
                       }`}
                     >
                       <div className="min-w-0 flex-1">
-                        <span className="block truncate">{opt.label}</span>
+                        <span
+                          className={`block truncate ${
+                            opt.disabled ? 'text-light-on-surface-variant line-through decoration-light-outline-variant' : ''
+                          }`}
+                        >
+                          {opt.label}
+                        </span>
                         {opt.subLabel && (
-                          <span className="block text-body-sm text-light-on-surface-variant truncate">
+                          <span
+                            className={`block text-body-sm truncate ${
+                              opt.disabled
+                                ? 'text-light-on-surface-variant font-medium'
+                                : 'text-light-on-surface-variant'
+                            }`}
+                          >
                             {opt.subLabel}
                           </span>
                         )}
                       </div>
-                      {isSelected && (
+                      {opt.disabled ? (
+                        <span
+                          className="material-symbols-outlined text-[16px] text-light-on-surface-variant shrink-0"
+                          title="غير متاح"
+                        >
+                          person_off
+                        </span>
+                      ) : isSelected ? (
                         <span className="material-symbols-outlined text-[17px] text-light-primary shrink-0">
                           check
                         </span>
-                      )}
+                      ) : null}
                     </button>
                   );
                 })

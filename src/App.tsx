@@ -144,7 +144,8 @@ export default function App() {
   });
   const [studentRegToken, setStudentRegToken] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
-    return new URLSearchParams(window.location.search).get('studentReg');
+    const params = new URLSearchParams(window.location.search);
+    return params.get('reg') || params.get('studentReg');
   });
 
   useEffect(() => {

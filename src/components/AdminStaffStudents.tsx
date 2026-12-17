@@ -2,10 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   createHalqaWithMembers,
   createMosqueStudent,
-  getOrCreateMosqueStudentRegistrationLink,
   isValidPhoneInput,
-  StudentRegistrationLinkRecord,
-  toggleMosqueStudentRegistrationLink,
 } from '../services/platformService';
 import { HalqaRecord, MosqueRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
@@ -46,7 +43,6 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
   mosque,
   mosqueHalaqat,
   mosqueStudents,
-  currentUserId,
   addModalOpen,
   onCloseAddModal,
   onJumpToTransportWithStudents,
@@ -56,13 +52,6 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
   const [subTab, setSubTab] = useState<'inside' | 'outside'>('inside');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-
-  // Registration Link Modal states
-  const [regModalOpen, setRegModalOpen] = useState(false);
-  const [regBusy, setRegBusy] = useState(false);
-  const [regRecord, setRegRecord] = useState<StudentRegistrationLinkRecord | null>(null);
-  const [regUrl, setRegUrl] = useState('');
-  const [regCopied, setRegCopied] = useState(false);
 
   // Create Student Modal fields (mosque locked to currentUser.mosqueId)
   const [newName, setNewName] = useState('');
@@ -249,91 +238,9 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
     return 'غير محدد';
   };
 
-  const handleOpenRegistrationLinkModal = async () => {
-    setRegModalOpen(true);
-    setRegBusy(true);
-    const res = await getOrCreateMosqueStudentRegistrationLink({
-      complexId,
-      complexName,
-      mosqueId: mosque.id,
-      mosqueName: mosque.name,
-      createdById: currentUserId || null,
-    });
-    setRegBusy(false);
-    if (res.error || !res.data) {
-      onShowToast({ type: 'error', text: res.error || 'تعذر تجهيز رابط التسجيل.' });
-      return;
-    }
-    setRegRecord(res.data.record);
-    setRegUrl(res.data.url);
-  };
-
-  const handleCopyRegLink = async () => {
-    if (!regUrl) return;
-    try {
-      await navigator.clipboard?.writeText(regUrl);
-      setRegCopied(true);
-      onShowToast({ type: 'success', text: 'تم نسخ رابط تسجيل الطلاب بنجاح.' });
-      window.setTimeout(() => setRegCopied(false), 2200);
-    } catch {
-      onShowToast({ type: 'error', text: 'تعذر النسخ التلقائي؛ انسخ الرابط يدوياً.' });
-    }
-  };
-
-  const handleRegenerateRegLink = async () => {
-    setRegBusy(true);
-    const res = await getOrCreateMosqueStudentRegistrationLink({
-      complexId,
-      complexName,
-      mosqueId: mosque.id,
-      mosqueName: mosque.name,
-      createdById: currentUserId || null,
-      forceRegenerate: true,
-    });
-    setRegBusy(false);
-    if (res.error || !res.data) {
-      onShowToast({ type: 'error', text: res.error || 'تعذر تجديد الرابط.' });
-      return;
-    }
-    setRegRecord(res.data.record);
-    setRegUrl(res.data.url);
-    onShowToast({ type: 'success', text: 'تم إنشاء رابط جديد وإلغاء الرابط السابق.' });
-  };
-
-  const handleToggleRegLink = async () => {
-    if (!regRecord) return;
-    setRegBusy(true);
-    const res = await toggleMosqueStudentRegistrationLink({
-      complexId,
-      complexName,
-      mosqueId: mosque.id,
-      mosqueName: mosque.name,
-      isActive: !regRecord.isActive,
-    });
-    setRegBusy(false);
-    if (res.error || !res.data) {
-      onShowToast({ type: 'error', text: res.error || 'تعذر تغيير حالة الرابط.' });
-      return;
-    }
-    setRegRecord(res.data.record);
-    setRegUrl(res.data.url);
-    onShowToast({
-      type: 'success',
-      text: res.data.record.isActive
-        ? 'تم تفعيل رابط تسجيل الطلاب.'
-        : 'تم إيقاف رابط تسجيل الطلاب مؤقتاً.',
-    });
-  };
-
-  const whatsAppInviteUrl = useMemo(() => {
-    if (!regUrl) return '';
-    const msg = `السلام عليكم ورحمة الله وبركاته\nندعو طلاب «${mosque.name}» للتسجيل في اليوم القرآني وتحديد الحلقة عبر الرابط التالي:\n${regUrl}`;
-    return `https://wa.me/?text=${encodeURIComponent(msg)}`;
-  }, [regUrl, mosque.name]);
-
   return (
     <div className="flex flex-col gap-5">
-      {/* Sub-tabs, Registration Link & Search */}
+      {/* Sub-tabs & Search */}
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -357,14 +264,6 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
             }`}
           >
             خارج اليوم القرآني — جميع طلاب المسجد ({mosqueStudents.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleOpenRegistrationLinkModal()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-sm bg-info-container text-on-info-container border border-light-primary/25 font-label text-label-md hover:opacity-90 transition-opacity"
-          >
-            <span className="material-symbols-outlined text-[18px]">link</span>
-            <span>رابط التسجيل للطلاب</span>
           </button>
         </div>
 
@@ -638,122 +537,6 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
               />
             )}
           </div>
-        </div>
-      </ModalShell>
-
-      {/* Student Self-Registration Link Modal */}
-      <ModalShell
-        open={regModalOpen}
-        onClose={() => setRegModalOpen(false)}
-        title="رابط التسجيل المباشر للطلاب"
-        subtitle={`${mosque.name} — أرسل الرابط للطلاب ليسجلوا بياناتهم ويختاروا حلقتهم ويُضافوا مباشرة`}
-        maxWidthClass="max-w-lg"
-        footer={
-          <button
-            type="button"
-            onClick={() => setRegModalOpen(false)}
-            className="px-4 py-2 min-h-[42px] rounded-sm border border-light-outline-variant font-label text-label-md"
-          >
-            إغلاق
-          </button>
-        }
-      >
-        <div className="flex flex-col gap-4">
-          {mosqueHalaqat.length === 0 && (
-            <div className="p-3.5 rounded-sm bg-warning-container text-on-warning-container text-body-sm flex items-start gap-2">
-              <span className="material-symbols-outlined text-[18px] shrink-0 mt-0.5">warning</span>
-              <span>
-                لا توجد حلقات مسجلة في {mosque.name} حالياً؛ أضف الحلقات من تبويب «الحلقات» لكي يتمكن الطلاب من اختيار حلقتهم عند فتح الرابط.
-              </span>
-            </div>
-          )}
-
-          {regBusy && !regUrl ? (
-            <div className="py-6 text-center text-body-md text-light-on-surface-variant">
-              جارٍ تجهيز رابط التسجيل...
-            </div>
-          ) : (
-            <>
-              <div className="flex items-center justify-between gap-2 bg-light-surface-container-low border border-light-outline-variant rounded-sm px-3.5 py-2.5">
-                <span className="text-body-sm text-light-on-surface-variant">حالة الرابط:</span>
-                <span
-                  className={`px-2.5 py-0.5 rounded-full font-label text-label-sm ${
-                    regRecord?.isActive !== false
-                      ? 'bg-success-container text-on-success-container'
-                      : 'bg-light-error-container text-light-on-error-container'
-                  }`}
-                >
-                  {regRecord?.isActive !== false ? 'مفعل ويستقبل التسجيلات' : 'متوقف مؤقتاً'}
-                </span>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label className="font-label text-label-md text-light-on-surface">
-                  رابط تسجيل الطلاب الخاص بالمسجد:
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    readOnly
-                    value={regUrl}
-                    dir="ltr"
-                    onClick={(e) => e.currentTarget.select()}
-                    className="flex-1 min-w-0 h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-mono text-body-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyRegLink()}
-                    className={`px-4 h-11 rounded-sm font-label text-label-md inline-flex items-center gap-1.5 shrink-0 transition-colors ${
-                      regCopied
-                        ? 'bg-success text-white'
-                        : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-[18px]">
-                      {regCopied ? 'check' : 'content_copy'}
-                    </span>
-                    <span>{regCopied ? 'تم النسخ' : 'نسخ'}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5">
-                {whatsAppInviteUrl && (
-                  <a
-                    href={whatsAppInviteUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex-1 min-w-[160px] min-h-[42px] px-4 py-2 rounded-sm bg-success-container text-on-success-container font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-90"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">share</span>
-                    <span>إرسال عبر واتساب</span>
-                  </a>
-                )}
-
-                <button
-                  type="button"
-                  disabled={regBusy}
-                  onClick={() => void handleToggleRegLink()}
-                  className="min-h-[42px] px-3.5 py-2 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low font-label text-label-md disabled:opacity-60"
-                >
-                  {regRecord?.isActive !== false ? 'إيقاف مؤقت' : 'إعادة التفعيل'}
-                </button>
-
-                <button
-                  type="button"
-                  disabled={regBusy}
-                  onClick={() => void handleRegenerateRegLink()}
-                  className="min-h-[42px] px-3.5 py-2 rounded-sm border border-light-error/35 text-light-error hover:bg-light-error-container/30 font-label text-label-md disabled:opacity-60"
-                >
-                  تجديد الرابط
-                </button>
-              </div>
-
-              <p className="text-[12px] text-light-on-surface-variant leading-relaxed">
-                عند تسجيل أي طالب عبر هذا الرابط، يُضاف مباشرة لقائمة طلاب مسجدك وحلقته المختارة مع إنشاء حساب ولي الأمر تلقائياً، ويظهر لديك في الجدول لحظياً.
-              </p>
-            </>
-          )}
         </div>
       </ModalShell>
     </div>

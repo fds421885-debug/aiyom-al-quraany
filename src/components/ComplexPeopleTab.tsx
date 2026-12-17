@@ -29,6 +29,7 @@ import { JsonImportReportModal, JsonSchemaGuideModal } from './JsonImportModals'
 import { AppSelect } from './AppSelect';
 import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
+import { RegistrationLinkModal } from './RegistrationLinkModal';
 import { formatUserMosquesLabel, getUserMosqueIds, isMultiMosqueRole } from '../utils/mosqueHelpers';
 
 type PeopleSectionKind = 'supervisors' | 'teachers' | 'parents' | 'students';
@@ -84,6 +85,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
   const [childrenNames, setChildrenNames] = useState('');
   const [supFilter, setSupFilter] = useState<'الكل' | SupervisorCategory>('الكل');
   const [busy, setBusy] = useState(false);
+  const [regLinkModalOpen, setRegLinkModalOpen] = useState(false);
 
   // Edit modal
   const [editing, setEditing] = useState<UserProfile | null>(null);
@@ -793,6 +795,16 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                 عرض الكل
               </button>
             )}
+            {kind !== 'parents' && (
+              <button
+                type="button"
+                onClick={() => setRegLinkModalOpen(true)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm bg-info-container text-on-info-container border border-light-primary/25 font-label text-label-md hover:opacity-90"
+              >
+                <span className="material-symbols-outlined text-[16px]">link</span>
+                <span>رابط التسجيل</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleDownloadJson}
@@ -1380,6 +1392,33 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
         onClose={() => setImportReport(null)}
         onShowToast={onShowToast}
       />
+
+      {kind !== 'parents' && (
+        <RegistrationLinkModal
+          open={regLinkModalOpen}
+          onClose={() => setRegLinkModalOpen(false)}
+          allowedRoles={[
+            'edu_supervisor',
+            'admin_supervisor',
+            'edu_coordinator',
+            'admin_staff',
+            'teacher',
+            'student',
+            'display',
+          ]}
+          defaultRole={
+            kind === 'teachers'
+              ? 'teacher'
+              : kind === 'students'
+                ? 'student'
+                : 'edu_supervisor'
+          }
+          complexId={complexId}
+          complexName={complexName}
+          mosques={mosques}
+          onShowToast={onShowToast}
+        />
+      )}
     </div>
   );
 };

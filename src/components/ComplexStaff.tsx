@@ -12,6 +12,7 @@ import { AppSelect, AppSelectOption } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
 import { MultiMosqueSelector } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
+import { RegistrationLinkModal } from './RegistrationLinkModal';
 import { formatUserMosquesLabel, getUserMosqueIds } from '../utils/mosqueHelpers';
 
 interface ComplexStaffProps {
@@ -88,9 +89,10 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
   const [editRole, setEditRole] = useState<StaffRoleValue>('edu_supervisor');
   const [editMosqueIds, setEditMosqueIds] = useState<string[]>([]);
 
-  // Delete & Missing-Fields Popup State
+  // Delete, Missing-Fields & Registration Link Modal State
   const [deleting, setDeleting] = useState<UserProfile | null>(null);
   const [missingFields, setMissingFields] = useState<string[] | null>(null);
+  const [regLinkModalOpen, setRegLinkModalOpen] = useState(false);
 
   const eduSupervisors = useMemo(
     () => users.filter((u) => u.role === 'edu_supervisor' || u.role === 'supervisor'),
@@ -311,13 +313,23 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
     <div className="flex flex-col gap-6">
       {/* Top Quick Add Form */}
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-4">
-        <div className="flex items-center gap-2 border-b border-light-outline-variant pb-3">
-          <span className="material-symbols-outlined text-[20px] text-light-primary">
-            person_add
-          </span>
-          <h2 className="font-headline text-headline-sm text-light-on-surface">
-            إضافة مشرف أو منسق أو إداري جديد
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-3">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-[20px] text-light-primary">
+              person_add
+            </span>
+            <h2 className="font-headline text-headline-sm text-light-on-surface">
+              إضافة مشرف أو منسق أو إداري جديد
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRegLinkModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-sm bg-info-container text-on-info-container border border-light-primary/25 font-label text-label-md hover:opacity-90"
+          >
+            <span className="material-symbols-outlined text-[18px]">link</span>
+            <span>روابط التسجيل المباشر</span>
+          </button>
         </div>
 
         <form onSubmit={handleCreate} noValidate className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
@@ -668,6 +680,24 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
         isBusy={submitting}
         onCancel={() => setDeleting(null)}
         onConfirm={handleConfirmDelete}
+      />
+
+      <RegistrationLinkModal
+        open={regLinkModalOpen}
+        onClose={() => setRegLinkModalOpen(false)}
+        allowedRoles={[
+          'edu_supervisor',
+          'admin_supervisor',
+          'edu_coordinator',
+          'admin_staff',
+          'teacher',
+          'student',
+          'display',
+        ]}
+        complexId={complexId}
+        complexName={complexName}
+        mosques={mosques}
+        onShowToast={onShowToast}
       />
     </div>
   );

@@ -34,6 +34,7 @@ import { AppSelect } from './AppSelect';
 import { ModalShell } from './ModalShell';
 import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
+import { RegistrationLinkModal } from './RegistrationLinkModal';
 import { getUserMosqueIds, isMultiMosqueRole } from '../utils/mosqueHelpers';
 
 interface AdminAccountsProps {
@@ -123,9 +124,10 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   const [editTeacherHalqaByMosque, setEditTeacherHalqaByMosque] = useState<Record<string, string>>({});
   const [editNewHalqaNamesByMosque, setEditNewHalqaNamesByMosque] = useState<Record<string, string>>({});
 
-  // Delete modals
+  // Delete modals & Registration Link modal
   const [deleting, setDeleting] = useState<UserProfile | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [regLinkModalOpen, setRegLinkModalOpen] = useState(false);
 
   const ensureComplexDetails = useCallback(async (cid: string, force = false) => {
     if (!cid) return;
@@ -1038,9 +1040,19 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     <div className="flex flex-col gap-6">
       {/* Add Account Card */}
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-4">
-        <h2 className="font-headline text-headline-sm text-light-on-surface">
-          إنشاء أو إضافة حساب جديد (بما في ذلك مدراء المنصة)
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-headline text-headline-sm text-light-on-surface">
+            إنشاء أو إضافة حساب جديد (بما في ذلك مدراء المنصة)
+          </h2>
+          <button
+            type="button"
+            onClick={() => setRegLinkModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-sm bg-info-container text-on-info-container border border-light-primary/25 font-label text-label-md hover:opacity-90"
+          >
+            <span className="material-symbols-outlined text-[18px]">link</span>
+            <span>رابط التسجيل المباشر</span>
+          </button>
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 items-end">
           <label className="flex flex-col gap-1">
             <span className="font-label text-label-md">الاسم الكامل</span>
@@ -1891,6 +1903,25 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
         isBusy={busy}
         onCancel={() => setBulkDeleteOpen(false)}
         onConfirm={handleConfirmBulkDelete}
+      />
+      <RegistrationLinkModal
+        open={regLinkModalOpen}
+        onClose={() => setRegLinkModalOpen(false)}
+        allowedRoles={[
+          'complex_manager',
+          'edu_supervisor',
+          'admin_supervisor',
+          'edu_coordinator',
+          'admin_staff',
+          'teacher',
+          'student',
+          'display',
+        ]}
+        complexes={complexes}
+        complexDetailsMap={complexDetailsMap}
+        onLoadComplexDetails={(cid) => void ensureComplexDetails(cid)}
+        currentUserId={currentUserId}
+        onShowToast={onShowToast}
       />
       <LiveSyncToast state={syncState} />
     </div>

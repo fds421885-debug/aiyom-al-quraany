@@ -14,6 +14,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { ModalShell } from './ModalShell';
 import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
+import { RegistrationLinkModal } from './RegistrationLinkModal';
 import {
   formatUserMosquesLabel,
   getUserMosqueIds,
@@ -96,6 +97,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
 
   // Add / Edit modal state
   const [modalOpen, setModalOpen] = useState(false);
+  const [regLinkModalOpen, setRegLinkModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
   const [formRole, setFormRole] = useState<UserRole>(allowedRoles[0] || 'student');
   const [formName, setFormName] = useState('');
@@ -718,14 +720,24 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => openCreateModal(roleFilter !== 'all' ? roleFilter : undefined)}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container shrink-0 w-full sm:w-auto"
-          >
-            <span className="material-symbols-outlined text-[18px]">person_add</span>
-            <span>إضافة حساب جديد</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setRegLinkModalOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-sm bg-info-container text-on-info-container border border-light-primary/25 font-label text-label-md hover:opacity-90 shrink-0 flex-1 sm:flex-initial"
+            >
+              <span className="material-symbols-outlined text-[18px]">link</span>
+              <span>رابط التسجيل</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openCreateModal(roleFilter !== 'all' ? roleFilter : undefined)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container shrink-0 flex-1 sm:flex-initial"
+            >
+              <span className="material-symbols-outlined text-[18px]">person_add</span>
+              <span>إضافة حساب جديد</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant/60">
@@ -1209,6 +1221,19 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
         isBusy={busy}
         onCancel={() => setDeletingUser(null)}
         onConfirm={handleConfirmDelete}
+      />
+
+      <RegistrationLinkModal
+        open={regLinkModalOpen}
+        onClose={() => setRegLinkModalOpen(false)}
+        allowedRoles={allowedRoles}
+        complexId={complexId}
+        complexName={complexName}
+        mosques={mosques}
+        lockedMosqueId={lockedMosqueId || undefined}
+        currentUserId={currentUserId}
+        defaultRole={roleFilter !== 'all' ? roleFilter : undefined}
+        onShowToast={onShowToast}
       />
     </div>
   );
