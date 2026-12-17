@@ -317,6 +317,25 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
       return;
     }
 
+    if (formRole !== 'parent' && formPhone.trim() && !isValidPhoneInput(formPhone)) {
+      onShowToast({
+        type: 'error',
+        text: 'رقم الجوال المدخل غير صحيح. يرجى كتابته بشكل صحيح (مثال: 05XXXXXXXX).',
+      });
+      return;
+    }
+
+    if (cleanNid) {
+      const dupNid = users.find((u) => u.id !== editingUser?.id && u.nationalId === cleanNid);
+      if (dupNid) {
+        onShowToast({
+          type: 'error',
+          text: `رقم الهوية (${cleanNid}) مسجل مسبقاً لحساب آخر (${dupNid.name}).`,
+        });
+        return;
+      }
+    }
+
     let parsedAge: number | null = null;
     if (formRole === 'student') {
       const n = Number(formAge);
@@ -328,6 +347,22 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
         return;
       }
       parsedAge = Math.round(n);
+
+      if (formParentPhone.trim() && !isValidPhoneInput(formParentPhone)) {
+        onShowToast({
+          type: 'error',
+          text: 'رقم جوال ولي الأمر غير صحيح. يرجى كتابته بشكل صحيح (مثال: 05XXXXXXXX).',
+        });
+        return;
+      }
+      const cleanParentNid = formParentNid.replace(/\D/g, '').trim();
+      if (cleanParentNid && !/^\d{10}$/.test(cleanParentNid)) {
+        onShowToast({
+          type: 'error',
+          text: 'في حال إدخال رقم هوية ولي الأمر يجب أن يتكون من 10 أرقام صحيحة.',
+        });
+        return;
+      }
     }
 
     const isMulti = isMultiMosqueRole(formRole);
@@ -883,7 +918,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
         }
         maxWidthClass="max-w-lg"
       >
-        <form onSubmit={handleSave} className="flex flex-col gap-3.5">
+        <form onSubmit={handleSave} noValidate className="flex flex-col gap-3.5">
           <div className="flex flex-col gap-1">
             <span className="font-label text-label-md text-light-on-surface">نوع الحساب *</span>
             <AppSelect

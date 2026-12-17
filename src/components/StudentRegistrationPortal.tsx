@@ -6,6 +6,7 @@ import {
   submitPublicStudentRegistration,
 } from '../services/platformService';
 import { UserProfile } from '../types';
+import { AlertAcknowledgeModal } from './AlertFeedback';
 import { AppSelect } from './AppSelect';
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import { SectionSkeleton } from './LoadingViews';
@@ -287,6 +288,7 @@ export const StudentRegistrationPortal: React.FC<StudentRegistrationPortalProps>
         ) : (
           <form
             onSubmit={handleSubmit}
+            noValidate
             className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-xl p-5 sm:p-7 shadow-sm flex flex-col gap-4"
           >
             <div className="border-b border-light-outline-variant pb-3">
@@ -298,15 +300,10 @@ export const StudentRegistrationPortal: React.FC<StudentRegistrationPortalProps>
               </p>
             </div>
 
-            {submitError && (
-              <div
-                role="alert"
-                className="px-4 py-3 rounded-lg bg-light-error-container text-light-on-error-container text-body-sm flex items-center gap-2"
-              >
-                <span className="material-symbols-outlined text-[18px] shrink-0">error</span>
-                <span>{submitError}</span>
-              </div>
-            )}
+            <AlertAcknowledgeModal
+              toast={submitError ? { type: 'error', text: submitError } : null}
+              onDismiss={() => setSubmitError(null)}
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <label className="sm:col-span-2 flex flex-col gap-1">

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { EduCoordTab, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { ToastFeedback } from './AlertFeedback';
 import { BrandLogo, LivingBackground } from './BrandLogo';
 
 interface EduCoordLayoutProps {
@@ -202,28 +203,7 @@ export const EduCoordLayout: React.FC<EduCoordLayoutProps> = ({
         </header>
 
         <main className="flex-1 p-3 sm:p-5 lg:p-7 max-w-6xl w-full min-w-0 mx-auto flex flex-col gap-5 sm:gap-6">
-          {toast && (
-            <div
-              role="status"
-              className={`flex items-center justify-between gap-3 px-4 py-3 rounded border font-label text-label-md ${
-                toast.type === 'error'
-                  ? 'bg-light-error-container text-light-on-error-container border-light-error/30'
-                  : toast.type === 'warning'
-                  ? 'bg-warning-container text-on-warning-container border-warning/30'
-                  : 'bg-success-container text-on-success-container border-success/20'
-              }`}
-            >
-              <span>{toast.text}</span>
-              <button
-                type="button"
-                onClick={onDismissToast}
-                className="p-0.5 rounded hover:bg-black/5 shrink-0"
-                aria-label="إغلاق التنبيه"
-              >
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
-            </div>
-          )}
+          <ToastFeedback toast={toast} onDismiss={onDismissToast} />
 
           {children}
         </main>

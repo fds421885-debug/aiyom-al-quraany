@@ -4,6 +4,7 @@ import {
   createAccount,
   createHalqaWithMembers,
   deleteAccount,
+  isValidPhoneInput,
   transferOrUpdateStudent,
   updateAccount,
 } from '../services/platformService';
@@ -152,6 +153,19 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
       onShowToast({ type: 'error', text: 'عمر الطالب إلزامي (بين 4 و 80 سنة).' });
       return;
     }
+    if (newPhone.trim() && !isValidPhoneInput(newPhone)) {
+      onShowToast({ type: 'error', text: 'رقم جوال الطالب غير صحيح.' });
+      return;
+    }
+    if (newParentPhone.trim() && !isValidPhoneInput(newParentPhone)) {
+      onShowToast({ type: 'error', text: 'رقم جوال ولي الأمر غير صحيح.' });
+      return;
+    }
+    const cleanParentNid = newParentNid.replace(/\D/g, '').trim();
+    if (cleanParentNid && !/^\d{10}$/.test(cleanParentNid)) {
+      onShowToast({ type: 'error', text: 'رقم هوية ولي الأمر يجب أن يتكون من 10 أرقام.' });
+      return;
+    }
     if (!newMosqueId) {
       onShowToast({ type: 'error', text: 'اختيار المسجد شرط إلزامي للطالب.' });
       return;
@@ -247,6 +261,14 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
     const parsedAge = editAge.trim() ? Number(editAge) : editingStudent.age ?? null;
     if (parsedAge !== null && (!Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 80)) {
       onShowToast({ type: 'error', text: 'عمر الطالب يجب أن يكون بين 4 و 80 سنة.' });
+      return;
+    }
+    if (editPhone.trim() && !isValidPhoneInput(editPhone)) {
+      onShowToast({ type: 'error', text: 'رقم جوال الطالب غير صحيح.' });
+      return;
+    }
+    if (editParentPhone.trim() && !isValidPhoneInput(editParentPhone)) {
+      onShowToast({ type: 'error', text: 'رقم جوال ولي الأمر غير صحيح.' });
       return;
     }
     if (!editMosqueId) {
@@ -593,7 +615,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
         subtitle="أدخل بيانات الطالب لإضافته مباشرة إلى المجمع"
         maxWidthClass="max-w-lg"
       >
-        <form onSubmit={handleCreateStudent} className="flex flex-col gap-3">
+        <form onSubmit={handleCreateStudent} noValidate className="flex flex-col gap-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="flex flex-col gap-1">
               <span className="font-label text-label-md">اسم الطالب *</span>

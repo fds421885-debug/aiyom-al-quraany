@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AdminNavTab, UserProfile } from '../types';
+import { ToastFeedback } from './AlertFeedback';
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import { LATEST_SQL_SCHEMA } from '../data/sqlSchema';
 
@@ -227,31 +228,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             </div>
           )}
 
-          {toast && (
-            <div
-              role="status"
-              className={`flex items-center justify-between gap-3 px-4 py-3 rounded border ${
-                toast.type === 'error'
-                  ? 'bg-light-error-container text-light-on-error-container border-light-error/20'
-                  : 'bg-success-container text-on-success-container border-success/20'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                  {toast.type === 'error' ? 'error' : 'check_circle'}
-                </span>
-                <span className="font-label text-label-md">{toast.text}</span>
-              </div>
-              <button
-                type="button"
-                onClick={onDismissToast}
-                className="p-0.5 hover:opacity-75"
-                aria-label="إغلاق"
-              >
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
-            </div>
-          )}
+          <ToastFeedback toast={toast} onDismiss={onDismissToast} />
 
           {children}
         </main>

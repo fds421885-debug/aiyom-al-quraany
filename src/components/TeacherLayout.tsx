@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { TeacherTab, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
+import { ToastFeedback } from './AlertFeedback';
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
 
@@ -308,37 +309,8 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Toast Feedback */}
-        <AnimatePresence>
-          {toast && (
-            <motion.div
-              initial={{ opacity: 0, y: -12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              className="fixed bottom-4 left-4 right-4 sm:right-auto sm:min-w-[320px] sm:max-w-md z-50"
-            >
-              <div
-                className={`px-4 py-3 rounded-md border shadow-md flex items-center justify-between gap-3 ${
-                  toast.type === 'error'
-                    ? 'bg-light-error-container text-light-on-error-container border-light-error/30'
-                    : toast.type === 'warning'
-                    ? 'bg-warning-container text-on-warning-container border-warning/30'
-                    : 'bg-success-container text-on-success-container border-success/30'
-                }`}
-              >
-                <span className="font-label text-label-md">{toast.text}</span>
-                <button
-                  type="button"
-                  onClick={onDismissToast}
-                  className="p-0.5 opacity-80 hover:opacity-100"
-                  aria-label="إغلاق التنبيه"
-                >
-                  <span className="material-symbols-outlined text-[18px]">close</span>
-                </button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {/* Toast & Alert Feedback */}
+        <ToastFeedback toast={toast} onDismiss={onDismissToast} floating />
 
         <main className="flex-1 p-3 sm:p-5 lg:p-7 max-w-6xl w-full min-w-0 mx-auto">{children}</main>
       </div>

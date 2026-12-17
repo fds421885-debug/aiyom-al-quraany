@@ -28,6 +28,7 @@ import {
   UserProfile,
 } from '../types';
 import { formatUserMosquesLabel, getUserMosqueIds } from '../utils/mosqueHelpers';
+import { ToastFeedback } from './AlertFeedback';
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import { RestoredArchiveBanner } from './ComplexQuranDay';
 import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
@@ -714,30 +715,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
       </header>
 
       <main className="flex-1 p-3 sm:p-5 lg:p-7 max-w-5xl w-full min-w-0 mx-auto flex flex-col gap-5 relative z-10">
-        <AnimatePresence>
-          {toast && (
-            <motion.div
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              className={`flex items-center justify-between gap-3 px-4 py-3 rounded-md border ${
-                toast.type === 'error'
-                  ? 'bg-light-error-container text-light-on-error-container border-light-error/30'
-                  : 'bg-success-container text-on-success-container border-success/25'
-              }`}
-            >
-              <span className="font-label text-label-md">{toast.text}</span>
-              <button
-                type="button"
-                onClick={() => setToast(null)}
-                aria-label="إغلاق التنبيه"
-                className="p-0.5 opacity-80 hover:opacity-100"
-              >
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <ToastFeedback toast={toast} onDismiss={() => setToast(null)} />
 
         {loading ? (
           <SectionSkeleton cardsCount={2} rowsCount={3} />

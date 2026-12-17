@@ -3,6 +3,7 @@ import {
   createHalqaWithMembers,
   createMosqueStudent,
   getOrCreateMosqueStudentRegistrationLink,
+  isValidPhoneInput,
   StudentRegistrationLinkRecord,
   toggleMosqueStudentRegistrationLink,
 } from '../services/platformService';
@@ -144,11 +145,36 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
   };
 
   const handleCreateStudent = async () => {
+    const cleanName = newName.trim();
+    const cleanNid = newNid.replace(/\D/g, '').trim();
     const parsedAge = Number(newAge);
+
+    if (!cleanName) {
+      onShowToast({ type: 'error', text: 'يرجى إدخال اسم الطالب كاملاً.' });
+      return;
+    }
+    if (!/^\d{10}$/.test(cleanNid)) {
+      onShowToast({ type: 'error', text: 'رقم الهوية يجب أن يتكون من 10 أرقام صحيحة.' });
+      return;
+    }
     if (!Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 80) {
       onShowToast({
         type: 'error',
         text: 'يرجى إدخال عمر الطالب (إلزامي، بين 4 و 80 سنة) للتوزيع المتقارب في العمر.',
+      });
+      return;
+    }
+    if (!isValidPhoneInput(newParentPhone)) {
+      onShowToast({
+        type: 'error',
+        text: 'يرجى إدخال رقم جوال ولي الأمر بشكل صحيح (مثال: 05XXXXXXXX).',
+      });
+      return;
+    }
+    if (newStudentPhone.trim() && !isValidPhoneInput(newStudentPhone)) {
+      onShowToast({
+        type: 'error',
+        text: 'رقم جوال الطالب المدخل غير صحيح.',
       });
       return;
     }

@@ -190,6 +190,12 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
     } else if (!cleanName || !/^\d{10}$/.test(cleanNid)) {
       onShowToast({ type: 'error', text: 'يرجى كتابة الاسم الكامل ورقم هوية من 10 أرقام.' });
       return;
+    } else if (phone.trim() && !isValidPhoneInput(phone)) {
+      onShowToast({
+        type: 'error',
+        text: 'رقم الجوال المدخل غير صحيح. يرجى كتابته بشكل صحيح (مثال: 05XXXXXXXX).',
+      });
+      return;
     }
 
     let role: UserRole = 'student';
@@ -201,6 +207,10 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
       const parsedAge = Number(studentAge);
       if (!Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 80) {
         onShowToast({ type: 'error', text: 'عمر الطالب إلزامي (بين 4 و 80 سنة).' });
+        return;
+      }
+      if (parentPhone.trim() && !isValidPhoneInput(parentPhone)) {
+        onShowToast({ type: 'error', text: 'رقم جوال ولي الأمر المدخل غير صحيح.' });
         return;
       }
     }
