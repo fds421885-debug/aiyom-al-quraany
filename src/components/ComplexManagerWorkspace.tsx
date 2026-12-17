@@ -308,9 +308,10 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
         <button
           type="button"
           onClick={() => setSelectedMosqueId(null)}
-          className="px-3 py-2 rounded-sm border border-light-outline-variant font-label text-label-md hover:bg-light-surface-container-low shrink-0"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low transition-colors shrink-0"
         >
-          عودة للمساجد
+          <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+          <span>رجوع للمساجد</span>
         </button>
       );
     } else {
@@ -631,6 +632,7 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
                   mosque={selectedMosque}
                   halaqat={displayHalaqat}
                   allUsers={displayUsers}
+                  onBack={() => setSelectedMosqueId(null)}
                   onRefresh={loadWorkspace}
                   onShowToast={setToast}
                 />

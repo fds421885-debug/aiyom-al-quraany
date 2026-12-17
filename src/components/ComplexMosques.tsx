@@ -305,10 +305,11 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
               <button
                 type="button"
                 onClick={onCloseAddModal}
-                className="p-1 text-light-on-surface-variant"
-                aria-label="إغلاق"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low font-label text-label-sm"
+                aria-label="رجوع"
               >
-                <span className="material-symbols-outlined text-[20px]">close</span>
+                <span className="material-symbols-outlined text-[17px]">arrow_forward</span>
+                <span>رجوع</span>
               </button>
             </div>
             <div className="flex flex-col gap-3">
@@ -406,10 +407,11 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
               <button
                 type="button"
                 onClick={() => setEditing(null)}
-                className="p-1 text-light-on-surface-variant"
-                aria-label="إغلاق"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low font-label text-label-sm"
+                aria-label="رجوع"
               >
-                <span className="material-symbols-outlined text-[20px]">close</span>
+                <span className="material-symbols-outlined text-[17px]">arrow_forward</span>
+                <span>رجوع</span>
               </button>
             </div>
             <div className="flex flex-col gap-3">

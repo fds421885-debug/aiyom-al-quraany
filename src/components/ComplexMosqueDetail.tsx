@@ -29,6 +29,7 @@ interface ComplexMosqueDetailProps {
   mosque: MosqueRecord;
   halaqat: HalqaRecord[];
   allUsers: UserProfile[];
+  onBack?: () => void;
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
 }
@@ -49,6 +50,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
   mosque,
   halaqat,
   allUsers,
+  onBack,
   onRefresh,
   onShowToast,
 }) => {
@@ -490,6 +492,32 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
 
   return (
     <div className="flex flex-col gap-6">
+      {onBack && (
+        <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="material-symbols-outlined text-[20px] text-light-primary shrink-0">
+              mosque
+            </span>
+            <div className="min-w-0">
+              <strong className="font-headline text-title-md text-light-on-surface block truncate">
+                {mosque.name}
+              </strong>
+              <span className="text-body-sm text-light-on-surface-variant block truncate">
+                {mosque.location} • {mosque.mosqueType}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors shrink-0"
+          >
+            <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+            <span>رجوع للمساجد</span>
+          </button>
+        </div>
+      )}
+
       {/* 7 Horizontal Tabs: Halaqat FIRST, then Supervisors, Edu Coord, Admin, Teachers, Parents, Students */}
       <nav aria-label="تبويبات المسجد" className="flex flex-wrap gap-2">
         {TABS.map((t) => {
@@ -807,10 +835,11 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
               <button
                 type="button"
                 onClick={() => setHalqaModalOpen(false)}
-                className="p-1 text-light-on-surface-variant"
-                aria-label="إغلاق"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low font-label text-label-sm"
+                aria-label="رجوع"
               >
-                <span className="material-symbols-outlined text-[20px]">close</span>
+                <span className="material-symbols-outlined text-[17px]">arrow_forward</span>
+                <span>رجوع</span>
               </button>
             </div>
             <div className="flex flex-col gap-3">
@@ -1016,10 +1045,11 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
               <button
                 type="button"
                 onClick={() => setMemberModalOpen(false)}
-                className="p-1 text-light-on-surface-variant"
-                aria-label="إغلاق"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low font-label text-label-sm"
+                aria-label="رجوع"
               >
-                <span className="material-symbols-outlined text-[20px]">close</span>
+                <span className="material-symbols-outlined text-[17px]">arrow_forward</span>
+                <span>رجوع</span>
               </button>
             </div>
             <div className="flex flex-col gap-3">
