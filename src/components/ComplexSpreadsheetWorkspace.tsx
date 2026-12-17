@@ -33,6 +33,7 @@ import {
   getManageableRolesForViewer,
   getRoleGroupBadgeTone,
   getRoleHierarchyRank,
+  getRoleSheetFieldSpec,
   getRoleShortLabel,
   isAccountDataIncomplete,
   isMosqueRequiredForAccountRole,
@@ -42,6 +43,8 @@ import {
 import { getUserMosqueIds } from '../utils/mosqueHelpers';
 import { AlertAcknowledgeModal } from './AlertFeedback';
 import { ToastMessage } from './AdminLayout';
+import { AppSelect, AppSelectOption } from './AppSelect';
+import { NoTeacherBadge, NotNeededCell } from './NoTeacherBadge';
 
 interface ComplexSpreadsheetWorkspaceProps {
   complex: ComplexRecord;
@@ -698,16 +701,70 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
 
   const selectedShareMeta = SHAREABLE_SUPERVISORY_ROLES.find((r) => r.role === shareRole);
   const newRowMosqueHalaqat = visibleHalaqat.filter((h) => !newMosqueId || h.mosqueId === newMosqueId);
+  const newRoleFieldSpec = getRoleSheetFieldSpec(newRole);
+
+  const mosqueTypeOptions: AppSelectOption[] = [
+    { value: 'مسجد رئيسي', label: 'مسجد رئيسي' },
+    { value: 'تابع للمسجد الرئيسي', label: 'تابع للمسجد الرئيسي' },
+  ];
+
+  const mosqueSelectOptions: AppSelectOption[] = visibleMosques.map((m) => ({
+    value: m.id,
+    label: m.name,
+    subLabel: m.location || undefined,
+  }));
+
+  const roleFilterOptions: AppSelectOption[] = [
+    { value: 'all', label: 'كل الرتب' },
+    ...manageableRoles.map((r) => ({ value: r, label: ROLE_TO_LABEL[r] || r })),
+  ];
+
+  const mosqueFilterOptions: AppSelectOption[] = [
+    { value: 'all', label: 'كل المساجد' },
+    ...visibleMosques.map((m) => ({ value: m.id, label: m.name })),
+  ];
+
+  const newRoleOptions: AppSelectOption[] = manageableRoles.map((r) => ({
+    value: r,
+    label: ROLE_TO_LABEL[r] || r,
+  }));
+
+  const newRowHalqaOptions: AppSelectOption[] = [
+    { value: '', label: 'بدون حلقة حالياً' },
+    ...newRowMosqueHalaqat.map((h) => {
+      const occTeacher = h.teacherId ? memberById.get(h.teacherId) : undefined;
+      const blockedForTeacher = newRole === 'teacher' && Boolean(h.teacherId);
+      return {
+        value: h.id,
+        label: h.name,
+        disabled: blockedForTeacher,
+        subLabel: blockedForTeacher
+          ? `مشغولة — المعلم: ${occTeacher?.name || 'آخر'}`
+          : occTeacher
+            ? `المعلم: ${occTeacher.name}`
+            : undefined,
+        badge: !occTeacher ? { text: 'لا تحتوي على معلم', tone: 'error' as const } : undefined,
+      };
+    }),
+  ];
+
+  const trackSelectOptions = (currentTrack?: string | null): AppSelectOption[] => {
+    const base = TRACK_OPTIONS.map((t) => ({ value: t, label: t }));
+    if (currentTrack && !TRACK_OPTIONS.includes(currentTrack)) {
+      return [{ value: currentTrack, label: currentTrack }, ...base];
+    }
+    return base;
+  };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3.5 sm:gap-4">
       {/* Top Workspace Header: Mode Tabs + Share Action */}
-      <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md px-3 sm:px-4 py-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setActiveTab('sheet')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-sm font-label text-label-lg transition-colors ${
+            className={`flex-1 sm:flex-initial inline-flex items-center justify-center sm:justify-start gap-2 px-3.5 sm:px-4 py-2 min-h-[40px] rounded-sm font-label text-label-md sm:text-label-lg transition-colors whitespace-nowrap ${
               activeTab === 'sheet'
                 ? 'bg-light-primary text-light-on-primary shadow-sm'
                 : 'bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high'
@@ -724,7 +781,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
             <button
               type="button"
               onClick={() => setActiveTab('upload')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-sm font-label text-label-lg transition-colors ${
+              className={`flex-1 sm:flex-initial inline-flex items-center justify-center sm:justify-start gap-2 px-3.5 sm:px-4 py-2 min-h-[40px] rounded-sm font-label text-label-md sm:text-label-lg transition-colors whitespace-nowrap ${
                 activeTab === 'upload'
                   ? 'bg-light-primary text-light-on-primary shadow-sm'
                   : 'bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high'
@@ -736,17 +793,17 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="hidden md:inline-flex items-center gap-1.5 text-label-sm text-light-on-surface-variant px-2.5 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant/60">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            <span>الحفظ تلقائي ومباشر في قاعدة البيانات</span>
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+          <span className="inline-flex items-center gap-1.5 text-label-sm text-light-on-surface-variant px-2.5 py-1.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant/60">
+            <span className="material-symbols-outlined text-[15px] text-success">cloud_done</span>
+            <span>الحفظ تلقائي ومباشر</span>
           </span>
 
           {allowShareLinks && viewerRole === 'system_admin' && (
             <button
               type="button"
               onClick={handleOpenShareModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-info-container text-on-info-container font-label text-label-md hover:opacity-90 transition-opacity"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-sm bg-info-container text-on-info-container font-label text-label-md hover:opacity-90 transition-opacity whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[18px]">share</span>
               <span>مشاركة الجدول بالصلاحيات</span>
@@ -759,24 +816,24 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
         <>
           {/* Top Existing Mosques & Halaqat Quick-Bar */}
           <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden">
-            <div className="px-4 py-2.5 bg-light-surface-container-low/70 border-b border-light-outline-variant/70 flex flex-wrap items-center justify-between gap-2">
+            <div className="px-3 sm:px-4 py-2.5 bg-light-surface-container-low/70 border-b border-light-outline-variant/70 flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => setTopStructureExpanded((p) => !p)}
-                className="inline-flex items-center gap-2 text-light-on-surface font-headline text-title-sm"
+                className="inline-flex items-center gap-2 text-light-on-surface font-headline text-title-sm text-right min-w-0"
               >
-                <span className="material-symbols-outlined text-[19px] text-light-primary">
+                <span className="material-symbols-outlined text-[19px] text-light-primary shrink-0">
                   mosque
                 </span>
-                <span>
-                  المساجد ({visibleMosques.length}) والحلقات المتوفرة ({visibleHalaqat.length})
+                <span className="truncate">
+                  المساجد ({visibleMosques.length}) والحلقات ({visibleHalaqat.length})
                 </span>
-                <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant">
+                <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant shrink-0">
                   {topStructureExpanded ? 'expand_less' : 'expand_more'}
                 </span>
               </button>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
                 {canCreateMosque && (
                   <button
                     type="button"
@@ -784,7 +841,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                       setTopAddMosqueOpen((p) => !p);
                       setTopAddHalqaOpen(false);
                     }}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm bg-light-surface-container border border-light-outline-variant text-light-on-surface hover:border-light-primary font-label text-label-sm"
+                    className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-3 py-1.5 min-h-[36px] rounded-sm bg-light-surface-container border border-light-outline-variant text-light-on-surface hover:border-light-primary font-label text-label-sm whitespace-nowrap"
                   >
                     <span className="material-symbols-outlined text-[16px]">add</span>
                     <span>إضافة مسجد</span>
@@ -798,7 +855,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                       setTopAddHalqaOpen((p) => !p);
                       setTopAddMosqueOpen(false);
                     }}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm"
+                    className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-3 py-1.5 min-h-[36px] rounded-sm bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm whitespace-nowrap"
                   >
                     <span className="material-symbols-outlined text-[16px]">add</span>
                     <span>إضافة حلقة</span>
@@ -810,9 +867,9 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
             {topAddMosqueOpen && canCreateMosque && (
               <form
                 onSubmit={handleTopAddMosque}
-                className="p-3 bg-light-surface-container-low/50 border-b border-light-outline-variant flex flex-wrap items-end gap-2.5"
+                className="p-3 bg-light-surface-container-low/50 border-b border-light-outline-variant grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-end gap-2.5"
               >
-                <div className="flex-1 min-w-[180px]">
+                <div className="lg:flex-1 lg:min-w-[180px]">
                   <label className="block text-label-sm text-light-on-surface-variant mb-1">
                     اسم المسجد الجديد *
                   </label>
@@ -825,7 +882,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                     className="w-full h-9 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
                   />
                 </div>
-                <div className="flex-1 min-w-[160px]">
+                <div className="lg:flex-1 lg:min-w-[160px]">
                   <label className="block text-label-sm text-light-on-surface-variant mb-1">
                     الموقع / الحي
                   </label>
@@ -837,20 +894,19 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                     className="w-full h-9 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
                   />
                 </div>
-                <div className="min-w-[165px]">
+                <div className="lg:min-w-[185px]">
                   <label className="block text-label-sm text-light-on-surface-variant mb-1">
                     التصنيف
                   </label>
-                  <select
+                  <AppSelect
+                    size="sm"
+                    searchable={false}
                     value={topMosqueType}
-                    onChange={(e) => setTopMosqueType(e.target.value as MosqueType)}
-                    className="w-full h-9 px-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
-                  >
-                    <option value="مسجد رئيسي">مسجد رئيسي</option>
-                    <option value="تابع للمسجد الرئيسي">تابع للمسجد الرئيسي</option>
-                  </select>
+                    onChange={(val) => setTopMosqueType(val as MosqueType)}
+                    options={mosqueTypeOptions}
+                  />
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 sm:col-span-2 lg:col-span-1 justify-end">
                   <button
                     type="submit"
                     disabled={creatingStructure}
@@ -872,27 +928,21 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
             {topAddHalqaOpen && canCreateHalqa && (
               <form
                 onSubmit={handleTopAddHalqa}
-                className="p-3 bg-light-surface-container-low/50 border-b border-light-outline-variant flex flex-wrap items-end gap-2.5"
+                className="p-3 bg-light-surface-container-low/50 border-b border-light-outline-variant grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-end gap-2.5"
               >
-                <div className="flex-1 min-w-[190px]">
+                <div className="lg:flex-1 lg:min-w-[190px]">
                   <label className="block text-label-sm text-light-on-surface-variant mb-1">
                     اختر المسجد *
                   </label>
-                  <select
-                    required
+                  <AppSelect
+                    size="sm"
                     value={topHalqaMosqueId}
-                    onChange={(e) => setTopHalqaMosqueId(e.target.value)}
-                    className="w-full h-9 px-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
-                  >
-                    <option value="">-- اختر المسجد --</option>
-                    {visibleMosques.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setTopHalqaMosqueId}
+                    placeholder="-- اختر المسجد --"
+                    options={mosqueSelectOptions}
+                  />
                 </div>
-                <div className="flex-1 min-w-[200px]">
+                <div className="lg:flex-1 lg:min-w-[200px]">
                   <label className="block text-label-sm text-light-on-surface-variant mb-1">
                     اسم الحلقة الجديدة *
                   </label>
@@ -905,7 +955,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                     className="w-full h-9 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
                   />
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 sm:col-span-2 lg:col-span-1 justify-end">
                   <button
                     type="submit"
                     disabled={creatingStructure}
@@ -925,10 +975,10 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
             )}
 
             {topStructureExpanded && (
-              <div className="px-4 py-2.5 grid grid-cols-1 lg:grid-cols-2 gap-3 text-body-sm">
+              <div className="px-3 sm:px-4 py-2.5 grid grid-cols-1 lg:grid-cols-2 gap-3 text-body-sm">
                 <div>
                   <div className="text-label-sm text-light-on-surface-variant mb-1.5">
-                    المساجد المسجلة:
+                    المساجد المسجلة (اضغط لتصفية الجدول):
                   </div>
                   {visibleMosques.length === 0 ? (
                     <span className="text-label-sm text-amber-700">
@@ -965,7 +1015,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                       لا توجد حلقات مضافة بعد — يمكنك إضافتها من الأعلى أو مباشرة من الجدول.
                     </span>
                   ) : (
-                    <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                    <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
                       {visibleHalaqat.map((h) => {
                         const mName = mosqueMap.get(h.mosqueId)?.name || '';
                         const teacherName = h.teacherId
@@ -974,15 +1024,18 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                         return (
                           <span
                             key={h.id}
-                            className={`px-2 py-1 rounded-sm border text-label-sm ${
+                            className={`inline-flex flex-wrap items-center gap-1.5 px-2 py-1 rounded-sm border text-label-sm ${
                               teacherName
                                 ? 'bg-light-surface-container border-light-outline-variant/70 text-light-on-surface-variant'
-                                : 'bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface'
+                                : 'bg-light-surface-container-lowest border-light-error/30 text-light-on-surface'
                             }`}
                           >
-                            {h.name}
-                            {mName ? ` · ${mName}` : ''}
-                            {teacherName ? ` (المعلم: ${teacherName})` : ''}
+                            <span>
+                              {h.name}
+                              {mName ? ` · ${mName}` : ''}
+                              {teacherName ? ` (المعلم: ${teacherName})` : ''}
+                            </span>
+                            {!teacherName && <NoTeacherBadge compact />}
                           </span>
                         );
                       })}
@@ -994,13 +1047,13 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
           </section>
 
           {/* Filter & Controls Toolbar */}
-          <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3 flex flex-wrap items-center justify-between gap-3">
+          <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 sm:gap-3">
             {/* Completion Filter Toggle (All vs Incomplete Only) */}
-            <div className="inline-flex rounded-sm border border-light-outline-variant bg-light-surface-container-low p-0.5">
+            <div className="grid grid-cols-2 sm:inline-flex rounded-sm border border-light-outline-variant bg-light-surface-container-low p-0.5 w-full lg:w-auto shrink-0">
               <button
                 type="button"
                 onClick={() => setCompletionFilter('all')}
-                className={`px-3 py-1.5 rounded-[3px] font-label text-label-md transition-colors ${
+                className={`px-3 py-1.5 min-h-[36px] rounded-[3px] font-label text-label-sm sm:text-label-md transition-colors whitespace-nowrap ${
                   completionFilter === 'all'
                     ? 'bg-light-primary text-light-on-primary shadow-sm'
                     : 'text-light-on-surface hover:bg-light-surface-container'
@@ -1011,22 +1064,22 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
               <button
                 type="button"
                 onClick={() => setCompletionFilter('incomplete')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] font-label text-label-md transition-colors ${
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-[3px] font-label text-label-sm sm:text-label-md transition-colors whitespace-nowrap ${
                   completionFilter === 'incomplete'
                     ? 'bg-amber-600 text-white shadow-sm'
                     : 'text-light-on-surface hover:bg-light-surface-container'
                 }`}
               >
-                <span>بيانات الناقصين فقط</span>
-                <span className="font-mono tabular-nums px-1.5 py-0.2 rounded-sm bg-black/15 text-[11px]">
+                <span>الناقصين فقط</span>
+                <span className="font-mono tabular-nums px-1.5 py-0.5 rounded-sm bg-black/15 text-[11px]">
                   {incompleteCount}
                 </span>
               </button>
             </div>
 
             {/* Search, Role Filter, Mosque Filter & Add Row */}
-            <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
-              <div className="relative min-w-[200px] flex-1 max-w-[280px]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-center gap-2 flex-1 lg:justify-end">
+              <div className="relative sm:col-span-2 lg:min-w-[210px] lg:flex-1 lg:max-w-[280px]">
                 <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
                   search
                 </span>
@@ -1035,42 +1088,37 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="بحث بالاسم أو الهوية أو الجوال..."
-                  className="w-full h-9 pr-9 pl-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm outline-none focus:border-light-primary"
+                  className="w-full h-[38px] pr-9 pl-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm outline-none focus:border-light-primary"
                 />
               </div>
 
-              <select
-                value={roleFilter}
-                onChange={(e) => setRoleFilter(e.target.value)}
-                className="h-9 px-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
-              >
-                <option value="all">كل الرتب</option>
-                {manageableRoles.map((r) => (
-                  <option key={r} value={r}>
-                    {ROLE_TO_LABEL[r] || r}
-                  </option>
-                ))}
-              </select>
+              <div className="w-full lg:w-[175px]">
+                <AppSelect
+                  size="sm"
+                  searchable={false}
+                  aria-label="تصفية حسب الرتبة"
+                  value={roleFilter}
+                  onChange={setRoleFilter}
+                  options={roleFilterOptions}
+                />
+              </div>
 
               {visibleMosques.length > 1 && (
-                <select
-                  value={mosqueFilter}
-                  onChange={(e) => setMosqueFilter(e.target.value)}
-                  className="h-9 px-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm max-w-[190px]"
-                >
-                  <option value="all">كل المساجد</option>
-                  {visibleMosques.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="w-full lg:w-[195px]">
+                  <AppSelect
+                    size="sm"
+                    aria-label="تصفية حسب المسجد"
+                    value={mosqueFilter}
+                    onChange={setMosqueFilter}
+                    options={mosqueFilterOptions}
+                  />
+                </div>
               )}
 
               <button
                 type="button"
                 onClick={() => setAddRowOpen((p) => !p)}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
+                className="sm:col-span-2 lg:col-span-1 inline-flex items-center justify-center gap-1.5 h-[38px] px-3.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container whitespace-nowrap shrink-0"
               >
                 <span className="material-symbols-outlined text-[18px]">person_add</span>
                 <span>إضافة صف جديد</span>
@@ -1082,16 +1130,16 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
           {addRowOpen && (
             <form
               onSubmit={handleCreateNewRow}
-              className="bg-light-surface-container-lowest border border-light-primary/40 rounded-md p-4 flex flex-col gap-3"
+              className="bg-light-surface-container-lowest border border-light-primary/40 rounded-md p-3.5 sm:p-4 flex flex-col gap-3"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-start sm:items-center justify-between gap-2">
                 <strong className="font-headline text-title-sm text-light-on-surface">
                   إضافة سجل جديد مباشرة إلى الجدول (يمكن ترك البيانات الناقصة وإكمالها لاحقاً)
                 </strong>
                 <button
                   type="button"
                   onClick={() => setAddRowOpen(false)}
-                  className="text-light-on-surface-variant hover:text-light-on-surface"
+                  className="p-1 text-light-on-surface-variant hover:text-light-on-surface shrink-0"
                 >
                   <span className="material-symbols-outlined text-[18px]">close</span>
                 </button>
@@ -1103,84 +1151,61 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="الاسم الكامل *"
-                  className="h-9 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
+                  className="h-[38px] px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
                 />
-                <select
+                <AppSelect
+                  size="sm"
+                  searchable={false}
+                  aria-label="اختيار الرتبة"
                   value={newRole}
-                  onChange={(e) => {
-                    const nextR = e.target.value as UserRole;
+                  onChange={(val) => {
+                    const nextR = val as UserRole;
                     setNewRole(nextR);
                     setNewHalqaId('');
                   }}
-                  className="h-9 px-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
-                >
-                  {manageableRoles.map((r) => (
-                    <option key={r} value={r}>
-                      {ROLE_TO_LABEL[r] || r}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  dir="ltr"
-                  maxLength={10}
-                  value={newNid}
-                  onChange={(e) => setNewNid(e.target.value.replace(/\D/g, ''))}
-                  placeholder="رقم الهوية (اختياري الآن)"
-                  className="h-9 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm font-mono tabular-nums"
+                  options={newRoleOptions}
                 />
-                <input
-                  type="text"
-                  dir="ltr"
-                  value={newPhone}
-                  onChange={(e) => setNewPhone(e.target.value)}
-                  placeholder="الجوال (اختياري الآن)"
-                  className="h-9 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm font-mono tabular-nums"
-                />
-                {isMosqueRequiredForAccountRole(newRole) && (
-                  <select
+                {newRoleFieldSpec.needsNationalId && (
+                  <input
+                    type="text"
+                    dir="ltr"
+                    maxLength={10}
+                    value={newNid}
+                    onChange={(e) => setNewNid(e.target.value.replace(/\D/g, ''))}
+                    placeholder="رقم الهوية (اختياري الآن)"
+                    className="h-[38px] px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm font-mono tabular-nums"
+                  />
+                )}
+                {newRoleFieldSpec.phoneMode !== 'not_needed' && (
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={newPhone}
+                    onChange={(e) => setNewPhone(e.target.value)}
+                    placeholder="الجوال (اختياري الآن)"
+                    className="h-[38px] px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm font-mono tabular-nums"
+                  />
+                )}
+                {newRoleFieldSpec.mosqueMode === 'select' && (
+                  <AppSelect
+                    size="sm"
                     value={newMosqueId}
-                    onChange={(e) => {
-                      setNewMosqueId(e.target.value);
+                    onChange={(val) => {
+                      setNewMosqueId(val);
                       setNewHalqaId('');
                     }}
-                    className="h-9 px-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
-                  >
-                    <option value="">-- اختر المسجد --</option>
-                    {visibleMosques.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="-- اختر المسجد --"
+                    options={[{ value: '', label: 'بدون مسجد' }, ...mosqueSelectOptions]}
+                  />
                 )}
-                {(newRole === 'teacher' || newRole === 'student') && (
-                  <select
+                {newRoleFieldSpec.needsHalqa && (
+                  <AppSelect
+                    size="sm"
                     value={newHalqaId}
-                    onChange={(e) => setNewHalqaId(e.target.value)}
-                    className="h-9 px-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
-                  >
-                    <option value="">-- بدون حلقة حالياً --</option>
-                    {newRowMosqueHalaqat.map((h) => {
-                      const occTeacher = h.teacherId ? memberById.get(h.teacherId) : undefined;
-                      const blockedForTeacher = newRole === 'teacher' && Boolean(h.teacherId);
-                      return (
-                        <option
-                          key={h.id}
-                          value={h.id}
-                          disabled={blockedForTeacher}
-                          className={blockedForTeacher ? 'text-neutral-400 bg-neutral-100' : ''}
-                        >
-                          {h.name}
-                          {blockedForTeacher
-                            ? ` (مشغولة — المعلم: ${occTeacher?.name || 'آخر'})`
-                            : occTeacher
-                            ? ` (المعلم: ${occTeacher.name})`
-                            : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
+                    onChange={setNewHalqaId}
+                    placeholder="-- بدون حلقة حالياً --"
+                    options={newRowHalqaOptions}
+                  />
                 )}
                 {newRole === 'student' && (
                   <>
@@ -1191,7 +1216,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                       value={newAge}
                       onChange={(e) => setNewAge(e.target.value)}
                       placeholder="العمر"
-                      className="h-9 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm font-mono tabular-nums"
+                      className="h-[38px] px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm font-mono tabular-nums"
                     />
                     <input
                       type="text"
@@ -1199,19 +1224,15 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                       value={newParentPhone}
                       onChange={(e) => setNewParentPhone(e.target.value)}
                       placeholder="جوال ولي الأمر"
-                      className="h-9 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm font-mono tabular-nums"
+                      className="h-[38px] px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm font-mono tabular-nums"
                     />
-                    <select
+                    <AppSelect
+                      size="sm"
+                      searchable={false}
                       value={newTrack}
-                      onChange={(e) => setNewTrack(e.target.value)}
-                      className="h-9 px-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
-                    >
-                      {TRACK_OPTIONS.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setNewTrack}
+                      options={trackSelectOptions(newTrack)}
+                    />
                   </>
                 )}
               </div>
@@ -1219,7 +1240,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                 <button
                   type="submit"
                   disabled={addingRow}
-                  className="h-9 px-4 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-60"
+                  className="h-[38px] px-4 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-60"
                 >
                   {addingRow ? 'جارٍ الحفظ...' : 'إضافة وحفظ في الجدول'}
                 </button>
@@ -1227,10 +1248,10 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
             </form>
           )}
 
-          {/* Eye-friendly Excel-like Live Spreadsheet */}
+          {/* Responsive Data View: Mobile/Tablet Cards (< lg) + Desktop Excel-like Spreadsheet (>= lg) */}
           <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden shadow-xs">
             {displayedRows.length === 0 ? (
-              <div className="p-10 text-center flex flex-col items-center gap-2">
+              <div className="p-8 sm:p-10 text-center flex flex-col items-center gap-2">
                 <span className="material-symbols-outlined text-[36px] text-light-on-surface-variant/60">
                   {completionFilter === 'incomplete' ? 'task_alt' : 'table_rows'}
                 </span>
@@ -1246,74 +1267,36 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto max-h-[68vh]">
-                <table className="w-full border-collapse text-right min-w-[1160px]">
-                  <thead className="sticky top-0 z-20 bg-light-surface-container text-light-on-surface border-b border-light-outline-variant">
-                    <tr className="text-label-sm font-label h-10">
-                      <th className="w-16 px-2.5 text-center border-l border-light-outline-variant/60">
-                        #
-                      </th>
-                      <th className="min-w-[180px] px-2.5 border-l border-light-outline-variant/60">
-                        الاسم الكامل
-                      </th>
-                      <th className="w-36 px-2.5 border-l border-light-outline-variant/60">
-                        الرتبة
-                      </th>
-                      <th className="w-36 px-2.5 border-l border-light-outline-variant/60">
-                        رقم الهوية
-                      </th>
-                      <th className="w-36 px-2.5 border-l border-light-outline-variant/60">
-                        رقم الجوال
-                      </th>
-                      <th className="min-w-[190px] px-2.5 border-l border-light-outline-variant/60">
-                        المسجد
-                      </th>
-                      <th className="min-w-[215px] px-2.5 border-l border-light-outline-variant/60">
-                        الحلقة
-                      </th>
-                      <th className="w-20 px-2.5 border-l border-light-outline-variant/60">
-                        العمر
-                      </th>
-                      <th className="w-36 px-2.5 border-l border-light-outline-variant/60">
-                        جوال ولي الأمر
-                      </th>
-                      <th className="w-36 px-2.5">المسار / الخطة</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(() => {
-                      let globalRowIdx = 0;
-                      return groupedSections.map((group) => (
-                        <React.Fragment key={`${group.role}-${group.rows[0]?.id}`}>
-                          <tr className="bg-light-surface-container-low/95 border-y border-light-outline-variant/80">
-                            <td colSpan={10} className="px-3 py-1.5">
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className={`px-2 py-0.5 rounded-sm text-label-sm font-label ${getRoleGroupBadgeTone(
-                                    group.role
-                                  )}`}
-                                >
-                                  {group.label}
-                                </span>
-                                <span className="text-label-sm font-mono tabular-nums text-light-on-surface-variant">
-                                  ({group.rows.length})
-                                </span>
-                              </div>
-                            </td>
-                          </tr>
+              <>
+                {/* Mobile & Tablet Card View (< lg) */}
+                <div className="lg:hidden p-3 flex flex-col gap-4">
+                  {(() => {
+                    let mobileIdx = 0;
+                    return groupedSections.map((group) => (
+                      <div key={`m-${group.role}-${group.rows[0]?.id}`} className="flex flex-col gap-2.5">
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant/80">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`px-2 py-0.5 rounded-sm text-label-sm font-label ${getRoleGroupBadgeTone(
+                                group.role
+                              )}`}
+                            >
+                              {group.label}
+                            </span>
+                            <span className="text-label-sm font-mono tabular-nums text-light-on-surface-variant">
+                              ({group.rows.length})
+                            </span>
+                          </div>
+                        </div>
 
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                           {group.rows.map((row) => {
-                            globalRowIdx += 1;
+                            mobileIdx += 1;
+                            const spec = getRoleSheetFieldSpec(row.role);
                             const missingFields = getAccountMissingFields(row);
                             const isIncomplete = missingFields.length > 0;
                             const isSaving = Boolean(savingRowIds[row.id]);
                             const isSaved = Boolean(savedRowIds[row.id]);
-
-                            const isComplexWide =
-                              row.role === 'complex_manager' ||
-                              row.role === 'edu_supervisor' ||
-                              row.role === 'admin_supervisor' ||
-                              row.role === 'supervisor';
                             const isTeacher = row.role === 'teacher';
                             const isStudent = row.role === 'student';
 
@@ -1322,493 +1305,1088 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                               : [];
                             const effectiveHalqaId =
                               row.halqaId || teacherAssignedHalaqat[0]?.id || '';
-
                             const rowMosqueId =
                               row.mosqueId ||
                               (effectiveHalqaId
                                 ? halaqat.find((h) => h.id === effectiveHalqaId)?.mosqueId || ''
                                 : '') ||
                               '';
-
                             const mosqueHalaqat = visibleHalaqat.filter(
                               (h) => !rowMosqueId || h.mosqueId === rowMosqueId
                             );
-
                             const nidDisplay = isPlaceholderNationalId(row.nationalId, row.role)
                               ? ''
                               : row.nationalId;
 
                             const missingNid =
-                              row.role !== 'parent' &&
+                              spec.needsNationalId &&
                               isPlaceholderNationalId(row.nationalId, row.role);
                             const missingPhone =
-                              (row.role === 'complex_manager' ||
-                                row.role === 'edu_supervisor' ||
-                                row.role === 'admin_supervisor' ||
-                                row.role === 'supervisor' ||
-                                row.role === 'edu_coordinator' ||
-                                row.role === 'coordinator' ||
-                                row.role === 'admin_staff' ||
-                                row.role === 'teacher' ||
-                                row.role === 'parent') &&
+                              spec.phoneMode === 'required' &&
                               (!row.phone || row.phone.replace(/\D/g, '').length < 9);
-
-                            const missingMosque =
-                              isMosqueRequiredForAccountRole(row.role) && !rowMosqueId;
-                            const missingHalqa = (isTeacher || isStudent) && !effectiveHalqaId;
+                            const missingMosque = spec.mosqueMode === 'select' && !rowMosqueId;
+                            const missingHalqa = spec.needsHalqa && !effectiveHalqaId;
                             const missingAge =
-                              isStudent && (!row.age || row.age < 4 || row.age > 80);
+                              spec.needsAge && (!row.age || row.age < 4 || row.age > 80);
                             const missingParentPhone =
-                              isStudent &&
+                              spec.needsParentPhone &&
                               (!row.parentPhone || row.parentPhone.replace(/\D/g, '').length < 9);
 
+                            const rowRoleOptions: AppSelectOption[] = [
+                              ...(!manageableRoles.includes(row.role)
+                                ? [{ value: row.role, label: getRoleShortLabel(row.role) }]
+                                : []),
+                              ...manageableRoles.map((r) => ({
+                                value: r,
+                                label: ROLE_TO_LABEL[r] || r,
+                              })),
+                            ];
+
+                            const rowMosqueOptions: AppSelectOption[] = [
+                              {
+                                value: '',
+                                label: missingMosque ? 'ناقص — اختر مسجداً' : 'بدون مسجد',
+                              },
+                              ...mosqueSelectOptions,
+                            ];
+
+                            const rowHalqaOptions: AppSelectOption[] = [
+                              {
+                                value: '',
+                                label: missingHalqa ? 'ناقص — اختر حلقة' : 'بدون حلقة',
+                              },
+                              ...mosqueHalaqat.map((h) => {
+                                const occTeacher = h.teacherId
+                                  ? memberById.get(h.teacherId)
+                                  : undefined;
+                                const isOccupiedByOther =
+                                  isTeacher &&
+                                  Boolean(h.teacherId) &&
+                                  h.teacherId !== row.id;
+                                const mPrefix = !rowMosqueId
+                                  ? `${mosqueMap.get(h.mosqueId)?.name || ''} — `
+                                  : '';
+                                return {
+                                  value: h.id,
+                                  label: `${mPrefix}${h.name}`,
+                                  disabled: isOccupiedByOther,
+                                  subLabel: occTeacher
+                                    ? isOccupiedByOther
+                                      ? `مشغولة — المعلم: ${occTeacher.name}`
+                                      : `المعلم: ${occTeacher.name}`
+                                    : undefined,
+                                  badge: !occTeacher
+                                    ? { text: 'لا تحتوي على معلم', tone: 'error' as const }
+                                    : undefined,
+                                };
+                              }),
+                            ];
+
                             return (
-                              <tr
-                                key={row.id}
-                                className={`border-b border-light-outline-variant/50 transition-colors group ${
-                                  globalRowIdx % 2 === 0
-                                    ? 'bg-light-surface-container-lowest'
-                                    : 'bg-light-surface-container-low/30'
-                                } hover:bg-info-container/15`}
+                              <article
+                                key={`card-${row.id}`}
+                                className={`rounded-md border p-3 flex flex-col gap-2.5 transition-colors ${
+                                  isIncomplete
+                                    ? 'border-amber-400/70 bg-warning-container/10'
+                                    : 'border-light-outline-variant bg-light-surface-container-lowest'
+                                }`}
                               >
-                                {/* Row Number + Live Save Status + Delete */}
-                                <td className="px-2 py-1 border-l border-light-outline-variant/50 text-center">
-                                  <div className="flex items-center justify-center gap-1">
-                                    <span className="font-mono text-label-sm tabular-nums text-light-on-surface-variant">
-                                      {globalRowIdx}
+                                {/* Card Top Header: Index, Status, Name, Delete */}
+                                <div className="flex items-center gap-2 border-b border-light-outline-variant/60 pb-2">
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <span className="w-6 h-6 rounded-sm bg-light-surface-container font-mono text-label-sm tabular-nums text-light-on-surface flex items-center justify-center">
+                                      {mobileIdx}
                                     </span>
                                     {isSaving ? (
                                       <span
-                                        className="w-3 h-3 border-2 border-light-primary border-t-transparent rounded-full animate-spin"
+                                        className="w-3.5 h-3.5 border-2 border-light-primary border-t-transparent rounded-full animate-spin"
                                         title="جارٍ الحفظ..."
                                       />
                                     ) : isSaved ? (
                                       <span
-                                        className="material-symbols-outlined text-[15px] text-emerald-600"
+                                        className="material-symbols-outlined text-[17px] text-emerald-600"
                                         title="تم الحفظ في قاعدة البيانات"
                                       >
                                         check_circle
                                       </span>
                                     ) : isIncomplete ? (
                                       <span
-                                        className="w-2 h-2 rounded-full bg-amber-500"
+                                        className="material-symbols-outlined text-[17px] text-amber-600"
                                         title={`ناقص: ${missingFields.join('، ')}`}
-                                      />
-                                    ) : null}
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteUser(row)}
-                                      title="حذف هذا السجل"
-                                      className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-light-on-surface-variant hover:text-light-error transition-opacity"
-                                    >
-                                      <span className="material-symbols-outlined text-[15px]">
-                                        delete
+                                      >
+                                        error
                                       </span>
-                                    </button>
+                                    ) : null}
                                   </div>
-                                </td>
 
-                                {/* Full Name */}
-                                <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
-                                  <SyncCellInput
-                                    value={row.name}
-                                    missing={!row.name?.trim()}
-                                    placeholder="الاسم الكامل..."
-                                    onCommit={(nextVal) =>
-                                      commitRowPatch(row.id, { name: nextVal })
-                                    }
-                                  />
-                                </td>
+                                  <div className="flex-1 min-w-0">
+                                    <SyncCellInput
+                                      value={row.name}
+                                      missing={!row.name?.trim()}
+                                      placeholder="الاسم الكامل..."
+                                      onCommit={(nextVal) =>
+                                        commitRowPatch(row.id, { name: nextVal })
+                                      }
+                                    />
+                                  </div>
 
-                                {/* Role */}
-                                <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
-                                  <select
-                                    value={row.role}
-                                    onChange={(e) =>
-                                      void commitRowPatch(row.id, {
-                                        role: e.target.value as UserRole,
-                                      })
-                                    }
-                                    className="w-full h-8 px-1.5 rounded-[3px] border border-transparent hover:border-light-outline-variant focus:border-light-primary bg-transparent focus:bg-light-surface-container-lowest text-body-sm outline-none"
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteUser(row)}
+                                    title="حذف هذا السجل"
+                                    className="w-9 h-9 shrink-0 rounded-sm border border-light-outline-variant/70 text-light-on-surface-variant hover:text-light-error hover:border-light-error/40 flex items-center justify-center transition-colors"
                                   >
-                                    {!manageableRoles.includes(row.role) && (
-                                      <option value={row.role}>
-                                        {getRoleShortLabel(row.role)}
-                                      </option>
-                                    )}
-                                    {manageableRoles.map((r) => (
-                                      <option key={r} value={r}>
-                                        {ROLE_TO_LABEL[r] || r}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </td>
-
-                                {/* National ID */}
-                                <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
-                                  <SyncCellInput
-                                    value={nidDisplay}
-                                    dir="ltr"
-                                    mono
-                                    maxLength={10}
-                                    missing={missingNid}
-                                    placeholder={missingNid ? 'ناقص (10 أرقام)' : 'اختياري'}
-                                    onCommit={(nextVal) =>
-                                      commitRowPatch(row.id, { nationalId: nextVal })
-                                    }
-                                  />
-                                </td>
-
-                                {/* Phone */}
-                                <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
-                                  <SyncCellInput
-                                    value={row.phone || ''}
-                                    dir="ltr"
-                                    mono
-                                    missing={missingPhone}
-                                    placeholder={missingPhone ? 'ناقص 05...' : '05...'}
-                                    onCommit={(nextVal) =>
-                                      commitRowPatch(row.id, { phone: nextVal })
-                                    }
-                                  />
-                                </td>
-
-                                {/* Mosque Cell + Inline Add Mosque */}
-                                <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
-                                  {isComplexWide ? (
-                                    <span className="px-2 text-label-sm text-light-on-surface-variant">
-                                      جميع مساجد المجمع
+                                    <span className="material-symbols-outlined text-[18px]">
+                                      delete
                                     </span>
-                                  ) : (
-                                    <div className="flex flex-col gap-1">
-                                      <div className="flex items-center gap-1">
-                                        <select
-                                          value={rowMosqueId}
-                                          onChange={(e) =>
-                                            void commitRowPatch(row.id, {
-                                              mosqueId: e.target.value || null,
-                                            })
-                                          }
-                                          className={`flex-1 min-w-0 h-8 px-1.5 rounded-[3px] border text-body-sm outline-none ${
-                                            missingMosque
-                                              ? 'bg-warning-container/25 border-amber-400/80 text-light-on-surface'
-                                              : 'bg-transparent border-transparent hover:border-light-outline-variant focus:border-light-primary focus:bg-light-surface-container-lowest text-light-on-surface'
-                                          }`}
-                                        >
-                                          <option value="">
-                                            {missingMosque ? 'ناقص — اختر مسجداً' : 'بدون مسجد'}
-                                          </option>
-                                          {visibleMosques.map((m) => (
-                                            <option key={m.id} value={m.id}>
-                                              {m.name}
-                                            </option>
-                                          ))}
-                                        </select>
-                                        {canCreateMosque && (
-                                          <button
-                                            type="button"
-                                            title="إضافة مسجد جديد من هنا"
-                                            onClick={() =>
-                                              setInlineMosqueTarget((prev) =>
-                                                prev?.rowId === row.id
-                                                  ? null
-                                                  : { rowId: row.id, name: '', location: '' }
-                                              )
-                                            }
-                                            className="w-7 h-7 shrink-0 rounded-[3px] border border-light-outline-variant/80 bg-light-surface-container-low hover:border-light-primary hover:text-light-primary flex items-center justify-center"
-                                          >
-                                            <span className="material-symbols-outlined text-[16px]">
-                                              add
-                                            </span>
-                                          </button>
-                                        )}
-                                      </div>
+                                  </button>
+                                </div>
 
-                                      {inlineMosqueTarget?.rowId === row.id && (
-                                        <form
-                                          onSubmit={handleInlineCreateMosqueAndAssign}
-                                          className="p-2 rounded-sm border border-light-primary/60 bg-light-surface-container-lowest shadow-sm flex flex-col gap-1.5"
-                                        >
-                                          <input
-                                            type="text"
-                                            autoFocus
-                                            required
-                                            value={inlineMosqueTarget.name}
-                                            onChange={(e) =>
-                                              setInlineMosqueTarget({
-                                                ...inlineMosqueTarget,
-                                                name: e.target.value,
-                                              })
-                                            }
-                                            placeholder="اسم المسجد الجديد"
-                                            className="h-7 px-2 rounded-sm border border-light-outline-variant text-label-sm"
-                                          />
-                                          <input
-                                            type="text"
-                                            value={inlineMosqueTarget.location}
-                                            onChange={(e) =>
-                                              setInlineMosqueTarget({
-                                                ...inlineMosqueTarget,
-                                                location: e.target.value,
-                                              })
-                                            }
-                                            placeholder="الموقع (اختياري)"
-                                            className="h-7 px-2 rounded-sm border border-light-outline-variant text-label-sm"
-                                          />
-                                          <div className="flex items-center gap-1 justify-end">
+                                {isIncomplete && (
+                                  <div className="text-[11px] font-label text-on-warning-container bg-warning-container/45 border border-amber-400/40 rounded-sm px-2.5 py-1">
+                                    ناقص: {missingFields.join('، ')}
+                                  </div>
+                                )}
+
+                                {/* Card Fields Grid */}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-body-sm">
+                                  {/* Role */}
+                                  <div className="flex flex-col gap-1">
+                                    <span className="text-[11px] font-label text-light-on-surface-variant">
+                                      الرتبة
+                                    </span>
+                                    <AppSelect
+                                      size="sm"
+                                      searchable={false}
+                                      value={row.role}
+                                      onChange={(val) =>
+                                        void commitRowPatch(row.id, { role: val as UserRole })
+                                      }
+                                      options={rowRoleOptions}
+                                    />
+                                  </div>
+
+                                  {/* National ID */}
+                                  <div className="flex flex-col gap-1">
+                                    <span className="text-[11px] font-label text-light-on-surface-variant">
+                                      رقم الهوية
+                                    </span>
+                                    {spec.needsNationalId ? (
+                                      <SyncCellInput
+                                        value={nidDisplay}
+                                        dir="ltr"
+                                        mono
+                                        maxLength={10}
+                                        missing={missingNid}
+                                        placeholder={missingNid ? 'ناقص (10 أرقام)' : 'اختياري'}
+                                        onCommit={(nextVal) =>
+                                          commitRowPatch(row.id, { nationalId: nextVal })
+                                        }
+                                      />
+                                    ) : (
+                                      <div className="h-8 flex items-center">
+                                        <NotNeededCell />
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {/* Phone */}
+                                  <div className="flex flex-col gap-1">
+                                    <span className="text-[11px] font-label text-light-on-surface-variant">
+                                      رقم الجوال
+                                    </span>
+                                    {spec.phoneMode !== 'not_needed' ? (
+                                      <SyncCellInput
+                                        value={row.phone || ''}
+                                        dir="ltr"
+                                        mono
+                                        missing={missingPhone}
+                                        placeholder={
+                                          missingPhone
+                                            ? 'ناقص 05...'
+                                            : spec.phoneMode === 'optional'
+                                              ? 'اختياري'
+                                              : '05...'
+                                        }
+                                        onCommit={(nextVal) =>
+                                          commitRowPatch(row.id, { phone: nextVal })
+                                        }
+                                      />
+                                    ) : (
+                                      <div className="h-8 flex items-center">
+                                        <NotNeededCell />
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {/* Mosque */}
+                                  <div className="flex flex-col gap-1">
+                                    <span className="text-[11px] font-label text-light-on-surface-variant">
+                                      المسجد
+                                    </span>
+                                    {spec.mosqueMode === 'complex_wide' ? (
+                                      <div className="h-8 flex items-center">
+                                        <span className="text-label-sm text-light-primary font-label">
+                                          جميع مساجد المجمع
+                                        </span>
+                                      </div>
+                                    ) : spec.mosqueMode === 'not_needed' ? (
+                                      <div className="h-8 flex items-center">
+                                        <NotNeededCell />
+                                      </div>
+                                    ) : (
+                                      <div className="flex flex-col gap-1">
+                                        <div className="flex items-center gap-1">
+                                          <div className="flex-1 min-w-0">
+                                            <AppSelect
+                                              size="sm"
+                                              variant={missingMosque ? 'warning' : 'default'}
+                                              value={rowMosqueId}
+                                              onChange={(val) =>
+                                                void commitRowPatch(row.id, {
+                                                  mosqueId: val || null,
+                                                })
+                                              }
+                                              options={rowMosqueOptions}
+                                            />
+                                          </div>
+                                          {canCreateMosque && (
                                             <button
                                               type="button"
-                                              onClick={() => setInlineMosqueTarget(null)}
-                                              className="px-2 py-0.5 text-[11px] text-light-on-surface-variant"
+                                              title="إضافة مسجد جديد من هنا"
+                                              onClick={() =>
+                                                setInlineMosqueTarget((prev) =>
+                                                  prev?.rowId === row.id
+                                                    ? null
+                                                    : { rowId: row.id, name: '', location: '' }
+                                                )
+                                              }
+                                              className="w-9 h-[38px] shrink-0 rounded-sm border border-light-outline-variant bg-light-surface-container-low hover:border-light-primary hover:text-light-primary flex items-center justify-center"
                                             >
-                                              إلغاء
+                                              <span className="material-symbols-outlined text-[17px]">
+                                                add
+                                              </span>
                                             </button>
-                                            <button
-                                              type="submit"
-                                              disabled={creatingStructure}
-                                              className="px-2.5 py-0.5 rounded-sm bg-light-primary text-light-on-primary text-[11px] font-label"
-                                            >
-                                              حفظ وربط
-                                            </button>
-                                          </div>
-                                        </form>
-                                      )}
-                                    </div>
-                                  )}
-                                </td>
-
-                                {/* Halqa Cell + Grayed Occupied Halaqat for Teachers + Inline Add Halqa */}
-                                <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
-                                  {isTeacher || isStudent ? (
-                                    <div className="flex flex-col gap-1">
-                                      <div className="flex items-center gap-1">
-                                        <select
-                                          value={effectiveHalqaId}
-                                          onChange={(e) =>
-                                            void commitRowPatch(row.id, {
-                                              halqaId: e.target.value || null,
-                                            })
-                                          }
-                                          className={`flex-1 min-w-0 h-8 px-1.5 rounded-[3px] border text-body-sm outline-none ${
-                                            missingHalqa
-                                              ? 'bg-warning-container/25 border-amber-400/80 text-light-on-surface'
-                                              : 'bg-transparent border-transparent hover:border-light-outline-variant focus:border-light-primary focus:bg-light-surface-container-lowest text-light-on-surface'
-                                          }`}
-                                        >
-                                          <option value="">
-                                            {missingHalqa ? 'ناقص — اختر حلقة' : 'بدون حلقة'}
-                                          </option>
-                                          {mosqueHalaqat.map((h) => {
-                                            const occTeacher = h.teacherId
-                                              ? memberById.get(h.teacherId)
-                                              : undefined;
-                                            const isOccupiedByOther =
-                                              isTeacher &&
-                                              Boolean(h.teacherId) &&
-                                              h.teacherId !== row.id;
-                                            const mPrefix = !rowMosqueId
-                                              ? `${mosqueMap.get(h.mosqueId)?.name || ''} — `
-                                              : '';
-                                            return (
-                                              <option
-                                                key={h.id}
-                                                value={h.id}
-                                                disabled={isOccupiedByOther}
-                                                className={
-                                                  isOccupiedByOther
-                                                    ? 'text-neutral-400 bg-neutral-100'
-                                                    : ''
-                                                }
-                                              >
-                                                {mPrefix}
-                                                {h.name}
-                                                {occTeacher
-                                                  ? isOccupiedByOther
-                                                    ? ` (مشغولة — المعلم: ${occTeacher.name})`
-                                                    : ` (المعلم: ${occTeacher.name})`
-                                                  : ''}
-                                              </option>
-                                            );
-                                          })}
-                                        </select>
-
-                                        {canCreateHalqa && (
-                                          <button
-                                            type="button"
-                                            title="إضافة حلقة جديدة من هنا"
-                                            onClick={() =>
-                                              setInlineHalqaTarget((prev) =>
-                                                prev?.rowId === row.id
-                                                  ? null
-                                                  : {
-                                                      rowId: row.id,
-                                                      role: row.role,
-                                                      mosqueId:
-                                                        rowMosqueId || visibleMosques[0]?.id || '',
-                                                      name: '',
-                                                    }
-                                              )
-                                            }
-                                            className="w-7 h-7 shrink-0 rounded-[3px] border border-light-outline-variant/80 bg-light-surface-container-low hover:border-light-primary hover:text-light-primary flex items-center justify-center"
-                                          >
-                                            <span className="material-symbols-outlined text-[16px]">
-                                              add
-                                            </span>
-                                          </button>
+                                          )}
+                                        </div>
+                                        {row.mosqueIds && row.mosqueIds.length > 1 && (
+                                          <span className="text-[11px] text-light-on-surface-variant">
+                                            مربوط بـ {row.mosqueIds.length} مساجد
+                                          </span>
                                         )}
                                       </div>
+                                    )}
+                                  </div>
 
-                                      {isTeacher && teacherAssignedHalaqat.length > 1 && (
-                                        <span className="text-[11px] text-light-on-surface-variant px-1 truncate">
-                                          حلقات إضافية:{' '}
-                                          {teacherAssignedHalaqat.map((h) => h.name).join('، ')}
-                                        </span>
-                                      )}
+                                  {/* Halqa */}
+                                  <div className="flex flex-col gap-1 sm:col-span-2">
+                                    <span className="text-[11px] font-label text-light-on-surface-variant">
+                                      الحلقة
+                                    </span>
+                                    {spec.needsHalqa ? (
+                                      <div className="flex flex-col gap-1">
+                                        <div className="flex items-center gap-1">
+                                          <div className="flex-1 min-w-0">
+                                            <AppSelect
+                                              size="sm"
+                                              variant={missingHalqa ? 'warning' : 'default'}
+                                              value={effectiveHalqaId}
+                                              onChange={(val) =>
+                                                void commitRowPatch(row.id, {
+                                                  halqaId: val || null,
+                                                })
+                                              }
+                                              options={rowHalqaOptions}
+                                            />
+                                          </div>
+                                          {canCreateHalqa && (
+                                            <button
+                                              type="button"
+                                              title="إضافة حلقة جديدة من هنا"
+                                              onClick={() =>
+                                                setInlineHalqaTarget((prev) =>
+                                                  prev?.rowId === row.id
+                                                    ? null
+                                                    : {
+                                                        rowId: row.id,
+                                                        role: row.role,
+                                                        mosqueId:
+                                                          rowMosqueId ||
+                                                          visibleMosques[0]?.id ||
+                                                          '',
+                                                        name: '',
+                                                      }
+                                                )
+                                              }
+                                              className="w-9 h-[38px] shrink-0 rounded-sm border border-light-outline-variant bg-light-surface-container-low hover:border-light-primary hover:text-light-primary flex items-center justify-center"
+                                            >
+                                              <span className="material-symbols-outlined text-[17px]">
+                                                add
+                                              </span>
+                                            </button>
+                                          )}
+                                        </div>
+                                        {isTeacher && teacherAssignedHalaqat.length > 1 && (
+                                          <span className="text-[11px] text-light-on-surface-variant truncate">
+                                            حلقات إضافية:{' '}
+                                            {teacherAssignedHalaqat.map((h) => h.name).join('، ')}
+                                          </span>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <div className="h-8 flex items-center">
+                                        <NotNeededCell />
+                                      </div>
+                                    )}
+                                  </div>
 
-                                      {inlineHalqaTarget?.rowId === row.id && (
-                                        <form
-                                          onSubmit={handleInlineCreateHalqaAndAssign}
-                                          className="p-2 rounded-sm border border-light-primary/60 bg-light-surface-container-lowest shadow-sm flex flex-col gap-1.5"
+                                  {/* Age */}
+                                  <div className="flex flex-col gap-1">
+                                    <span className="text-[11px] font-label text-light-on-surface-variant">
+                                      العمر
+                                    </span>
+                                    {spec.needsAge ? (
+                                      <SyncCellInput
+                                        type="number"
+                                        dir="ltr"
+                                        mono
+                                        value={row.age ? String(row.age) : ''}
+                                        missing={missingAge}
+                                        placeholder={missingAge ? 'ناقص' : ''}
+                                        onCommit={(nextVal) =>
+                                          commitRowPatch(row.id, {
+                                            age: nextVal.trim() ? Number(nextVal.trim()) : null,
+                                          })
+                                        }
+                                      />
+                                    ) : (
+                                      <div className="h-8 flex items-center">
+                                        <NotNeededCell />
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {/* Parent Phone */}
+                                  <div className="flex flex-col gap-1">
+                                    <span className="text-[11px] font-label text-light-on-surface-variant">
+                                      جوال ولي الأمر
+                                    </span>
+                                    {spec.needsParentPhone ? (
+                                      <SyncCellInput
+                                        value={row.parentPhone || ''}
+                                        dir="ltr"
+                                        mono
+                                        missing={missingParentPhone}
+                                        placeholder={missingParentPhone ? 'ناقص 05...' : '05...'}
+                                        onCommit={(nextVal) =>
+                                          commitRowPatch(row.id, { parentPhone: nextVal })
+                                        }
+                                      />
+                                    ) : (
+                                      <div className="h-8 flex items-center">
+                                        <NotNeededCell />
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {/* Track */}
+                                  <div className="flex flex-col gap-1 sm:col-span-2">
+                                    <span className="text-[11px] font-label text-light-on-surface-variant">
+                                      المسار / الخطة
+                                    </span>
+                                    {spec.needsTrack ? (
+                                      <AppSelect
+                                        size="sm"
+                                        searchable={false}
+                                        value={row.track || '5 أجزاء'}
+                                        onChange={(val) =>
+                                          void commitRowPatch(row.id, { track: val })
+                                        }
+                                        options={trackSelectOptions(row.track)}
+                                      />
+                                    ) : (
+                                      <div className="h-8 flex items-center">
+                                        <NotNeededCell />
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Inline Mosque/Halqa Popovers inside Mobile Card */}
+                                {inlineMosqueTarget?.rowId === row.id && (
+                                  <form
+                                    onSubmit={handleInlineCreateMosqueAndAssign}
+                                    className="p-2.5 rounded-sm border border-light-primary/60 bg-light-surface-container-low flex flex-col gap-2"
+                                  >
+                                    <input
+                                      type="text"
+                                      autoFocus
+                                      required
+                                      value={inlineMosqueTarget.name}
+                                      onChange={(e) =>
+                                        setInlineMosqueTarget({
+                                          ...inlineMosqueTarget,
+                                          name: e.target.value,
+                                        })
+                                      }
+                                      placeholder="اسم المسجد الجديد"
+                                      className="h-8 px-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-label-sm"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={inlineMosqueTarget.location}
+                                      onChange={(e) =>
+                                        setInlineMosqueTarget({
+                                          ...inlineMosqueTarget,
+                                          location: e.target.value,
+                                        })
+                                      }
+                                      placeholder="الموقع (اختياري)"
+                                      className="h-8 px-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-label-sm"
+                                    />
+                                    <div className="flex items-center gap-1.5 justify-end">
+                                      <button
+                                        type="button"
+                                        onClick={() => setInlineMosqueTarget(null)}
+                                        className="px-2.5 py-1 text-label-sm text-light-on-surface-variant"
+                                      >
+                                        إلغاء
+                                      </button>
+                                      <button
+                                        type="submit"
+                                        disabled={creatingStructure}
+                                        className="px-3 py-1 rounded-sm bg-light-primary text-light-on-primary text-label-sm font-label"
+                                      >
+                                        حفظ وربط
+                                      </button>
+                                    </div>
+                                  </form>
+                                )}
+
+                                {inlineHalqaTarget?.rowId === row.id && (
+                                  <form
+                                    onSubmit={handleInlineCreateHalqaAndAssign}
+                                    className="p-2.5 rounded-sm border border-light-primary/60 bg-light-surface-container-low flex flex-col gap-2"
+                                  >
+                                    {!rowMosqueId && (
+                                      <AppSelect
+                                        size="sm"
+                                        value={inlineHalqaTarget.mosqueId}
+                                        onChange={(val) =>
+                                          setInlineHalqaTarget({
+                                            ...inlineHalqaTarget,
+                                            mosqueId: val,
+                                          })
+                                        }
+                                        placeholder="-- اختر المسجد --"
+                                        options={mosqueSelectOptions}
+                                      />
+                                    )}
+                                    <input
+                                      type="text"
+                                      autoFocus
+                                      required
+                                      value={inlineHalqaTarget.name}
+                                      onChange={(e) =>
+                                        setInlineHalqaTarget({
+                                          ...inlineHalqaTarget,
+                                          name: e.target.value,
+                                        })
+                                      }
+                                      placeholder="اسم الحلقة الجديدة..."
+                                      className="h-8 px-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-label-sm"
+                                    />
+                                    <div className="flex items-center gap-1.5 justify-end">
+                                      <button
+                                        type="button"
+                                        onClick={() => setInlineHalqaTarget(null)}
+                                        className="px-2.5 py-1 text-label-sm text-light-on-surface-variant"
+                                      >
+                                        إلغاء
+                                      </button>
+                                      <button
+                                        type="submit"
+                                        disabled={creatingStructure}
+                                        className="px-3 py-1 rounded-sm bg-light-primary text-light-on-primary text-label-sm font-label"
+                                      >
+                                        إضافة وربط
+                                      </button>
+                                    </div>
+                                  </form>
+                                )}
+                              </article>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ));
+                  })()}
+                </div>
+
+                {/* Desktop Excel-like Spreadsheet Table (>= lg) */}
+                <div className="hidden lg:block overflow-x-auto max-h-[68vh]">
+                  <table className="w-full border-collapse text-right min-w-[1160px]">
+                    <thead className="sticky top-0 z-20 bg-light-surface-container text-light-on-surface border-b border-light-outline-variant">
+                      <tr className="text-label-sm font-label h-10">
+                        <th className="w-16 px-2.5 text-center border-l border-light-outline-variant/60">
+                          #
+                        </th>
+                        <th className="min-w-[180px] px-2.5 border-l border-light-outline-variant/60">
+                          الاسم الكامل
+                        </th>
+                        <th className="w-36 px-2.5 border-l border-light-outline-variant/60">
+                          الرتبة
+                        </th>
+                        <th className="w-36 px-2.5 border-l border-light-outline-variant/60">
+                          رقم الهوية
+                        </th>
+                        <th className="w-36 px-2.5 border-l border-light-outline-variant/60">
+                          رقم الجوال
+                        </th>
+                        <th className="min-w-[190px] px-2.5 border-l border-light-outline-variant/60">
+                          المسجد
+                        </th>
+                        <th className="min-w-[230px] px-2.5 border-l border-light-outline-variant/60">
+                          الحلقة
+                        </th>
+                        <th className="w-24 px-2.5 border-l border-light-outline-variant/60">
+                          العمر
+                        </th>
+                        <th className="w-36 px-2.5 border-l border-light-outline-variant/60">
+                          جوال ولي الأمر
+                        </th>
+                        <th className="w-40 px-2.5">المسار / الخطة</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(() => {
+                        let globalRowIdx = 0;
+                        return groupedSections.map((group) => (
+                          <React.Fragment key={`${group.role}-${group.rows[0]?.id}`}>
+                            <tr className="bg-light-surface-container-low/95 border-y border-light-outline-variant/80">
+                              <td colSpan={10} className="px-3 py-1.5">
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-sm text-label-sm font-label ${getRoleGroupBadgeTone(
+                                      group.role
+                                    )}`}
+                                  >
+                                    {group.label}
+                                  </span>
+                                  <span className="text-label-sm font-mono tabular-nums text-light-on-surface-variant">
+                                    ({group.rows.length})
+                                  </span>
+                                </div>
+                              </td>
+                            </tr>
+
+                            {group.rows.map((row) => {
+                              globalRowIdx += 1;
+                              const spec = getRoleSheetFieldSpec(row.role);
+                              const missingFields = getAccountMissingFields(row);
+                              const isIncomplete = missingFields.length > 0;
+                              const isSaving = Boolean(savingRowIds[row.id]);
+                              const isSaved = Boolean(savedRowIds[row.id]);
+
+                              const isTeacher = row.role === 'teacher';
+
+                              const teacherAssignedHalaqat = isTeacher
+                                ? halqaByTeacherId.get(row.id) || []
+                                : [];
+                              const effectiveHalqaId =
+                                row.halqaId || teacherAssignedHalaqat[0]?.id || '';
+
+                              const rowMosqueId =
+                                row.mosqueId ||
+                                (effectiveHalqaId
+                                  ? halaqat.find((h) => h.id === effectiveHalqaId)?.mosqueId || ''
+                                  : '') ||
+                                '';
+
+                              const mosqueHalaqat = visibleHalaqat.filter(
+                                (h) => !rowMosqueId || h.mosqueId === rowMosqueId
+                              );
+
+                              const nidDisplay = isPlaceholderNationalId(row.nationalId, row.role)
+                                ? ''
+                                : row.nationalId;
+
+                              const missingNid =
+                                spec.needsNationalId &&
+                                isPlaceholderNationalId(row.nationalId, row.role);
+                              const missingPhone =
+                                spec.phoneMode === 'required' &&
+                                (!row.phone || row.phone.replace(/\D/g, '').length < 9);
+
+                              const missingMosque = spec.mosqueMode === 'select' && !rowMosqueId;
+                              const missingHalqa = spec.needsHalqa && !effectiveHalqaId;
+                              const missingAge =
+                                spec.needsAge && (!row.age || row.age < 4 || row.age > 80);
+                              const missingParentPhone =
+                                spec.needsParentPhone &&
+                                (!row.parentPhone || row.parentPhone.replace(/\D/g, '').length < 9);
+
+                              const rowRoleOptions: AppSelectOption[] = [
+                                ...(!manageableRoles.includes(row.role)
+                                  ? [{ value: row.role, label: getRoleShortLabel(row.role) }]
+                                  : []),
+                                ...manageableRoles.map((r) => ({
+                                  value: r,
+                                  label: ROLE_TO_LABEL[r] || r,
+                                })),
+                              ];
+
+                              const rowMosqueOptions: AppSelectOption[] = [
+                                {
+                                  value: '',
+                                  label: missingMosque ? 'ناقص — اختر مسجداً' : 'بدون مسجد',
+                                },
+                                ...mosqueSelectOptions,
+                              ];
+
+                              const rowHalqaOptions: AppSelectOption[] = [
+                                {
+                                  value: '',
+                                  label: missingHalqa ? 'ناقص — اختر حلقة' : 'بدون حلقة',
+                                },
+                                ...mosqueHalaqat.map((h) => {
+                                  const occTeacher = h.teacherId
+                                    ? memberById.get(h.teacherId)
+                                    : undefined;
+                                  const isOccupiedByOther =
+                                    isTeacher &&
+                                    Boolean(h.teacherId) &&
+                                    h.teacherId !== row.id;
+                                  const mPrefix = !rowMosqueId
+                                    ? `${mosqueMap.get(h.mosqueId)?.name || ''} — `
+                                    : '';
+                                  return {
+                                    value: h.id,
+                                    label: `${mPrefix}${h.name}`,
+                                    disabled: isOccupiedByOther,
+                                    subLabel: occTeacher
+                                      ? isOccupiedByOther
+                                        ? `مشغولة — المعلم: ${occTeacher.name}`
+                                        : `المعلم: ${occTeacher.name}`
+                                      : undefined,
+                                    badge: !occTeacher
+                                      ? { text: 'لا تحتوي على معلم', tone: 'error' as const }
+                                      : undefined,
+                                  };
+                                }),
+                              ];
+
+                              return (
+                                <tr
+                                  key={row.id}
+                                  className={`border-b border-light-outline-variant/50 transition-colors group ${
+                                    globalRowIdx % 2 === 0
+                                      ? 'bg-light-surface-container-lowest'
+                                      : 'bg-light-surface-container-low/30'
+                                  } hover:bg-info-container/15`}
+                                >
+                                  {/* Row Number + Live Save Status + Delete */}
+                                  <td className="px-2 py-1 border-l border-light-outline-variant/50 text-center">
+                                    <div className="flex items-center justify-center gap-1">
+                                      <span className="font-mono text-label-sm tabular-nums text-light-on-surface-variant">
+                                        {globalRowIdx}
+                                      </span>
+                                      {isSaving ? (
+                                        <span
+                                          className="w-3 h-3 border-2 border-light-primary border-t-transparent rounded-full animate-spin"
+                                          title="جارٍ الحفظ..."
+                                        />
+                                      ) : isSaved ? (
+                                        <span
+                                          className="material-symbols-outlined text-[15px] text-emerald-600"
+                                          title="تم الحفظ في قاعدة البيانات"
                                         >
-                                          {!rowMosqueId && (
-                                            <select
+                                          check_circle
+                                        </span>
+                                      ) : isIncomplete ? (
+                                        <span
+                                          className="w-2 h-2 rounded-full bg-amber-500"
+                                          title={`ناقص: ${missingFields.join('، ')}`}
+                                        />
+                                      ) : null}
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteUser(row)}
+                                        title="حذف هذا السجل"
+                                        className="opacity-50 group-hover:opacity-100 focus:opacity-100 text-light-on-surface-variant hover:text-light-error transition-opacity"
+                                      >
+                                        <span className="material-symbols-outlined text-[15px]">
+                                          delete
+                                        </span>
+                                      </button>
+                                    </div>
+                                  </td>
+
+                                  {/* Full Name */}
+                                  <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
+                                    <SyncCellInput
+                                      value={row.name}
+                                      missing={!row.name?.trim()}
+                                      placeholder="الاسم الكامل..."
+                                      onCommit={(nextVal) =>
+                                        commitRowPatch(row.id, { name: nextVal })
+                                      }
+                                    />
+                                  </td>
+
+                                  {/* Role */}
+                                  <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
+                                    <AppSelect
+                                      size="xs"
+                                      variant="cell"
+                                      searchable={false}
+                                      value={row.role}
+                                      onChange={(val) =>
+                                        void commitRowPatch(row.id, {
+                                          role: val as UserRole,
+                                        })
+                                      }
+                                      options={rowRoleOptions}
+                                    />
+                                  </td>
+
+                                  {/* National ID */}
+                                  <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
+                                    {spec.needsNationalId ? (
+                                      <SyncCellInput
+                                        value={nidDisplay}
+                                        dir="ltr"
+                                        mono
+                                        maxLength={10}
+                                        missing={missingNid}
+                                        placeholder={missingNid ? 'ناقص (10 أرقام)' : 'اختياري'}
+                                        onCommit={(nextVal) =>
+                                          commitRowPatch(row.id, { nationalId: nextVal })
+                                        }
+                                      />
+                                    ) : (
+                                      <div className="px-1.5">
+                                        <NotNeededCell />
+                                      </div>
+                                    )}
+                                  </td>
+
+                                  {/* Phone */}
+                                  <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
+                                    {spec.phoneMode !== 'not_needed' ? (
+                                      <SyncCellInput
+                                        value={row.phone || ''}
+                                        dir="ltr"
+                                        mono
+                                        missing={missingPhone}
+                                        placeholder={
+                                          missingPhone
+                                            ? 'ناقص 05...'
+                                            : spec.phoneMode === 'optional'
+                                              ? 'اختياري'
+                                              : '05...'
+                                        }
+                                        onCommit={(nextVal) =>
+                                          commitRowPatch(row.id, { phone: nextVal })
+                                        }
+                                      />
+                                    ) : (
+                                      <div className="px-1.5">
+                                        <NotNeededCell />
+                                      </div>
+                                    )}
+                                  </td>
+
+                                  {/* Mosque Cell + Inline Add Mosque */}
+                                  <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
+                                    {spec.mosqueMode === 'complex_wide' ? (
+                                      <span className="px-2 text-label-sm text-light-on-surface-variant">
+                                        جميع مساجد المجمع
+                                      </span>
+                                    ) : spec.mosqueMode === 'not_needed' ? (
+                                      <div className="px-1.5">
+                                        <NotNeededCell />
+                                      </div>
+                                    ) : (
+                                      <div className="flex flex-col gap-1">
+                                        <div className="flex items-center gap-1">
+                                          <div className="flex-1 min-w-0">
+                                            <AppSelect
+                                              size="xs"
+                                              variant={missingMosque ? 'warning' : 'cell'}
+                                              value={rowMosqueId}
+                                              onChange={(val) =>
+                                                void commitRowPatch(row.id, {
+                                                  mosqueId: val || null,
+                                                })
+                                              }
+                                              options={rowMosqueOptions}
+                                            />
+                                          </div>
+                                          {canCreateMosque && (
+                                            <button
+                                              type="button"
+                                              title="إضافة مسجد جديد من هنا"
+                                              onClick={() =>
+                                                setInlineMosqueTarget((prev) =>
+                                                  prev?.rowId === row.id
+                                                    ? null
+                                                    : { rowId: row.id, name: '', location: '' }
+                                                )
+                                              }
+                                              className="w-7 h-7 shrink-0 rounded-[3px] border border-light-outline-variant/80 bg-light-surface-container-low hover:border-light-primary hover:text-light-primary flex items-center justify-center"
+                                            >
+                                              <span className="material-symbols-outlined text-[16px]">
+                                                add
+                                              </span>
+                                            </button>
+                                          )}
+                                        </div>
+
+                                        {row.mosqueIds && row.mosqueIds.length > 1 && (
+                                          <span className="text-[11px] text-light-on-surface-variant px-1 truncate">
+                                            مربوط بـ {row.mosqueIds.length} مساجد
+                                          </span>
+                                        )}
+
+                                        {inlineMosqueTarget?.rowId === row.id && (
+                                          <form
+                                            onSubmit={handleInlineCreateMosqueAndAssign}
+                                            className="p-2 rounded-sm border border-light-primary/60 bg-light-surface-container-lowest shadow-sm flex flex-col gap-1.5"
+                                          >
+                                            <input
+                                              type="text"
+                                              autoFocus
                                               required
-                                              value={inlineHalqaTarget.mosqueId}
+                                              value={inlineMosqueTarget.name}
+                                              onChange={(e) =>
+                                                setInlineMosqueTarget({
+                                                  ...inlineMosqueTarget,
+                                                  name: e.target.value,
+                                                })
+                                              }
+                                              placeholder="اسم المسجد الجديد"
+                                              className="h-7 px-2 rounded-sm border border-light-outline-variant text-label-sm"
+                                            />
+                                            <input
+                                              type="text"
+                                              value={inlineMosqueTarget.location}
+                                              onChange={(e) =>
+                                                setInlineMosqueTarget({
+                                                  ...inlineMosqueTarget,
+                                                  location: e.target.value,
+                                                })
+                                              }
+                                              placeholder="الموقع (اختياري)"
+                                              className="h-7 px-2 rounded-sm border border-light-outline-variant text-label-sm"
+                                            />
+                                            <div className="flex items-center gap-1 justify-end">
+                                              <button
+                                                type="button"
+                                                onClick={() => setInlineMosqueTarget(null)}
+                                                className="px-2 py-0.5 text-[11px] text-light-on-surface-variant"
+                                              >
+                                                إلغاء
+                                              </button>
+                                              <button
+                                                type="submit"
+                                                disabled={creatingStructure}
+                                                className="px-2.5 py-0.5 rounded-sm bg-light-primary text-light-on-primary text-[11px] font-label"
+                                              >
+                                                حفظ وربط
+                                              </button>
+                                            </div>
+                                          </form>
+                                        )}
+                                      </div>
+                                    )}
+                                  </td>
+
+                                  {/* Halqa Cell + Grayed Occupied Halaqat for Teachers + Inline Add Halqa */}
+                                  <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
+                                    {spec.needsHalqa ? (
+                                      <div className="flex flex-col gap-1">
+                                        <div className="flex items-center gap-1">
+                                          <div className="flex-1 min-w-0">
+                                            <AppSelect
+                                              size="xs"
+                                              variant={missingHalqa ? 'warning' : 'cell'}
+                                              value={effectiveHalqaId}
+                                              onChange={(val) =>
+                                                void commitRowPatch(row.id, {
+                                                  halqaId: val || null,
+                                                })
+                                              }
+                                              options={rowHalqaOptions}
+                                            />
+                                          </div>
+
+                                          {canCreateHalqa && (
+                                            <button
+                                              type="button"
+                                              title="إضافة حلقة جديدة من هنا"
+                                              onClick={() =>
+                                                setInlineHalqaTarget((prev) =>
+                                                  prev?.rowId === row.id
+                                                    ? null
+                                                    : {
+                                                        rowId: row.id,
+                                                        role: row.role,
+                                                        mosqueId:
+                                                          rowMosqueId ||
+                                                          visibleMosques[0]?.id ||
+                                                          '',
+                                                        name: '',
+                                                      }
+                                                )
+                                              }
+                                              className="w-7 h-7 shrink-0 rounded-[3px] border border-light-outline-variant/80 bg-light-surface-container-low hover:border-light-primary hover:text-light-primary flex items-center justify-center"
+                                            >
+                                              <span className="material-symbols-outlined text-[16px]">
+                                                add
+                                              </span>
+                                            </button>
+                                          )}
+                                        </div>
+
+                                        {isTeacher && teacherAssignedHalaqat.length > 1 && (
+                                          <span className="text-[11px] text-light-on-surface-variant px-1 truncate">
+                                            حلقات إضافية:{' '}
+                                            {teacherAssignedHalaqat.map((h) => h.name).join('، ')}
+                                          </span>
+                                        )}
+
+                                        {inlineHalqaTarget?.rowId === row.id && (
+                                          <form
+                                            onSubmit={handleInlineCreateHalqaAndAssign}
+                                            className="p-2 rounded-sm border border-light-primary/60 bg-light-surface-container-lowest shadow-sm flex flex-col gap-1.5"
+                                          >
+                                            {!rowMosqueId && (
+                                              <AppSelect
+                                                size="sm"
+                                                value={inlineHalqaTarget.mosqueId}
+                                                onChange={(val) =>
+                                                  setInlineHalqaTarget({
+                                                    ...inlineHalqaTarget,
+                                                    mosqueId: val,
+                                                  })
+                                                }
+                                                placeholder="-- اختر المسجد --"
+                                                options={mosqueSelectOptions}
+                                              />
+                                            )}
+                                            <input
+                                              type="text"
+                                              autoFocus
+                                              required
+                                              value={inlineHalqaTarget.name}
                                               onChange={(e) =>
                                                 setInlineHalqaTarget({
                                                   ...inlineHalqaTarget,
-                                                  mosqueId: e.target.value,
+                                                  name: e.target.value,
                                                 })
                                               }
-                                              className="h-7 px-1.5 rounded-sm border border-light-outline-variant text-label-sm"
-                                            >
-                                              <option value="">-- اختر المسجد --</option>
-                                              {visibleMosques.map((m) => (
-                                                <option key={m.id} value={m.id}>
-                                                  {m.name}
-                                                </option>
-                                              ))}
-                                            </select>
-                                          )}
-                                          <input
-                                            type="text"
-                                            autoFocus
-                                            required
-                                            value={inlineHalqaTarget.name}
-                                            onChange={(e) =>
-                                              setInlineHalqaTarget({
-                                                ...inlineHalqaTarget,
-                                                name: e.target.value,
-                                              })
-                                            }
-                                            placeholder="اسم الحلقة الجديدة..."
-                                            className="h-7 px-2 rounded-sm border border-light-outline-variant text-label-sm"
-                                          />
-                                          <div className="flex items-center gap-1 justify-end">
-                                            <button
-                                              type="button"
-                                              onClick={() => setInlineHalqaTarget(null)}
-                                              className="px-2 py-0.5 text-[11px] text-light-on-surface-variant"
-                                            >
-                                              إلغاء
-                                            </button>
-                                            <button
-                                              type="submit"
-                                              disabled={creatingStructure}
-                                              className="px-2.5 py-0.5 rounded-sm bg-light-primary text-light-on-primary text-[11px] font-label"
-                                            >
-                                              إضافة وربط
-                                            </button>
-                                          </div>
-                                        </form>
-                                      )}
-                                    </div>
-                                  ) : (
-                                    <span className="px-2 text-label-sm text-light-on-surface-variant">
-                                      {row.mosqueIds && row.mosqueIds.length > 1
-                                        ? `${row.mosqueIds.length} مساجد`
-                                        : '—'}
-                                    </span>
-                                  )}
-                                </td>
+                                              placeholder="اسم الحلقة الجديدة..."
+                                              className="h-7 px-2 rounded-sm border border-light-outline-variant text-label-sm"
+                                            />
+                                            <div className="flex items-center gap-1 justify-end">
+                                              <button
+                                                type="button"
+                                                onClick={() => setInlineHalqaTarget(null)}
+                                                className="px-2 py-0.5 text-[11px] text-light-on-surface-variant"
+                                              >
+                                                إلغاء
+                                              </button>
+                                              <button
+                                                type="submit"
+                                                disabled={creatingStructure}
+                                                className="px-2.5 py-0.5 rounded-sm bg-light-primary text-light-on-primary text-[11px] font-label"
+                                              >
+                                                إضافة وربط
+                                              </button>
+                                            </div>
+                                          </form>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <div className="px-1.5">
+                                        <NotNeededCell />
+                                      </div>
+                                    )}
+                                  </td>
 
-                                {/* Age */}
-                                <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
-                                  {isStudent ? (
-                                    <SyncCellInput
-                                      type="number"
-                                      dir="ltr"
-                                      mono
-                                      value={row.age ? String(row.age) : ''}
-                                      missing={missingAge}
-                                      placeholder={missingAge ? 'ناقص' : ''}
-                                      onCommit={(nextVal) =>
-                                        commitRowPatch(row.id, {
-                                          age: nextVal.trim() ? Number(nextVal.trim()) : null,
-                                        })
-                                      }
-                                    />
-                                  ) : (
-                                    <span className="px-2 text-label-sm text-light-on-surface-variant">
-                                      —
-                                    </span>
-                                  )}
-                                </td>
+                                  {/* Age */}
+                                  <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
+                                    {spec.needsAge ? (
+                                      <SyncCellInput
+                                        type="number"
+                                        dir="ltr"
+                                        mono
+                                        value={row.age ? String(row.age) : ''}
+                                        missing={missingAge}
+                                        placeholder={missingAge ? 'ناقص' : ''}
+                                        onCommit={(nextVal) =>
+                                          commitRowPatch(row.id, {
+                                            age: nextVal.trim() ? Number(nextVal.trim()) : null,
+                                          })
+                                        }
+                                      />
+                                    ) : (
+                                      <div className="px-1.5">
+                                        <NotNeededCell />
+                                      </div>
+                                    )}
+                                  </td>
 
-                                {/* Parent Phone */}
-                                <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
-                                  {isStudent ? (
-                                    <SyncCellInput
-                                      value={row.parentPhone || ''}
-                                      dir="ltr"
-                                      mono
-                                      missing={missingParentPhone}
-                                      placeholder={missingParentPhone ? 'ناقص 05...' : '05...'}
-                                      onCommit={(nextVal) =>
-                                        commitRowPatch(row.id, { parentPhone: nextVal })
-                                      }
-                                    />
-                                  ) : (
-                                    <span className="px-2 text-label-sm text-light-on-surface-variant">
-                                      —
-                                    </span>
-                                  )}
-                                </td>
+                                  {/* Parent Phone */}
+                                  <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
+                                    {spec.needsParentPhone ? (
+                                      <SyncCellInput
+                                        value={row.parentPhone || ''}
+                                        dir="ltr"
+                                        mono
+                                        missing={missingParentPhone}
+                                        placeholder={missingParentPhone ? 'ناقص 05...' : '05...'}
+                                        onCommit={(nextVal) =>
+                                          commitRowPatch(row.id, { parentPhone: nextVal })
+                                        }
+                                      />
+                                    ) : (
+                                      <div className="px-1.5">
+                                        <NotNeededCell />
+                                      </div>
+                                    )}
+                                  </td>
 
-                                {/* Track */}
-                                <td className="px-1.5 py-1">
-                                  {isStudent ? (
-                                    <select
-                                      value={row.track || '5 أجزاء'}
-                                      onChange={(e) =>
-                                        void commitRowPatch(row.id, { track: e.target.value })
-                                      }
-                                      className="w-full h-8 px-1.5 rounded-[3px] border border-transparent hover:border-light-outline-variant focus:border-light-primary bg-transparent focus:bg-light-surface-container-lowest text-body-sm outline-none"
-                                    >
-                                      {!TRACK_OPTIONS.includes(row.track || '5 أجزاء') && row.track && (
-                                        <option value={row.track}>{row.track}</option>
-                                      )}
-                                      {TRACK_OPTIONS.map((t) => (
-                                        <option key={t} value={t}>
-                                          {t}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  ) : (
-                                    <span className="px-2 text-label-sm text-light-on-surface-variant">
-                                      —
-                                    </span>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </React.Fragment>
-                      ));
-                    })()}
-                  </tbody>
-                </table>
-              </div>
+                                  {/* Track */}
+                                  <td className="px-1.5 py-1">
+                                    {spec.needsTrack ? (
+                                      <AppSelect
+                                        size="xs"
+                                        variant="cell"
+                                        searchable={false}
+                                        value={row.track || '5 أجزاء'}
+                                        onChange={(val) =>
+                                          void commitRowPatch(row.id, { track: val })
+                                        }
+                                        options={trackSelectOptions(row.track)}
+                                      />
+                                    ) : (
+                                      <div className="px-1.5">
+                                        <NotNeededCell />
+                                      </div>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </React.Fragment>
+                        ));
+                      })()}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </section>
         </>
@@ -1978,28 +2556,28 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
       {shareModalOpen && (
         <div
           dir="rtl"
-          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-xl">
-            <div className="px-5 py-4 border-b border-light-outline-variant flex items-center justify-between gap-3">
-              <div>
-                <h2 className="font-headline text-headline-sm text-light-on-surface">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-3xl w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-light-outline-variant flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="font-headline text-title-md sm:text-headline-sm text-light-on-surface">
                   مشاركة الجدول بالصلاحيات (من الأعلى للأقل)
                 </h2>
-                <p className="text-body-sm text-light-on-surface-variant">
+                <p className="text-body-sm text-light-on-surface-variant mt-0.5">
                   اختر الرتبة المشرفة، حدد المساجد للمنسق/الإداري، وحدد صلاحية الرابط أو اجعله مفتوحاً مع إمكانية إغلاقه في أي وقت.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShareModalOpen(false)}
-                className="p-1.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container"
+                className="p-1.5 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container shrink-0"
               >
                 <span className="material-symbols-outlined text-[20px]">close</span>
               </button>
             </div>
 
-            <div className="p-5 overflow-y-auto flex flex-col gap-5">
+            <div className="p-3.5 sm:p-5 overflow-y-auto flex flex-col gap-4 sm:gap-5">
               {/* Create Share Link Form */}
               <form
                 onSubmit={handleCreateShareLink}
@@ -2090,17 +2668,13 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                     <label className="block font-label text-label-sm text-light-on-surface mb-1">
                       مدة صلاحية الرابط
                     </label>
-                    <select
+                    <AppSelect
+                      size="sm"
+                      searchable={false}
                       value={sharePreset}
-                      onChange={(e) => setSharePreset(e.target.value)}
-                      className="w-full h-9 px-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
-                    >
-                      {EXPIRY_PRESETS.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setSharePreset}
+                      options={EXPIRY_PRESETS.map((p) => ({ value: p.id, label: p.label }))}
+                    />
                   </div>
 
                   {sharePreset === 'custom' ? (
@@ -2205,7 +2779,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                             </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5 w-full sm:w-auto">
                             <button
                               type="button"
                               onClick={() => void copyShareUrl(lnk.token)}

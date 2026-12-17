@@ -21,6 +21,7 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
 import { AppSelect } from './AppSelect';
+import { NoTeacherBadge } from './NoTeacherBadge';
 import { PhoneInput } from './PhoneInput';
 import {
   getUserMosqueIds,
@@ -741,8 +742,153 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
           </button>
         </div>
 
-        <div className="overflow-x-auto border border-light-outline-variant rounded">
-          <table className="w-full text-right">
+        {/* Mobile Card View (< md) */}
+        <div className="md:hidden flex flex-col gap-3">
+          {activeTab === 'halaqat' ? (
+            mosqueHalaqat.length === 0 ? (
+              <div className="px-4 py-8 text-center text-light-on-surface-variant border border-light-outline-variant rounded">
+                لا توجد حلقات مسجلة في هذا المسجد بعد.
+              </div>
+            ) : (
+              mosqueHalaqat.map((h) => {
+                const teacher = h.teacherId ? userById.get(h.teacherId) : undefined;
+                const st = halqaStatsMap.get(h.id);
+                const isSelected = selectedHalqaId === h.id;
+                return (
+                  <article
+                    key={`m-h-${h.id}`}
+                    onClick={() => setSelectedHalqaId(h.id)}
+                    className={`rounded-md border p-3.5 flex flex-col gap-2.5 cursor-pointer transition-colors ${
+                      isSelected
+                        ? 'border-light-primary bg-info-container/25'
+                        : 'border-light-outline-variant bg-light-surface-container-low/40'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <strong className="font-headline text-title-md text-light-on-surface block truncate">
+                          {h.name}
+                        </strong>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-body-sm text-light-on-surface-variant">
+                          {teacher ? (
+                            <span>المعلم: {teacher.name}</span>
+                          ) : (
+                            <NoTeacherBadge compact />
+                          )}
+                        </div>
+                      </div>
+                      <span className="px-2.5 py-0.5 rounded-sm bg-light-surface-container font-mono text-label-sm tabular-nums text-light-on-surface shrink-0">
+                        {st?.total ?? 0} طالباً
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-end gap-3 pt-2 border-t border-light-outline-variant/60">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEditHalqa(h);
+                        }}
+                        className="px-2.5 py-1 text-light-primary font-label text-label-md hover:underline"
+                      >
+                        تعديل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDelDisposition('keep');
+                          setDeletingHalqa(h);
+                        }}
+                        className="px-2.5 py-1 text-light-error font-label text-label-md hover:underline"
+                      >
+                        حذف
+                      </button>
+                    </div>
+                  </article>
+                );
+              })
+            )
+          ) : tabUsers.length === 0 ? (
+            <div className="px-4 py-8 text-center text-light-on-surface-variant border border-light-outline-variant rounded">
+              لا توجد سجلات مضافة في هذا التبويب بعد.
+            </div>
+          ) : (
+            tabUsers.map((u) => {
+              const userMosqueCount = isMultiMosqueRole(u.role)
+                ? getUserMosqueIds(u, halaqat).length
+                : 1;
+              const teacherHalqaInMosque =
+                activeTab === 'teachers'
+                  ? mosqueHalaqat.find((h) => h.teacherId === u.id || h.id === u.halqaId)
+                  : undefined;
+              return (
+                <article
+                  key={`m-u-${u.id}`}
+                  className="rounded-md border border-light-outline-variant bg-light-surface-container-low/40 p-3.5 flex flex-col gap-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <strong className="font-headline text-title-sm text-light-on-surface">
+                          {u.name}
+                        </strong>
+                        {userMosqueCount > 1 && (
+                          <span className="px-1.5 py-0.5 rounded bg-info-container/60 text-on-info-container text-[11px] font-label tabular-nums">
+                            {userMosqueCount} مساجد
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-body-sm text-light-on-surface-variant block mt-0.5">
+                        {activeTab === 'parents'
+                          ? u.childrenNames || '—'
+                          : activeTab === 'students'
+                          ? `${(u.halqaId && halqaById.get(u.halqaId)?.name) || u.halqaName || 'غير محدد'} • ${
+                              u.track || '—'
+                            }`
+                          : activeTab === 'teachers'
+                          ? `${teacherHalqaInMosque?.name || u.halqaName || 'غير محدد'} • ${u.attendanceStatus}`
+                          : `${ROLE_TO_LABEL[u.role]} • ${u.attendanceStatus}`}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-label-sm font-mono tabular-nums text-light-on-surface-variant">
+                    {activeTab !== 'parents' && <span>الهوية: {u.nationalId}</span>}
+                    <span>الجوال: {u.phone || '—'}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-light-outline-variant/60">
+                    <button
+                      type="button"
+                      onClick={() => openEditMember(u)}
+                      className="px-2 py-1 text-light-primary font-label text-label-md hover:underline"
+                    >
+                      تعديل
+                    </button>
+                    {userMosqueCount > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setUnlinkingMember(u)}
+                        className="px-2 py-1 text-warning font-label text-label-md hover:underline"
+                      >
+                        فك الارتباط
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDeletingMember(u)}
+                      className="px-2 py-1 text-light-error font-label text-label-md hover:underline"
+                    >
+                      حذف
+                    </button>
+                  </div>
+                </article>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop & Tablet Table View (>= md) */}
+        <div className="hidden md:block overflow-x-auto border border-light-outline-variant rounded">
+          <table className="w-full text-right min-w-[560px]">
             <thead className="bg-light-surface-container-low border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
               {activeTab === 'halaqat' ? (
                 <tr>
@@ -794,7 +940,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                       >
                         <td className="px-4 py-3 font-medium">{h.name}</td>
                         <td className="px-4 py-3 text-light-on-surface-variant">
-                          {teacher?.name || 'غير محدد'}
+                          {teacher?.name ? teacher.name : <NoTeacherBadge compact />}
                         </td>
                         <td className="px-4 py-3 font-mono tabular-nums">
                           {st?.total ?? 0} طالباً
@@ -1393,7 +1539,10 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                           label: h.name,
                           subLabel: takenByOther
                             ? `مرتبطة حالياً بالمعلم: ${takenTeacher?.name || 'آخر'}`
-                            : 'متاحة',
+                            : undefined,
+                          badge: !h.teacherId
+                            ? { text: 'لا تحتوي على معلم', tone: 'error' as const }
+                            : undefined,
                           disabled: takenByOther,
                         };
                       })}

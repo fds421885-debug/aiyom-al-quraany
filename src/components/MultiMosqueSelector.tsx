@@ -131,6 +131,9 @@ export const MultiMosqueSelector: React.FC<MultiMosqueSelectorProps> = ({
                   return {
                     value: h.id,
                     label: taken ? `${h.name} (مرتبطة بمعلم آخر)` : h.name,
+                    badge: !h.teacherId
+                      ? { text: 'لا تحتوي على معلم', tone: 'error' as const }
+                      : undefined,
                     disabled: taken,
                   };
                 }),

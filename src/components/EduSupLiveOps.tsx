@@ -26,6 +26,7 @@ import { AppSelect } from './AppSelect';
 import { QuranDayPhaseInfo } from './ComplexQuranDay';
 import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
 import { ModalShell } from './ModalShell';
+import { NoTeacherBadge } from './NoTeacherBadge';
 import { TeacherContactModal, TeacherContactTarget } from './TeacherContactModal';
 
 interface EduSupLiveOpsProps {
@@ -524,17 +525,21 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           {isInsideQuranDay && subTab === 'halaqat' && insideSahabaGroups.length > 0 && (
-            <select
-              aria-label="طريقة ترتيب الحلقات"
-              value={insideSortMode}
-              onChange={(e) => setInsideSortMode(e.target.value as 'progress' | 'remaining')}
-              className="rounded-sm border border-light-outline-variant bg-light-surface-container-low px-3 py-1.5 font-label text-label-sm text-light-on-surface focus:outline-none focus:border-light-primary"
-            >
-              <option value="progress">ترتيب الحلقات: الأعلى إنجازاً وأداءً</option>
-              <option value="remaining">ترتيب الحلقات: الأعلى أجزاءً متبقية</option>
-            </select>
+            <div className="w-full sm:w-[270px]">
+              <AppSelect
+                size="sm"
+                searchable={false}
+                aria-label="طريقة ترتيب الحلقات"
+                value={insideSortMode}
+                onChange={(val) => setInsideSortMode(val as 'progress' | 'remaining')}
+                options={[
+                  { value: 'progress', label: 'ترتيب الحلقات: الأعلى إنجازاً وأداءً' },
+                  { value: 'remaining', label: 'ترتيب الحلقات: الأعلى أجزاءً متبقية' },
+                ]}
+              />
+            </div>
           )}
           <span className={`px-3 py-1 rounded-full font-label text-label-md ${phaseInfo.badgeClass}`}>
             {phaseInfo.badgeText}
@@ -1045,9 +1050,13 @@ export const EduSupLiveOps: React.FC<EduSupLiveOpsProps> = ({
                     <h3 className="font-headline text-title-md text-light-on-surface truncate">
                       {h.name}
                     </h3>
-                    <span className="text-body-sm text-light-on-surface-variant block truncate">
-                      {mosque?.name || '—'} • المعلم: {teacher?.name || 'غير معين'}
-                    </span>
+                    <div className="text-body-sm text-light-on-surface-variant flex flex-wrap items-center gap-1.5 mt-0.5">
+                      <span className="truncate">
+                        {mosque?.name || '—'}
+                        {teacher ? ` • المعلم: ${teacher.name}` : ''}
+                      </span>
+                      {!teacher && <NoTeacherBadge compact />}
+                    </div>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">

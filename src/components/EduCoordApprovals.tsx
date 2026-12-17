@@ -3,6 +3,7 @@ import { approveOrRejectStudentPlan } from '../services/platformService';
 import { HalqaRecord, MosqueRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { ModalShell } from './ModalShell';
+import { NoTeacherBadge } from './NoTeacherBadge';
 
 interface EduCoordApprovalsProps {
   mosque: MosqueRecord;
@@ -45,7 +46,14 @@ export const EduCoordApprovals: React.FC<EduCoordApprovalsProps> = ({
         (h.teacherId && teacherById.get(h.teacherId)) ||
         Array.from(teacherById.values()).find((t) => t.halqaId === h.id) ||
         null;
-      return { halqa: h, teacherName: teacher?.name || 'بدون معلم', students, pendingCount };
+      return {
+        halqa: h,
+        teacherName: teacher?.name || null,
+        hasTeacher: Boolean(teacher),
+        isUnassigned: false,
+        students,
+        pendingCount,
+      };
     });
 
     // Include unassigned students of this mosque if any
@@ -61,6 +69,8 @@ export const EduCoordApprovals: React.FC<EduCoordApprovalsProps> = ({
           createdAt: '',
         },
         teacherName: '—',
+        hasTeacher: false,
+        isUnassigned: true,
         students: unassigned,
         pendingCount: unassigned.filter((s) => s.planApprovalStatus === 'pending').length,
       });
@@ -158,9 +168,17 @@ export const EduCoordApprovals: React.FC<EduCoordApprovalsProps> = ({
                 <strong className="font-headline text-title-md text-light-on-surface block truncate">
                   {g.halqa.name}
                 </strong>
-                <span className="text-body-sm text-light-on-surface-variant block truncate">
-                  {g.teacherName}
-                </span>
+                {g.isUnassigned ? (
+                  <span className="text-body-sm text-light-on-surface-variant block truncate mt-0.5">
+                    غير مندرجين تحت حلقة
+                  </span>
+                ) : g.hasTeacher && g.teacherName ? (
+                  <span className="text-body-sm text-light-on-surface-variant block truncate mt-0.5">
+                    {g.teacherName}
+                  </span>
+                ) : (
+                  <NoTeacherBadge compact className="mt-1" />
+                )}
               </div>
               <div className="flex flex-col items-end gap-1 shrink-0">
                 <span className="px-3 py-1 rounded-full bg-info-container text-on-info-container font-label text-label-md tabular-nums">

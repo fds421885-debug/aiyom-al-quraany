@@ -137,20 +137,20 @@ export const SpreadsheetSharePortal: React.FC<SpreadsheetSharePortalProps> = ({
   return (
     <div dir="rtl" className="min-h-dvh bg-light-surface">
       <LivingBackground />
-      <header className="relative z-10 bg-light-surface-container-lowest/95 border-b border-light-outline-variant px-4 sm:px-6 py-3">
-        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <BrandLogo size={38} />
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-headline text-title-md text-light-on-surface truncate">
+      <header className="relative z-10 bg-light-surface-container-lowest/95 border-b border-light-outline-variant px-3 sm:px-6 py-3">
+        <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <BrandLogo size={36} />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h1 className="font-headline text-title-sm sm:text-title-md text-light-on-surface truncate max-w-full">
                   {context.complex.name} — جدول البيانات التعاوني
                 </h1>
-                <span className="px-2.5 py-0.5 rounded-sm bg-info-container text-on-info-container font-label text-label-sm">
+                <span className="px-2 sm:px-2.5 py-0.5 rounded-sm bg-info-container text-on-info-container font-label text-[11px] sm:text-label-sm whitespace-nowrap shrink-0">
                   صلاحية: {roleLabel}
                 </span>
               </div>
-              <p className="text-body-sm text-light-on-surface-variant truncate">
+              <p className="text-[11px] sm:text-body-sm text-light-on-surface-variant truncate mt-0.5">
                 النطاق: {scopeDesc}
                 {context.link.expiresAt
                   ? ` · متاح حتى ${new Date(context.link.expiresAt).toLocaleString('ar-SA')}`
@@ -162,7 +162,7 @@ export const SpreadsheetSharePortal: React.FC<SpreadsheetSharePortalProps> = ({
           <button
             type="button"
             onClick={onExitToLogin}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md"
+            className="w-full sm:w-auto min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md whitespace-nowrap shrink-0"
           >
             <span className="material-symbols-outlined text-[18px]">login</span>
             <span>دخول المنصة</span>
@@ -170,7 +170,7 @@ export const SpreadsheetSharePortal: React.FC<SpreadsheetSharePortalProps> = ({
         </div>
       </header>
 
-      <main className="relative z-10 max-w-[1440px] mx-auto p-4 sm:p-6">
+      <main className="relative z-10 max-w-[1440px] mx-auto p-3 sm:p-6">
         <ComplexSpreadsheetWorkspace
           complex={context.complex}
           mosques={context.mosques}

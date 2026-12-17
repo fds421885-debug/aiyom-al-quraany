@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { buildTelLink, buildWhatsAppLink } from '../services/platformService';
 import { HalqaRecord, MosqueRecord, UserProfile } from '../types';
 import { ModalShell } from './ModalShell';
+import { NoTeacherBadge } from './NoTeacherBadge';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
 import { formatUserMosquesLabel } from '../utils/mosqueHelpers';
 
@@ -109,7 +110,7 @@ export const EduSupMosques: React.FC<EduSupMosquesProps> = ({
                             <span>{teacher.name}</span>
                           </button>
                         ) : (
-                          <span className="text-light-on-surface-variant">غير معين</span>
+                          <NoTeacherBadge compact />
                         )}
                       </div>
 
@@ -171,7 +172,11 @@ export const EduSupMosques: React.FC<EduSupMosquesProps> = ({
                 <div className="grid grid-cols-2 gap-3 text-body-md">
                   <div className="p-3 rounded bg-light-surface-container-low">
                     <span className="block text-body-sm text-light-on-surface-variant">المعلم</span>
-                    <strong className="font-medium">{t?.name || 'غير محدد'}</strong>
+                    {t ? (
+                      <strong className="font-medium">{t.name}</strong>
+                    ) : (
+                      <NoTeacherBadge compact className="mt-1" />
+                    )}
                   </div>
                   <div className="p-3 rounded bg-light-surface-container-low">
                     <span className="block text-body-sm text-light-on-surface-variant">

@@ -16,6 +16,7 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ModalShell } from './ModalShell';
+import { NoTeacherBadge } from './NoTeacherBadge';
 import { PhoneInput } from './PhoneInput';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
 
@@ -249,9 +250,7 @@ export const EduCoordHalaqat: React.FC<EduCoordHalaqatProps> = ({
                         {teacher.name}
                       </button>
                     ) : (
-                      <span className="text-body-sm text-light-on-surface-variant block mt-0.5">
-                        بدون معلم مسند
-                      </span>
+                      <NoTeacherBadge compact className="mt-1" />
                     )}
                   </div>
                   <div className="flex gap-2 shrink-0">
@@ -593,9 +592,16 @@ export const EduCoordHalaqat: React.FC<EduCoordHalaqatProps> = ({
                     </strong>
                   </div>
                 </div>
-                <p>
-                  <strong>المعلم:</strong> {t?.name || 'غير مسند'} ({t?.attendanceStatus || '—'})
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong>المعلم:</strong>
+                  {t ? (
+                    <span>
+                      {t.name} ({t.attendanceStatus || '—'})
+                    </span>
+                  ) : (
+                    <NoTeacherBadge compact />
+                  )}
+                </div>
                 <div className="p-3 rounded bg-light-surface-container-low border border-light-outline-variant text-body-sm">
                   نسبة الإنجاز {completionPct}% • {tested.length} مختبرين • {passed} اجتازوا اليوم القرآني.
                 </div>

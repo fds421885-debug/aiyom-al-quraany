@@ -11,6 +11,7 @@ import { AlertAcknowledgeModal } from './AlertFeedback';
 import { AppSelect } from './AppSelect';
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import { SectionSkeleton } from './LoadingViews';
+import { NoTeacherBadge } from './NoTeacherBadge';
 import { PhoneInput } from './PhoneInput';
 
 interface StudentRegistrationPortalProps {
@@ -157,7 +158,10 @@ export const StudentRegistrationPortal: React.FC<StudentRegistrationPortalProps>
       (context?.halaqat || []).map((h) => ({
         value: h.id,
         label: h.name,
-        subLabel: h.teacherName ? `المعلم: ${h.teacherName}` : 'بدون معلم مسند حالياً',
+        subLabel: h.teacherName ? `المعلم: ${h.teacherName}` : undefined,
+        badge: !h.hasTeacher
+          ? { text: 'لا تحتوي على معلم', tone: 'error' as const }
+          : undefined,
       })),
     [context]
   );
@@ -561,9 +565,13 @@ export const StudentRegistrationPortal: React.FC<StudentRegistrationPortalProps>
                               <strong className="font-headline text-body-md block truncate">
                                 {h.name}
                               </strong>
-                              <span className="text-[12px] text-light-on-surface-variant block truncate">
-                                {h.teacherName ? `المعلم: ${h.teacherName}` : 'حلقة بالمسجد'}
-                              </span>
+                              {h.teacherName ? (
+                                <span className="text-[12px] text-light-on-surface-variant block truncate">
+                                  المعلم: {h.teacherName}
+                                </span>
+                              ) : (
+                                <NoTeacherBadge compact className="mt-1" />
+                              )}
                             </div>
                             <span
                               className={`material-symbols-outlined text-[20px] shrink-0 ${
@@ -708,17 +716,18 @@ export const StudentRegistrationPortal: React.FC<StudentRegistrationPortalProps>
                                       >
                                         {h.name}
                                       </strong>
-                                      <span
-                                        className={`text-[12px] block truncate mt-0.5 ${
-                                          occupied
-                                            ? 'text-neutral-600 font-medium'
-                                            : 'text-success font-medium'
-                                        }`}
-                                      >
-                                        {occupied
-                                          ? `المعلم: ${h.teacherName || 'مسندة لمعلم آخر'}`
-                                          : 'متاحة — بدون معلم حالياً'}
-                                      </span>
+                                      {occupied ? (
+                                        <span className="text-[12px] block truncate mt-0.5 text-neutral-600 font-medium">
+                                          المعلم: {h.teacherName || 'مسندة لمعلم آخر'}
+                                        </span>
+                                      ) : (
+                                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                          <span className="text-[12px] text-success font-medium">
+                                            متاحة للاختيار
+                                          </span>
+                                          <NoTeacherBadge compact />
+                                        </div>
+                                      )}
                                     </div>
                                     <span
                                       className={`material-symbols-outlined text-[20px] shrink-0 ${
@@ -751,7 +760,10 @@ export const StudentRegistrationPortal: React.FC<StudentRegistrationPortalProps>
                                 disabled: h.hasTeacher,
                                 subLabel: h.hasTeacher
                                   ? `المعلم: ${h.teacherName || 'مسندة لمعلم آخر'} (مشغولة)`
-                                  : 'متاحة — بدون معلم حالياً',
+                                  : 'متاحة للاختيار',
+                                badge: !h.hasTeacher
+                                  ? { text: 'لا تحتوي على معلم', tone: 'error' as const }
+                                  : undefined,
                               }))}
                               placeholder="اختر حلقة متاحة..."
                               searchable

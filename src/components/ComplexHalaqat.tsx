@@ -14,6 +14,7 @@ import {
 } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
+import { NoTeacherBadge } from './NoTeacherBadge';
 
 interface ComplexHalaqatProps {
   complexId: string;
@@ -328,15 +329,24 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
                         <span
                           className={`absolute -right-[27px] top-1/2 -translate-y-1/2 w-3 h-3 rounded-full border-2 border-light-surface ${g.theme.dot}`}
                         />
-                        <div>
-                          <strong className="block font-headline text-title-md text-light-on-surface">
+                        <div className="min-w-0 flex-1">
+                          <strong className="block font-headline text-title-md text-light-on-surface truncate">
                             {h.name}
                           </strong>
-                          <span className="text-body-md text-light-on-surface-variant">
-                            المعلم: {teacher?.name || 'غير محدد'} • {hStudents.length} طالباً
-                          </span>
+                          <div className="text-body-sm sm:text-body-md text-light-on-surface-variant flex flex-wrap items-center gap-1.5 mt-0.5">
+                            {teacher ? (
+                              <span>
+                                المعلم: {teacher.name} • {hStudents.length} طالباً
+                              </span>
+                            ) : (
+                              <>
+                                <NoTeacherBadge compact />
+                                <span>• {hStudents.length} طالباً</span>
+                              </>
+                            )}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-3">
+                        <div className="flex flex-wrap items-center justify-end gap-2.5 sm:gap-3 w-full sm:w-auto">
                           <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-low text-light-on-surface text-label-md tabular-nums">
                             حضور {presentCount} / {hStudents.length}
                           </span>
@@ -346,7 +356,7 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
                               e.stopPropagation();
                               handleOpenEdit(h);
                             }}
-                            className="text-light-primary font-label text-label-md hover:underline"
+                            className="px-2 py-1 text-light-primary font-label text-label-md hover:underline"
                           >
                             تعديل
                           </button>
@@ -357,7 +367,7 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
                               setDelDisposition('keep');
                               setDeletingHalqa(h);
                             }}
-                            className="text-light-error font-label text-label-md hover:underline"
+                            className="px-2 py-1 text-light-error font-label text-label-md hover:underline"
                           >
                             حذف
                           </button>
@@ -445,17 +455,24 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
                 <h2 className="font-headline text-headline-sm text-light-on-surface">
                   {detailHalqa?.name || detailCommittee?.name}
                 </h2>
-                <span className="text-body-sm text-light-on-surface-variant">
-                  {detailHalqa
-                    ? `${mosqueById.get(detailHalqa.mosqueId)?.name || ''} • ${
-                        (detailHalqa.teacherId && userById.get(detailHalqa.teacherId)?.name) ||
-                        'بدون معلم'
-                      }`
-                    : `${
-                        (detailCommittee?.mosqueId && mosqueById.get(detailCommittee.mosqueId)?.name) ||
-                        'مقر المجمع'
-                      } • ${detailCommittee?.sheikhNames || ''}`}
-                </span>
+                <div className="text-body-sm text-light-on-surface-variant flex flex-wrap items-center gap-1.5 mt-0.5">
+                  {detailHalqa ? (
+                    <>
+                      <span>{mosqueById.get(detailHalqa.mosqueId)?.name || ''}</span>
+                      {detailHalqa.teacherId && userById.get(detailHalqa.teacherId)?.name ? (
+                        <span>• المعلم: {userById.get(detailHalqa.teacherId)?.name}</span>
+                      ) : (
+                        <NoTeacherBadge compact />
+                      )}
+                    </>
+                  ) : (
+                    <span>
+                      {(detailCommittee?.mosqueId && mosqueById.get(detailCommittee.mosqueId)?.name) ||
+                        'مقر المجمع'}{' '}
+                      • {detailCommittee?.sheikhNames || ''}
+                    </span>
+                  )}
+                </div>
               </div>
               <button
                 type="button"

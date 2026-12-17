@@ -120,6 +120,38 @@ export function isMultiMosqueAccountRole(role: UserRole): boolean {
   );
 }
 
+export interface RoleSheetFieldSpec {
+  needsNationalId: boolean;
+  phoneMode: 'required' | 'optional' | 'not_needed';
+  mosqueMode: 'select' | 'complex_wide' | 'not_needed';
+  needsHalqa: boolean;
+  needsAge: boolean;
+  needsParentPhone: boolean;
+  needsTrack: boolean;
+}
+
+export function getRoleSheetFieldSpec(role: UserRole): RoleSheetFieldSpec {
+  const isComplexWide =
+    role === 'complex_manager' ||
+    role === 'edu_supervisor' ||
+    role === 'admin_supervisor' ||
+    role === 'supervisor';
+
+  return {
+    needsNationalId: role !== 'parent',
+    phoneMode: role === 'display' ? 'not_needed' : role === 'student' ? 'optional' : 'required',
+    mosqueMode: isComplexWide
+      ? 'complex_wide'
+      : isMosqueRequiredForAccountRole(role)
+        ? 'select'
+        : 'not_needed',
+    needsHalqa: role === 'teacher' || role === 'student',
+    needsAge: role === 'student',
+    needsParentPhone: role === 'student',
+    needsTrack: role === 'student',
+  };
+}
+
 export interface ShareableRoleMeta {
   role: UserRole;
   label: string;
