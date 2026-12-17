@@ -21,6 +21,7 @@ import { GroupDirectLinksPortal } from './components/GroupDirectLinksPortal';
 import { SectionSkeleton, SplashLoader } from './components/LoadingViews';
 import { LoginScreen } from './components/LoginScreen';
 import { ParentWorkspace } from './components/ParentWorkspace';
+import { StudentRegistrationPortal } from './components/StudentRegistrationPortal';
 import { StudentWorkspace } from './components/StudentWorkspace';
 import { TeacherWorkspace } from './components/TeacherWorkspace';
 import {
@@ -132,6 +133,7 @@ export default function App() {
   const [schemaMissing, setSchemaMissing] = useState(false);
   const [adminTabSwitching, setAdminTabSwitching] = useState(false);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const [driverToken] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get('driverToken');
@@ -140,11 +142,20 @@ export default function App() {
     if (typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get('group');
   });
+  const [studentRegToken, setStudentRegToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('studentReg');
+  });
 
   useEffect(() => {
     const onQuotaExceeded = () => setQuotaExceeded(true);
+    const onGmpQuotaExceeded = () => setGmpQuotaExceeded(true);
     window.addEventListener('platform-quota-exceeded', onQuotaExceeded);
-    return () => window.removeEventListener('platform-quota-exceeded', onQuotaExceeded);
+    window.addEventListener('gmp-quota-exceeded', onGmpQuotaExceeded);
+    return () => {
+      window.removeEventListener('platform-quota-exceeded', onQuotaExceeded);
+      window.removeEventListener('gmp-quota-exceeded', onGmpQuotaExceeded);
+    };
   }, []);
 
   const prefersReducedMotion = useReducedMotion();
@@ -204,11 +215,12 @@ export default function App() {
     const initAuth = async () => {
       try {
         const params = new URLSearchParams(window.location.search);
+        const urlStudentReg = params.get('studentReg');
         const urlGroup = params.get('group');
         const urlId = params.get('id');
         const urlToken = params.get('token');
 
-        if (urlGroup) {
+        if (urlStudentReg || urlGroup) {
           if (active) setBootstrapping(false);
           return;
         }
@@ -382,6 +394,23 @@ export default function App() {
     }, 240);
   };
 
+  const gmpQuotaBanner = gmpQuotaExceeded ? (
+    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+      <span>
+        Google Maps Platform quota reached. If you are the app owner, visit{' '}
+        <a
+          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline font-semibold text-amber-950 hover:text-amber-800"
+        >
+          maps developer site
+        </a>{' '}
+        for instructions to update your account.
+      </span>
+    </div>
+  ) : null;
+
   const quotaBanner =
     quotaExceeded && currentUser?.role === 'system_admin' ? (
       <div
@@ -408,6 +437,18 @@ export default function App() {
 
   if (driverToken) {
     return <DriverPortal token={driverToken} />;
+  }
+
+  if (studentRegToken) {
+    return (
+      <StudentRegistrationPortal
+        token={studentRegToken}
+        onExitToLogin={() => {
+          window.history.replaceState({}, document.title, window.location.pathname);
+          setStudentRegToken(null);
+        }}
+      />
+    );
   }
 
   if (groupPortalId) {
@@ -528,6 +569,7 @@ export default function App() {
 
     return (
       <>
+        {variant !== 'splash' && gmpQuotaBanner}
         {authTransitionOverlay}
         <AnimatePresence mode="wait">
           <motion.div

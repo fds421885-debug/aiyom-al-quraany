@@ -47,6 +47,7 @@ import { AdminStaffTasks } from './AdminStaffTasks';
 import { AdminStaffTransport } from './AdminStaffTransport';
 import { ComplexDashboard } from './ComplexDashboard';
 import { RestoredArchiveBanner } from './ComplexQuranDay';
+import { EduCoordHalaqat } from './EduCoordHalaqat';
 import { HonorRollBoard } from './HonorRollBoard';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
@@ -84,6 +85,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const [addStudentModalOpen, setAddStudentModalOpen] = useState(false);
+  const [addHalqaModalOpen, setAddHalqaModalOpen] = useState(false);
   const [transportPreselectedIds, setTransportPreselectedIds] = useState<string[]>([]);
   const [completingLockedTask, setCompletingLockedTask] = useState(false);
   const [dismissedTaskIds, setDismissedTaskIds] = useState<Set<string>>(() => new Set());
@@ -859,6 +861,19 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
         <span>إضافة طالب</span>
       </button>
     );
+  } else if (activeTab === 'halaqat') {
+    pageTitle = `الحلقات — ${mosqueName}`;
+    pageSubtitle = 'عرض حلقات المسجد والمعلمين والطلاب وإدارة تفاصيل كل حلقة';
+    headerAction = activeArchive ? undefined : (
+      <button
+        type="button"
+        onClick={() => setAddHalqaModalOpen(true)}
+        className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container shrink-0"
+      >
+        <span className="material-symbols-outlined text-[18px]">add_circle</span>
+        <span>إضافة حلقة</span>
+      </button>
+    );
   } else if (activeTab === 'transport') {
     pageTitle = `النقل والمواصلات — ${mosqueName}`;
     pageSubtitle = 'إدارة رحلة الذهاب والعودة، الباص، المعلمين المرافقين، ورابط السائق العالمي';
@@ -1167,6 +1182,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                   mosque={adminMosque}
                   mosqueHalaqat={mosqueHalaqat}
                   mosqueStudents={mosqueStudents}
+                  currentUserId={liveCurrentUser.id}
                   addModalOpen={addStudentModalOpen}
                   onCloseAddModal={() => setAddStudentModalOpen(false)}
                   onOpenAddModal={() => setAddStudentModalOpen(true)}
@@ -1174,6 +1190,21 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
                     setTransportPreselectedIds(ids);
                     setActiveTab('transport');
                   }}
+                  onRefresh={loadWorkspace}
+                  onShowToast={setToast}
+                />
+              )}
+
+              {activeTab === 'halaqat' && (
+                <EduCoordHalaqat
+                  complexId={complex.id}
+                  complexName={complex.name}
+                  mosque={adminMosque}
+                  mosqueHalaqat={mosqueHalaqat}
+                  mosqueUsers={mosqueUsers}
+                  allUsers={displayUsers}
+                  addHalqaModalOpen={addHalqaModalOpen}
+                  onCloseAddHalqaModal={() => setAddHalqaModalOpen(false)}
                   onRefresh={loadWorkspace}
                   onShowToast={setToast}
                 />

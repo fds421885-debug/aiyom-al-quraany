@@ -487,6 +487,7 @@ export type EduSupTab =
 export type AdminStaffTab =
   | 'home'
   | 'students'
+  | 'halaqat'
   | 'transport'
   | 'attendance'
   | 'allocation'

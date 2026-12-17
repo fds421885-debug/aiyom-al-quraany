@@ -62,6 +62,7 @@ export const AdminStaffLayout: React.FC<AdminStaffLayoutProps> = ({
   }> = [
     { id: 'home', label: 'الرئيسية', icon: 'dashboard' },
     { id: 'students', label: 'الطلاب', icon: 'school' },
+    { id: 'halaqat', label: 'الحلقات', icon: 'menu_book' },
     { id: 'transport', label: 'النقل', icon: 'directions_bus' },
     { id: 'attendance', label: 'التحضير', icon: 'fact_check' },
     { id: 'allocation', label: 'التوزيع', icon: 'hub' },

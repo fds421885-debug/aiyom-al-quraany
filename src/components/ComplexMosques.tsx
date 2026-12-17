@@ -5,6 +5,7 @@ import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
 import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
+import { MosqueLocationPicker, MosqueLocationValue } from './MosqueLocationPicker';
 
 interface ComplexMosquesProps {
   complexId: string;
@@ -35,6 +36,11 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
   const [location, setLocation] = useState('');
   const [mosqueType, setMosqueType] = useState<MosqueType | ''>('');
   const [branchName, setBranchName] = useState('');
+  const [addGeo, setAddGeo] = useState<MosqueLocationValue>({
+    latitude: null,
+    longitude: null,
+    address: '',
+  });
   const [submitting, setSubmitting] = useState(false);
 
   const [editing, setEditing] = useState<MosqueRecord | null>(null);
@@ -42,6 +48,11 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
   const [editLoc, setEditLoc] = useState('');
   const [editType, setEditType] = useState<MosqueType | ''>('');
   const [editBranch, setEditBranch] = useState('');
+  const [editGeo, setEditGeo] = useState<MosqueLocationValue>({
+    latitude: null,
+    longitude: null,
+    address: '',
+  });
 
   const [deleting, setDeleting] = useState<MosqueRecord | null>(null);
   const [missingPopupFields, setMissingPopupFields] = useState<string[] | null>(null);
@@ -92,6 +103,9 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
       location,
       mosqueType: mosqueType as MosqueType,
       branchName: mosqueType === 'مسجد رئيسي' ? 'الجامع الرئيسي' : branchName || 'تابع للرئيسي',
+      latitude: addGeo.latitude,
+      longitude: addGeo.longitude,
+      address: addGeo.address || location,
     });
     setSubmitting(false);
 
@@ -104,6 +118,7 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
     setLocation('');
     setMosqueType('');
     setBranchName('');
+    setAddGeo({ latitude: null, longitude: null, address: '' });
     onCloseAddModal();
     await onRefresh();
     onShowToast({ type: 'success', text: `تمت إضافة «${res.data?.name}» للمجمع.` });
@@ -115,6 +130,11 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
     setEditLoc(m.location);
     setEditType(m.mosqueType);
     setEditBranch(m.branchName);
+    setEditGeo({
+      latitude: m.latitude ?? null,
+      longitude: m.longitude ?? null,
+      address: m.address || '',
+    });
   };
 
   const handleSaveEdit = async () => {
@@ -135,6 +155,9 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
       location: editLoc,
       mosqueType: editType as MosqueType,
       branchName: editType === 'مسجد رئيسي' ? 'الجامع الرئيسي' : editBranch || 'تابع للرئيسي',
+      latitude: editGeo.latitude,
+      longitude: editGeo.longitude,
+      address: editGeo.address || editLoc,
     });
     setSubmitting(false);
 
@@ -274,7 +297,7 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
           aria-modal="true"
           className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-2xl w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-3xl w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
               <h2 className="font-headline text-headline-sm text-light-on-surface">
                 إضافة مسجد جديد للمجمع
@@ -338,6 +361,14 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
                   </label>
                 )}
               </div>
+              <MosqueLocationPicker
+                value={addGeo}
+                onChange={setAddGeo}
+                onFillLocationTextIfEmpty={(text) => {
+                  if (!location.trim()) setLocation(text);
+                }}
+                compact
+              />
             </div>
             <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
               <button
@@ -367,7 +398,7 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
           aria-modal="true"
           className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-2xl w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-3xl w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
               <h2 className="font-headline text-headline-sm text-light-on-surface">
                 تعديل بيانات المسجد
@@ -428,6 +459,14 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
                   </label>
                 )}
               </div>
+              <MosqueLocationPicker
+                value={editGeo}
+                onChange={setEditGeo}
+                onFillLocationTextIfEmpty={(text) => {
+                  if (!editLoc.trim()) setEditLoc(text);
+                }}
+                compact
+              />
             </div>
             <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
               <button

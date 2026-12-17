@@ -15915,3 +15915,468 @@ export async function fetchDirectLinkGroup(
   return { data: baseRecord };
 }
 
+export interface StudentRegistrationLinkRecord {
+  token: string;
+  complexId: string;
+  complexName: string;
+  mosqueId: string;
+  mosqueName: string;
+  isActive: boolean;
+  createdAt: string;
+  createdById?: string | null;
+}
+
+export interface PublicStudentRegistrationHalqa {
+  id: string;
+  name: string;
+  teacherName: string | null;
+}
+
+export interface PublicStudentRegistrationContext {
+  record: StudentRegistrationLinkRecord;
+  complexName: string;
+  mosqueName: string;
+  mosqueLocation: string;
+  halaqat: PublicStudentRegistrationHalqa[];
+}
+
+const STUDENT_REG_MOSQUE_PREFIX = 'qd_student_reg_mosque:';
+const STUDENT_REG_TOKEN_PREFIX = 'qd_student_reg_token:';
+
+export function buildStudentRegistrationUrl(token: string): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://quranday.app';
+  return `${origin}/?studentReg=${encodeURIComponent(token)}`;
+}
+
+function writeLocalStudentRegRecord(record: StudentRegistrationLinkRecord): void {
+  try {
+    localStorage.setItem(`${STUDENT_REG_MOSQUE_PREFIX}${record.mosqueId}`, JSON.stringify(record));
+    localStorage.setItem(`${STUDENT_REG_TOKEN_PREFIX}${record.token}`, JSON.stringify(record));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readLocalStudentRegByMosque(mosqueId: string): StudentRegistrationLinkRecord | null {
+  try {
+    const raw = localStorage.getItem(`${STUDENT_REG_MOSQUE_PREFIX}${mosqueId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StudentRegistrationLinkRecord>;
+    if (!parsed?.token || !parsed.mosqueId || !parsed.complexId) return null;
+    return {
+      token: parsed.token,
+      complexId: parsed.complexId,
+      complexName: parsed.complexName || '',
+      mosqueId: parsed.mosqueId,
+      mosqueName: parsed.mosqueName || '',
+      isActive: parsed.isActive !== false,
+      createdAt: parsed.createdAt || new Date().toISOString(),
+      createdById: parsed.createdById ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function readLocalStudentRegByToken(token: string): StudentRegistrationLinkRecord | null {
+  try {
+    const raw = localStorage.getItem(`${STUDENT_REG_TOKEN_PREFIX}${token}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StudentRegistrationLinkRecord>;
+    if (!parsed?.token || !parsed.mosqueId || !parsed.complexId) return null;
+    return {
+      token: parsed.token,
+      complexId: parsed.complexId,
+      complexName: parsed.complexName || '',
+      mosqueId: parsed.mosqueId,
+      mosqueName: parsed.mosqueName || '',
+      isActive: parsed.isActive !== false,
+      createdAt: parsed.createdAt || new Date().toISOString(),
+      createdById: parsed.createdById ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function persistStudentRegRecord(record: StudentRegistrationLinkRecord): Promise<ServiceResult> {
+  writeLocalStudentRegRecord(record);
+  if (!supabase) return {};
+
+  const nowIso = new Date().toISOString();
+  const payload = JSON.stringify(record);
+  const { error } = await supabase.from('app_settings').upsert(
+    [
+      {
+        key: `student_reg_mosque:${record.mosqueId}`,
+        value: payload,
+        description: `Student self-registration link for mosque ${record.mosqueName}`,
+        updated_at: nowIso,
+      },
+      {
+        key: `student_reg_token:${record.token}`,
+        value: payload,
+        description: `Student self-registration token for mosque ${record.mosqueName}`,
+        updated_at: nowIso,
+      },
+    ],
+    { onConflict: 'key' }
+  );
+
+  if (error) {
+    return {
+      error: formatDbError(error, 'تعذر حفظ رابط تسجيل الطلاب في قاعدة البيانات.'),
+      schemaMissing: isSchemaError(error),
+    };
+  }
+  return {};
+}
+
+export async function getOrCreateMosqueStudentRegistrationLink(input: {
+  complexId: string;
+  complexName: string;
+  mosqueId: string;
+  mosqueName: string;
+  createdById?: string | null;
+  forceRegenerate?: boolean;
+}): Promise<ServiceResult<{ record: StudentRegistrationLinkRecord; url: string }>> {
+  const mosqueId = input.mosqueId.trim();
+  if (!mosqueId) {
+    return { error: 'معرف المسجد غير متوفر.' };
+  }
+
+  let existing: StudentRegistrationLinkRecord | null = null;
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', `student_reg_mosque:${mosqueId}`)
+      .maybeSingle<{ value: string }>();
+
+    if (!error && data?.value) {
+      try {
+        const parsed = JSON.parse(data.value) as Partial<StudentRegistrationLinkRecord>;
+        if (parsed?.token && parsed.mosqueId) {
+          existing = {
+            token: parsed.token,
+            complexId: parsed.complexId || input.complexId,
+            complexName: parsed.complexName || input.complexName,
+            mosqueId: parsed.mosqueId,
+            mosqueName: parsed.mosqueName || input.mosqueName,
+            isActive: parsed.isActive !== false,
+            createdAt: parsed.createdAt || new Date().toISOString(),
+            createdById: parsed.createdById ?? null,
+          };
+          writeLocalStudentRegRecord(existing);
+        }
+      } catch {
+        existing = null;
+      }
+    }
+  }
+
+  if (!existing) {
+    existing = readLocalStudentRegByMosque(mosqueId);
+  }
+
+  if (existing && !input.forceRegenerate) {
+    return {
+      data: {
+        record: existing,
+        url: buildStudentRegistrationUrl(existing.token),
+      },
+    };
+  }
+
+  if (existing && input.forceRegenerate && supabase) {
+    const deactivated: StudentRegistrationLinkRecord = { ...existing, isActive: false };
+    writeLocalStudentRegRecord(deactivated);
+    await supabase.from('app_settings').upsert(
+      {
+        key: `student_reg_token:${existing.token}`,
+        value: JSON.stringify(deactivated),
+        description: `Revoked student self-registration token for ${existing.mosqueName}`,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'key' }
+    );
+  }
+
+  const nextRecord: StudentRegistrationLinkRecord = {
+    token: 'sreg_' + generateSecureHex(10),
+    complexId: input.complexId,
+    complexName: input.complexName,
+    mosqueId,
+    mosqueName: input.mosqueName,
+    isActive: true,
+    createdAt: new Date().toISOString(),
+    createdById: input.createdById ?? null,
+  };
+
+  const saved = await persistStudentRegRecord(nextRecord);
+  if (saved.error) {
+    return { error: saved.error, schemaMissing: saved.schemaMissing };
+  }
+
+  return {
+    data: {
+      record: nextRecord,
+      url: buildStudentRegistrationUrl(nextRecord.token),
+    },
+  };
+}
+
+export async function toggleMosqueStudentRegistrationLink(input: {
+  complexId: string;
+  complexName: string;
+  mosqueId: string;
+  mosqueName: string;
+  isActive: boolean;
+}): Promise<ServiceResult<{ record: StudentRegistrationLinkRecord; url: string }>> {
+  const current = await getOrCreateMosqueStudentRegistrationLink({
+    complexId: input.complexId,
+    complexName: input.complexName,
+    mosqueId: input.mosqueId,
+    mosqueName: input.mosqueName,
+  });
+  if (current.error || !current.data) {
+    return { error: current.error || 'تعذر تحديث حالة رابط التسجيل.' };
+  }
+
+  const updated: StudentRegistrationLinkRecord = {
+    ...current.data.record,
+    isActive: input.isActive,
+  };
+  const saved = await persistStudentRegRecord(updated);
+  if (saved.error) {
+    return { error: saved.error, schemaMissing: saved.schemaMissing };
+  }
+  return {
+    data: {
+      record: updated,
+      url: buildStudentRegistrationUrl(updated.token),
+    },
+  };
+}
+
+async function resolveStudentRegTokenRecord(
+  token: string
+): Promise<StudentRegistrationLinkRecord | null> {
+  const cleanToken = token.trim();
+  if (!cleanToken) return null;
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', `student_reg_token:${cleanToken}`)
+      .maybeSingle<{ value: string }>();
+
+    if (!error && data?.value) {
+      try {
+        const parsed = JSON.parse(data.value) as Partial<StudentRegistrationLinkRecord>;
+        if (parsed?.token && parsed.mosqueId && parsed.complexId) {
+          const rec: StudentRegistrationLinkRecord = {
+            token: parsed.token,
+            complexId: parsed.complexId,
+            complexName: parsed.complexName || '',
+            mosqueId: parsed.mosqueId,
+            mosqueName: parsed.mosqueName || '',
+            isActive: parsed.isActive !== false,
+            createdAt: parsed.createdAt || new Date().toISOString(),
+            createdById: parsed.createdById ?? null,
+          };
+          writeLocalStudentRegRecord(rec);
+          return rec;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+  }
+
+  return readLocalStudentRegByToken(cleanToken);
+}
+
+export async function fetchPublicStudentRegistrationContext(
+  token: string
+): Promise<ServiceResult<PublicStudentRegistrationContext>> {
+  const record = await resolveStudentRegTokenRecord(token);
+  if (!record) {
+    return { error: 'رابط تسجيل الطلاب غير صالح أو لم يعد متوفراً.' };
+  }
+  if (!record.isActive) {
+    return { error: 'تم إيقاف التسجيل الذاتي عبر هذا الرابط مؤقتاً من قِبل إدارة المسجد.' };
+  }
+
+  let complexName = record.complexName;
+  let mosqueName = record.mosqueName;
+  let mosqueLocation = '';
+  const halaqatList: PublicStudentRegistrationHalqa[] = [];
+
+  if (supabase) {
+    const [complexRes, mosqueRes, halaqatRes, teachersRes] = await Promise.all([
+      supabase
+        .from('complexes')
+        .select('id, name')
+        .eq('id', record.complexId)
+        .maybeSingle<{ id: string; name: string }>(),
+      supabase
+        .from('mosques')
+        .select('id, name, location, complex_id')
+        .eq('id', record.mosqueId)
+        .maybeSingle<{ id: string; name: string; location: string; complex_id: string }>(),
+      supabase
+        .from('halaqat')
+        .select('id, name, teacher_id, mosque_id')
+        .eq('mosque_id', record.mosqueId)
+        .order('name', { ascending: true }),
+      supabase
+        .from('platform_users')
+        .select('id, name, halqa_id')
+        .eq('mosque_id', record.mosqueId)
+        .eq('role', 'teacher'),
+    ]);
+
+    if (mosqueRes.error || !mosqueRes.data) {
+      return { error: 'تعذر العثور على المسجد المرتبط بهذا الرابط.' };
+    }
+
+    complexName = complexRes.data?.name || complexName;
+    mosqueName = mosqueRes.data.name || mosqueName;
+    mosqueLocation = mosqueRes.data.location || '';
+
+    const teacherById = new Map<string, string>();
+    const teacherByHalqaId = new Map<string, string>();
+    for (const t of (teachersRes.data || []) as Array<{ id: string; name: string; halqa_id: string | null }>) {
+      teacherById.set(t.id, t.name);
+      if (t.halqa_id) teacherByHalqaId.set(t.halqa_id, t.name);
+    }
+
+    for (const h of (halaqatRes.data || []) as Array<{ id: string; name: string; teacher_id: string | null }>) {
+      const tName =
+        (h.teacher_id ? teacherById.get(h.teacher_id) : undefined) ||
+        teacherByHalqaId.get(h.id) ||
+        null;
+      halaqatList.push({
+        id: h.id,
+        name: h.name,
+        teacherName: tName,
+      });
+    }
+  }
+
+  return {
+    data: {
+      record,
+      complexName,
+      mosqueName,
+      mosqueLocation,
+      halaqat: halaqatList,
+    },
+  };
+}
+
+export async function submitPublicStudentRegistration(input: {
+  token: string;
+  name: string;
+  nationalId: string;
+  age: number;
+  parentPhone: string;
+  studentPhone?: string;
+  halqaId: string;
+  track?: string;
+}): Promise<
+  ServiceResult<{
+    student: UserProfile;
+    halqaName: string;
+    mosqueName: string;
+    complexName: string;
+  }>
+> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const record = await resolveStudentRegTokenRecord(input.token);
+  if (!record) {
+    return { error: 'رابط تسجيل الطلاب غير صالح.' };
+  }
+  if (!record.isActive) {
+    return { error: 'تم إيقاف رابط التسجيل الذاتي مؤقتاً من قِبل إدارة المسجد.' };
+  }
+
+  const cleanName = input.name.trim();
+  const cleanNid = normalizeJsonDigits(input.nationalId).replace(/\D/g, '');
+  const cleanAge = Number(input.age);
+  const cleanParentPhone = normalizePhoneInput(input.parentPhone);
+  const cleanStudentPhone = normalizePhoneInput(input.studentPhone);
+  const cleanHalqaId = input.halqaId.trim();
+
+  if (!cleanName) return { error: 'يرجى إدخال اسم الطالب كاملاً.' };
+  if (!/^\d{10}$/.test(cleanNid)) {
+    return { error: 'رقم الهوية يجب أن يتكون من 10 أرقام صحيحة.' };
+  }
+  if (!Number.isFinite(cleanAge) || cleanAge < 4 || cleanAge > 80) {
+    return { error: 'يرجى إدخال عمر صحيح للطالب (بين 4 و 80 سنة).' };
+  }
+  if (!cleanParentPhone || cleanParentPhone.replace(/\D/g, '').length < 9) {
+    return { error: 'يرجى إدخال رقم جوال ولي الأمر بشكل صحيح.' };
+  }
+  if (!cleanHalqaId) {
+    return { error: 'يرجى اختيار الحلقة التي ينتمي إليها الطالب.' };
+  }
+
+  const { data: halqaRow, error: halqaErr } = await supabase
+    .from('halaqat')
+    .select('id, name, mosque_id')
+    .eq('id', cleanHalqaId)
+    .eq('mosque_id', record.mosqueId)
+    .maybeSingle<{ id: string; name: string; mosque_id: string }>();
+
+  if (halqaErr || !halqaRow) {
+    return { error: 'الحلقة المختارة غير تابعة لهذا المسجد أو تم حذفها.' };
+  }
+
+  const { data: existingUser } = await supabase
+    .from('platform_users')
+    .select('id, name')
+    .eq('national_id', cleanNid)
+    .maybeSingle<{ id: string; name: string }>();
+
+  if (existingUser) {
+    return {
+      error: `رقم الهوية (${cleanNid}) مسجل مسبقاً في المنصة باسم «${existingUser.name}».`,
+    };
+  }
+
+  const createRes = await createMosqueStudent({
+    complexId: record.complexId,
+    assignedComplex: record.complexName,
+    mosqueId: record.mosqueId,
+    name: cleanName,
+    nationalId: cleanNid,
+    age: cleanAge,
+    parentPhone: cleanParentPhone,
+    studentPhone: cleanStudentPhone,
+    halqaId: halqaRow.id,
+    halqaName: halqaRow.name,
+    track: input.track?.trim() || '5 أجزاء',
+  });
+
+  if (createRes.error || !createRes.data) {
+    return { error: createRes.error || 'تعذر إتمام التسجيل.' };
+  }
+
+  return {
+    data: {
+      student: createRes.data,
+      halqaName: halqaRow.name,
+      mosqueName: record.mosqueName,
+      complexName: record.complexName,
+    },
+  };
+}
+
+
