@@ -31,6 +31,7 @@ import {
   markUserOffline,
   sendPresenceHeartbeat,
 } from './services/platformService';
+import { getCopyableJsonGuide } from './utils/jsonHelpers';
 import {
   AdminNavTab,
   ComplexRecord,
@@ -124,6 +125,8 @@ export default function App() {
   const [selectedComplex, setSelectedComplex] = useState<ComplexRecord | null>(null);
   const [complexSection, setComplexSection] = useState<ComplexSectionTab>('overview');
   const [createComplexOpen, setCreateComplexOpen] = useState(false);
+  const [complexJsonUploadOpen, setComplexJsonUploadOpen] = useState(false);
+  const [complexJsonGuideOpen, setComplexJsonGuideOpen] = useState(false);
   const [linksModalOpen, setLinksModalOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [schemaMissing, setSchemaMissing] = useState(false);
@@ -681,16 +684,45 @@ export default function App() {
   if (activeTab === 'complexes') {
     if (!selectedComplex) {
       pageTitle = 'إدارة المجمعات القرآنية';
-      pageSubtitle = 'اختر مجمعًا لعرض تفاصيله أو أنشئ مجمعًا جديدًا مع ربط مديره';
+      pageSubtitle = 'اختر مجمعًا لعرض تفاصيله أو أنشئ مجمعًا جديدًا أو ارفع ملف JSON كاملاً من الصفر';
       headerAction = (
-        <button
-          type="button"
-          onClick={() => setCreateComplexOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
-        >
-          <span className="material-symbols-outlined text-[18px]">add</span>
-          <span>إنشاء مجمع</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setComplexJsonUploadOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-surface-container border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-high"
+          >
+            <span className="material-symbols-outlined text-[18px]">upload_file</span>
+            <span>رفع JSON</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard
+                ?.writeText(getCopyableJsonGuide('full_complex'))
+                .then(() => {
+                  setToast({
+                    type: 'success',
+                    text: 'تم نسخ شرح إنشاء المجمع من الصفر وصيغة JSON المطلوبة بالكامل.',
+                  });
+                })
+                .catch(() => undefined);
+              setComplexJsonGuideOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-info-container text-on-info-container font-label text-label-md hover:opacity-90"
+          >
+            <span className="material-symbols-outlined text-[18px]">content_copy</span>
+            <span>نسخ بنية JSON</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setCreateComplexOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
+          >
+            <span className="material-symbols-outlined text-[18px]">add</span>
+            <span>إنشاء مجمع</span>
+          </button>
+        </div>
       );
     } else if (complexSection === 'overview') {
       pageTitle = `${selectedComplex.name} — إدارة الأقسام والنسخ الاحتياطي`;
@@ -801,6 +833,12 @@ export default function App() {
               createModalOpen={createComplexOpen}
               onCloseCreateModal={() => setCreateComplexOpen(false)}
               onOpenCreateModal={() => setCreateComplexOpen(true)}
+              jsonUploadModalOpen={complexJsonUploadOpen}
+              onCloseJsonUploadModal={() => setComplexJsonUploadOpen(false)}
+              onOpenJsonUploadModal={() => setComplexJsonUploadOpen(true)}
+              jsonGuideModalOpen={complexJsonGuideOpen}
+              onCloseJsonGuideModal={() => setComplexJsonGuideOpen(false)}
+              onOpenJsonGuideModal={() => setComplexJsonGuideOpen(true)}
               onOpenComplex={(c) => {
                 setSelectedComplex(c);
                 setComplexSection('overview');

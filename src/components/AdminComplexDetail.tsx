@@ -3,11 +3,10 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useAutoRefreshOnReturn } from '../hooks/useAutoRefreshOnReturn';
 import { supabase } from '../lib/supabase';
 import {
-  bulkImportComplexUsers,
-  bulkImportMosques,
   fetchComplexHalaqatOnly,
   fetchComplexMosques,
   fetchComplexUsers,
+  smartImportScopedJsonToComplex,
 } from '../services/platformService';
 import {
   ComplexRecord,
@@ -19,18 +18,20 @@ import {
   UserRole,
 } from '../types';
 import {
-  COMPLEX_JSON_SCHEMA,
   downloadJsonFile,
   exportComplexBackupPayload,
-  parseMosquesJson,
-  parseParentsJson,
-  parseStudentsJson,
-  parseSupervisorsJson,
-  parseTeachersJson,
+  JsonImportReport,
+  JsonImportScope,
+  JSON_SCOPE_META,
 } from '../utils/jsonHelpers';
 import { ToastMessage } from './AdminLayout';
 import { ComplexMosquesTab } from './ComplexMosquesTab';
 import { ComplexPeopleTab } from './ComplexPeopleTab';
+import {
+  JsonImportReportModal,
+  JsonSchemaGuideModal,
+  JsonUploadModal,
+} from './JsonImportModals';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 
@@ -53,6 +54,11 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
   const [halaqat, setHalaqat] = useState<HalqaRecord[]>([]);
   const [members, setMembers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [guideModalOpen, setGuideModalOpen] = useState(false);
+  const [guideInitialScope, setGuideInitialScope] = useState<JsonImportScope>('full_complex');
+  const [jsonBusy, setJsonBusy] = useState(false);
+  const [importReport, setImportReport] = useState<JsonImportReport | null>(null);
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
   const loadDetail = useCallback(async () => {
@@ -179,60 +185,47 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
     });
   };
 
-  const handleCopyComplexSchema = async () => {
+  const handleUploadScopedBackup = async ({
+    scope,
+    file,
+  }: {
+    scope: JsonImportScope;
+    file: File;
+  }) => {
     try {
-      await navigator.clipboard?.writeText(COMPLEX_JSON_SCHEMA);
+      const raw = JSON.parse(await file.text()) as unknown;
+      setJsonBusy(true);
+      const res = await smartImportScopedJsonToComplex(
+        complex.id,
+        complex.name,
+        scope,
+        raw
+      );
+      setJsonBusy(false);
+
+      if (res.schemaMissing) onSchemaMissing(true);
+      if (res.error || !res.data) {
+        onShowToast({ type: 'error', text: res.error || 'تعذر استيراد البيانات من الملف.' });
+        return;
+      }
+
+      setUploadModalOpen(false);
+      await loadDetail();
+      setImportReport(res.data);
+
+      const importedTotal =
+        res.data.importedCounts.mosques +
+        res.data.importedCounts.supervisors +
+        res.data.importedCounts.teachers +
+        res.data.importedCounts.parents +
+        res.data.importedCounts.students;
+
       onShowToast({
-        type: 'success',
-        text: 'تم نسخ بنية JSON التفصيلية للمجمع كاملًا.',
+        type: res.data.issues.length > 0 ? 'warning' : 'success',
+        text: `تم استيراد ${importedTotal} سجل (${JSON_SCOPE_META[scope].label}).`,
       });
     } catch {
-      onShowToast({ type: 'error', text: 'تعذر النسخ إلى الحافظة.' });
-    }
-  };
-
-  const handleUploadComplexBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    try {
-      const raw = JSON.parse(await file.text()) as Record<string, unknown>;
-      let importedTotal = 0;
-
-      if (Array.isArray(raw.mosques)) {
-        const mItems = parseMosquesJson(raw.mosques);
-        if (mItems.length) {
-          const r = await bulkImportMosques(complex.id, mItems);
-          if (r.data) importedTotal += r.data;
-        }
-      }
-
-      const combinedUsers = [
-        ...(Array.isArray(raw.supervisors) ? parseSupervisorsJson(raw.supervisors) : []),
-        ...(Array.isArray(raw.teachers) ? parseTeachersJson(raw.teachers) : []),
-        ...(Array.isArray(raw.parents) ? parseParentsJson(raw.parents) : []),
-        ...(Array.isArray(raw.students) ? parseStudentsJson(raw.students) : []),
-      ];
-
-      if (combinedUsers.length) {
-        const r = await bulkImportComplexUsers(complex.id, complex.name, combinedUsers);
-        if (r.data) importedTotal += r.data;
-      }
-
-      await loadDetail();
-      if (importedTotal > 0) {
-        onShowToast({
-          type: 'success',
-          text: `تم استيراد النسخة الاحتياطية للمجمع بنجاح (${importedTotal} سجل).`,
-        });
-      } else {
-        onShowToast({
-          type: 'error',
-          text: 'لم يتم العثور على سجلات صالحة داخل ملف النسخة الاحتياطية.',
-        });
-      }
-    } catch {
+      setJsonBusy(false);
       onShowToast({ type: 'error', text: 'صيغة ملف JSON غير صالحة.' });
     }
   };
@@ -313,20 +306,21 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
                 <span className="material-symbols-outlined text-[18px]">download</span>
                 <span>تنزيل نسخة احتياطية للمجمع</span>
               </button>
-              <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-surface-container border border-light-outline-variant text-light-on-surface font-label text-label-md cursor-pointer hover:bg-light-surface-container-high">
-                <span className="material-symbols-outlined text-[18px]">upload</span>
-                <span>رفع نسخة للمجمع</span>
-                <input
-                  type="file"
-                  accept=".json"
-                  onChange={handleUploadComplexBackup}
-                  className="hidden"
-                />
-              </label>
               <button
                 type="button"
-                onClick={handleCopyComplexSchema}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-info-container text-on-info-container font-label text-label-md"
+                onClick={() => setUploadModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-surface-container border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-high"
+              >
+                <span className="material-symbols-outlined text-[18px]">upload</span>
+                <span>رفع نسخة JSON للمجمع</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setGuideInitialScope('full_complex');
+                  setGuideModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-info-container text-on-info-container font-label text-label-md hover:opacity-90"
               >
                 <span className="material-symbols-outlined text-[18px]">content_copy</span>
                 <span>نسخ بنية JSON للمجمع</span>
@@ -394,6 +388,7 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
               {activeSection === 'mosques' && (
                 <ComplexMosquesTab
                   complexId={complex.id}
+                  complexName={complex.name}
                   mosques={mosques}
                   onRefresh={loadDetail}
                   onShowToast={onShowToast}
@@ -418,6 +413,37 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
           </AnimatePresence>
         </>
       )}
+
+      <JsonUploadModal
+        open={uploadModalOpen}
+        onClose={() => setUploadModalOpen(false)}
+        mode="scoped_complex"
+        allowScopeSelect={true}
+        initialScope="full_complex"
+        complexName={complex.name}
+        busy={jsonBusy}
+        onOpenGuide={(selectedScope) => {
+          setUploadModalOpen(false);
+          setGuideInitialScope(selectedScope);
+          setGuideModalOpen(true);
+        }}
+        onSubmitFile={handleUploadScopedBackup}
+      />
+
+      <JsonSchemaGuideModal
+        open={guideModalOpen}
+        onClose={() => setGuideModalOpen(false)}
+        allowScopeSelect={true}
+        initialScope={guideInitialScope}
+        onShowToast={onShowToast}
+      />
+
+      <JsonImportReportModal
+        report={importReport}
+        onClose={() => setImportReport(null)}
+        onShowToast={onShowToast}
+      />
+
       <LiveSyncToast state={syncState} />
     </div>
   );

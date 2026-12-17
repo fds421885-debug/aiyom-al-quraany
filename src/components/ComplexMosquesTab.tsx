@@ -1,22 +1,24 @@
 import React, { useState } from 'react';
 import {
-  bulkImportMosques,
   createMosque,
   deleteMosque,
+  smartImportScopedJsonToComplex,
   updateMosque,
 } from '../services/platformService';
 import { MosqueRecord, MosqueType } from '../types';
 import {
   downloadJsonFile,
-  parseMosquesJson,
-  SECTION_JSON_SCHEMAS,
+  getCopyableJsonGuide,
+  JsonImportReport,
 } from '../utils/jsonHelpers';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
+import { JsonImportReportModal, JsonSchemaGuideModal } from './JsonImportModals';
 
 interface ComplexMosquesTabProps {
   complexId: string;
+  complexName?: string;
   mosques: MosqueRecord[];
   onRefresh: () => Promise<void>;
   onShowToast: (toast: ToastMessage) => void;
@@ -24,6 +26,7 @@ interface ComplexMosquesTabProps {
 
 export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
   complexId,
+  complexName = 'المجمع',
   mosques,
   onRefresh,
   onShowToast,
@@ -42,6 +45,8 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
 
   const [deleting, setDeleting] = useState<MosqueRecord | null>(null);
   const [missingPopupFields, setMissingPopupFields] = useState<string[] | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [importReport, setImportReport] = useState<JsonImportReport | null>(null);
 
   const handleAdd = async () => {
     const missing: string[] = [];
@@ -131,34 +136,41 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
     e.target.value = '';
     if (!file) return;
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      const items = parseMosquesJson(parsed);
-      if (!items.length) {
-        onShowToast({ type: 'error', text: 'الملف لا يحتوي على بيانات مساجد صالحة.' });
-        return;
-      }
+      const parsed = JSON.parse(await file.text()) as unknown;
       setBusy(true);
-      const res = await bulkImportMosques(complexId, items);
+      const res = await smartImportScopedJsonToComplex(
+        complexId,
+        complexName,
+        'mosques',
+        parsed
+      );
       setBusy(false);
-      if (res.error) {
-        onShowToast({ type: 'error', text: res.error });
+      if (res.error || !res.data) {
+        onShowToast({ type: 'error', text: res.error || 'تعذر استيراد المساجد.' });
         return;
       }
       await onRefresh();
-      onShowToast({ type: 'success', text: `تم استيراد ${res.data} مسجد بنجاح.` });
+      if (res.data.issues.length > 0 || res.data.exactDuplicatesRemoved > 0) {
+        setImportReport(res.data);
+      }
+      onShowToast({
+        type: res.data.issues.length > 0 ? 'warning' : 'success',
+        text: `تم استيراد ${res.data.importedCounts.mosques} مسجد بنجاح.`,
+      });
     } catch {
+      setBusy(false);
       onShowToast({ type: 'error', text: 'صيغة ملف JSON غير صالحة.' });
     }
   };
 
   const handleCopySchema = async () => {
     try {
-      await navigator.clipboard?.writeText(SECTION_JSON_SCHEMAS.mosques);
-      onShowToast({ type: 'success', text: 'تم نسخ بنية JSON المطلوبة لقسم المساجد.' });
+      await navigator.clipboard?.writeText(getCopyableJsonGuide('mosques'));
+      onShowToast({ type: 'success', text: 'تم نسخ شرح وبنية JSON المطلوبة لقسم المساجد.' });
     } catch {
       onShowToast({ type: 'error', text: 'تعذر النسخ إلى الحافظة.' });
     }
+    setGuideOpen(true);
   };
 
   return (
@@ -454,6 +466,19 @@ export const ComplexMosquesTab: React.FC<ComplexMosquesTabProps> = ({
           </div>
         </div>
       )}
+      <JsonSchemaGuideModal
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        allowScopeSelect={false}
+        initialScope="mosques"
+        onShowToast={onShowToast}
+      />
+
+      <JsonImportReportModal
+        report={importReport}
+        onClose={() => setImportReport(null)}
+        onShowToast={onShowToast}
+      />
     </div>
   );
 };

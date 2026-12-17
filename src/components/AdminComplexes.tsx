@@ -7,11 +7,18 @@ import {
   deleteComplex,
   fetchAllAccounts,
   fetchComplexes,
+  smartImportFullComplexFromJson,
   updateComplex,
 } from '../services/platformService';
 import { ComplexRecord, UserProfile } from '../types';
+import { getCopyableJsonGuide, JsonImportReport } from '../utils/jsonHelpers';
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
+import {
+  JsonImportReportModal,
+  JsonSchemaGuideModal,
+  JsonUploadModal,
+} from './JsonImportModals';
 import { LiveAnimatedNumber } from './LiveAnimatedNumber';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
@@ -22,6 +29,12 @@ interface AdminComplexesProps {
   createModalOpen: boolean;
   onCloseCreateModal: () => void;
   onOpenCreateModal: () => void;
+  jsonUploadModalOpen: boolean;
+  onCloseJsonUploadModal: () => void;
+  onOpenJsonUploadModal: () => void;
+  jsonGuideModalOpen: boolean;
+  onCloseJsonGuideModal: () => void;
+  onOpenJsonGuideModal: () => void;
   onOpenComplex: (complex: ComplexRecord) => void;
   onShowToast: (toast: ToastMessage) => void;
   onSchemaMissing: (missing: boolean) => void;
@@ -31,6 +44,12 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
   createModalOpen,
   onCloseCreateModal,
   onOpenCreateModal,
+  jsonUploadModalOpen,
+  onCloseJsonUploadModal,
+  onOpenJsonUploadModal,
+  jsonGuideModalOpen,
+  onCloseJsonGuideModal,
+  onOpenJsonGuideModal,
   onOpenComplex,
   onShowToast,
   onSchemaMissing,
@@ -56,6 +75,10 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
 
   // Delete modal state
   const [deletingComplex, setDeletingComplex] = useState<ComplexRecord | null>(null);
+
+  // Smart JSON Import Report state
+  const [jsonBusy, setJsonBusy] = useState(false);
+  const [importReport, setImportReport] = useState<JsonImportReport | null>(null);
 
   const loadData = useCallback(
     async (silent = false) => {
@@ -232,6 +255,58 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
     onShowToast({ type: 'success', text: 'تم حذف المجمع.' });
   };
 
+  const handleJsonComplexUpload = async ({
+    file,
+    overrideComplexName,
+  }: {
+    file: File;
+    overrideComplexName?: string;
+  }) => {
+    try {
+      const parsed = JSON.parse(await file.text()) as unknown;
+      setJsonBusy(true);
+      const res = await smartImportFullComplexFromJson(parsed, { overrideComplexName });
+      setJsonBusy(false);
+
+      if (res.schemaMissing) onSchemaMissing(true);
+      if (res.error || !res.data) {
+        onShowToast({ type: 'error', text: res.error || 'تعذر استيراد ملف المجمع.' });
+        return;
+      }
+
+      onCloseJsonUploadModal();
+      await loadData();
+      setImportReport(res.data);
+      const totalAdded =
+        res.data.importedCounts.manager +
+        res.data.importedCounts.mosques +
+        res.data.importedCounts.supervisors +
+        res.data.importedCounts.teachers +
+        res.data.importedCounts.parents +
+        res.data.importedCounts.students;
+      onShowToast({
+        type: res.data.issues.length > 0 ? 'warning' : 'success',
+        text: `تم إنشاء مجمع «${res.data.complexName}» واستيراد ${totalAdded} سجل.`,
+      });
+    } catch {
+      setJsonBusy(false);
+      onShowToast({ type: 'error', text: 'صيغة ملف JSON غير صالحة أو تعذر قراءتها.' });
+    }
+  };
+
+  const handleQuickCopyComplexGuide = () => {
+    void navigator.clipboard
+      ?.writeText(getCopyableJsonGuide('full_complex'))
+      .then(() => {
+        onShowToast({
+          type: 'success',
+          text: 'تم نسخ دليل إنشاء المجمع من الصفر وصيغة JSON المطلوبة.',
+        });
+      })
+      .catch(() => undefined);
+    onOpenJsonGuideModal();
+  };
+
   if (loading) {
     return (
       <>
@@ -252,16 +327,34 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
             لا توجد مجمعات مضافة حتى الآن
           </h2>
           <p className="text-body-md text-light-on-surface-variant max-w-md">
-            ابدأ بإنشاء أول مجمع قرآني وربطه بمدير مجمع لإدارة مساجده ومشرفيه ومعلميه وطلابه.
+            ابدأ بإنشاء أول مجمع قرآني يدوياً أو عبر رفع ملف JSON متكامل يضيف المجمع ومساجده وكادره وطلابه من الصفر.
           </p>
-          <button
-            type="button"
-            onClick={onOpenCreateModal}
-            className="mt-2 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
-          >
-            <span className="material-symbols-outlined text-[18px]">add</span>
-            <span>إنشاء مجمع جديد</span>
-          </button>
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenJsonUploadModal}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-sm bg-light-surface-container border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-high"
+            >
+              <span className="material-symbols-outlined text-[18px]">upload_file</span>
+              <span>رفع JSON لمجمع</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleQuickCopyComplexGuide}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-sm bg-info-container text-on-info-container font-label text-label-md hover:opacity-90"
+            >
+              <span className="material-symbols-outlined text-[18px]">content_copy</span>
+              <span>نسخ بنية JSON والشرح</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenCreateModal}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
+            >
+              <span className="material-symbols-outlined text-[18px]">add</span>
+              <span>إنشاء مجمع جديد</span>
+            </button>
+          </div>
         </section>
       ) : (
         <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -545,6 +638,34 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
         onCancel={() => setDeletingComplex(null)}
         onConfirm={handleConfirmDelete}
       />
+
+      <JsonUploadModal
+        open={jsonUploadModalOpen}
+        onClose={onCloseJsonUploadModal}
+        mode="create_complex"
+        initialScope="full_complex"
+        busy={jsonBusy}
+        onOpenGuide={() => {
+          onCloseJsonUploadModal();
+          onOpenJsonGuideModal();
+        }}
+        onSubmitFile={handleJsonComplexUpload}
+      />
+
+      <JsonSchemaGuideModal
+        open={jsonGuideModalOpen}
+        onClose={onCloseJsonGuideModal}
+        allowScopeSelect={false}
+        initialScope="full_complex"
+        onShowToast={onShowToast}
+      />
+
+      <JsonImportReportModal
+        report={importReport}
+        onClose={() => setImportReport(null)}
+        onShowToast={onShowToast}
+      />
+
       <LiveSyncToast state={syncState} />
     </div>
   );

@@ -16,6 +16,15 @@ import {
   toLatinDigits,
 } from '../utils/phoneUtils';
 import {
+  extractMosqueAndHalqaParts,
+  JsonImportReport,
+  JsonImportScope,
+  JsonIssueItem,
+  normalizeArabicLookup,
+  normalizeJsonDigits,
+  parseSupervisorCategoryStrict,
+} from '../utils/jsonHelpers';
+import {
   AdminIncidentRecord,
   AttendanceStatus,
   BusStatus,
@@ -3708,6 +3717,1619 @@ export async function bulkImportComplexUsers(
   broadcastComplexTableEvent(complexId, 'platform_users', 'refresh');
   broadcastComplexTableEvent(complexId, 'halaqat', 'refresh');
   return { data: validRows.length };
+}
+
+function collectAvailableRecordFields(
+  item: Record<string, unknown>,
+  section: 'manager' | 'mosques' | 'supervisors' | 'teachers' | 'parents' | 'students'
+): Array<{ label: string; value: string }> {
+  const fields: Array<{ label: string; value: string }> = [];
+  const pushIf = (label: string, val: unknown) => {
+    const s = val === null || val === undefined ? '' : String(val).trim();
+    if (s) fields.push({ label, value: s });
+  };
+
+  if (section === 'mosques') {
+    pushIf('الموقع', item.location ?? item.loc);
+    pushIf('التصنيف', item.type ?? item.mosqueType);
+    pushIf('الفرع', item.branch ?? item.branchName);
+    pushIf('العنوان', item.address);
+    const lat = item.latitude ?? item.lat;
+    const lng = item.longitude ?? item.lng;
+    if (lat !== undefined && lat !== null && lng !== undefined && lng !== null && `${lat}${lng}`.trim()) {
+      fields.push({ label: 'الإحداثيات', value: `${lat}, ${lng}` });
+    }
+    return fields;
+  }
+
+  pushIf('رقم الهوية', item.nationalId ?? item.nid);
+  if (section === 'students') {
+    pushIf('العمر', item.age);
+  }
+  pushIf('الجوال', item.phone ?? item.mobile);
+  if (section === 'supervisors') {
+    pushIf('الفئة', item.category ?? item.cat ?? item.role);
+    pushIf('المسجد', item.mosque ?? item.mosqueName ?? item.mosqueHalqa);
+  }
+  if (section === 'teachers' || section === 'students') {
+    const parts = extractMosqueAndHalqaParts(item);
+    pushIf('المسجد / الحلقة', parts.combinedText);
+  }
+  if (section === 'students') {
+    pushIf('المسار', item.track);
+    pushIf('جوال ولي الأمر', item.parentPhone ?? item.parentMobile);
+    pushIf('هوية ولي الأمر', item.parentNationalId);
+  }
+  if (section === 'parents') {
+    pushIf('الأبناء', item.childrenNames ?? item.kids);
+  }
+  return fields;
+}
+
+function buildRawRecordSignature(
+  item: Record<string, unknown>,
+  section: 'manager' | 'mosques' | 'supervisors' | 'teachers' | 'parents' | 'students'
+): string {
+  if (section === 'mosques') {
+    const rawType = String(item.type || item.mosqueType || 'تابع للمسجد الرئيسي');
+    const normType =
+      rawType.includes('رئيسي') && !rawType.includes('تابع')
+        ? 'مسجد رئيسي'
+        : 'تابع للمسجد الرئيسي';
+    const branch = normalizeArabicLookup(item.branch ?? item.branchName ?? '');
+    return [
+      normalizeArabicLookup(item.name),
+      normalizeArabicLookup(item.location ?? item.loc),
+      normType,
+      branch === '—' ? '' : branch,
+      normalizeJsonDigits(item.latitude ?? item.lat),
+      normalizeJsonDigits(item.longitude ?? item.lng),
+      normalizeArabicLookup(item.address),
+    ].join('|');
+  }
+
+  const nid = normalizeJsonDigits(item.nationalId ?? item.nid).replace(/\D/g, '');
+  const phoneKey = normalizePhoneLookupKey(normalizeJsonDigits(item.phone ?? item.mobile));
+  if (section === 'manager') {
+    return ['manager', normalizeArabicLookup(item.name), nid, phoneKey].join('|');
+  }
+  if (section === 'supervisors') {
+    const role =
+      parseSupervisorCategoryStrict(item.category ?? item.cat ?? item.role ?? '') ||
+      normalizeArabicLookup(item.category ?? item.cat ?? item.role ?? '');
+    const m = normalizeArabicLookup(item.mosque ?? item.mosqueName ?? item.mosqueHalqa ?? '');
+    return ['sup', normalizeArabicLookup(item.name), nid, phoneKey, role, m].join('|');
+  }
+  if (section === 'teachers') {
+    const parts = extractMosqueAndHalqaParts(item);
+    return [
+      'teacher',
+      normalizeArabicLookup(item.name),
+      nid,
+      phoneKey,
+      normalizeArabicLookup(parts.combinedText),
+    ].join('|');
+  }
+  if (section === 'parents') {
+    return [
+      'parent',
+      normalizeArabicLookup(item.name),
+      phoneKey,
+      nid,
+      normalizeArabicLookup(item.childrenNames ?? item.kids ?? ''),
+    ].join('|');
+  }
+  const parts = extractMosqueAndHalqaParts(item);
+  const ageStr = normalizeJsonDigits(item.age);
+  return [
+    'student',
+    normalizeArabicLookup(item.name),
+    nid,
+    ageStr,
+    phoneKey,
+    normalizeArabicLookup(parts.combinedText),
+    normalizeArabicLookup(item.track ?? ''),
+    normalizePhoneLookupKey(normalizeJsonDigits(item.parentPhone ?? item.parentMobile)),
+    normalizeJsonDigits(item.parentNationalId).replace(/\D/g, ''),
+  ].join('|');
+}
+
+function splitHalqaTitleFromText(rawCombined: string, explicitHalqa: string, mosqueName: string): string {
+  if (explicitHalqa.trim()) return explicitHalqa.trim();
+  const mosqueNorm = normalizeArabicLookup(mosqueName);
+  const segments = rawCombined
+    .split(/[—–\-/|•,،]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const isMosqueSegment = (seg: string): boolean => {
+    const segNorm = normalizeArabicLookup(seg);
+    if (!segNorm || !mosqueNorm) return false;
+    if (segNorm === mosqueNorm) return true;
+    if (segments.length >= 2 && segNorm.length >= 4) {
+      return mosqueNorm.includes(segNorm) || segNorm.includes(mosqueNorm);
+    }
+    return false;
+  };
+  const remaining = segments.filter((seg) => !isMosqueSegment(seg));
+  if (remaining.length > 0) return remaining.join(' — ').trim();
+  return '';
+}
+
+function extractScopedArray(
+  rawPayload: unknown,
+  scope: Exclude<JsonImportScope, 'full_complex'>
+): { items: unknown[] | null; wrongFormatError?: string } {
+  if (Array.isArray(rawPayload)) {
+    return { items: rawPayload };
+  }
+  if (rawPayload && typeof rawPayload === 'object') {
+    const obj = rawPayload as Record<string, unknown>;
+    const candidate = obj[scope];
+    if (Array.isArray(candidate)) {
+      return { items: candidate };
+    }
+    return {
+      items: null,
+      wrongFormatError: `الملف المرفوع لا يحتوي على قائمة "${scope}" أو مصفوفة JSON صالحة لهذا القسم.`,
+    };
+  }
+  return {
+    items: null,
+    wrongFormatError: 'بنية ملف JSON غير صالحة لهذا القسم.',
+  };
+}
+
+interface InternalSmartImportState {
+  complexId: string;
+  complexName: string;
+  mosques: Array<MosqueRecord>;
+  halaqat: Array<HalqaRecord>;
+  existingAllNids: Map<
+    string,
+    {
+      id: string;
+      name: string;
+      nationalId: string;
+      role: UserRole;
+      complexId: string | null;
+      mosqueId: string | null;
+      halqaId: string | null;
+      halqaName: string | null;
+      phone: string;
+      parentPhone: string;
+      age: number | null;
+      track: string;
+      childrenNames: string;
+      parentNationalId: string;
+    }
+  >;
+}
+
+async function loadSmartImportState(
+  complexId: string,
+  complexName: string,
+  candidateNids: string[] = []
+): Promise<ServiceResult<InternalSmartImportState>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const [{ data: mRows, error: mErr }, { data: hRows, error: hErr }, { data: uRows, error: uErr }] =
+    await Promise.all([
+      supabase.from('mosques').select('*').eq('complex_id', complexId).order('created_at', { ascending: true }),
+      supabase.from('halaqat').select('*').eq('complex_id', complexId).order('created_at', { ascending: true }),
+      supabase
+        .from('platform_users')
+        .select(
+          'id, name, national_id, role, complex_id, mosque_id, halqa_id, halqa_name, phone, parent_phone, age, track, children_names, parent_national_id'
+        )
+        .eq('complex_id', complexId)
+        .limit(5000),
+    ]);
+
+  if (mErr || hErr || uErr) {
+    return {
+      error: formatDbError(mErr || hErr || uErr, 'تعذر قراءة بيانات المجمع الحالية.'),
+      schemaMissing: isSchemaError(mErr || hErr || uErr),
+    };
+  }
+
+  const existingAllNids = new Map<
+    string,
+    InternalSmartImportState['existingAllNids'] extends Map<string, infer V> ? V : never
+  >();
+  const addUserRow = (r: Record<string, unknown>) => {
+    const nid = normalizeJsonDigits(r.national_id).replace(/\D/g, '');
+    if (!nid) return;
+    existingAllNids.set(nid, {
+      id: String(r.id),
+      name: String(r.name || ''),
+      nationalId: nid,
+      role: r.role as UserRole,
+      complexId: r.complex_id ? String(r.complex_id) : null,
+      mosqueId: r.mosque_id ? String(r.mosque_id) : null,
+      halqaId: r.halqa_id ? String(r.halqa_id) : null,
+      halqaName: r.halqa_name ? String(r.halqa_name) : null,
+      phone: String(r.phone || ''),
+      parentPhone: String(r.parent_phone || ''),
+      age: typeof r.age === 'number' ? r.age : null,
+      track: String(r.track || ''),
+      childrenNames: String(r.children_names || ''),
+      parentNationalId: String(r.parent_national_id || ''),
+    });
+  };
+
+  for (const r of (uRows || []) as Array<Record<string, unknown>>) {
+    addUserRow(r);
+  }
+
+  // Also check any candidate national IDs globally across other complexes in chunks of 200
+  const externalNids = Array.from(
+    new Set(candidateNids.filter((n) => /^\d{10}$/.test(n) && !existingAllNids.has(n)))
+  );
+  for (let i = 0; i < externalNids.length; i += 200) {
+    const chunk = externalNids.slice(i, i + 200);
+    const { data: extRows } = await supabase
+      .from('platform_users')
+      .select(
+        'id, name, national_id, role, complex_id, mosque_id, halqa_id, halqa_name, phone, parent_phone, age, track, children_names, parent_national_id'
+      )
+      .in('national_id', chunk);
+    for (const r of (extRows || []) as Array<Record<string, unknown>>) {
+      addUserRow(r);
+    }
+  }
+
+  return {
+    data: {
+      complexId,
+      complexName,
+      mosques: ((mRows || []) as DbMosqueRow[]).map(mapDbMosque),
+      halaqat: ((hRows || []) as DbHalqaRow[]).map(mapDbHalqa),
+      existingAllNids,
+    },
+  };
+}
+
+function collectCandidateNidsFromInput(input: {
+  assignManager?: Record<string, unknown> | null;
+  rawSupervisors?: unknown[];
+  rawTeachers?: unknown[];
+  rawParents?: unknown[];
+  rawStudents?: unknown[];
+}): string[] {
+  const nids: string[] = [];
+  const pushFrom = (item: unknown) => {
+    if (!item || typeof item !== 'object') return;
+    const obj = item as Record<string, unknown>;
+    const nid = normalizeJsonDigits(obj.nationalId ?? obj.nid).replace(/\D/g, '');
+    if (/^\d{10}$/.test(nid)) nids.push(nid);
+  };
+  if (input.assignManager) pushFrom(input.assignManager);
+  for (const list of [input.rawSupervisors, input.rawTeachers, input.rawParents, input.rawStudents]) {
+    if (Array.isArray(list)) list.forEach(pushFrom);
+  }
+  return nids;
+}
+
+async function runSmartImportIntoComplex(input: {
+  complexId: string;
+  complexName: string;
+  scope: JsonImportScope;
+  createdComplex?: boolean;
+  assignManager?: Record<string, unknown> | null;
+  rawMosques?: unknown[];
+  rawSupervisors?: unknown[];
+  rawTeachers?: unknown[];
+  rawParents?: unknown[];
+  rawStudents?: unknown[];
+}): Promise<ServiceResult<JsonImportReport>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  const sb = supabase;
+
+  const stateRes = await loadSmartImportState(
+    input.complexId,
+    input.complexName,
+    collectCandidateNidsFromInput(input)
+  );
+  if (stateRes.error || !stateRes.data) {
+    return { error: stateRes.error, schemaMissing: stateRes.schemaMissing };
+  }
+  const state = stateRes.data;
+
+  const report: JsonImportReport = {
+    scope: input.scope,
+    complexId: input.complexId,
+    complexName: input.complexName,
+    createdComplex: input.createdComplex,
+    importedCounts: {
+      manager: 0,
+      mosques: 0,
+      supervisors: 0,
+      teachers: 0,
+      parents: 0,
+      students: 0,
+    },
+    exactDuplicatesRemoved: 0,
+    autoCreatedHalaqat: 0,
+    issues: [],
+  };
+
+  let issueCounter = 0;
+  const pushIssue = (issue: Omit<JsonIssueItem, 'id'>) => {
+    issueCounter += 1;
+    report.issues.push({
+      id: `issue-${issueCounter}-${issue.section}-${issue.rawIndex}`,
+      ...issue,
+    });
+  };
+
+  // Seed deduplication sets with existing complex state
+  const mosqueById = new Map(state.mosques.map((m) => [m.id, m]));
+  const halqaById = new Map(state.halaqat.map((h) => [h.id, h]));
+  const seenMosqueExact = new Set<string>();
+  const seenMosqueNames = new Set<string>();
+  for (const m of state.mosques) {
+    const branch = normalizeArabicLookup(m.branchName === '—' ? '' : m.branchName);
+    const sig = [
+      normalizeArabicLookup(m.name),
+      normalizeArabicLookup(m.location),
+      m.mosqueType,
+      branch,
+      m.latitude !== null && m.latitude !== undefined ? String(m.latitude) : '',
+      m.longitude !== null && m.longitude !== undefined ? String(m.longitude) : '',
+      normalizeArabicLookup(m.address || ''),
+    ].join('|');
+    seenMosqueExact.add(sig);
+    if (normalizeArabicLookup(m.name)) seenMosqueNames.add(normalizeArabicLookup(m.name));
+  }
+
+  // Track used nationalIds & in-complex names/phones
+  const usedNids = new Set<string>(state.existingAllNids.keys());
+  const inComplexUsers = Array.from(state.existingAllNids.values()).filter(
+    (u) => u.complexId === input.complexId
+  );
+  const inComplexCanonicalExact = new Set<string>();
+  const seenNamesByBucket = new Map<string, Set<string>>();
+  const seenParentPhones = new Set<string>();
+
+  const getBucketSet = (bucket: string): Set<string> => {
+    let set = seenNamesByBucket.get(bucket);
+    if (!set) {
+      set = new Set<string>();
+      seenNamesByBucket.set(bucket, set);
+    }
+    return set;
+  };
+
+  for (const u of inComplexUsers) {
+    const mName = u.mosqueId ? mosqueById.get(u.mosqueId)?.name || '' : '';
+    const hName = (u.halqaId && halqaById.get(u.halqaId)?.name) || u.halqaName || '';
+    const normName = normalizeArabicLookup(u.name);
+    const phoneKey = normalizePhoneLookupKey(u.phone);
+    if (u.role === 'teacher') {
+      getBucketSet('teachers').add(normName);
+      inComplexCanonicalExact.add(
+        ['teacher', normName, u.nationalId, phoneKey, normalizeArabicLookup(mName), normalizeArabicLookup(hName)].join('|')
+      );
+    } else if (u.role === 'student') {
+      getBucketSet('students').add(normName);
+      inComplexCanonicalExact.add(
+        [
+          'student',
+          normName,
+          u.nationalId,
+          u.age ?? '',
+          phoneKey,
+          normalizeArabicLookup(mName),
+          normalizeArabicLookup(hName),
+          normalizeArabicLookup(u.track?.trim() || '5 أجزاء'),
+          normalizePhoneLookupKey(u.parentPhone),
+          u.parentNationalId,
+        ].join('|')
+      );
+    } else if (u.role === 'parent') {
+      getBucketSet('parents').add(normName);
+      if (phoneKey) seenParentPhones.add(phoneKey);
+      inComplexCanonicalExact.add(
+        ['parent', normName, phoneKey, normalizeArabicLookup(u.childrenNames || '')].join('|')
+      );
+    } else if (
+      u.role === 'edu_supervisor' ||
+      u.role === 'admin_supervisor' ||
+      u.role === 'edu_coordinator' ||
+      u.role === 'admin_staff' ||
+      u.role === 'coordinator'
+    ) {
+      getBucketSet('supervisors').add(normName);
+      inComplexCanonicalExact.add(
+        ['sup', normName, u.nationalId, phoneKey, u.role, normalizeArabicLookup(mName)].join('|')
+      );
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 0. Optional Complex Manager (when creating a complex from scratch)
+  // --------------------------------------------------------------------------
+  if (input.assignManager && typeof input.assignManager === 'object') {
+    const mgr = input.assignManager;
+    const mName = String(mgr.name || '').trim();
+    const mNid = normalizeJsonDigits(mgr.nationalId ?? mgr.nid).replace(/\D/g, '');
+    const mPhoneRaw = normalizeJsonDigits(mgr.phone ?? mgr.mobile);
+    const missing: string[] = [];
+    if (!mName) missing.push('الاسم الكامل لمدير المجمع');
+    if (!/^\d{10}$/.test(mNid)) missing.push('رقم الهوية (10 أرقام)');
+
+    if (missing.length > 0) {
+      pushIssue({
+        section: 'manager',
+        sectionLabel: 'مدير المجمع',
+        name: mName || 'مدير المجمع (بدون اسم)',
+        issueKind: 'missing_fields',
+        reason: `بيانات ناقصة: ${missing.join('، ')}`,
+        availableFields: collectAvailableRecordFields(mgr, 'manager'),
+        missingFields: missing,
+        rawIndex: 0,
+      });
+    } else {
+      const existingMgr = state.existingAllNids.get(mNid);
+      if (existingMgr) {
+        if (
+          existingMgr.role === 'complex_manager' &&
+          normalizeArabicLookup(existingMgr.name) === normalizeArabicLookup(mName) &&
+          !existingMgr.complexId
+        ) {
+          await sb
+            .from('platform_users')
+            .update({ complex_id: input.complexId, assigned_complex: input.complexName })
+            .eq('id', existingMgr.id);
+          await sb.from('complexes').update({ manager_id: existingMgr.id }).eq('id', input.complexId);
+          report.importedCounts.manager = 1;
+        } else {
+          pushIssue({
+            section: 'manager',
+            sectionLabel: 'مدير المجمع',
+            name: mName,
+            issueKind: 'duplicate_conflict',
+            reason: 'رقم الهوية مسجل مسبقاً لحساب آخر في المنصة',
+            availableFields: collectAvailableRecordFields(mgr, 'manager'),
+            missingFields: [],
+            rawIndex: 0,
+          });
+        }
+      } else {
+        const cleanPhone = mPhoneRaw ? normalizePhoneInput(mPhoneRaw) : '';
+        const { data: createdMgr, error: mgrErr } = await sb
+          .from('platform_users')
+          .insert({
+            name: mName,
+            national_id: mNid,
+            phone: cleanPhone,
+            role: 'complex_manager',
+            role_title: 'مدير مجمع',
+            complex_id: input.complexId,
+            assigned_complex: input.complexName,
+            direct_token: generateDirectToken(),
+            is_trial: false,
+            is_active: true,
+          })
+          .select('id')
+          .single<{ id: string }>();
+        if (!mgrErr && createdMgr) {
+          usedNids.add(mNid);
+          await sb.from('complexes').update({ manager_id: createdMgr.id }).eq('id', input.complexId);
+          report.importedCounts.manager = 1;
+        } else {
+          pushIssue({
+            section: 'manager',
+            sectionLabel: 'مدير المجمع',
+            name: mName,
+            issueKind: 'link_error',
+            reason: formatDbError(mgrErr, 'تعذر إنشاء حساب مدير المجمع.'),
+            availableFields: collectAvailableRecordFields(mgr, 'manager'),
+            missingFields: [],
+            rawIndex: 0,
+          });
+        }
+      }
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 1. Mosques
+  // --------------------------------------------------------------------------
+  if (Array.isArray(input.rawMosques) && input.rawMosques.length > 0) {
+    const rawSeenInBatch = new Set<string>();
+    const validMosqueRows: Array<Record<string, unknown>> = [];
+
+    input.rawMosques.forEach((rawItem, idx) => {
+      if (!rawItem || typeof rawItem !== 'object') {
+        pushIssue({
+          section: 'mosques',
+          sectionLabel: 'مسجد',
+          name: `سجل مسجد رقم ${idx + 1}`,
+          issueKind: 'missing_fields',
+          reason: 'بنية السجل غير صالحة (يجب أن يكون كائناً)',
+          availableFields: [],
+          missingFields: ['اسم المسجد', 'الموقع'],
+          rawIndex: idx,
+        });
+        return;
+      }
+      const item = rawItem as Record<string, unknown>;
+      const rawSig = buildRawRecordSignature(item, 'mosques');
+      const mName = String(item.name || '').trim();
+      const mLocation = String(item.location || item.loc || '').trim();
+      const rawType = String(item.type || item.mosqueType || 'تابع للمسجد الرئيسي');
+      const mosqueType: MosqueType =
+        rawType.includes('رئيسي') && !rawType.includes('تابع')
+          ? 'مسجد رئيسي'
+          : 'تابع للمسجد الرئيسي';
+      const branchName = String(item.branch || item.branchName || '').trim();
+      const latRaw = item.latitude ?? item.lat;
+      const lngRaw = item.longitude ?? item.lng;
+      const lat =
+        latRaw !== null && latRaw !== undefined && String(latRaw).trim() !== '' && Number.isFinite(Number(normalizeJsonDigits(latRaw)))
+          ? Number(normalizeJsonDigits(latRaw))
+          : null;
+      const lng =
+        lngRaw !== null && lngRaw !== undefined && String(lngRaw).trim() !== '' && Number.isFinite(Number(normalizeJsonDigits(lngRaw)))
+          ? Number(normalizeJsonDigits(lngRaw))
+          : null;
+      const address = String(item.address || '').trim();
+
+      if (rawSeenInBatch.has(rawSig) || seenMosqueExact.has(rawSig)) {
+        report.exactDuplicatesRemoved += 1;
+        return;
+      }
+      rawSeenInBatch.add(rawSig);
+
+      const missing: string[] = [];
+      if (!mName) missing.push('اسم المسجد');
+      if (!mLocation) missing.push('الموقع / الحي');
+
+      if (missing.length > 0) {
+        pushIssue({
+          section: 'mosques',
+          sectionLabel: 'مسجد',
+          name: mName || `مسجد بدون اسم (رقم ${idx + 1})`,
+          issueKind: 'missing_fields',
+          reason: `بيانات ناقصة: ${missing.join('، ')}`,
+          availableFields: collectAvailableRecordFields(item, 'mosques'),
+          missingFields: missing,
+          rawIndex: idx,
+        });
+        return;
+      }
+
+      const normName = normalizeArabicLookup(mName);
+      if (seenMosqueNames.has(normName)) {
+        pushIssue({
+          section: 'mosques',
+          sectionLabel: 'مسجد',
+          name: mName,
+          issueKind: 'duplicate_conflict',
+          reason: 'اسم المسجد مكرر في الملف أو المجمع ببيانات مختلفة',
+          availableFields: collectAvailableRecordFields(item, 'mosques'),
+          missingFields: [],
+          rawIndex: idx,
+        });
+        return;
+      }
+
+      seenMosqueExact.add(rawSig);
+      seenMosqueNames.add(normName);
+      validMosqueRows.push({
+        complex_id: input.complexId,
+        name: mName,
+        location: mLocation,
+        mosque_type: mosqueType,
+        branch_name: branchName || '—',
+        latitude: lat,
+        longitude: lng,
+        address: address || mLocation,
+      });
+    });
+
+    if (validMosqueRows.length > 0) {
+      const { data: insertedMosques, error: insMErr } = await sb
+        .from('mosques')
+        .insert(validMosqueRows)
+        .select('*');
+      if (insMErr) {
+        return { error: formatDbError(insMErr, 'تعذر حفظ المساجد.') };
+      }
+      const mappedNew = ((insertedMosques || []) as DbMosqueRow[]).map(mapDbMosque);
+      for (const m of mappedNew) {
+        state.mosques.push(m);
+        mosqueById.set(m.id, m);
+      }
+      report.importedCounts.mosques = mappedNew.length;
+      broadcastComplexTableEvent(input.complexId, 'mosques', 'refresh');
+    }
+  }
+
+  // Helper to resolve or auto-create halqa inside a matched mosque
+  const allHalaqat: HalqaRecord[] = [...state.halaqat];
+  const ensureHalqaInMosque = async (
+    mosque: MosqueRecord,
+    halqaTitle: string
+  ): Promise<HalqaRecord | null> => {
+    const cleanTitle = halqaTitle.trim();
+    if (!cleanTitle) return null;
+    const normTitle = normalizeArabicLookup(cleanTitle);
+    const existing = allHalaqat.find(
+      (h) => h.mosqueId === mosque.id && normalizeArabicLookup(h.name) === normTitle
+    );
+    if (existing) return existing;
+
+    const { data: created, error } = await sb
+      .from('halaqat')
+      .insert({
+        complex_id: input.complexId,
+        mosque_id: mosque.id,
+        name: cleanTitle,
+        teacher_id: null,
+      })
+      .select('*')
+      .single<DbHalqaRow>();
+    if (error || !created) return null;
+    const mapped = mapDbHalqa(created);
+    allHalaqat.push(mapped);
+    report.autoCreatedHalaqat += 1;
+    return mapped;
+  };
+
+  // Track batch user duplicates
+  const seenRawBatchSigs = new Set<string>();
+  const usersToInsert: Array<{
+    row: Record<string, unknown>;
+    claimHalqaIdForTeacher?: string;
+    section: 'supervisors' | 'teachers' | 'parents' | 'students';
+  }> = [];
+
+  // --------------------------------------------------------------------------
+  // 2. Supervisors & Coordinators
+  // --------------------------------------------------------------------------
+  if (Array.isArray(input.rawSupervisors) && input.rawSupervisors.length > 0) {
+    const supNameSet = getBucketSet('supervisors');
+    input.rawSupervisors.forEach((rawItem, idx) => {
+      if (!rawItem || typeof rawItem !== 'object') {
+        pushIssue({
+          section: 'supervisors',
+          sectionLabel: 'مشرف / منسق',
+          name: `سجل مشرف رقم ${idx + 1}`,
+          issueKind: 'missing_fields',
+          reason: 'بنية السجل غير صالحة',
+          availableFields: [],
+          missingFields: ['الاسم', 'رقم الهوية', 'الفئة'],
+          rawIndex: idx,
+        });
+        return;
+      }
+      const item = rawItem as Record<string, unknown>;
+      const rawSig = buildRawRecordSignature(item, 'supervisors');
+      if (seenRawBatchSigs.has(rawSig)) {
+        report.exactDuplicatesRemoved += 1;
+        return;
+      }
+      seenRawBatchSigs.add(rawSig);
+
+      const uName = String(item.name || '').trim();
+      const rawNid = normalizeJsonDigits(item.nationalId ?? item.nid).replace(/\D/g, '');
+      const rawPhone = normalizeJsonDigits(item.phone ?? item.mobile);
+      const rawCategory = item.category ?? item.cat ?? item.role ?? item.roleTitle;
+      const parsedRole = parseSupervisorCategoryStrict(rawCategory);
+      const mosqueText = String(item.mosque ?? item.mosqueName ?? item.mosqueHalqa ?? '').trim();
+
+      const missing: string[] = [];
+      if (!uName) missing.push('الاسم');
+      if (!/^\d{10}$/.test(rawNid)) missing.push('رقم الهوية (10 أرقام)');
+      if (!parsedRole) missing.push('الفئة (مشرف تعليمي / مشرف إداري / منسق تعليمي / إداري)');
+
+      const needsMosqueOnly =
+        parsedRole === 'edu_coordinator' ||
+        parsedRole === 'coordinator' ||
+        parsedRole === 'admin_staff';
+
+      let matchedMosque: { id: string; name: string } | null = null;
+      if (needsMosqueOnly) {
+        if (!mosqueText) {
+          missing.push('المسجد (إلزامي للمنسق والإداري)');
+        } else {
+          matchedMosque = findMosqueMatchByText(state.mosques, mosqueText);
+          if (!matchedMosque) {
+            pushIssue({
+              section: 'supervisors',
+              sectionLabel: 'مشرف / منسق',
+              name: uName || `سجل رقم ${idx + 1}`,
+              issueKind: 'link_error',
+              reason: `لم يُعثر على مسجد مطابق لـ «${mosqueText}» داخل المجمع`,
+              availableFields: collectAvailableRecordFields(item, 'supervisors'),
+              missingFields: [],
+              rawIndex: idx,
+            });
+            return;
+          }
+        }
+      }
+
+      if (missing.length > 0) {
+        pushIssue({
+          section: 'supervisors',
+          sectionLabel: 'مشرف / منسق',
+          name: uName || `سجل بدون اسم (رقم ${idx + 1})`,
+          issueKind: 'missing_fields',
+          reason: `بيانات ناقصة: ${missing.join('، ')}`,
+          availableFields: collectAvailableRecordFields(item, 'supervisors'),
+          missingFields: missing,
+          rawIndex: idx,
+        });
+        return;
+      }
+
+      const role = parsedRole!;
+      const cleanPhone = rawPhone ? normalizePhoneInput(rawPhone) : '';
+      const phoneKey = normalizePhoneLookupKey(cleanPhone);
+      const normName = normalizeArabicLookup(uName);
+      const mName = matchedMosque?.name || '';
+      const canonicalSig = ['sup', normName, rawNid, phoneKey, role, normalizeArabicLookup(mName)].join('|');
+
+      if (inComplexCanonicalExact.has(canonicalSig)) {
+        report.exactDuplicatesRemoved += 1;
+        return;
+      }
+
+      if (usedNids.has(rawNid)) {
+        const existingGlobal = state.existingAllNids.get(rawNid);
+        pushIssue({
+          section: 'supervisors',
+          sectionLabel: ROLE_TO_LABEL[role] || 'مشرف / منسق',
+          name: uName,
+          issueKind: 'duplicate_conflict',
+          reason:
+            existingGlobal && existingGlobal.complexId !== input.complexId
+              ? 'رقم الهوية مسجل مسبقاً في مجمع أو حساب آخر ببيانات مختلفة'
+              : 'رقم الهوية مكرر في الملف أو المجمع ببيانات مختلفة',
+          availableFields: collectAvailableRecordFields(item, 'supervisors'),
+          missingFields: [],
+          rawIndex: idx,
+        });
+        return;
+      }
+
+      if (supNameSet.has(normName)) {
+        pushIssue({
+          section: 'supervisors',
+          sectionLabel: ROLE_TO_LABEL[role] || 'مشرف / منسق',
+          name: uName,
+          issueKind: 'duplicate_conflict',
+          reason: 'الاسم مكرر في قائمة المشرفين والمنسقين ببيانات مختلفة',
+          availableFields: collectAvailableRecordFields(item, 'supervisors'),
+          missingFields: [],
+          rawIndex: idx,
+        });
+        return;
+      }
+
+      usedNids.add(rawNid);
+      supNameSet.add(normName);
+      inComplexCanonicalExact.add(canonicalSig);
+      usersToInsert.push({
+        section: 'supervisors',
+        row: {
+          name: uName,
+          national_id: rawNid,
+          age: null,
+          phone: cleanPhone,
+          parent_phone: '',
+          role,
+          role_title: ROLE_TO_LABEL[role] || role,
+          complex_id: input.complexId,
+          assigned_complex: input.complexName,
+          mosque_id: matchedMosque?.id || null,
+          halqa_id: null,
+          halqa_name: matchedMosque?.name || null,
+          track: null,
+          parent_national_id: null,
+          children_names: null,
+          direct_token: generateDirectToken(),
+          is_trial: false,
+          is_active: true,
+        },
+      });
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 3. Teachers
+  // --------------------------------------------------------------------------
+  const claimedHalqaIdsInBatch = new Set<string>(
+    allHalaqat.filter((h) => Boolean(h.teacherId)).map((h) => h.id)
+  );
+  if (Array.isArray(input.rawTeachers) && input.rawTeachers.length > 0) {
+    const teacherNameSet = getBucketSet('teachers');
+    for (let idx = 0; idx < input.rawTeachers.length; idx++) {
+      const rawItem = input.rawTeachers[idx];
+      if (!rawItem || typeof rawItem !== 'object') {
+        pushIssue({
+          section: 'teachers',
+          sectionLabel: 'معلم',
+          name: `سجل معلم رقم ${idx + 1}`,
+          issueKind: 'missing_fields',
+          reason: 'بنية السجل غير صالحة',
+          availableFields: [],
+          missingFields: ['الاسم', 'رقم الهوية', 'المسجد / الحلقة'],
+          rawIndex: idx,
+        });
+        continue;
+      }
+      const item = rawItem as Record<string, unknown>;
+      const rawSig = buildRawRecordSignature(item, 'teachers');
+      if (seenRawBatchSigs.has(rawSig)) {
+        report.exactDuplicatesRemoved += 1;
+        continue;
+      }
+      seenRawBatchSigs.add(rawSig);
+
+      const uName = String(item.name || '').trim();
+      const rawNid = normalizeJsonDigits(item.nationalId ?? item.nid).replace(/\D/g, '');
+      const rawPhone = normalizeJsonDigits(item.phone ?? item.mobile);
+      const parts = extractMosqueAndHalqaParts(item);
+
+      const missing: string[] = [];
+      if (!uName) missing.push('الاسم');
+      if (!/^\d{10}$/.test(rawNid)) missing.push('رقم الهوية (10 أرقام)');
+      if (!parts.combinedText) missing.push('المسجد والحلقة (mosqueHalqa)');
+
+      if (missing.length > 0) {
+        pushIssue({
+          section: 'teachers',
+          sectionLabel: 'معلم',
+          name: uName || `معلم بدون اسم (رقم ${idx + 1})`,
+          issueKind: 'missing_fields',
+          reason: `بيانات ناقصة: ${missing.join('، ')}`,
+          availableFields: collectAvailableRecordFields(item, 'teachers'),
+          missingFields: missing,
+          rawIndex: idx,
+        });
+        continue;
+      }
+
+      if (state.mosques.length === 0) {
+        pushIssue({
+          section: 'teachers',
+          sectionLabel: 'معلم',
+          name: uName,
+          issueKind: 'link_error',
+          reason: 'لا توجد مساجد مسجلة في المجمع لربط المعلم بها',
+          availableFields: collectAvailableRecordFields(item, 'teachers'),
+          missingFields: [],
+          rawIndex: idx,
+        });
+        continue;
+      }
+
+      const matchedMosqueObj =
+        (parts.explicitMosque ? findMosqueMatchByText(state.mosques, parts.explicitMosque) : null) ||
+        findMosqueMatchByText(state.mosques, parts.combinedText);
+
+      if (!matchedMosqueObj) {
+        pushIssue({
+          section: 'teachers',
+          sectionLabel: 'معلم',
+          name: uName,
+          issueKind: 'link_error',
+          reason: `تعذر مطابقة المسجد في «${parts.combinedText}» ضمن مساجد المجمع`,
+          availableFields: collectAvailableRecordFields(item, 'teachers'),
+          missingFields: [],
+          rawIndex: idx,
+        });
+        continue;
+      }
+
+      const fullMosque = mosqueById.get(matchedMosqueObj.id)!;
+      const halqaTitle = splitHalqaTitleFromText(
+        parts.combinedText,
+        parts.explicitHalqa,
+        fullMosque.name
+      );
+      if (!halqaTitle) {
+        pushIssue({
+          section: 'teachers',
+          sectionLabel: 'معلم',
+          name: uName,
+          issueKind: 'missing_fields',
+          reason: 'بيانات ناقصة: اسم الحلقة غير محدد (اكتب: اسم المسجد — اسم الحلقة)',
+          availableFields: collectAvailableRecordFields(item, 'teachers'),
+          missingFields: ['اسم الحلقة'],
+          rawIndex: idx,
+        });
+        continue;
+      }
+
+      const normHalqaTitle = normalizeArabicLookup(halqaTitle);
+      let resolvedHalqa =
+        allHalaqat.find(
+          (h) => h.mosqueId === fullMosque.id && normalizeArabicLookup(h.name) === normHalqaTitle
+        ) || null;
+
+      const cleanPhone = rawPhone ? normalizePhoneInput(rawPhone) : '';
+      const phoneKey = normalizePhoneLookupKey(cleanPhone);
+      const normName = normalizeArabicLookup(uName);
+      const effectiveHalqaName = resolvedHalqa?.name || halqaTitle;
+      const canonicalSig = [
+        'teacher',
+        normName,
+        rawNid,
+        phoneKey,
+        normalizeArabicLookup(fullMosque.name),
+        normalizeArabicLookup(effectiveHalqaName),
+      ].join('|');
+
+      if (inComplexCanonicalExact.has(canonicalSig)) {
+        report.exactDuplicatesRemoved += 1;
+        continue;
+      }
+
+      if (usedNids.has(rawNid)) {
+        const existingGlobal = state.existingAllNids.get(rawNid);
+        pushIssue({
+          section: 'teachers',
+          sectionLabel: 'معلم',
+          name: uName,
+          issueKind: 'duplicate_conflict',
+          reason:
+            existingGlobal && existingGlobal.complexId !== input.complexId
+              ? 'رقم الهوية مسجل مسبقاً في مجمع أو حساب آخر ببيانات مختلفة'
+              : 'رقم الهوية مكرر في الملف أو المجمع ببيانات مختلفة',
+          availableFields: collectAvailableRecordFields(item, 'teachers'),
+          missingFields: [],
+          rawIndex: idx,
+        });
+        continue;
+      }
+
+      if (teacherNameSet.has(normName)) {
+        pushIssue({
+          section: 'teachers',
+          sectionLabel: 'معلم',
+          name: uName,
+          issueKind: 'duplicate_conflict',
+          reason: 'اسم المعلم مكرر في الملف أو المجمع ببيانات مختلفة',
+          availableFields: collectAvailableRecordFields(item, 'teachers'),
+          missingFields: [],
+          rawIndex: idx,
+        });
+        continue;
+      }
+
+      if (resolvedHalqa && claimedHalqaIdsInBatch.has(resolvedHalqa.id)) {
+        pushIssue({
+          section: 'teachers',
+          sectionLabel: 'معلم',
+          name: uName,
+          issueKind: 'duplicate_conflict',
+          reason: `الحلقة «${resolvedHalqa.name}» (${fullMosque.name}) مرتبطة بمعلم آخر بالفعل`,
+          availableFields: collectAvailableRecordFields(item, 'teachers'),
+          missingFields: [],
+          rawIndex: idx,
+        });
+        continue;
+      }
+
+      if (!resolvedHalqa) {
+        resolvedHalqa = await ensureHalqaInMosque(fullMosque, halqaTitle);
+        if (!resolvedHalqa) {
+          pushIssue({
+            section: 'teachers',
+            sectionLabel: 'معلم',
+            name: uName,
+            issueKind: 'link_error',
+            reason: `تعذر إنشاء الحلقة «${halqaTitle}» تحت «${fullMosque.name}»`,
+            availableFields: collectAvailableRecordFields(item, 'teachers'),
+            missingFields: [],
+            rawIndex: idx,
+          });
+          continue;
+        }
+      }
+
+      claimedHalqaIdsInBatch.add(resolvedHalqa.id);
+      usedNids.add(rawNid);
+      teacherNameSet.add(normName);
+      inComplexCanonicalExact.add(canonicalSig);
+      usersToInsert.push({
+        section: 'teachers',
+        claimHalqaIdForTeacher: resolvedHalqa.id,
+        row: {
+          name: uName,
+          national_id: rawNid,
+          age: null,
+          phone: cleanPhone,
+          parent_phone: '',
+          role: 'teacher',
+          role_title: 'معلم',
+          complex_id: input.complexId,
+          assigned_complex: input.complexName,
+          mosque_id: resolvedHalqa.mosqueId,
+          halqa_id: resolvedHalqa.id,
+          halqa_name: resolvedHalqa.name,
+          track: null,
+          parent_national_id: null,
+          children_names: null,
+          direct_token: generateDirectToken(),
+          is_trial: false,
+          is_active: true,
+        },
+      });
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 4. Parents
+  // --------------------------------------------------------------------------
+  if (Array.isArray(input.rawParents) && input.rawParents.length > 0) {
+    const parentNameSet = getBucketSet('parents');
+    input.rawParents.forEach((rawItem, idx) => {
+      if (!rawItem || typeof rawItem !== 'object') {
+        pushIssue({
+          section: 'parents',
+          sectionLabel: 'ولي أمر',
+          name: `سجل ولي أمر رقم ${idx + 1}`,
+          issueKind: 'missing_fields',
+          reason: 'بنية السجل غير صالحة',
+          availableFields: [],
+          missingFields: ['الاسم', 'رقم الجوال'],
+          rawIndex: idx,
+        });
+        return;
+      }
+      const item = rawItem as Record<string, unknown>;
+      const rawSig = buildRawRecordSignature(item, 'parents');
+      if (seenRawBatchSigs.has(rawSig)) {
+        report.exactDuplicatesRemoved += 1;
+        return;
+      }
+      seenRawBatchSigs.add(rawSig);
+
+      const uName = String(item.name || '').trim();
+      const rawPhone = normalizeJsonDigits(item.phone ?? item.mobile);
+      const rawNid = normalizeJsonDigits(item.nationalId ?? item.nid).replace(/\D/g, '');
+      const childrenNames = String(item.childrenNames || item.kids || '').trim();
+
+      const missing: string[] = [];
+      if (!uName) missing.push('الاسم');
+      if (!isValidPhoneInput(rawPhone)) missing.push('رقم الجوال الصحيح للدخول');
+      if (rawNid && !/^\d{10}$/.test(rawNid)) missing.push('رقم الهوية (يجب أن يكون 10 أرقام أو يُترك فارغاً)');
+
+      if (missing.length > 0) {
+        pushIssue({
+          section: 'parents',
+          sectionLabel: 'ولي أمر',
+          name: uName || `ولي أمر بدون اسم (رقم ${idx + 1})`,
+          issueKind: 'missing_fields',
+          reason: `بيانات ناقصة: ${missing.join('، ')}`,
+          availableFields: collectAvailableRecordFields(item, 'parents'),
+          missingFields: missing,
+          rawIndex: idx,
+        });
+        return;
+      }
+
+      const cleanPhone = normalizePhoneInput(rawPhone);
+      const phoneKey = normalizePhoneLookupKey(cleanPhone);
+      const normName = normalizeArabicLookup(uName);
+      const canonicalSig = [
+        'parent',
+        normName,
+        phoneKey,
+        normalizeArabicLookup(childrenNames),
+      ].join('|');
+
+      if (inComplexCanonicalExact.has(canonicalSig)) {
+        report.exactDuplicatesRemoved += 1;
+        return;
+      }
+
+      if (rawNid && usedNids.has(rawNid)) {
+        pushIssue({
+          section: 'parents',
+          sectionLabel: 'ولي أمر',
+          name: uName,
+          issueKind: 'duplicate_conflict',
+          reason: 'رقم الهوية مسجل مسبقاً ببيانات مختلفة',
+          availableFields: collectAvailableRecordFields(item, 'parents'),
+          missingFields: [],
+          rawIndex: idx,
+        });
+        return;
+      }
+
+      if (phoneKey && seenParentPhones.has(phoneKey)) {
+        pushIssue({
+          section: 'parents',
+          sectionLabel: 'ولي أمر',
+          name: uName,
+          issueKind: 'duplicate_conflict',
+          reason: 'رقم جوال ولي الأمر مكرر ببيانات مختلفة',
+          availableFields: collectAvailableRecordFields(item, 'parents'),
+          missingFields: [],
+          rawIndex: idx,
+        });
+        return;
+      }
+
+      if (parentNameSet.has(normName)) {
+        pushIssue({
+          section: 'parents',
+          sectionLabel: 'ولي أمر',
+          name: uName,
+          issueKind: 'duplicate_conflict',
+          reason: 'اسم ولي الأمر مكرر في الملف أو المجمع ببيانات مختلفة',
+          availableFields: collectAvailableRecordFields(item, 'parents'),
+          missingFields: [],
+          rawIndex: idx,
+        });
+        return;
+      }
+
+      const allocatedNid = rawNid
+        ? rawNid
+        : allocateParentNationalId(cleanPhone, null, usedNids);
+      usedNids.add(allocatedNid);
+      if (phoneKey) seenParentPhones.add(phoneKey);
+      parentNameSet.add(normName);
+      inComplexCanonicalExact.add(canonicalSig);
+      usersToInsert.push({
+        section: 'parents',
+        row: {
+          name: uName,
+          national_id: allocatedNid,
+          age: null,
+          phone: cleanPhone,
+          parent_phone: '',
+          role: 'parent',
+          role_title: 'ولي أمر',
+          complex_id: input.complexId,
+          assigned_complex: input.complexName,
+          mosque_id: null,
+          halqa_id: null,
+          halqa_name: null,
+          track: null,
+          parent_national_id: null,
+          children_names: childrenNames || null,
+          direct_token: generateDirectToken(),
+          is_trial: false,
+          is_active: true,
+        },
+      });
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 5. Students
+  // --------------------------------------------------------------------------
+  if (Array.isArray(input.rawStudents) && input.rawStudents.length > 0) {
+    const studentNameSet = getBucketSet('students');
+    for (let idx = 0; idx < input.rawStudents.length; idx++) {
+      const rawItem = input.rawStudents[idx];
+      if (!rawItem || typeof rawItem !== 'object') {
+        pushIssue({
+          section: 'students',
+          sectionLabel: 'طالب',
+          name: `سجل طالب رقم ${idx + 1}`,
+          issueKind: 'missing_fields',
+          reason: 'بنية السجل غير صالحة',
+          availableFields: [],
+          missingFields: ['الاسم', 'رقم الهوية', 'العمر', 'المسجد / الحلقة'],
+          rawIndex: idx,
+        });
+        continue;
+      }
+      const item = rawItem as Record<string, unknown>;
+      const rawSig = buildRawRecordSignature(item, 'students');
+      if (seenRawBatchSigs.has(rawSig)) {
+        report.exactDuplicatesRemoved += 1;
+        continue;
+      }
+      seenRawBatchSigs.add(rawSig);
+
+      const uName = String(item.name || '').trim();
+      const rawNid = normalizeJsonDigits(item.nationalId ?? item.nid).replace(/\D/g, '');
+      const ageNum = Number(normalizeJsonDigits(item.age));
+      const hasValidAge = item.age !== undefined && item.age !== null && String(item.age).trim() !== '' && Number.isFinite(ageNum) && ageNum >= 4 && ageNum <= 80;
+      const rawPhone = normalizeJsonDigits(item.phone ?? item.mobile);
+      const rawParentPhone = normalizeJsonDigits(item.parentPhone ?? item.parentMobile);
+      const rawParentNid = normalizeJsonDigits(item.parentNationalId).replace(/\D/g, '');
+      const track = String(item.track || '').trim();
+      const parts = extractMosqueAndHalqaParts(item);
+
+      const missing: string[] = [];
+      if (!uName) missing.push('الاسم');
+      if (!/^\d{10}$/.test(rawNid)) missing.push('رقم الهوية (10 أرقام)');
+      if (!hasValidAge) missing.push('العمر (4 إلى 80)');
+      if (!parts.combinedText) missing.push('المسجد والحلقة (mosqueHalqa)');
+
+      if (missing.length > 0) {
+        pushIssue({
+          section: 'students',
+          sectionLabel: 'طالب',
+          name: uName || `طالب بدون اسم (رقم ${idx + 1})`,
+          issueKind: 'missing_fields',
+          reason: `بيانات ناقصة: ${missing.join('، ')}`,
+          availableFields: collectAvailableRecordFields(item, 'students'),
+          missingFields: missing,
+          rawIndex: idx,
+        });
+        continue;
+      }
+
+      if (state.mosques.length === 0) {
+        pushIssue({
+          section: 'students',
+          sectionLabel: 'طالب',
+          name: uName,
+          issueKind: 'link_error',
+          reason: 'لا توجد مساجد مسجلة في المجمع لربط الطالب بها',
+          availableFields: collectAvailableRecordFields(item, 'students'),
+          missingFields: [],
+          rawIndex: idx,
+        });
+        continue;
+      }
+
+      const matchedMosqueObj =
+        (parts.explicitMosque ? findMosqueMatchByText(state.mosques, parts.explicitMosque) : null) ||
+        findMosqueMatchByText(state.mosques, parts.combinedText);
+
+      if (!matchedMosqueObj) {
+        pushIssue({
+          section: 'students',
+          sectionLabel: 'طالب',
+          name: uName,
+          issueKind: 'link_error',
+          reason: `تعذر مطابقة المسجد في «${parts.combinedText}» ضمن مساجد المجمع`,
+          availableFields: collectAvailableRecordFields(item, 'students'),
+          missingFields: [],
+          rawIndex: idx,
+        });
+        continue;
+      }
+
+      const fullMosque = mosqueById.get(matchedMosqueObj.id)!;
+      const halqaTitle = splitHalqaTitleFromText(
+        parts.combinedText,
+        parts.explicitHalqa,
+        fullMosque.name
+      );
+      if (!halqaTitle) {
+        pushIssue({
+          section: 'students',
+          sectionLabel: 'طالب',
+          name: uName,
+          issueKind: 'missing_fields',
+          reason: 'بيانات ناقصة: اسم الحلقة غير محدد (اكتب: اسم المسجد — اسم الحلقة)',
+          availableFields: collectAvailableRecordFields(item, 'students'),
+          missingFields: ['اسم الحلقة'],
+          rawIndex: idx,
+        });
+        continue;
+      }
+
+      const normHalqaTitle = normalizeArabicLookup(halqaTitle);
+      let resolvedHalqa =
+        allHalaqat.find(
+          (h) => h.mosqueId === fullMosque.id && normalizeArabicLookup(h.name) === normHalqaTitle
+        ) || null;
+
+      const roundedAge = Math.round(ageNum);
+      const cleanPhone = rawPhone ? normalizePhoneInput(rawPhone) : '';
+      const cleanParentPhone = rawParentPhone ? normalizePhoneInput(rawParentPhone) : '';
+      const phoneKey = normalizePhoneLookupKey(cleanPhone);
+      const parentPhoneKey = normalizePhoneLookupKey(cleanParentPhone);
+      const normName = normalizeArabicLookup(uName);
+      const effectiveHalqaName = resolvedHalqa?.name || halqaTitle;
+      const canonicalSig = [
+        'student',
+        normName,
+        rawNid,
+        roundedAge,
+        phoneKey,
+        normalizeArabicLookup(fullMosque.name),
+        normalizeArabicLookup(effectiveHalqaName),
+        normalizeArabicLookup(track || '5 أجزاء'),
+        parentPhoneKey,
+        rawParentNid,
+      ].join('|');
+
+      if (inComplexCanonicalExact.has(canonicalSig)) {
+        report.exactDuplicatesRemoved += 1;
+        continue;
+      }
+
+      if (usedNids.has(rawNid)) {
+        const existingGlobal = state.existingAllNids.get(rawNid);
+        pushIssue({
+          section: 'students',
+          sectionLabel: 'طالب',
+          name: uName,
+          issueKind: 'duplicate_conflict',
+          reason:
+            existingGlobal && existingGlobal.complexId !== input.complexId
+              ? 'رقم الهوية مسجل مسبقاً في مجمع أو حساب آخر ببيانات مختلفة'
+              : 'رقم الهوية مكرر في الملف أو المجمع ببيانات مختلفة',
+          availableFields: collectAvailableRecordFields(item, 'students'),
+          missingFields: [],
+          rawIndex: idx,
+        });
+        continue;
+      }
+
+      if (studentNameSet.has(normName)) {
+        pushIssue({
+          section: 'students',
+          sectionLabel: 'طالب',
+          name: uName,
+          issueKind: 'duplicate_conflict',
+          reason: 'اسم الطالب مكرر في الملف أو المجمع ببيانات مختلفة',
+          availableFields: collectAvailableRecordFields(item, 'students'),
+          missingFields: [],
+          rawIndex: idx,
+        });
+        continue;
+      }
+
+      if (!resolvedHalqa) {
+        resolvedHalqa = await ensureHalqaInMosque(fullMosque, halqaTitle);
+        if (!resolvedHalqa) {
+          pushIssue({
+            section: 'students',
+            sectionLabel: 'طالب',
+            name: uName,
+            issueKind: 'link_error',
+            reason: `تعذر إنشاء الحلقة «${halqaTitle}» تحت «${fullMosque.name}»`,
+            availableFields: collectAvailableRecordFields(item, 'students'),
+            missingFields: [],
+            rawIndex: idx,
+          });
+          continue;
+        }
+      }
+
+      usedNids.add(rawNid);
+      studentNameSet.add(normName);
+      inComplexCanonicalExact.add(canonicalSig);
+      usersToInsert.push({
+        section: 'students',
+        row: {
+          name: uName,
+          national_id: rawNid,
+          age: roundedAge,
+          phone: cleanPhone,
+          parent_phone: cleanParentPhone,
+          role: 'student',
+          role_title: 'طالب',
+          complex_id: input.complexId,
+          assigned_complex: input.complexName,
+          mosque_id: resolvedHalqa.mosqueId,
+          halqa_id: resolvedHalqa.id,
+          halqa_name: resolvedHalqa.name,
+          track: track || '5 أجزاء',
+          parent_national_id: rawParentNid || null,
+          children_names: null,
+          direct_token: generateDirectToken(),
+          is_trial: false,
+          is_active: true,
+        },
+      });
+    }
+  }
+
+  // Insert all validated new users & bind teacher_id on halaqat
+  if (usersToInsert.length > 0) {
+    const teacherHalqaLinks = new Map<string, string>();
+    for (let i = 0; i < usersToInsert.length; i += 200) {
+      const batch = usersToInsert.slice(i, i + 200);
+      const { data: insertedUsers, error: insUErr } = await sb
+        .from('platform_users')
+        .insert(batch.map((u) => u.row))
+        .select('id, national_id, halqa_id, role');
+
+      if (!insUErr && Array.isArray(insertedUsers)) {
+        for (const entry of batch) {
+          report.importedCounts[entry.section] += 1;
+        }
+        for (const u of insertedUsers as Array<{
+          id: string;
+          national_id: string;
+          halqa_id: string | null;
+          role: UserRole;
+        }>) {
+          if (u.role === 'teacher' && u.halqa_id) {
+            teacherHalqaLinks.set(u.halqa_id, u.id);
+          }
+        }
+      } else {
+        // Fallback row-by-row so a single DB collision never drops valid rows
+        for (const entry of batch) {
+          const { data: singleUser, error: singleErr } = await sb
+            .from('platform_users')
+            .insert(entry.row)
+            .select('id, halqa_id, role')
+            .maybeSingle<{ id: string; halqa_id: string | null; role: UserRole }>();
+          if (!singleErr && singleUser) {
+            report.importedCounts[entry.section] += 1;
+            if (singleUser.role === 'teacher' && singleUser.halqa_id) {
+              teacherHalqaLinks.set(singleUser.halqa_id, singleUser.id);
+            }
+          } else {
+            pushIssue({
+              section: entry.section,
+              sectionLabel:
+                entry.section === 'supervisors'
+                  ? 'مشرف / منسق'
+                  : entry.section === 'teachers'
+                  ? 'معلم'
+                  : entry.section === 'parents'
+                  ? 'ولي أمر'
+                  : 'طالب',
+              name: String(entry.row.name || 'سجل'),
+              issueKind: 'link_error',
+              reason: formatDbError(singleErr, 'تعذر حفظ السجل في قاعدة البيانات.'),
+              availableFields: [
+                ...(entry.row.national_id
+                  ? [{ label: 'رقم الهوية', value: String(entry.row.national_id) }]
+                  : []),
+                ...(entry.row.phone ? [{ label: 'الجوال', value: String(entry.row.phone) }] : []),
+              ],
+              missingFields: [],
+              rawIndex: 0,
+            });
+          }
+        }
+      }
+    }
+
+    if (teacherHalqaLinks.size > 0) {
+      for (const [hid, tid] of teacherHalqaLinks.entries()) {
+        await sb.from('halaqat').update({ teacher_id: tid }).eq('id', hid);
+      }
+    }
+
+    if (report.importedCounts.students > 0) {
+      await syncMissingParentAccounts(input.complexId);
+    }
+
+    broadcastComplexTableEvent(input.complexId, 'platform_users', 'refresh');
+    broadcastComplexTableEvent(input.complexId, 'halaqat', 'refresh');
+  }
+
+  if (report.autoCreatedHalaqat > 0) {
+    broadcastComplexTableEvent(input.complexId, 'halaqat', 'refresh');
+  }
+
+  return { data: report };
+}
+
+export async function smartImportFullComplexFromJson(
+  rawPayload: unknown,
+  options?: { overrideComplexName?: string }
+): Promise<ServiceResult<JsonImportReport>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) {
+    return {
+      error: 'ملف المجمع الكامل يجب أن يكون كائن JSON يحتوي على complexName والأقسام (mosques, supervisors, teachers, parents, students).',
+    };
+  }
+
+  const obj = rawPayload as Record<string, unknown>;
+  const complexName = String(options?.overrideComplexName || obj.complexName || obj.name || '').trim();
+  if (!complexName) {
+    return {
+      error: 'لم يتم العثور على اسم المجمع (complexName) داخل الملف. أضف الحقل أو اكتب اسم المجمع في الحقل المخصص.',
+    };
+  }
+
+  const existingComplexesRes = await fetchComplexes();
+  if (existingComplexesRes.error) {
+    return { error: existingComplexesRes.error, schemaMissing: existingComplexesRes.schemaMissing };
+  }
+  const existingMatch = (existingComplexesRes.data || []).find(
+    (c) => normalizeArabicLookup(c.name) === normalizeArabicLookup(complexName)
+  );
+  if (existingMatch) {
+    return {
+      error: `المجمع «${existingMatch.name}» موجود مسبقاً. لرفع نسخة أو إضافة بيانات له، افتح المجمع ثم اضغط «رفع نسخة JSON».`,
+    };
+  }
+
+  const createRes = await createComplex(complexName, null);
+  if (createRes.error || !createRes.data) {
+    return { error: createRes.error || 'تعذر إنشاء المجمع.', schemaMissing: createRes.schemaMissing };
+  }
+
+  const managerObj =
+    obj.manager && typeof obj.manager === 'object' && !Array.isArray(obj.manager)
+      ? (obj.manager as Record<string, unknown>)
+      : obj.complexManager && typeof obj.complexManager === 'object' && !Array.isArray(obj.complexManager)
+      ? (obj.complexManager as Record<string, unknown>)
+      : null;
+
+  return runSmartImportIntoComplex({
+    complexId: createRes.data.id,
+    complexName: createRes.data.name,
+    scope: 'full_complex',
+    createdComplex: true,
+    assignManager: managerObj,
+    rawMosques: Array.isArray(obj.mosques) ? obj.mosques : [],
+    rawSupervisors: Array.isArray(obj.supervisors) ? obj.supervisors : [],
+    rawTeachers: Array.isArray(obj.teachers) ? obj.teachers : [],
+    rawParents: Array.isArray(obj.parents) ? obj.parents : [],
+    rawStudents: Array.isArray(obj.students) ? obj.students : [],
+  });
+}
+
+export async function smartImportScopedJsonToComplex(
+  complexId: string,
+  complexName: string,
+  scope: JsonImportScope,
+  rawPayload: unknown
+): Promise<ServiceResult<JsonImportReport>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  if (scope === 'full_complex') {
+    if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) {
+      return {
+        error: 'ملف النسخة الكاملة للمجمع يجب أن يكون كائن JSON يحتوي على الأقسام (mosques, supervisors, teachers, parents, students).',
+      };
+    }
+    const obj = rawPayload as Record<string, unknown>;
+    const rawMosques = Array.isArray(obj.mosques) ? obj.mosques : [];
+    const rawSupervisors = Array.isArray(obj.supervisors) ? obj.supervisors : [];
+    const rawTeachers = Array.isArray(obj.teachers) ? obj.teachers : [];
+    const rawParents = Array.isArray(obj.parents) ? obj.parents : [];
+    const rawStudents = Array.isArray(obj.students) ? obj.students : [];
+
+    if (
+      rawMosques.length === 0 &&
+      rawSupervisors.length === 0 &&
+      rawTeachers.length === 0 &&
+      rawParents.length === 0 &&
+      rawStudents.length === 0
+    ) {
+      return {
+        error: 'الملف لا يحتوي على أي سجلات في المساجد أو المشرفين أو المعلمين أو أولياء الأمور أو الطلاب.',
+      };
+    }
+
+    return runSmartImportIntoComplex({
+      complexId,
+      complexName,
+      scope: 'full_complex',
+      rawMosques,
+      rawSupervisors,
+      rawTeachers,
+      rawParents,
+      rawStudents,
+    });
+  }
+
+  const extracted = extractScopedArray(rawPayload, scope);
+  if (!extracted.items) {
+    return { error: extracted.wrongFormatError || 'ملف القسم المختار غير صالح.' };
+  }
+  if (extracted.items.length === 0) {
+    return { error: 'القائمة المرفوعة فارغة ولا تحتوي على أي سجلات.' };
+  }
+
+  return runSmartImportIntoComplex({
+    complexId,
+    complexName,
+    scope,
+    rawMosques: scope === 'mosques' ? extracted.items : undefined,
+    rawSupervisors: scope === 'supervisors' ? extracted.items : undefined,
+    rawTeachers: scope === 'teachers' ? extracted.items : undefined,
+    rawParents: scope === 'parents' ? extracted.items : undefined,
+    rawStudents: scope === 'students' ? extracted.items : undefined,
+  });
 }
 
 // ============================================================================

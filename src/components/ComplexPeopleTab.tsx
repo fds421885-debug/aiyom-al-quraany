@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  bulkImportComplexUsers,
   categoryToRole,
   createAccount,
   createHalqaWithMembers,
   deleteAccount,
   isValidPhoneInput,
   roleToSupervisorCategory,
+  smartImportScopedJsonToComplex,
   updateAccount,
 } from '../services/platformService';
 import {
@@ -20,14 +20,12 @@ import {
 } from '../types';
 import {
   downloadJsonFile,
-  parseParentsJson,
-  parseStudentsJson,
-  parseSupervisorsJson,
-  parseTeachersJson,
-  SECTION_JSON_SCHEMAS,
+  getCopyableJsonGuide,
+  JsonImportReport,
 } from '../utils/jsonHelpers';
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
+import { JsonImportReportModal, JsonSchemaGuideModal } from './JsonImportModals';
 import { AppSelect } from './AppSelect';
 import { PhoneInput } from './PhoneInput';
 
@@ -96,6 +94,8 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
 
   // Delete modal
   const [deleting, setDeleting] = useState<UserProfile | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [importReport, setImportReport] = useState<JsonImportReport | null>(null);
 
   useEffect(() => {
     const defaultM = mosqueId && mosqueById.has(mosqueId) ? mosqueId : mosques[0]?.id || '';
@@ -457,42 +457,42 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
     e.target.value = '';
     if (!file) return;
     try {
-      const parsed = JSON.parse(await file.text());
-      const items =
-        kind === 'supervisors'
-          ? parseSupervisorsJson(parsed)
-          : kind === 'teachers'
-          ? parseTeachersJson(parsed)
-          : kind === 'parents'
-          ? parseParentsJson(parsed)
-          : parseStudentsJson(parsed);
-
-      if (!items.length) {
-        onShowToast({ type: 'error', text: 'لم يتم العثور على سجلات صالحة في الملف.' });
-        return;
-      }
-
+      const parsed = JSON.parse(await file.text()) as unknown;
       setBusy(true);
-      const res = await bulkImportComplexUsers(complexId, complexName, items);
+      const res = await smartImportScopedJsonToComplex(
+        complexId,
+        complexName,
+        kind,
+        parsed
+      );
       setBusy(false);
-      if (res.error) {
-        onShowToast({ type: 'error', text: res.error });
+      if (res.error || !res.data) {
+        onShowToast({ type: 'error', text: res.error || 'تعذر استيراد البيانات.' });
         return;
       }
       await onRefresh();
-      onShowToast({ type: 'success', text: `تم استيراد ${res.data} سجل بنجاح.` });
+      if (res.data.issues.length > 0 || res.data.exactDuplicatesRemoved > 0) {
+        setImportReport(res.data);
+      }
+      const importedCount = res.data.importedCounts[kind];
+      onShowToast({
+        type: res.data.issues.length > 0 ? 'warning' : 'success',
+        text: `تم استيراد ${importedCount} سجل بنجاح.`,
+      });
     } catch {
+      setBusy(false);
       onShowToast({ type: 'error', text: 'تعذر قراءة ملف JSON.' });
     }
   };
 
   const handleCopySchema = async () => {
     try {
-      await navigator.clipboard?.writeText(SECTION_JSON_SCHEMAS[kind]);
-      onShowToast({ type: 'success', text: 'تم نسخ بنية JSON المطلوبة لهذا القسم.' });
+      await navigator.clipboard?.writeText(getCopyableJsonGuide(kind));
+      onShowToast({ type: 'success', text: 'تم نسخ شرح وبنية JSON المطلوبة لهذا القسم.' });
     } catch {
       onShowToast({ type: 'error', text: 'تعذر النسخ إلى الحافظة.' });
     }
+    setGuideOpen(true);
   };
 
   const sectionTitle =
@@ -1099,6 +1099,20 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
         isBusy={busy}
         onCancel={() => setDeleting(null)}
         onConfirm={handleConfirmDelete}
+      />
+
+      <JsonSchemaGuideModal
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        allowScopeSelect={false}
+        initialScope={kind}
+        onShowToast={onShowToast}
+      />
+
+      <JsonImportReportModal
+        report={importReport}
+        onClose={() => setImportReport(null)}
+        onShowToast={onShowToast}
       />
     </div>
   );
