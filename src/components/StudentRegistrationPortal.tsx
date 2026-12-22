@@ -6,6 +6,7 @@ import {
   PublicRegistrationHalqa,
   submitPublicRegistration,
 } from '../services/platformService';
+import { getSurahMeta, MADINAH_SURAHS } from '../data/madinahMushafData';
 import { ROLE_TO_LABEL, UserProfile, UserRole } from '../types';
 import { AlertAcknowledgeModal } from './AlertFeedback';
 import { AppSelect } from './AppSelect';
@@ -19,17 +20,78 @@ interface StudentRegistrationPortalProps {
   onExitToLogin: () => void;
 }
 
-const TRACK_OPTIONS = [
-  { value: 'جزء عمّ', label: 'جزء عمّ (1 جزء)' },
-  { value: 'جزءان', label: 'جزءان (2 جزء)' },
-  { value: '3 أجزاء', label: '3 أجزاء' },
-  { value: '5 أجزاء', label: '5 أجزاء' },
-  { value: '10 أجزاء', label: '10 أجزاء' },
-  { value: '15 جزءاً', label: '15 جزءاً' },
-  { value: '20 جزءاً', label: '20 جزءاً' },
-  { value: '25 جزءاً', label: '25 جزءاً' },
-  { value: 'القرآن كاملاً (30 جزءاً)', label: 'القرآن كاملاً (30 جزءاً)' },
-];
+function formatArabicPages(pages: number): string {
+  const p = Math.max(1, Math.round(pages));
+  if (p === 1) return 'صفحة واحدة';
+  if (p === 2) return 'صفحتان';
+  if (p >= 3 && p <= 10) return `${p} صفحات`;
+  return `${p} صفحة`;
+}
+
+function formatArabicJuz(juz: number): string {
+  if (juz === 1) return 'جزء واحد';
+  if (juz === 2) return 'جزآن';
+  if (juz >= 3 && juz <= 10) return `${juz} أجزاء`;
+  return `${juz} جزءاً`;
+}
+
+function computeSurahRangeSummary(startSurah: number, endSurah: number) {
+  const startMeta = getSurahMeta(startSurah);
+  const endMeta = getSurahMeta(endSurah);
+  const isValidOrder = endSurah >= startSurah;
+  const startPage = startMeta.startPage;
+  const endPage = endMeta.endPage;
+  const pagesCount = isValidOrder ? Math.max(1, endPage - startPage + 1) : 0;
+
+  let amountLabel = '';
+  let planMode: 'juz' | 'pages' = 'pages';
+  let juzCount = 0;
+  let remPages = 0;
+
+  if (isValidOrder) {
+    if (pagesCount < 20) {
+      planMode = 'pages';
+      remPages = pagesCount;
+      amountLabel = formatArabicPages(pagesCount);
+    } else if (pagesCount >= 600) {
+      planMode = 'juz';
+      juzCount = 30;
+      amountLabel = '30 جزءاً (القرآن كاملاً)';
+    } else {
+      planMode = 'juz';
+      juzCount = Math.floor(pagesCount / 20);
+      remPages = pagesCount % 20;
+      if (remPages === 0) {
+        amountLabel = formatArabicJuz(juzCount);
+      } else {
+        const juzPart = juzCount === 1 ? 'جزء' : formatArabicJuz(juzCount);
+        amountLabel = `${juzPart} و ${formatArabicPages(remPages)}`;
+      }
+    }
+  }
+
+  const rangeTitle =
+    startSurah === endSurah
+      ? `سورة ${startMeta.name}`
+      : `من سورة ${startMeta.name} إلى سورة ${endMeta.name}`;
+
+  const trackLabel = isValidOrder ? `${rangeTitle} — ${amountLabel}` : rangeTitle;
+
+  return {
+    startMeta,
+    endMeta,
+    isValidOrder,
+    startPage,
+    endPage,
+    pagesCount,
+    planMode,
+    juzCount,
+    remPages,
+    amountLabel,
+    rangeTitle,
+    trackLabel,
+  };
+}
 
 const ROLE_PORTAL_HEADER: Record<
   string,
@@ -102,7 +164,8 @@ export const StudentRegistrationPortal: React.FC<StudentRegistrationPortalProps>
   const [studentPhone, setStudentPhone] = useState('');
   const [halqaId, setHalqaId] = useState('');
   const [halqaIdsByMosque, setHalqaIdsByMosque] = useState<Record<string, string>>({});
-  const [track, setTrack] = useState('5 أجزاء');
+  const [startSurah, setStartSurah] = useState<number>(78);
+  const [endSurah, setEndSurah] = useState<number>(114);
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -166,6 +229,24 @@ export const StudentRegistrationPortal: React.FC<StudentRegistrationPortalProps>
     [context]
   );
 
+  const surahOptions = useMemo(
+    () =>
+      MADINAH_SURAHS.map((s) => ({
+        value: String(s.number),
+        label: `${s.number}. سورة ${s.name}`,
+        subLabel:
+          s.startPage === s.endPage
+            ? `صفحة ${s.startPage}`
+            : `ص ${s.startPage} – ${s.endPage}`,
+      })),
+    []
+  );
+
+  const rangeSummary = useMemo(
+    () => computeSurahRangeSummary(startSurah, endSurah),
+    [startSurah, endSurah]
+  );
+
   const portalMeta = ROLE_PORTAL_HEADER[targetRole] || {
     pageTitlePrefix: `تسجيل ${ROLE_TO_LABEL[targetRole] || targetRole}`,
     formTitle: `بيانات تسجيل ${ROLE_TO_LABEL[targetRole] || targetRole}`,
@@ -200,6 +281,10 @@ export const StudentRegistrationPortal: React.FC<StudentRegistrationPortalProps>
         setSubmitError('يرجى إدخال رقم جوال ولي الأمر بشكل صحيح.');
         return;
       }
+      if (!rangeSummary.isValidOrder) {
+        setSubmitError('سورة النهاية يجب أن تكون نفس سورة البداية أو بعدها حسب ترتيب المصحف.');
+        return;
+      }
       if (!halqaId) {
         setSubmitError('يرجى اختيار الحلقة التي ينتمي إليها الطالب.');
         return;
@@ -214,7 +299,15 @@ export const StudentRegistrationPortal: React.FC<StudentRegistrationPortalProps>
         parentPhone,
         studentPhone,
         halqaId,
-        track,
+        track: rangeSummary.trackLabel,
+        planMode: rangeSummary.planMode,
+        planStartSurah: startSurah,
+        planStartAyah: 1,
+        planEndSurah: endSurah,
+        planEndAyah: rangeSummary.endMeta.ayahCount,
+        planStartPage: rangeSummary.startPage,
+        planEndPage: rangeSummary.endPage,
+        planPagesCount: rangeSummary.pagesCount,
       });
       setSubmitting(false);
 
@@ -285,7 +378,8 @@ export const StudentRegistrationPortal: React.FC<StudentRegistrationPortalProps>
         : ''
     );
     setHalqaIdsByMosque({});
-    setTrack('5 أجزاء');
+    setStartSurah(78);
+    setEndSurah(114);
     setSubmitError(null);
     setSubmittedResult(null);
   };
@@ -405,9 +499,11 @@ export const StudentRegistrationPortal: React.FC<StudentRegistrationPortalProps>
               </div>
               {submittedResult.targetRole === 'student' && (
                 <div className="sm:col-span-2">
-                  <span className="text-light-on-surface-variant block text-[12px]">المسار القرآني</span>
+                  <span className="text-light-on-surface-variant block text-[12px]">
+                    مقرر التسميع
+                  </span>
                   <strong className="text-light-on-surface">
-                    {submittedResult.user.track || track}
+                    {submittedResult.user.track || rangeSummary.trackLabel}
                   </strong>
                 </div>
               )}
@@ -523,25 +619,95 @@ export const StudentRegistrationPortal: React.FC<StudentRegistrationPortalProps>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div className="min-w-0 flex flex-col gap-1">
-                    <span className="font-label text-label-md">رقم جوال الطالب (اختياري)</span>
-                    <PhoneInput
-                      value={studentPhone}
-                      onChange={setStudentPhone}
-                      placeholder="05xxxxxxxx (اختياري)"
-                    />
+                <div className="min-w-0 flex flex-col gap-1">
+                  <span className="font-label text-label-md">رقم جوال الطالب (اختياري)</span>
+                  <PhoneInput
+                    value={studentPhone}
+                    onChange={setStudentPhone}
+                    placeholder="05xxxxxxxx (اختياري)"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-2.5 p-3.5 rounded-md border border-light-outline-variant bg-light-surface-container-low/45">
+                  <div className="flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[18px] text-light-primary">
+                      menu_book
+                    </span>
+                    <span className="font-label text-label-md text-light-on-surface">
+                      نطاق التسميع (حسب ترتيب المصحف) *
+                    </span>
                   </div>
 
-                  <div className="flex flex-col gap-1">
-                    <span className="font-label text-label-md">المسار القرآني</span>
-                    <AppSelect
-                      value={track}
-                      onChange={setTrack}
-                      options={TRACK_OPTIONS}
-                      searchable={false}
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="flex flex-col gap-1 min-w-0">
+                      <span className="font-label text-label-sm text-light-on-surface-variant">
+                        يبدأ من سورة
+                      </span>
+                      <AppSelect
+                        value={String(startSurah)}
+                        onChange={(val) => {
+                          const nextS = Number(val) || 1;
+                          setStartSurah(nextS);
+                          if (nextS > endSurah) {
+                            setEndSurah(nextS);
+                          }
+                        }}
+                        options={surahOptions}
+                        searchable
+                        placeholder="اختر سورة البداية..."
+                        searchPlaceholder="ابحث باسم السورة..."
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1 min-w-0">
+                      <span className="font-label text-label-sm text-light-on-surface-variant">
+                        وحتى سورة
+                      </span>
+                      <AppSelect
+                        value={String(endSurah)}
+                        onChange={(val) => {
+                          const nextE = Number(val) || 1;
+                          setEndSurah(nextE);
+                        }}
+                        options={surahOptions}
+                        searchable
+                        placeholder="اختر سورة النهاية..."
+                        searchPlaceholder="ابحث باسم السورة..."
+                      />
+                    </div>
                   </div>
+
+                  {rangeSummary.isValidOrder ? (
+                    <div className="mt-0.5 px-3 py-2.5 rounded-sm bg-info-container/80 border border-light-primary/20 text-on-info-container flex flex-wrap items-center justify-between gap-2 text-body-sm">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="material-symbols-outlined text-[18px] shrink-0">
+                          auto_stories
+                        </span>
+                        <span className="font-label">
+                          المقدار:{' '}
+                          <strong className="font-bold">{rangeSummary.amountLabel}</strong>
+                          {rangeSummary.planMode === 'pages' && (
+                            <span className="text-[12px] opacity-85 mr-1.5">(أقل من جزء)</span>
+                          )}
+                        </span>
+                      </div>
+                      <span className="text-[12px] opacity-85 font-mono tabular-nums whitespace-nowrap">
+                        ص {rangeSummary.startPage}–{rangeSummary.endPage}
+                        {rangeSummary.planMode === 'juz'
+                          ? ` • ${formatArabicPages(rangeSummary.pagesCount)}`
+                          : ''}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="mt-0.5 px-3 py-2 rounded-sm bg-light-error-container text-light-error font-label text-label-sm flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-[17px] shrink-0">
+                        error
+                      </span>
+                      <span>
+                        سورة النهاية يجب أن تكون نفس سورة البداية أو بعدها حسب ترتيب المصحف.
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-col gap-2">

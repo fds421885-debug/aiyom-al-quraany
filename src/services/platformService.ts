@@ -11210,6 +11210,14 @@ export async function createMosqueStudent(input: {
   halqaId?: string | null;
   halqaName?: string | null;
   track?: string;
+  planMode?: 'juz' | 'pages';
+  planStartSurah?: number | null;
+  planStartAyah?: number | null;
+  planEndSurah?: number | null;
+  planEndAyah?: number | null;
+  planStartPage?: number | null;
+  planEndPage?: number | null;
+  planPagesCount?: number | null;
 }): Promise<ServiceResult<UserProfile>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const cleanName = input.name.trim();
@@ -11240,35 +11248,69 @@ export async function createMosqueStudent(input: {
     return { error: assignment.error || 'إلحاق الطالب بمسجد وحلقة شرط إلزامي.' };
   }
 
-  const { data, error } = await supabase
+  const baseRow: Record<string, unknown> = {
+    name: cleanName,
+    national_id: cleanNid,
+    age: Math.round(cleanAge),
+    phone: cleanStudentPhone,
+    parent_phone: cleanParentPhone,
+    role: 'student',
+    role_title: ROLE_TO_LABEL.student,
+    complex_id: input.complexId,
+    assigned_complex: input.assignedComplex || null,
+    mosque_id: assignment.mosqueId,
+    halqa_id: assignment.halqaId,
+    halqa_name: assignment.halqaName,
+    track: input.track || '5 أجزاء',
+    trip_approved: true,
+    plan_approval_status: 'approved',
+    transport_assignment: 'unassigned',
+    trip_status: 'بانتظار الانطلاق',
+    attendance_status: 'غائب',
+    arrival_method: 'لم يحضر بعد',
+    recitation_status: 'لم يبدأ',
+    direct_token: generateDirectToken(),
+    is_trial: false,
+    is_active: true,
+  };
+
+  if (input.planMode) {
+    baseRow.plan_mode = input.planMode;
+  }
+
+  const hasSurahRange =
+    typeof input.planStartSurah === 'number' && typeof input.planEndSurah === 'number';
+  const fullRow: Record<string, unknown> = hasSurahRange
+    ? {
+        ...baseRow,
+        plan_start_surah: input.planStartSurah,
+        plan_start_ayah: input.planStartAyah ?? 1,
+        plan_end_surah: input.planEndSurah,
+        plan_end_ayah: input.planEndAyah ?? null,
+        plan_start_page: input.planStartPage ?? null,
+        plan_end_page: input.planEndPage ?? null,
+        plan_pages_count: input.planPagesCount ?? null,
+        recitation_stop_surah: input.planStartSurah,
+        recitation_stop_ayah: input.planStartAyah ?? 1,
+        recitation_stop_page: input.planStartPage ?? null,
+      }
+    : baseRow;
+
+  let { data, error } = await supabase
     .from('platform_users')
-    .insert({
-      name: cleanName,
-      national_id: cleanNid,
-      age: Math.round(cleanAge),
-      phone: cleanStudentPhone,
-      parent_phone: cleanParentPhone,
-      role: 'student',
-      role_title: ROLE_TO_LABEL.student,
-      complex_id: input.complexId,
-      assigned_complex: input.assignedComplex || null,
-      mosque_id: assignment.mosqueId,
-      halqa_id: assignment.halqaId,
-      halqa_name: assignment.halqaName,
-      track: input.track || '5 أجزاء',
-      trip_approved: true,
-      plan_approval_status: 'approved',
-      transport_assignment: 'unassigned',
-      trip_status: 'بانتظار الانطلاق',
-      attendance_status: 'غائب',
-      arrival_method: 'لم يحضر بعد',
-      recitation_status: 'لم يبدأ',
-      direct_token: generateDirectToken(),
-      is_trial: false,
-      is_active: true,
-    })
+    .insert(fullRow)
     .select('*')
     .single<DbUserRow>();
+
+  if (error && isSchemaError(error) && hasSurahRange) {
+    const retry = await supabase
+      .from('platform_users')
+      .insert(baseRow)
+      .select('*')
+      .single<DbUserRow>();
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error || !data) {
     return {
@@ -11278,6 +11320,24 @@ export async function createMosqueStudent(input: {
   }
 
   const mapped = mapDbUser(data);
+  if (hasSurahRange) {
+    try {
+      localStorage.setItem(
+        `qd_plan_range_${mapped.id}`,
+        JSON.stringify({
+          startSurah: input.planStartSurah,
+          startAyah: input.planStartAyah ?? 1,
+          endSurah: input.planEndSurah,
+          endAyah: input.planEndAyah ?? 1,
+          startPage: input.planStartPage ?? 1,
+          endPage: input.planEndPage ?? 1,
+          pagesCount: input.planPagesCount ?? 1,
+        })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }
   broadcastComplexTableEvent(mapped.complexId, 'platform_users', 'upsert', {
     id: mapped.id,
     record: mapped,
@@ -17290,6 +17350,14 @@ export async function submitPublicRegistration(input: {
   halqaIdsByMosque?: Record<string, string>;
   mosqueId?: string;
   track?: string;
+  planMode?: 'juz' | 'pages';
+  planStartSurah?: number | null;
+  planStartAyah?: number | null;
+  planEndSurah?: number | null;
+  planEndAyah?: number | null;
+  planStartPage?: number | null;
+  planEndPage?: number | null;
+  planPagesCount?: number | null;
 }): Promise<
   ServiceResult<{
     user: UserProfile;
@@ -17389,6 +17457,14 @@ export async function submitPublicRegistration(input: {
       halqaId: halqaRow.id,
       halqaName: halqaRow.name,
       track: input.track?.trim() || '5 أجزاء',
+      planMode: input.planMode,
+      planStartSurah: input.planStartSurah,
+      planStartAyah: input.planStartAyah,
+      planEndSurah: input.planEndSurah,
+      planEndAyah: input.planEndAyah,
+      planStartPage: input.planStartPage,
+      planEndPage: input.planEndPage,
+      planPagesCount: input.planPagesCount,
     });
 
     if (createRes.error || !createRes.data) {
