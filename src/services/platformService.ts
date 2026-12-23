@@ -70,6 +70,7 @@ import {
   UserRole,
 } from '../types';
 import {
+  getAccountMissingFields,
   getManageableRolesForViewer,
   getRoleHierarchyRank,
   isAccountDataIncomplete,
@@ -19669,6 +19670,441 @@ export async function fetchPublicSpreadsheetShareContext(
     },
   };
 }
+
+// ============================================================================
+// Public Individual Profile Completion Links (Parents / Supervisors / Members)
+// ============================================================================
+
+const COMPLETION_LINK_PREFIX = 'completion_link:';
+const COMPLETION_ROW_INDEX_PREFIX = 'completion_row:';
+
+export interface ProfileCompletionLinkRecord {
+  token: string;
+  complexId: string;
+  complexName: string;
+  targetId: string;
+  targetName: string;
+  targetRole: UserRole;
+  isDraft: boolean;
+  createdAt: string;
+  completedAt?: string | null;
+  resolvedUserId?: string | null;
+}
+
+export interface PublicProfileCompletionContext {
+  link: ProfileCompletionLinkRecord;
+  complexName: string;
+  targetUser: UserProfile;
+  mosques: MosqueRecord[];
+  halaqat: HalqaRecord[];
+  teacherNamesByHalqaId: Record<string, string>;
+  reservedTeacherHalqaIds: string[];
+  alreadyCompleted: boolean;
+}
+
+export function buildProfileCompletionUrl(token: string): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://quranday.app';
+  return `${origin}/?complete=${encodeURIComponent(token)}`;
+}
+
+function generateCompletionToken(): string {
+  const bytes = new Uint8Array(10);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function readLocalCompletionLink(token: string): ProfileCompletionLinkRecord | null {
+  try {
+    const raw = localStorage.getItem(`qd_${COMPLETION_LINK_PREFIX}${token}`);
+    return raw ? (JSON.parse(raw) as ProfileCompletionLinkRecord) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalCompletionLink(record: ProfileCompletionLinkRecord): void {
+  try {
+    localStorage.setItem(`qd_${COMPLETION_LINK_PREFIX}${record.token}`, JSON.stringify(record));
+    localStorage.setItem(
+      `qd_${COMPLETION_ROW_INDEX_PREFIX}${record.complexId}:${record.targetId}`,
+      record.token
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function getOrCreateProfileCompletionLink(input: {
+  complexId: string;
+  complexName: string;
+  targetId: string;
+  targetName: string;
+  targetRole: UserRole;
+  isDraft: boolean;
+}): Promise<ServiceResult<{ record: ProfileCompletionLinkRecord; url: string }>> {
+  const rowIndexKey = `${COMPLETION_ROW_INDEX_PREFIX}${input.complexId}:${input.targetId}`;
+
+  let existingToken: string | null = null;
+  if (supabase) {
+    const { data: idxRow } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', rowIndexKey)
+      .maybeSingle<{ value: string }>();
+    if (idxRow?.value) existingToken = idxRow.value.trim();
+  }
+  if (!existingToken) {
+    try {
+      existingToken = localStorage.getItem(`qd_${rowIndexKey}`);
+    } catch {
+      existingToken = null;
+    }
+  }
+
+  if (existingToken) {
+    let existingRecord: ProfileCompletionLinkRecord | null = null;
+    if (supabase) {
+      const { data: recRow } = await supabase
+        .from('app_settings')
+        .select('value')
+        .eq('key', `${COMPLETION_LINK_PREFIX}${existingToken}`)
+        .maybeSingle<{ value: string }>();
+      if (recRow?.value) {
+        try {
+          existingRecord = JSON.parse(recRow.value) as ProfileCompletionLinkRecord;
+        } catch {
+          existingRecord = null;
+        }
+      }
+    }
+    if (!existingRecord) {
+      existingRecord = readLocalCompletionLink(existingToken);
+    }
+
+    if (
+      existingRecord &&
+      !existingRecord.completedAt &&
+      existingRecord.complexId === input.complexId &&
+      existingRecord.targetId === input.targetId
+    ) {
+      const refreshed: ProfileCompletionLinkRecord = {
+        ...existingRecord,
+        targetName: input.targetName || existingRecord.targetName,
+        targetRole: input.targetRole || existingRecord.targetRole,
+        isDraft: input.isDraft,
+      };
+      writeLocalCompletionLink(refreshed);
+      return {
+        data: {
+          record: refreshed,
+          url: buildProfileCompletionUrl(refreshed.token),
+        },
+      };
+    }
+  }
+
+  const record: ProfileCompletionLinkRecord = {
+    token: generateCompletionToken(),
+    complexId: input.complexId,
+    complexName: input.complexName,
+    targetId: input.targetId,
+    targetName: input.targetName,
+    targetRole: input.targetRole,
+    isDraft: input.isDraft,
+    createdAt: new Date().toISOString(),
+    completedAt: null,
+    resolvedUserId: null,
+  };
+
+  writeLocalCompletionLink(record);
+
+  if (supabase) {
+    const nowIso = new Date().toISOString();
+    const { error } = await supabase.from('app_settings').upsert(
+      [
+        {
+          key: `${COMPLETION_LINK_PREFIX}${record.token}`,
+          value: JSON.stringify(record),
+          description: `Profile completion link for ${record.targetName} (${record.targetRole})`,
+          updated_at: nowIso,
+        },
+        {
+          key: rowIndexKey,
+          value: record.token,
+          description: `Active completion link index for ${record.targetId}`,
+          updated_at: nowIso,
+        },
+      ],
+      { onConflict: 'key' }
+    );
+    if (error) {
+      return {
+        error: formatDbError(error, 'تعذر إنشاء رابط إكمال البيانات.'),
+        schemaMissing: isSchemaError(error),
+      };
+    }
+  }
+
+  return {
+    data: {
+      record,
+      url: buildProfileCompletionUrl(record.token),
+    },
+  };
+}
+
+export async function fetchPublicProfileCompletionContext(
+  token: string
+): Promise<ServiceResult<PublicProfileCompletionContext>> {
+  const cleanToken = token.trim();
+  if (!cleanToken) return { error: 'رمز رابط إكمال البيانات غير صحيح.' };
+
+  let link: ProfileCompletionLinkRecord | null = null;
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', `${COMPLETION_LINK_PREFIX}${cleanToken}`)
+      .maybeSingle<{ value: string }>();
+    if (!error && data?.value) {
+      try {
+        link = JSON.parse(data.value) as ProfileCompletionLinkRecord;
+      } catch {
+        link = null;
+      }
+    }
+  }
+  if (!link) {
+    link = readLocalCompletionLink(cleanToken);
+  }
+  if (!link) {
+    return { error: 'رابط إكمال البيانات غير موجود أو لم يعد متاحاً.' };
+  }
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const lookupId = link.resolvedUserId || link.targetId;
+
+  const [mosquesRes, halaqatRes, draftsRes, complexRes] = await Promise.all([
+    fetchComplexMosques(link.complexId),
+    fetchComplexHalaqatOnly(link.complexId),
+    fetchComplexSpreadsheetDrafts(link.complexId),
+    supabase
+      .from('complexes')
+      .select('name')
+      .eq('id', link.complexId)
+      .maybeSingle<{ name: string }>(),
+  ]);
+
+  const mosques = mosquesRes.data || [];
+  const halaqat = halaqatRes.data || [];
+  const drafts = draftsRes.data || [];
+  const complexName = complexRes.data?.name || link.complexName || '';
+
+  let targetUser: UserProfile | null = null;
+  if (!isSpreadsheetDraftId(lookupId)) {
+    const { data: uRow } = await supabase
+      .from('platform_users')
+      .select('*')
+      .eq('id', lookupId)
+      .maybeSingle<DbUserRow>();
+    if (uRow) {
+      const mapped = mapDbUser(uRow);
+      const userMosqueMap = await fetchComplexUserMosqueMap(link.complexId);
+      const extraIds = userMosqueMap[mapped.id] || [];
+      const mergedMosqueIds = normalizeMosqueIds(mapped.mosqueId, [
+        ...(mapped.mosqueIds || []),
+        ...extraIds,
+      ]);
+      targetUser = {
+        ...mapped,
+        mosqueId: mergedMosqueIds[0] || mapped.mosqueId,
+        mosqueIds: mergedMosqueIds,
+      };
+    }
+  }
+
+  if (!targetUser) {
+    targetUser = drafts.find((d) => d.id === lookupId || d.id === link.targetId) || null;
+  }
+
+  if (!targetUser) {
+    if (link.completedAt) {
+      targetUser = {
+        id: lookupId,
+        name: link.targetName,
+        nationalId: '',
+        phone: '',
+        role: link.targetRole,
+        roleTitle: ROLE_TO_LABEL[link.targetRole] || link.targetRole,
+        complexId: link.complexId,
+        assignedComplex: complexName,
+        isOnline: false,
+      } as UserProfile;
+      return {
+        data: {
+          link,
+          complexName,
+          targetUser,
+          mosques,
+          halaqat,
+          teacherNamesByHalqaId: {},
+          reservedTeacherHalqaIds: [],
+          alreadyCompleted: true,
+        },
+      };
+    }
+    return { error: 'تم حذف هذا السجل أو لم يعد بحاجة إلى إكمال البيانات.' };
+  }
+
+  const teacherNamesByHalqaId: Record<string, string> = {};
+  const reservedTeacherHalqaIds: string[] = [];
+
+  const teacherIds = Array.from(
+    new Set(halaqat.map((h) => h.teacherId).filter((id): id is string => Boolean(id)))
+  );
+  const teacherNameById = new Map<string, string>();
+  if (teacherIds.length > 0) {
+    const { data: tRows } = await supabase
+      .from('platform_users')
+      .select('id, name')
+      .in('id', teacherIds);
+    for (const r of (tRows || []) as Array<{ id: string; name: string }>) {
+      teacherNameById.set(r.id, r.name);
+    }
+  }
+
+  for (const h of halaqat) {
+    if (h.teacherId) {
+      const tName = teacherNameById.get(h.teacherId);
+      if (tName) teacherNamesByHalqaId[h.id] = tName;
+      if (h.teacherId !== targetUser.id) {
+        reservedTeacherHalqaIds.push(h.id);
+      }
+    }
+  }
+
+  for (const d of drafts) {
+    if (d.role === 'teacher' && d.halqaId && d.id !== targetUser.id) {
+      if (!reservedTeacherHalqaIds.includes(d.halqaId)) {
+        reservedTeacherHalqaIds.push(d.halqaId);
+      }
+      if (!teacherNamesByHalqaId[d.halqaId]) {
+        teacherNamesByHalqaId[d.halqaId] = d.name;
+      }
+    }
+  }
+
+  const alreadyCompleted =
+    Boolean(link.completedAt) ||
+    (!isSpreadsheetDraftId(targetUser.id) &&
+      !targetUser.isDraft &&
+      !isAccountDataIncomplete(targetUser));
+
+  return {
+    data: {
+      link,
+      complexName,
+      targetUser,
+      mosques,
+      halaqat,
+      teacherNamesByHalqaId,
+      reservedTeacherHalqaIds,
+      alreadyCompleted,
+    },
+  };
+}
+
+export async function submitPublicProfileCompletion(input: {
+  token: string;
+  patch: Parameters<typeof updateSpreadsheetAccountRow>[0]['patch'];
+}): Promise<
+  ServiceResult<{
+    user: UserProfile;
+    promoted: boolean;
+    isStillIncomplete: boolean;
+    remainingMissingFields: string[];
+  }>
+> {
+  const cleanToken = input.token.trim();
+  if (!cleanToken) return { error: 'رمز رابط إكمال البيانات غير صحيح.' };
+
+  let link: ProfileCompletionLinkRecord | null = null;
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', `${COMPLETION_LINK_PREFIX}${cleanToken}`)
+      .maybeSingle<{ value: string }>();
+    if (!error && data?.value) {
+      try {
+        link = JSON.parse(data.value) as ProfileCompletionLinkRecord;
+      } catch {
+        link = null;
+      }
+    }
+  }
+  if (!link) link = readLocalCompletionLink(cleanToken);
+  if (!link) return { error: 'رابط إكمال البيانات غير موجود أو تم إغلاقه.' };
+
+  const targetRowId = link.resolvedUserId || link.targetId;
+  const updRes = await updateSpreadsheetAccountRow({
+    id: targetRowId,
+    complexId: link.complexId,
+    patch: input.patch,
+  });
+
+  if (updRes.error || !updRes.data) {
+    return {
+      error: updRes.error || 'تعذر حفظ البيانات، يرجى المحاولة مرة أخرى.',
+      schemaMissing: updRes.schemaMissing,
+    };
+  }
+
+  const updatedUser = updRes.data.user;
+  const remainingMissingFields = getAccountMissingFields(updatedUser);
+  const isStillIncomplete = remainingMissingFields.length > 0;
+
+  if (!isStillIncomplete) {
+    const completedLink: ProfileCompletionLinkRecord = {
+      ...link,
+      targetName: updatedUser.name,
+      isDraft: false,
+      completedAt: new Date().toISOString(),
+      resolvedUserId: updatedUser.id,
+    };
+    writeLocalCompletionLink(completedLink);
+    if (supabase) {
+      await supabase.from('app_settings').upsert(
+        {
+          key: `${COMPLETION_LINK_PREFIX}${cleanToken}`,
+          value: JSON.stringify(completedLink),
+          description: `Completed profile link for ${updatedUser.name}`,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'key' }
+      );
+    }
+  }
+
+  return {
+    data: {
+      user: updatedUser,
+      promoted: updRes.data.promoted,
+      isStillIncomplete,
+      remainingMissingFields,
+    },
+  };
+}
+
 
 
 

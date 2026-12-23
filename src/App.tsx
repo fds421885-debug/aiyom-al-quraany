@@ -21,6 +21,7 @@ import { GroupDirectLinksPortal } from './components/GroupDirectLinksPortal';
 import { SectionSkeleton, SplashLoader } from './components/LoadingViews';
 import { LoginScreen } from './components/LoginScreen';
 import { ParentWorkspace } from './components/ParentWorkspace';
+import { ProfileCompletionPortal } from './components/ProfileCompletionPortal';
 import { SpreadsheetSharePortal } from './components/SpreadsheetSharePortal';
 import { StudentRegistrationPortal } from './components/StudentRegistrationPortal';
 import { StudentWorkspace } from './components/StudentWorkspace';
@@ -151,6 +152,10 @@ export default function App() {
   const [sheetToken, setSheetToken] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get('sheet');
+  });
+  const [completionToken, setCompletionToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('complete');
   });
 
   useEffect(() => {
@@ -483,6 +488,18 @@ export default function App() {
         onExitToLogin={() => {
           window.history.replaceState({}, document.title, window.location.pathname);
           setSheetToken(null);
+        }}
+      />
+    );
+  }
+
+  if (completionToken) {
+    return (
+      <ProfileCompletionPortal
+        token={completionToken}
+        onExitToLogin={() => {
+          window.history.replaceState({}, document.title, window.location.pathname);
+          setCompletionToken(null);
         }}
       />
     );

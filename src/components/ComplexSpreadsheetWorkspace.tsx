@@ -9,6 +9,7 @@ import {
   deleteSpreadsheetShareLink,
   fetchComplexSpreadsheetLinks,
   FlexibleJsonImportReport,
+  getOrCreateProfileCompletionLink,
   importFlexibleComplexJson,
   isSpreadsheetDraftId,
   toggleSpreadsheetShareLink,
@@ -187,6 +188,8 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
   const [savingRowIds, setSavingRowIds] = useState<Record<string, boolean>>({});
   const [savedRowIds, setSavedRowIds] = useState<Record<string, boolean>>({});
   const [justCompletedIds, setJustCompletedIds] = useState<Record<string, boolean>>({});
+  const [copyingLinkRowIds, setCopyingLinkRowIds] = useState<Record<string, boolean>>({});
+  const [copiedLinkRowIds, setCopiedLinkRowIds] = useState<Record<string, boolean>>({});
   const [errorDialog, setErrorDialog] = useState<{ title: string; message: string } | null>(null);
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<UserProfile | null>(null);
 
@@ -747,6 +750,53 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
       window.setTimeout(() => setCopiedLinkToken(null), 2000);
     } catch {
       notifyError('تعذر النسخ', url);
+    }
+  };
+
+  const handleCopyRowCompletionLink = async (row: UserProfile) => {
+    setCopyingLinkRowIds((prev) => ({ ...prev, [row.id]: true }));
+    const res = await getOrCreateProfileCompletionLink({
+      complexId: complex.id,
+      complexName: complex.name,
+      targetId: row.id,
+      targetName: row.name || '',
+      targetRole: row.role,
+      isDraft: Boolean(row.isDraft || isSpreadsheetDraftId(row.id)),
+    });
+    setCopyingLinkRowIds((prev) => {
+      const next = { ...prev };
+      delete next[row.id];
+      return next;
+    });
+
+    if (res.error || !res.data) {
+      notifyError('تعذر إنشاء الرابط', res.error || 'حدث خطأ غير متوقع.');
+      return;
+    }
+
+    const url = res.data.url;
+    const isStu = row.role === 'student';
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLinkRowIds((prev) => ({ ...prev, [row.id]: true }));
+      notifySuccess(
+        isStu
+          ? `تم نسخ رابط إكمال بيانات «${row.name}» — أرسله لولي الأمر لإكمال البيانات الناقصة.`
+          : `تم نسخ رابط إكمال بيانات «${row.name}» لإرساله له وإكمال بياناته الناقصة.`
+      );
+      window.setTimeout(() => {
+        setCopiedLinkRowIds((prev) => {
+          if (!prev[row.id]) return prev;
+          const next = { ...prev };
+          delete next[row.id];
+          return next;
+        });
+      }, 2400);
+    } catch {
+      notifyError(
+        isStu ? 'رابط إكمال البيانات لولي الأمر' : 'رابط إكمال البيانات',
+        url
+      );
     }
   };
 
@@ -1561,13 +1611,40 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                 </div>
 
                                 {isIncomplete ? (
-                                  <div className="text-[11px] font-label text-light-error bg-light-error-container/50 border border-light-error/35 rounded-sm px-2.5 py-1 flex flex-wrap items-center gap-1.5">
-                                    <span>ناقص: {missingFields.join('، ')}</span>
-                                    {isRowDraft && (
-                                      <span className="text-[10px] opacity-85">
-                                        (في الجدول فقط حتى يكتمل)
+                                  <div className="flex flex-col gap-2">
+                                    <div className="text-[11px] font-label text-light-error bg-light-error-container/50 border border-light-error/35 rounded-sm px-2.5 py-1 flex flex-wrap items-center gap-1.5">
+                                      <span>ناقص: {missingFields.join('، ')}</span>
+                                      {isRowDraft && (
+                                        <span className="text-[10px] opacity-85">
+                                          (في الجدول فقط حتى يكتمل)
+                                        </span>
+                                      )}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(copyingLinkRowIds[row.id])}
+                                      onClick={() => void handleCopyRowCompletionLink(row)}
+                                      className={`w-full min-h-[38px] px-3 py-1.5 rounded-sm border font-label text-label-sm inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 ${
+                                        copiedLinkRowIds[row.id]
+                                          ? 'bg-success-container text-on-success-container border-success/45'
+                                          : 'bg-info-container/70 text-on-info-container border-light-primary/30 hover:bg-info-container'
+                                      }`}
+                                    >
+                                      <span className="material-symbols-outlined text-[16px]">
+                                        {copyingLinkRowIds[row.id]
+                                          ? 'progress_activity'
+                                          : copiedLinkRowIds[row.id]
+                                            ? 'check'
+                                            : 'link'}
                                       </span>
-                                    )}
+                                      <span>
+                                        {copiedLinkRowIds[row.id]
+                                          ? 'تم نسخ الرابط'
+                                          : isStudent
+                                            ? 'نسخ رابط لولي الأمر لإكمال البيانات'
+                                            : 'نسخ رابط إكمال البيانات'}
+                                      </span>
+                                    </button>
                                   </div>
                                 ) : (
                                   <div className="text-[11px] font-label text-on-success-container bg-success-container/60 border border-success/30 rounded-sm px-2.5 py-1 flex items-center gap-1.5">
@@ -1961,7 +2038,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                         <th className="w-16 px-2.5 text-center border-l border-light-outline-variant/60">
                           #
                         </th>
-                        <th className="min-w-[180px] px-2.5 border-l border-light-outline-variant/60">
+                        <th className="min-w-[245px] px-2.5 border-l border-light-outline-variant/60">
                           الاسم الكامل
                         </th>
                         <th className="w-36 px-2.5 border-l border-light-outline-variant/60">
@@ -2176,16 +2253,48 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                     </div>
                                   </td>
 
-                                  {/* Full Name */}
+                                  {/* Full Name + Copy Completion Link for Incomplete Rows */}
                                   <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
-                                    <SyncCellInput
-                                      value={row.name}
-                                      missing={!row.name?.trim()}
-                                      placeholder="الاسم الكامل..."
-                                      onCommit={(nextVal) =>
-                                        commitRowPatch(row.id, { name: nextVal })
-                                      }
-                                    />
+                                    <div className="flex items-center gap-1.5">
+                                      <div className="flex-1 min-w-0">
+                                        <SyncCellInput
+                                          value={row.name}
+                                          missing={!row.name?.trim()}
+                                          placeholder="الاسم الكامل..."
+                                          onCommit={(nextVal) =>
+                                            commitRowPatch(row.id, { name: nextVal })
+                                          }
+                                        />
+                                      </div>
+                                      {isIncomplete && (
+                                        <button
+                                          type="button"
+                                          disabled={Boolean(copyingLinkRowIds[row.id])}
+                                          onClick={() => void handleCopyRowCompletionLink(row)}
+                                          title={
+                                            row.role === 'student'
+                                              ? 'انسخ هذا الرابط وأرسله لولي الأمر لإكمال بيانات الطالب الناقصة'
+                                              : 'انسخ هذا الرابط وأرسله لصاحب الحساب لإكمال بياناته الناقصة'
+                                          }
+                                          className={`h-7 px-2 shrink-0 rounded-[3px] border text-[11px] font-label inline-flex items-center gap-1 whitespace-nowrap transition-colors disabled:opacity-60 ${
+                                            copiedLinkRowIds[row.id]
+                                              ? 'bg-success-container text-on-success-container border-success/45'
+                                              : 'bg-info-container/75 text-on-info-container border-light-primary/30 hover:bg-info-container'
+                                          }`}
+                                        >
+                                          <span className="material-symbols-outlined text-[14px]">
+                                            {copiedLinkRowIds[row.id] ? 'check' : 'link'}
+                                          </span>
+                                          <span>
+                                            {copiedLinkRowIds[row.id]
+                                              ? 'تم النسخ'
+                                              : row.role === 'student'
+                                                ? 'رابط ولي الأمر'
+                                                : 'رابط إكمال'}
+                                          </span>
+                                        </button>
+                                      )}
+                                    </div>
                                   </td>
 
                                   {/* Role */}
