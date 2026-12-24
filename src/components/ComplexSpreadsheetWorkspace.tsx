@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildSpreadsheetShareUrl,
   createHalqaWithMembers,
@@ -6,6 +6,7 @@ import {
   createSpreadsheetAccountRow,
   createSpreadsheetShareLink,
   deleteSpreadsheetAccountRow,
+  deleteSpreadsheetAccountRowsBulk,
   deleteSpreadsheetShareLink,
   fetchComplexSpreadsheetLinks,
   FlexibleJsonImportReport,
@@ -164,6 +165,40 @@ const SyncCellInput: React.FC<SyncCellInputProps> = ({
   );
 };
 
+interface SelectCheckboxProps {
+  checked: boolean;
+  indeterminate?: boolean;
+  ariaLabel: string;
+  onChange: (checked: boolean) => void;
+  className?: string;
+}
+
+const SelectCheckbox: React.FC<SelectCheckboxProps> = ({
+  checked,
+  indeterminate = false,
+  ariaLabel,
+  onChange,
+  className = '',
+}) => {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) {
+      ref.current.indeterminate = indeterminate && !checked;
+    }
+  }, [indeterminate, checked]);
+
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      checked={checked}
+      aria-label={ariaLabel}
+      onChange={(e) => onChange(e.target.checked)}
+      className={`w-4 h-4 rounded-[3px] border-light-outline-variant accent-light-primary cursor-pointer align-middle shrink-0 ${className}`}
+    />
+  );
+};
+
 export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspaceProps> = ({
   complex,
   mosques,
@@ -192,6 +227,9 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
   const [copiedLinkRowIds, setCopiedLinkRowIds] = useState<Record<string, boolean>>({});
   const [errorDialog, setErrorDialog] = useState<{ title: string; message: string } | null>(null);
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<UserProfile | null>(null);
+  const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(() => new Set());
+  const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   // Top Mosque / Halqa strip + quick add
   const [topStructureExpanded, setTopStructureExpanded] = useState(true);
@@ -404,6 +442,71 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
     }
     return groups;
   }, [displayedRows]);
+
+  // Drop stale IDs whenever rows are removed or promoted
+  useEffect(() => {
+    setSelectedRowIds((prev) => {
+      if (prev.size === 0) return prev;
+      const validIds = new Set(scopedSortedMembers.map((r) => r.id));
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (validIds.has(id)) {
+          next.add(id);
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [scopedSortedMembers]);
+
+  const selectedVisibleRows = useMemo(
+    () => displayedRows.filter((row) => selectedRowIds.has(row.id)),
+    [displayedRows, selectedRowIds]
+  );
+
+  const selectedDraftCount = useMemo(
+    () =>
+      selectedVisibleRows.filter((row) => row.isDraft || isSpreadsheetDraftId(row.id)).length,
+    [selectedVisibleRows]
+  );
+  const selectedActiveCount = selectedVisibleRows.length - selectedDraftCount;
+
+  const allDisplayedSelected =
+    displayedRows.length > 0 && selectedVisibleRows.length === displayedRows.length;
+  const someDisplayedSelected =
+    selectedVisibleRows.length > 0 && selectedVisibleRows.length < displayedRows.length;
+
+  const toggleRowSelection = useCallback((rowId: string, checked: boolean) => {
+    setSelectedRowIds((prev) => {
+      const next = new Set(prev);
+      if (checked) {
+        next.add(rowId);
+      } else {
+        next.delete(rowId);
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleRowsSelection = useCallback((rowIds: string[], checked: boolean) => {
+    setSelectedRowIds((prev) => {
+      const next = new Set(prev);
+      for (const id of rowIds) {
+        if (checked) {
+          next.add(id);
+        } else {
+          next.delete(id);
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  const clearSelection = useCallback(() => {
+    setSelectedRowIds(new Set());
+  }, []);
 
   const markRowSaved = (rowId: string) => {
     setSavedRowIds((prev) => ({ ...prev, [rowId]: true }));
@@ -809,11 +912,40 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
       notifyError('تعذر حذف السجل', res.error);
       return;
     }
+    setSelectedRowIds((prev) => {
+      if (!prev.has(target.id)) return prev;
+      const next = new Set(prev);
+      next.delete(target.id);
+      return next;
+    });
     notifySuccess(
       isSpreadsheetDraftId(target.id) || target.isDraft
         ? `تم حذف الصف غير المكتمل «${target.name}» من الجدول.`
         : `تم حذف حساب «${target.name}» من المجمع.`
     );
+    await onRefresh();
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    if (selectedVisibleRows.length === 0) {
+      setConfirmBulkDeleteOpen(false);
+      return;
+    }
+    const idsToDelete = selectedVisibleRows.map((row) => row.id);
+    setBulkDeleting(true);
+    const res = await deleteSpreadsheetAccountRowsBulk(idsToDelete, complex.id, viewerId);
+    setBulkDeleting(false);
+    if (res.error || !res.data) {
+      notifyError('تعذر حذف السجلات المحددة', res.error || 'حدث خطأ غير متوقع.');
+      return;
+    }
+    setConfirmBulkDeleteOpen(false);
+    setSelectedRowIds((prev) => {
+      const next = new Set(prev);
+      for (const id of idsToDelete) next.delete(id);
+      return next;
+    });
+    notifySuccess(`تم حذف ${res.data.totalDeleted} سجل بنجاح.`);
     await onRefresh();
   };
 
@@ -1398,6 +1530,58 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
 
           {/* Responsive Data View: Mobile/Tablet Cards (< lg) + Desktop Excel-like Spreadsheet (>= lg) */}
           <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden shadow-xs">
+            {/* Bulk Selection Action Bar */}
+            {selectedVisibleRows.length > 0 && (
+              <div className="sticky top-0 z-30 px-3 sm:px-4 py-2.5 bg-light-error-container/60 border-b border-light-error/35 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2 text-body-sm">
+                  <span className="inline-flex items-center gap-1.5 font-label font-semibold text-light-error">
+                    <span className="material-symbols-outlined text-[18px]">check_box</span>
+                    <span>تم تحديد {selectedVisibleRows.length} سجل</span>
+                  </span>
+                  {selectedDraftCount > 0 && selectedActiveCount > 0 && (
+                    <span className="text-[11px] sm:text-label-sm text-light-on-surface-variant">
+                      ({selectedDraftCount} ناقص في الجدول · {selectedActiveCount} حساب مفعّل)
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+                  {!allDisplayedSelected && displayedRows.length > 1 && (
+                    <button
+                      type="button"
+                      disabled={bulkDeleting}
+                      onClick={() =>
+                        toggleRowsSelection(
+                          displayedRows.map((r) => r.id),
+                          true
+                        )
+                      }
+                      className="px-3 py-1.5 min-h-[34px] rounded-sm border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-sm whitespace-nowrap disabled:opacity-50"
+                    >
+                      تحديد كل المعروض ({displayedRows.length})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={bulkDeleting}
+                    onClick={clearSelection}
+                    className="px-3 py-1.5 min-h-[34px] rounded-sm border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-sm whitespace-nowrap disabled:opacity-50"
+                  >
+                    إلغاء التحديد
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bulkDeleting}
+                    onClick={() => setConfirmBulkDeleteOpen(true)}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 min-h-[34px] rounded-sm bg-light-error text-white hover:opacity-90 font-label text-label-sm whitespace-nowrap disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-[17px]">delete_sweep</span>
+                    <span>حذف المحدد ({selectedVisibleRows.length})</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {displayedRows.length === 0 ? (
               <div className="p-8 sm:p-10 text-center flex flex-col items-center gap-2">
                 <span className="material-symbols-outlined text-[36px] text-light-on-surface-variant/60">
@@ -1420,10 +1604,26 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                 <div className="lg:hidden p-3 flex flex-col gap-4">
                   {(() => {
                     let mobileIdx = 0;
-                    return groupedSections.map((group) => (
+                    return groupedSections.map((group) => {
+                      const groupRowIds = group.rows.map((r) => r.id);
+                      const groupSelectedCount = groupRowIds.filter((id) =>
+                        selectedRowIds.has(id)
+                      ).length;
+                      const groupAllSelected =
+                        groupRowIds.length > 0 && groupSelectedCount === groupRowIds.length;
+                      const groupSomeSelected =
+                        groupSelectedCount > 0 && groupSelectedCount < groupRowIds.length;
+
+                      return (
                       <div key={`m-${group.role}`} className="flex flex-col gap-2.5">
                         <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-sm bg-light-surface-container-low border border-light-outline-variant/80">
                           <div className="flex items-center gap-2">
+                            <SelectCheckbox
+                              checked={groupAllSelected}
+                              indeterminate={groupSomeSelected}
+                              ariaLabel={`تحديد جميع ${group.label}`}
+                              onChange={(checked) => toggleRowsSelection(groupRowIds, checked)}
+                            />
                             <span
                               className={`px-2 py-0.5 rounded-sm text-label-sm font-label ${getRoleGroupBadgeTone(
                                 group.role
@@ -1435,6 +1635,11 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                               ({group.rows.length})
                             </span>
                           </div>
+                          {groupSelectedCount > 0 && (
+                            <span className="text-[11px] font-label text-light-primary">
+                              محدد: {groupSelectedCount}
+                            </span>
+                          )}
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1538,20 +1743,28 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                               }),
                             ];
 
+                            const isSelected = selectedRowIds.has(row.id);
                             return (
                               <article
                                 key={`card-${row.id}`}
                                 className={`rounded-md border p-3 flex flex-col gap-2.5 transition-all duration-300 ${
                                   isJustCompleted
                                     ? 'animate-row-green-sweep border-success/55'
-                                    : isIncomplete
-                                      ? 'border-light-outline-variant bg-light-surface-container-lowest'
-                                      : 'border-success/45 bg-success-container/35'
+                                    : isSelected
+                                      ? 'border-light-error/65 ring-1 ring-light-error/30 bg-light-error-container/15'
+                                      : isIncomplete
+                                        ? 'border-light-outline-variant bg-light-surface-container-lowest'
+                                        : 'border-success/45 bg-success-container/35'
                                 }`}
                               >
-                                {/* Card Top Header: Index, Status, Name, Delete */}
+                                {/* Card Top Header: Checkbox, Index, Status, Name, Delete */}
                                 <div className="flex items-center gap-2 border-b border-light-outline-variant/60 pb-2">
                                   <div className="flex items-center gap-1.5 shrink-0">
+                                    <SelectCheckbox
+                                      checked={isSelected}
+                                      ariaLabel={`تحديد ${row.name || 'سجل'}`}
+                                      onChange={(checked) => toggleRowSelection(row.id, checked)}
+                                    />
                                     <span
                                       className={`w-6 h-6 rounded-sm font-mono text-label-sm tabular-nums flex items-center justify-center ${
                                         !isIncomplete
@@ -2026,7 +2239,8 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                           })}
                         </div>
                       </div>
-                    ));
+                      );
+                    });
                   })()}
                 </div>
 
@@ -2035,6 +2249,19 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                   <table className="w-full border-collapse text-right min-w-[1160px]">
                     <thead className="sticky top-0 z-20 bg-light-surface-container text-light-on-surface border-b border-light-outline-variant">
                       <tr className="text-label-sm font-label h-10">
+                        <th className="w-10 px-2 text-center border-l border-light-outline-variant/60">
+                          <SelectCheckbox
+                            checked={allDisplayedSelected}
+                            indeterminate={someDisplayedSelected}
+                            ariaLabel="تحديد جميع السجلات المعروضة"
+                            onChange={(checked) =>
+                              toggleRowsSelection(
+                                displayedRows.map((r) => r.id),
+                                checked
+                              )
+                            }
+                          />
+                        </th>
                         <th className="w-16 px-2.5 text-center border-l border-light-outline-variant/60">
                           #
                         </th>
@@ -2068,21 +2295,46 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                     <tbody>
                       {(() => {
                         let globalRowIdx = 0;
-                        return groupedSections.map((group) => (
+                        return groupedSections.map((group) => {
+                          const groupRowIds = group.rows.map((r) => r.id);
+                          const groupSelectedCount = groupRowIds.filter((id) =>
+                            selectedRowIds.has(id)
+                          ).length;
+                          const groupAllSelected =
+                            groupRowIds.length > 0 && groupSelectedCount === groupRowIds.length;
+                          const groupSomeSelected =
+                            groupSelectedCount > 0 && groupSelectedCount < groupRowIds.length;
+
+                          return (
                           <React.Fragment key={group.role}>
                             <tr className="bg-light-surface-container-low/95 border-y border-light-outline-variant/80">
-                              <td colSpan={10} className="px-3 py-1.5">
-                                <div className="flex items-center gap-2">
-                                  <span
-                                    className={`px-2 py-0.5 rounded-sm text-label-sm font-label ${getRoleGroupBadgeTone(
-                                      group.role
-                                    )}`}
-                                  >
-                                    {group.label}
-                                  </span>
-                                  <span className="text-label-sm font-mono tabular-nums text-light-on-surface-variant">
-                                    ({group.rows.length})
-                                  </span>
+                              <td colSpan={11} className="px-3 py-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2">
+                                    <SelectCheckbox
+                                      checked={groupAllSelected}
+                                      indeterminate={groupSomeSelected}
+                                      ariaLabel={`تحديد جميع ${group.label}`}
+                                      onChange={(checked) =>
+                                        toggleRowsSelection(groupRowIds, checked)
+                                      }
+                                    />
+                                    <span
+                                      className={`px-2 py-0.5 rounded-sm text-label-sm font-label ${getRoleGroupBadgeTone(
+                                        group.role
+                                      )}`}
+                                    >
+                                      {group.label}
+                                    </span>
+                                    <span className="text-label-sm font-mono tabular-nums text-light-on-surface-variant">
+                                      ({group.rows.length})
+                                    </span>
+                                  </div>
+                                  {groupSelectedCount > 0 && (
+                                    <span className="text-[11px] font-label text-light-primary">
+                                      محدد من {group.label}: {groupSelectedCount}
+                                    </span>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -2193,17 +2445,29 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                 }),
                               ];
 
+                              const isSelected = selectedRowIds.has(row.id);
                               return (
                                 <tr
                                   key={row.id}
                                   className={`transition-colors group ${
                                     isJustCompleted
                                       ? 'animate-row-green-sweep border-b border-success/45'
-                                      : isIncomplete
-                                        ? 'border-b border-light-outline-variant/60 bg-light-surface-container-lowest hover:bg-light-surface-container-low/35'
-                                        : 'border-b border-success/25 bg-success-container/40 hover:bg-success-container/55'
+                                      : isSelected
+                                        ? 'border-b border-light-error/40 bg-light-error-container/20 hover:bg-light-error-container/30'
+                                        : isIncomplete
+                                          ? 'border-b border-light-outline-variant/60 bg-light-surface-container-lowest hover:bg-light-surface-container-low/35'
+                                          : 'border-b border-success/25 bg-success-container/40 hover:bg-success-container/55'
                                   }`}
                                 >
+                                  {/* Selection Checkbox */}
+                                  <td className="px-2 py-1 border-l border-light-outline-variant/50 text-center">
+                                    <SelectCheckbox
+                                      checked={isSelected}
+                                      ariaLabel={`تحديد ${row.name || 'سجل'}`}
+                                      onChange={(checked) => toggleRowSelection(row.id, checked)}
+                                    />
+                                  </td>
+
                                   {/* Row Number + Live Save Status + Delete */}
                                   <td className="px-2 py-1 border-l border-light-outline-variant/50 text-center">
                                     <div className="flex items-center justify-center gap-1">
@@ -2644,7 +2908,8 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                               );
                             })}
                           </React.Fragment>
-                        ));
+                          );
+                        });
                       })()}
                     </tbody>
                   </table>
@@ -3121,6 +3386,78 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                 className="px-4 py-2 rounded-sm bg-light-error text-white font-label text-label-md"
               >
                 نعم، حذف
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Bulk Delete Modal */}
+      {confirmBulkDeleteOpen && selectedVisibleRows.length > 0 && (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+        >
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-5 flex flex-col gap-4 shadow-xl">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 shrink-0 rounded-full bg-light-error-container text-light-error flex items-center justify-center">
+                <span className="material-symbols-outlined text-[22px]">delete_sweep</span>
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-headline text-title-md text-light-on-surface">
+                  تأكيد حذف السجلات المحددة
+                </h3>
+                <p className="text-body-sm text-light-on-surface-variant mt-1">
+                  هل أنت متأكد من حذف{' '}
+                  <strong>{selectedVisibleRows.length}</strong> سجل دفعة واحدة بشكل نهائي؟
+                  {selectedDraftCount > 0 && selectedActiveCount > 0 && (
+                    <span className="block mt-1 text-label-sm">
+                      ({selectedDraftCount} صف غير مكتمل في الجدول · {selectedActiveCount} حساب مفعّل في المنصة)
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="max-h-36 overflow-y-auto rounded-sm border border-light-outline-variant/70 bg-light-surface-container-low/60 p-2.5 flex flex-wrap gap-1.5">
+              {selectedVisibleRows.slice(0, 12).map((r) => (
+                <span
+                  key={r.id}
+                  className="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant text-[12px] text-light-on-surface"
+                >
+                  {r.name || 'بدون اسم'}
+                </span>
+              ))}
+              {selectedVisibleRows.length > 12 && (
+                <span className="px-2 py-0.5 text-[12px] text-light-on-surface-variant font-label">
+                  و {selectedVisibleRows.length - 12} آخرين...
+                </span>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={bulkDeleting}
+                onClick={() => setConfirmBulkDeleteOpen(false)}
+                className="px-4 py-2 rounded-sm border border-light-outline-variant text-light-on-surface font-label text-label-md disabled:opacity-50"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={bulkDeleting}
+                onClick={() => void handleConfirmBulkDelete()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-light-error text-white font-label text-label-md hover:opacity-90 disabled:opacity-60"
+              >
+                {bulkDeleting && (
+                  <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                )}
+                <span>
+                  {bulkDeleting
+                    ? 'جارٍ الحذف...'
+                    : `نعم، حذف المحدد (${selectedVisibleRows.length})`}
+                </span>
               </button>
             </div>
           </div>

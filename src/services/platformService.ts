@@ -18084,6 +18084,64 @@ export async function deleteSpreadsheetAccountRow(
   return await deleteAccount(id);
 }
 
+export async function deleteSpreadsheetAccountRowsBulk(
+  ids: string[],
+  complexId: string,
+  excludeUserId?: string | null
+): Promise<
+  ServiceResult<{
+    deletedDraftsCount: number;
+    deletedAccountsCount: number;
+    totalDeleted: number;
+  }>
+> {
+  const cleanIds = Array.from(
+    new Set(
+      ids
+        .map((id) => id.trim())
+        .filter((id) => Boolean(id) && (!excludeUserId || id !== excludeUserId))
+    )
+  );
+  if (cleanIds.length === 0) {
+    return { error: 'لا توجد سجلات محددة صالحة للحذف.' };
+  }
+
+  const draftIds = cleanIds.filter((id) => isSpreadsheetDraftId(id));
+  const accountIds = cleanIds.filter((id) => !isSpreadsheetDraftId(id));
+
+  let deletedDraftsCount = 0;
+  let deletedAccountsCount = 0;
+
+  if (draftIds.length > 0) {
+    const draftIdSet = new Set(draftIds);
+    const existing = (await fetchComplexSpreadsheetDrafts(complexId)).data || [];
+    const remaining = existing.filter((d) => !draftIdSet.has(d.id));
+    deletedDraftsCount = existing.length - remaining.length;
+    if (deletedDraftsCount > 0) {
+      const saveRes = await saveComplexSpreadsheetDrafts(complexId, remaining);
+      if (saveRes.error) {
+        return { error: saveRes.error, schemaMissing: saveRes.schemaMissing };
+      }
+    }
+  }
+
+  if (accountIds.length > 0) {
+    const bulkRes = await deleteAccountsBulk(accountIds, excludeUserId || undefined);
+    if (bulkRes.error) {
+      return { error: bulkRes.error, schemaMissing: bulkRes.schemaMissing };
+    }
+    deletedAccountsCount = bulkRes.data || 0;
+  }
+
+  return {
+    data: {
+      deletedDraftsCount,
+      deletedAccountsCount,
+      totalDeleted: deletedDraftsCount + deletedAccountsCount,
+    },
+  };
+}
+
 export async function updateSpreadsheetAccountRow(input: {
   id: string;
   complexId: string;
