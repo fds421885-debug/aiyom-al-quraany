@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildSpreadsheetShareUrl,
+  buildWhatsAppLink,
   createHalqaWithMembers,
   createMosque,
   createSpreadsheetAccountRow,
@@ -199,6 +200,55 @@ const SelectCheckbox: React.FC<SelectCheckboxProps> = ({
   );
 };
 
+const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    aria-hidden="true"
+    className={className}
+  >
+    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413" />
+  </svg>
+);
+
+function buildParentCompletionWhatsAppMessage(params: {
+  studentName: string;
+  complexName: string;
+  missingFields: string[];
+  completionUrl?: string;
+}): string {
+  const safeName = params.studentName.trim() || 'الطالب';
+  const safeComplex = params.complexName.trim() || 'المنصة';
+  if (params.missingFields.length > 0 && params.completionUrl) {
+    return [
+      'السلام عليكم ورحمة الله وبركاته',
+      `ولي أمر الطالب: ${safeName}`,
+      `حياكم الله، نأمل منكم التكرم باستكمال البيانات الناقصة للطالب في «${safeComplex}».`,
+      `البيانات المطلوبة: ${params.missingFields.join('، ')}`,
+      '',
+      'يمكنكم الدخول وتعبئتها مباشرة عبر الرابط التالي:',
+      params.completionUrl,
+      '',
+      'شاكرين ومقدرين تعاونكم، وجزاكم الله خيراً.',
+    ].join('\n');
+  }
+  return [
+    'السلام عليكم ورحمة الله وبركاته',
+    `ولي أمر الطالب: ${safeName}`,
+    `حياكم الله، نتواصل معكم من «${safeComplex}» بخصوص بيانات الطالب.`,
+    '',
+    'وجزاكم الله خيراً.',
+  ].join('\n');
+}
+
+interface WhatsAppModalTarget {
+  row: UserProfile;
+  phone: string;
+  missingFields: string[];
+  completionUrl: string;
+  defaultMessage: string;
+}
+
 export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspaceProps> = ({
   complex,
   mosques,
@@ -230,6 +280,11 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
   const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(() => new Set());
   const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [openingWhatsAppRowIds, setOpeningWhatsAppRowIds] = useState<Record<string, boolean>>({});
+  const [completionUrlCache, setCompletionUrlCache] = useState<Record<string, string>>({});
+  const [whatsAppModal, setWhatsAppModal] = useState<WhatsAppModalTarget | null>(null);
+  const [whatsAppDraftMessage, setWhatsAppDraftMessage] = useState('');
+  const [whatsAppCopiedType, setWhatsAppCopiedType] = useState<'message' | 'link' | null>(null);
 
   // Top Mosque / Halqa strip + quick add
   const [topStructureExpanded, setTopStructureExpanded] = useState(true);
@@ -900,6 +955,91 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
         isStu ? 'رابط إكمال البيانات لولي الأمر' : 'رابط إكمال البيانات',
         url
       );
+    }
+  };
+
+  useEffect(() => {
+    if (!whatsAppModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setWhatsAppModal(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [whatsAppModal]);
+
+  const handleOpenParentWhatsApp = async (row: UserProfile, missingFields: string[]) => {
+    const phone = (row.parentPhone || '').trim();
+    const baseWa = buildWhatsAppLink(phone);
+    if (!baseWa) {
+      notifyError(
+        'رقم ولي الأمر غير مكتمل',
+        'يرجى إدخال رقم جوال صحيح لولي الأمر أولاً للتواصل عبر واتساب.'
+      );
+      return;
+    }
+
+    let completionUrl = completionUrlCache[row.id] || '';
+    if (missingFields.length > 0 && !completionUrl) {
+      setOpeningWhatsAppRowIds((prev) => ({ ...prev, [row.id]: true }));
+      const res = await getOrCreateProfileCompletionLink({
+        complexId: complex.id,
+        complexName: complex.name,
+        targetId: row.id,
+        targetName: row.name || '',
+        targetRole: row.role,
+        isDraft: Boolean(row.isDraft || isSpreadsheetDraftId(row.id)),
+      });
+      setOpeningWhatsAppRowIds((prev) => {
+        const next = { ...prev };
+        delete next[row.id];
+        return next;
+      });
+
+      if (res.error || !res.data) {
+        notifyError(
+          'تعذر تجهيز رابط إكمال البيانات',
+          res.error || 'حدث خطأ غير متوقع، حاول مرة أخرى.'
+        );
+        return;
+      }
+
+      completionUrl = res.data.url;
+      setCompletionUrlCache((prev) => ({ ...prev, [row.id]: completionUrl }));
+    }
+
+    const defaultMessage = buildParentCompletionWhatsAppMessage({
+      studentName: row.name || '',
+      complexName: complex.name,
+      missingFields,
+      completionUrl: completionUrl || undefined,
+    });
+
+    setWhatsAppCopiedType(null);
+    setWhatsAppDraftMessage(defaultMessage);
+    setWhatsAppModal({
+      row,
+      phone,
+      missingFields,
+      completionUrl,
+      defaultMessage,
+    });
+  };
+
+  const handleCopyWhatsAppContent = async (type: 'message' | 'link') => {
+    if (!whatsAppModal) return;
+    const text = type === 'link' ? whatsAppModal.completionUrl : whatsAppDraftMessage;
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setWhatsAppCopiedType(type);
+      notifySuccess(
+        type === 'link' ? 'تم نسخ رابط إكمال البيانات.' : 'تم نسخ رسالة الواتساب كاملة.'
+      );
+      window.setTimeout(() => setWhatsAppCopiedType(null), 2000);
+    } catch {
+      notifyError('تعذر النسخ التلقائي', text);
     }
   };
 
@@ -2086,22 +2226,58 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                     )}
                                   </div>
 
-                                  {/* Parent Phone */}
+                                  {/* Parent Phone + WhatsApp Action */}
                                   <div className="flex flex-col gap-1">
                                     <span className="text-[11px] font-label text-light-on-surface-variant">
                                       جوال ولي الأمر
                                     </span>
                                     {spec.needsParentPhone ? (
-                                      <SyncCellInput
-                                        value={row.parentPhone || ''}
-                                        dir="ltr"
-                                        mono
-                                        missing={missingParentPhone}
-                                        placeholder={missingParentPhone ? 'ناقص 05...' : '05...'}
-                                        onCommit={(nextVal) =>
-                                          commitRowPatch(row.id, { parentPhone: nextVal })
-                                        }
-                                      />
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <div className="flex-1 min-w-0">
+                                          <SyncCellInput
+                                            value={row.parentPhone || ''}
+                                            dir="ltr"
+                                            mono
+                                            missing={missingParentPhone}
+                                            placeholder={missingParentPhone ? 'ناقص 05...' : '05...'}
+                                            onCommit={(nextVal) =>
+                                              commitRowPatch(row.id, { parentPhone: nextVal })
+                                            }
+                                          />
+                                        </div>
+                                        {(() => {
+                                          const canWa = Boolean(buildWhatsAppLink(row.parentPhone));
+                                          const isOpening = Boolean(openingWhatsAppRowIds[row.id]);
+                                          return (
+                                            <button
+                                              type="button"
+                                              disabled={!canWa || isOpening}
+                                              onClick={() =>
+                                                void handleOpenParentWhatsApp(row, missingFields)
+                                              }
+                                              title={
+                                                canWa
+                                                  ? isIncomplete
+                                                    ? 'مراسلة ولي الأمر عبر واتساب برسالة جاهزة ورابط إكمال البيانات'
+                                                    : 'مراسلة ولي الأمر عبر واتساب'
+                                                  : 'أدخل رقم جوال ولي الأمر أولاً'
+                                              }
+                                              aria-label="مراسلة ولي الأمر عبر واتساب"
+                                              className={`w-9 h-9 shrink-0 rounded-md border inline-flex items-center justify-center transition-all duration-200 ${
+                                                canWa
+                                                  ? 'bg-[#25D366]/15 border-[#25D366]/45 text-[#128C4A] hover:bg-[#1FA855] hover:border-[#1FA855] hover:text-white active:scale-95 shadow-2xs'
+                                                  : 'bg-light-surface-container-low border-light-outline-variant/60 text-light-on-surface-variant/40 cursor-not-allowed'
+                                              }`}
+                                            >
+                                              {isOpening ? (
+                                                <span className="w-4 h-4 border-2 border-[#128C4A] border-t-transparent rounded-full animate-spin" />
+                                              ) : (
+                                                <WhatsAppIcon className="w-[18px] h-[18px]" />
+                                              )}
+                                            </button>
+                                          );
+                                        })()}
+                                      </div>
                                     ) : (
                                       <div className="h-8 flex items-center">
                                         <NotNeededCell />
@@ -2246,7 +2422,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
 
                 {/* Desktop Excel-like Spreadsheet Table (>= lg) */}
                 <div className="hidden lg:block overflow-x-auto max-h-[68vh]">
-                  <table className="w-full border-collapse text-right min-w-[1160px]">
+                  <table className="w-full border-collapse text-right min-w-[1220px]">
                     <thead className="sticky top-0 z-20 bg-light-surface-container text-light-on-surface border-b border-light-outline-variant">
                       <tr className="text-label-sm font-label h-10">
                         <th className="w-10 px-2 text-center border-l border-light-outline-variant/60">
@@ -2286,7 +2462,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                         <th className="w-24 px-2.5 border-l border-light-outline-variant/60">
                           العمر
                         </th>
-                        <th className="w-36 px-2.5 border-l border-light-outline-variant/60">
+                        <th className="w-48 px-2.5 border-l border-light-outline-variant/60">
                           جوال ولي الأمر
                         </th>
                         <th className="w-40 px-2.5">المسار / الخطة</th>
@@ -2865,19 +3041,55 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                     )}
                                   </td>
 
-                                  {/* Parent Phone */}
+                                  {/* Parent Phone + WhatsApp Action */}
                                   <td className="px-1.5 py-1 border-l border-light-outline-variant/50">
                                     {spec.needsParentPhone ? (
-                                      <SyncCellInput
-                                        value={row.parentPhone || ''}
-                                        dir="ltr"
-                                        mono
-                                        missing={missingParentPhone}
-                                        placeholder={missingParentPhone ? 'ناقص 05...' : '05...'}
-                                        onCommit={(nextVal) =>
-                                          commitRowPatch(row.id, { parentPhone: nextVal })
-                                        }
-                                      />
+                                      <div className="flex items-center gap-1 min-w-0">
+                                        <div className="flex-1 min-w-0">
+                                          <SyncCellInput
+                                            value={row.parentPhone || ''}
+                                            dir="ltr"
+                                            mono
+                                            missing={missingParentPhone}
+                                            placeholder={missingParentPhone ? 'ناقص 05...' : '05...'}
+                                            onCommit={(nextVal) =>
+                                              commitRowPatch(row.id, { parentPhone: nextVal })
+                                            }
+                                          />
+                                        </div>
+                                        {(() => {
+                                          const canWa = Boolean(buildWhatsAppLink(row.parentPhone));
+                                          const isOpening = Boolean(openingWhatsAppRowIds[row.id]);
+                                          return (
+                                            <button
+                                              type="button"
+                                              disabled={!canWa || isOpening}
+                                              onClick={() =>
+                                                void handleOpenParentWhatsApp(row, missingFields)
+                                              }
+                                              title={
+                                                canWa
+                                                  ? isIncomplete
+                                                    ? 'مراسلة ولي الأمر عبر واتساب برسالة جاهزة ورابط إكمال البيانات'
+                                                    : 'مراسلة ولي الأمر عبر واتساب'
+                                                  : 'أدخل رقم جوال ولي الأمر أولاً'
+                                              }
+                                              aria-label="مراسلة ولي الأمر عبر واتساب"
+                                              className={`w-8 h-8 shrink-0 rounded-[5px] border inline-flex items-center justify-center transition-all duration-200 ${
+                                                canWa
+                                                  ? 'bg-[#25D366]/15 border-[#25D366]/45 text-[#128C4A] hover:bg-[#1FA855] hover:border-[#1FA855] hover:text-white active:scale-95'
+                                                  : 'bg-transparent border-transparent text-light-on-surface-variant/30 cursor-not-allowed'
+                                              }`}
+                                            >
+                                              {isOpening ? (
+                                                <span className="w-3.5 h-3.5 border-2 border-[#128C4A] border-t-transparent rounded-full animate-spin" />
+                                              ) : (
+                                                <WhatsAppIcon className="w-4 h-4" />
+                                              )}
+                                            </button>
+                                          );
+                                        })()}
+                                      </div>
                                     ) : (
                                       <div className="px-1.5">
                                         <NotNeededCell />
@@ -3463,6 +3675,157 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
           </div>
         </div>
       )}
+
+      {/* Responsive WhatsApp Quick-Send Sheet (Bottom Sheet on Mobile, Centered Modal on Web) */}
+      {whatsAppModal && (() => {
+        const waBase = buildWhatsAppLink(whatsAppModal.phone);
+        const waHref = waBase
+          ? `${waBase}?text=${encodeURIComponent(whatsAppDraftMessage)}`
+          : '';
+        return (
+          <div
+            dir="rtl"
+            role="dialog"
+            aria-modal="true"
+            aria-label="إرسال رسالة واتساب لولي الأمر"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setWhatsAppModal(null);
+            }}
+            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          >
+            <div className="bg-light-surface-container-lowest w-full sm:max-w-lg rounded-t-2xl sm:rounded-xl border border-light-outline-variant overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col">
+              {/* Mobile drag indicator */}
+              <div className="sm:hidden bg-[#0F7A53] pt-2.5 flex justify-center">
+                <span className="w-10 h-1 rounded-full bg-white/35" />
+              </div>
+
+              {/* Authentic WhatsApp-inspired Header */}
+              <div className="bg-[#0F7A53] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-[#25D366] text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <WhatsAppIcon className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-headline text-title-sm sm:text-title-md font-bold truncate">
+                      مراسلة ولي أمر «{whatsAppModal.row.name || 'الطالب'}»
+                    </h3>
+                    <p
+                      dir="ltr"
+                      className="text-[12px] sm:text-label-sm font-mono tabular-nums text-white/90 text-right truncate"
+                    >
+                      {whatsAppModal.phone}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWhatsAppModal(null)}
+                  aria-label="إغلاق"
+                  className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[19px]">close</span>
+                </button>
+              </div>
+
+              {/* Body */}
+              <div className="p-4 sm:p-5 overflow-y-auto flex flex-col gap-3.5 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                {whatsAppModal.missingFields.length > 0 && (
+                  <div className="rounded-lg bg-light-error-container/40 border border-light-error/30 px-3 py-2 flex flex-wrap items-center gap-1.5 text-[12px] font-label text-light-error">
+                    <span className="material-symbols-outlined text-[16px] shrink-0">
+                      edit_note
+                    </span>
+                    <span>البيانات الناقصة المذكورة في الرسالة:</span>
+                    <strong className="font-bold">
+                      {whatsAppModal.missingFields.join('، ')}
+                    </strong>
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="wa-parent-message"
+                      className="text-label-sm font-label text-light-on-surface-variant"
+                    >
+                      نص الرسالة الجاهزة (يمكنك تعديلها قبل الإرسال)
+                    </label>
+                    {whatsAppDraftMessage !== whatsAppModal.defaultMessage && (
+                      <button
+                        type="button"
+                        onClick={() => setWhatsAppDraftMessage(whatsAppModal.defaultMessage)}
+                        className="text-[11px] font-label text-light-primary hover:underline whitespace-nowrap"
+                      >
+                        استعادة النص الأصلي
+                      </button>
+                    )}
+                  </div>
+                  <div className="rounded-xl border border-[#25D366]/35 bg-[#E9F8EE]/60 p-2.5 shadow-inner">
+                    <textarea
+                      id="wa-parent-message"
+                      rows={8}
+                      value={whatsAppDraftMessage}
+                      onChange={(e) => setWhatsAppDraftMessage(e.target.value)}
+                      className="w-full bg-transparent text-body-sm text-light-on-surface leading-relaxed outline-none resize-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Primary Send Action (Real <a> link for seamless Mobile App & WhatsApp Web) */}
+                {waHref && (
+                  <a
+                    href={waHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#1FA855] hover:bg-[#198f48] active:scale-[0.99] text-white font-headline text-base font-bold inline-flex items-center justify-center gap-2.5 shadow-md transition-all"
+                  >
+                    <WhatsAppIcon className="w-5 h-5" />
+                    <span>فتح واتساب وإرسال الرسالة</span>
+                  </a>
+                )}
+
+                {/* Secondary Copy Actions */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyWhatsAppContent('message')}
+                    className={`min-h-[42px] px-3.5 py-2 rounded-lg border font-label text-label-sm inline-flex items-center justify-center gap-1.5 transition-colors ${
+                      whatsAppCopiedType === 'message'
+                        ? 'bg-success-container text-on-success-container border-success/45'
+                        : 'bg-light-surface-container-low hover:bg-light-surface-container border-light-outline-variant text-light-on-surface'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[17px]">
+                      {whatsAppCopiedType === 'message' ? 'check' : 'content_copy'}
+                    </span>
+                    <span>
+                      {whatsAppCopiedType === 'message' ? 'تم نسخ الرسالة' : 'نسخ الرسالة كاملة'}
+                    </span>
+                  </button>
+
+                  {whatsAppModal.completionUrl && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyWhatsAppContent('link')}
+                      className={`min-h-[42px] px-3.5 py-2 rounded-lg border font-label text-label-sm inline-flex items-center justify-center gap-1.5 transition-colors ${
+                        whatsAppCopiedType === 'link'
+                          ? 'bg-success-container text-on-success-container border-success/45'
+                          : 'bg-info-container/60 hover:bg-info-container border-light-primary/25 text-on-info-container'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[17px]">
+                        {whatsAppCopiedType === 'link' ? 'check' : 'link'}
+                      </span>
+                      <span>
+                        {whatsAppCopiedType === 'link' ? 'تم نسخ الرابط' : 'نسخ رابط الإكمال فقط'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <AlertAcknowledgeModal
         toast={
