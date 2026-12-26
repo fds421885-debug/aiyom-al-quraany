@@ -3200,7 +3200,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
               dir="ltr"
               value={jsonText}
               onChange={(e) => setJsonText(e.target.value)}
-              placeholder='الصق نص JSON هنا... مثال: [{"name": "أحمد محمد", "role": "طالب", "mosque": "جامع الراجحي"}]'
+              placeholder='الصق نص JSON هنا... مثال: [{"name": "أحمد محمد", "role": "طالب", "nationalId": "1012345678", "mosque": "جامع الراجحي"}]'
               rows={13}
               className="w-full p-3 rounded-sm border border-light-outline-variant bg-light-surface-container-low/40 font-mono text-[13px] outline-none focus:border-light-primary resize-y"
             />

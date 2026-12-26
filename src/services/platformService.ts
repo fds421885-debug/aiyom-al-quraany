@@ -18960,7 +18960,16 @@ export async function importFlexibleComplexJson(input: {
     input.complexId,
     input.complexName,
     rawEntries
-      .map((e) => normalizeJsonDigits(e.item.nationalId ?? e.item.nid ?? e.item['الهوية']).replace(/\D/g, ''))
+      .map((e) =>
+        normalizeJsonDigits(
+          e.item.nationalId ??
+            e.item.national_id ??
+            e.item.nid ??
+            e.item['الهوية'] ??
+            e.item['رقم الهوية'] ??
+            e.item['رقم_الهوية']
+        ).replace(/\D/g, '')
+      )
       .filter((n) => /^\d{10}$/.test(n))
   );
   if (stateRes.error || !stateRes.data) {
@@ -19106,7 +19115,14 @@ export async function importFlexibleComplexJson(input: {
       continue;
     }
 
-    const rawNid = normalizeJsonDigits(item.nationalId ?? item.nid ?? item['الهوية'] ?? item['رقم_الهوية']).replace(/\D/g, '');
+    const rawNid = normalizeJsonDigits(
+      item.nationalId ??
+        item.national_id ??
+        item.nid ??
+        item['الهوية'] ??
+        item['رقم الهوية'] ??
+        item['رقم_الهوية']
+    ).replace(/\D/g, '');
     const rawPhone = normalizeJsonDigits(item.phone ?? item.mobile ?? item['الجوال'] ?? item['رقم_الجوال']);
     const rawParentPhone = normalizeJsonDigits(
       item.parentPhone ?? item.guardianPhone ?? item['جوال_ولي_الامر'] ?? item['جوال ولي الأمر']
