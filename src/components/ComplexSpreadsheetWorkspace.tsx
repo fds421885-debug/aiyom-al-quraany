@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  attachExistingDraftToRoleAndMosque,
+  attachExistingUserToRoleAndMosque,
   buildSpreadsheetShareUrl,
   buildWhatsAppLink,
   createHalqaWithMembers,
@@ -9,7 +11,10 @@ import {
   deleteSpreadsheetAccountRow,
   deleteSpreadsheetAccountRowsBulk,
   deleteSpreadsheetShareLink,
+  ExistingAccountMatch,
   fetchComplexSpreadsheetLinks,
+  findExistingAccountByNationalId,
+  findSpreadsheetDraftByNationalId,
   FlexibleJsonImportReport,
   getOrCreateProfileCompletionLink,
   importFlexibleComplexJson,
@@ -48,6 +53,7 @@ import { getUserMosqueIds } from '../utils/mosqueHelpers';
 import { AlertAcknowledgeModal } from './AlertFeedback';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect, AppSelectOption } from './AppSelect';
+import { ExistingAccountLinkModal, RoleContextBadges } from './ExistingAccountLinkModal';
 import { NoTeacherBadge, NotNeededCell } from './NoTeacherBadge';
 
 interface ComplexSpreadsheetWorkspaceProps {
@@ -340,6 +346,19 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
   const [shareLabel, setShareLabel] = useState('');
   const [creatingLink, setCreatingLink] = useState(false);
   const [copiedLinkToken, setCopiedLinkToken] = useState<string | null>(null);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkContext, setLinkContext] = useState<{
+    match: ExistingAccountMatch;
+    isDraftTarget: boolean;
+    sourceRowId?: string;
+    fromAddRow?: boolean;
+    targetRole: UserRole;
+    mosqueIds: string[];
+    halqaIds: string[];
+    halqaByMosque?: Record<string, string>;
+    pendingName: string;
+    pendingPhone: string;
+  } | null>(null);
 
   const canCreateMosque = canViewerCreateMosque(viewerRole);
   const canCreateHalqa = canViewerCreateHalqa(viewerRole);
@@ -587,10 +606,218 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
     }, 1500);
   };
 
+  const isLinkableRole = (role: UserRole): boolean =>
+    role !== 'student' && role !== 'parent';
+
+  const normalizeTenDigitNid = (raw?: string): string => {
+    if (!raw) return '';
+    const map: Record<string, string> = {
+      '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4',
+      '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9',
+    };
+    const digits = raw
+      .replace(/[٠-٩]/g, (ch) => map[ch] || ch)
+      .replace(/\D/g, '')
+      .trim();
+    return /^\d{10}$/.test(digits) ? digits : '';
+  };
+
+  const tryOpenExistingLinkModal = async (params: {
+    nationalId: string;
+    targetRole: UserRole;
+    mosqueIds: string[];
+    halqaIds: string[];
+    halqaByMosque?: Record<string, string>;
+    pendingName: string;
+    pendingPhone: string;
+    sourceRowId?: string;
+    fromAddRow?: boolean;
+  }): Promise<boolean> => {
+    const cleanNid = normalizeTenDigitNid(params.nationalId);
+    if (!cleanNid || !isLinkableRole(params.targetRole)) return false;
+
+    // 1. Check live platform_users first
+    const liveRes = await findExistingAccountByNationalId(cleanNid, complex.id);
+    if (liveRes.data && isLinkableRole(liveRes.data.user.role)) {
+      if (params.sourceRowId && liveRes.data.user.id === params.sourceRowId) {
+        return false;
+      }
+      setLinkContext({
+        match: liveRes.data,
+        isDraftTarget: false,
+        sourceRowId: params.sourceRowId,
+        fromAddRow: params.fromAddRow,
+        targetRole: params.targetRole,
+        mosqueIds: params.mosqueIds,
+        halqaIds: params.halqaIds,
+        halqaByMosque: params.halqaByMosque,
+        pendingName: params.pendingName,
+        pendingPhone: params.pendingPhone,
+      });
+      return true;
+    }
+
+    // 2. Check spreadsheet draft rows (e.g., incomplete member already listed in table)
+    const draftRes = await findSpreadsheetDraftByNationalId(
+      cleanNid,
+      complex.id,
+      params.sourceRowId || null
+    );
+    if (draftRes.data && isLinkableRole(draftRes.data.role)) {
+      const draftMatch: ExistingAccountMatch = {
+        user: draftRes.data,
+        mosques,
+        halaqat,
+        sameComplex: true,
+        complexName: complex.name,
+      };
+      setLinkContext({
+        match: draftMatch,
+        isDraftTarget: true,
+        sourceRowId: params.sourceRowId,
+        fromAddRow: params.fromAddRow,
+        targetRole: params.targetRole,
+        mosqueIds: params.mosqueIds,
+        halqaIds: params.halqaIds,
+        halqaByMosque: params.halqaByMosque,
+        pendingName: params.pendingName,
+        pendingPhone: params.pendingPhone,
+      });
+      return true;
+    }
+
+    return false;
+  };
+
+  const handleConfirmLinkExisting = async ({
+    syncSharedProfile,
+  }: {
+    syncSharedProfile: boolean;
+  }) => {
+    if (!linkContext) return;
+    setLinkBusy(true);
+
+    if (linkContext.isDraftTarget) {
+      const res = await attachExistingDraftToRoleAndMosque({
+        existingDraftId: linkContext.match.user.id,
+        sourceDraftId:
+          linkContext.sourceRowId && isSpreadsheetDraftId(linkContext.sourceRowId)
+            ? linkContext.sourceRowId
+            : undefined,
+        complexId: complex.id,
+        role: linkContext.targetRole,
+        mosqueIds: linkContext.mosqueIds,
+        halqaIds: linkContext.halqaIds,
+        halqaByMosque: linkContext.halqaByMosque,
+        syncSharedProfile,
+        name: linkContext.pendingName,
+        phone: linkContext.pendingPhone,
+      });
+      setLinkBusy(false);
+      if (res.error || !res.data) {
+        notifyError('تعذر ربط الحساب', res.error || 'حدث خطأ أثناء ربط الصف.');
+        return;
+      }
+      if (res.data.promoted) {
+        triggerRowGreenSweep(res.data.user.id);
+        notifySuccess(
+          `تم ربط «${res.data.user.name}» بنفس الحساب الموحد وتفعيله بالمنصة بنجاح.`
+        );
+      } else {
+        notifySuccess(
+          `تم ربط «${res.data.user.name}» بنفس الصف الموحد في الجدول (سيُفعّل فور اكتمال بياناته).`
+        );
+      }
+    } else {
+      const res = await attachExistingUserToRoleAndMosque({
+        existingUserId: linkContext.match.user.id,
+        complexId: complex.id,
+        role: linkContext.targetRole,
+        mosqueIds: linkContext.mosqueIds,
+        halqaIds: linkContext.halqaIds,
+        halqaByMosque: linkContext.halqaByMosque,
+        syncSharedProfile,
+        name: linkContext.pendingName,
+        phone: linkContext.pendingPhone,
+        removeDraftId:
+          linkContext.sourceRowId && isSpreadsheetDraftId(linkContext.sourceRowId)
+            ? linkContext.sourceRowId
+            : undefined,
+      });
+      setLinkBusy(false);
+      if (res.error || !res.data) {
+        notifyError('تعذر ربط الحساب', res.error || 'حدث خطأ أثناء ربط الحساب.');
+        return;
+      }
+      triggerRowGreenSweep(res.data.id);
+      notifySuccess(`تم ربط «${res.data.name}» بنفس الحساب الموحد بنجاح.`);
+    }
+
+    if (linkContext.fromAddRow) {
+      setNewName('');
+      setNewNid('');
+      setNewPhone('');
+      setNewParentPhone('');
+      setNewAge('');
+      setNewHalqaId('');
+      setAddRowOpen(false);
+    }
+    setLinkContext(null);
+    await onRefresh();
+  };
+
   const commitRowPatch = async (
     rowId: string,
     patch: Parameters<typeof updateSpreadsheetAccountRow>[0]['patch']
   ): Promise<boolean> => {
+    // Intercept duplicate nationalId on inline edit to offer single-account linking
+    if (patch.nationalId !== undefined) {
+      const row = memberById.get(rowId);
+      const targetRole = patch.role ?? row?.role;
+      const cleanNextNid = normalizeTenDigitNid(patch.nationalId);
+      if (
+        row &&
+        targetRole &&
+        isLinkableRole(targetRole) &&
+        cleanNextNid &&
+        cleanNextNid !== normalizeTenDigitNid(row.nationalId)
+      ) {
+        setSavingRowIds((prev) => ({ ...prev, [rowId]: true }));
+        const targetMosqueId =
+          patch.mosqueId !== undefined ? patch.mosqueId || '' : row.mosqueId || '';
+        const targetMosqueIds =
+          patch.mosqueIds !== undefined
+            ? patch.mosqueIds
+            : targetMosqueId
+              ? [targetMosqueId]
+              : getUserMosqueIds(row, halaqat);
+        const targetHalqaId =
+          patch.halqaId !== undefined ? patch.halqaId || '' : row.halqaId || '';
+        const opened = await tryOpenExistingLinkModal({
+          nationalId: cleanNextNid,
+          targetRole,
+          mosqueIds: isMosqueRequiredForAccountRole(targetRole) ? targetMosqueIds : [],
+          halqaIds: targetRole === 'teacher' && targetHalqaId ? [targetHalqaId] : [],
+          halqaByMosque:
+            targetRole === 'teacher' && targetHalqaId && targetMosqueId
+              ? { [targetMosqueId]: targetHalqaId }
+              : undefined,
+          pendingName: (patch.name ?? row.name ?? '').trim(),
+          pendingPhone: (patch.phone ?? row.phone ?? '').trim(),
+          sourceRowId: rowId,
+          fromAddRow: false,
+        });
+        setSavingRowIds((prev) => {
+          const next = { ...prev };
+          delete next[rowId];
+          return next;
+        });
+        if (opened) {
+          return false;
+        }
+      }
+    }
+
     setSavingRowIds((prev) => ({ ...prev, [rowId]: true }));
     const res = await updateSpreadsheetAccountRow({
       id: rowId,
@@ -738,6 +965,32 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
       return;
     }
     setAddingRow(true);
+    const targetMosqueIds =
+      isMosqueRequiredForAccountRole(newRole) && newMosqueId ? [newMosqueId] : [];
+    const targetHalqaIds =
+      newRole === 'teacher' && newHalqaId ? [newHalqaId] : [];
+
+    // Intercept duplicate national ID (live account OR draft row) to show confirmation modal
+    if (newNid.trim() && isLinkableRole(newRole)) {
+      const opened = await tryOpenExistingLinkModal({
+        nationalId: newNid.trim(),
+        targetRole: newRole,
+        mosqueIds: targetMosqueIds,
+        halqaIds: targetHalqaIds,
+        halqaByMosque:
+          newRole === 'teacher' && newHalqaId && newMosqueId
+            ? { [newMosqueId]: newHalqaId }
+            : undefined,
+        pendingName: newName.trim(),
+        pendingPhone: newPhone.trim(),
+        fromAddRow: true,
+      });
+      if (opened) {
+        setAddingRow(false);
+        return;
+      }
+    }
+
     const parsedAge = newAge.trim() ? Number(newAge.trim()) : null;
     const res = await createSpreadsheetAccountRow({
       complexId: complex.id,
@@ -1963,6 +2216,14 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                   </button>
                                 </div>
 
+                                {isLinkableRole(row.role) && (
+                                  <RoleContextBadges
+                                    user={row}
+                                    excludeRole={row.role}
+                                    halaqat={halaqat}
+                                  />
+                                )}
+
                                 {isIncomplete ? (
                                   <div className="flex flex-col gap-2">
                                     <div className="text-[11px] font-label text-light-error bg-light-error-container/50 border border-light-error/35 rounded-sm px-2.5 py-1 flex flex-wrap items-center gap-1.5">
@@ -2735,6 +2996,14 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                         </button>
                                       )}
                                     </div>
+                                    {isLinkableRole(row.role) && (
+                                      <RoleContextBadges
+                                        user={row}
+                                        excludeRole={row.role}
+                                        halaqat={halaqat}
+                                        className="mt-1"
+                                      />
+                                    )}
                                   </td>
 
                                   {/* Role */}
@@ -3837,6 +4106,24 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
             : null
         }
         onDismiss={() => setErrorDialog(null)}
+      />
+
+      <ExistingAccountLinkModal
+        open={Boolean(linkContext)}
+        match={linkContext?.match || null}
+        targetRole={linkContext?.targetRole || 'teacher'}
+        targetMosqueNames={
+          linkContext
+            ? linkContext.mosqueIds
+                .map((mid) => mosqueMap.get(mid)?.name || '')
+                .filter(Boolean)
+            : []
+        }
+        pendingName={linkContext?.pendingName || ''}
+        pendingPhone={linkContext?.pendingPhone || ''}
+        isBusy={linkBusy}
+        onCancel={() => setLinkContext(null)}
+        onConfirm={handleConfirmLinkExisting}
       />
     </div>
   );
