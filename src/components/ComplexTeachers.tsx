@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  attachExistingUserToRoleAndMosque,
   buildTelLink,
   buildWhatsAppLink,
   createAccount,
   createHalqaWithMembers,
   deleteAccount,
+  ExistingAccountMatch,
+  findExistingAccountByNationalId,
   syncTeacherHalqaLink,
   updateAccount,
 } from '../services/platformService';
@@ -17,9 +20,15 @@ import {
 } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
+import { ExistingAccountLinkModal, RoleContextBadges } from './ExistingAccountLinkModal';
 import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
-import { formatUserMosquesLabel, getUserMosqueIds } from '../utils/mosqueHelpers';
+import {
+  formatUserMosquesLabel,
+  getUserMosqueIds,
+  getUserMosqueIdsForRole,
+  userHasRole,
+} from '../utils/mosqueHelpers';
 
 interface ComplexTeachersProps {
   complexId: string;
@@ -75,6 +84,7 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
   // Delete & Missing Fields Popup State
   const [deleting, setDeleting] = useState<UserProfile | null>(null);
   const [missingFields, setMissingFields] = useState<string[] | null>(null);
+  const [existingMatch, setExistingMatch] = useState<ExistingAccountMatch | null>(null);
 
   useEffect(() => {
     setMode(defaultMode);
@@ -92,7 +102,7 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
   const halqaById = useMemo(() => new Map(halaqat.map((h) => [h.id, h])), [halaqat]);
   const committeeById = useMemo(() => new Map(committees.map((c) => [c.id, c])), [committees]);
 
-  const teachers = useMemo(() => users.filter((u) => u.role === 'teacher'), [users]);
+  const teachers = useMemo(() => users.filter((u) => userHasRole(u, 'teacher', halaqat)), [users, halaqat]);
   const students = useMemo(() => users.filter((u) => u.role === 'student'), [users]);
 
   const handleCreateTeacher = async (e: React.FormEvent) => {
@@ -117,11 +127,20 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
       return;
     }
 
+    setSubmitting(true);
+    const existingRes = await findExistingAccountByNationalId(nationalId.trim(), complexId);
+    if (existingRes.data) {
+      setSubmitting(false);
+      setExistingMatch(existingRes.data);
+      return;
+    }
+
     for (const mid of mosqueIds) {
       const val = teacherHalqaByMosque[mid];
       if (val && val !== NEW_HALQA_SENTINEL) {
         const chosenHalqa = halqaById.get(val);
         if (chosenHalqa?.teacherId) {
+          setSubmitting(false);
           onShowToast({
             type: 'error',
             text: `الحلقة «${chosenHalqa.name}» مرتبطة بالفعل بمعلم آخر.`,
@@ -131,7 +150,6 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
       }
     }
 
-    setSubmitting(true);
     const finalHalqaIds: string[] = [];
     const finalHalqaNames: string[] = [];
 
@@ -189,8 +207,85 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
     await onRefresh();
   };
 
+  const handleConfirmLinkExisting = async ({ syncSharedProfile }: { syncSharedProfile: boolean }) => {
+    if (!existingMatch) return;
+
+    for (const mid of mosqueIds) {
+      const val = teacherHalqaByMosque[mid];
+      if (val && val !== NEW_HALQA_SENTINEL) {
+        const chosenHalqa = halqaById.get(val);
+        if (chosenHalqa?.teacherId && chosenHalqa.teacherId !== existingMatch.user.id) {
+          onShowToast({
+            type: 'error',
+            text: `الحلقة «${chosenHalqa.name}» مرتبطة بالفعل بمعلم آخر.`,
+          });
+          return;
+        }
+      }
+    }
+
+    setSubmitting(true);
+    const finalHalqaIds: string[] = [];
+    const halqaByMosque: Record<string, string> = {};
+
+    for (const mid of mosqueIds) {
+      const val = teacherHalqaByMosque[mid];
+      if (val === NEW_HALQA_SENTINEL) {
+        const hRes = await createHalqaWithMembers({
+          complexId,
+          mosqueId: mid,
+          name: (newHalqaNamesByMosque[mid] || '').trim(),
+          teacherId: null,
+          studentIds: [],
+        });
+        if (hRes.error || !hRes.data) {
+          setSubmitting(false);
+          onShowToast({ type: 'error', text: hRes.error || 'تعذر إنشاء الحلقة الجديدة.' });
+          return;
+        }
+        finalHalqaIds.push(hRes.data.id);
+        halqaByMosque[mid] = hRes.data.id;
+      } else if (val) {
+        finalHalqaIds.push(val);
+        halqaByMosque[mid] = val;
+      }
+    }
+
+    const res = await attachExistingUserToRoleAndMosque({
+      existingUserId: existingMatch.user.id,
+      complexId,
+      role: 'teacher',
+      mosqueIds,
+      halqaIds: finalHalqaIds,
+      halqaByMosque,
+      syncSharedProfile,
+      name: name.trim(),
+      phone: phone.trim(),
+    });
+    setSubmitting(false);
+
+    if (res.error || !res.data) {
+      onShowToast({ type: 'error', text: res.error || 'تعذر ربط الحساب بالمسجد الجديد.' });
+      return;
+    }
+
+    setExistingMatch(null);
+    setName('');
+    setNationalId('');
+    setPhone('');
+    setMosqueIds([]);
+    setTeacherHalqaByMosque({});
+    setNewHalqaNamesByMosque({});
+    onShowToast({
+      type: 'success',
+      text: `تم ربط المعلم «${res.data.name}» بنفس الحساب الموحد في المسجد بنجاح.`,
+    });
+    await onRefresh();
+  };
+
   const openEdit = (t: UserProfile) => {
-    const initialMosqueIds = getUserMosqueIds(t, halaqat);
+    const roleMosqueIds = getUserMosqueIdsForRole(t, 'teacher', halaqat);
+    const initialMosqueIds = roleMosqueIds.length > 0 ? roleMosqueIds : getUserMosqueIds(t, halaqat);
     const resolvedMosques =
       initialMosqueIds.length > 0 ? initialMosqueIds : mosques[0]?.id ? [mosques[0].id] : [];
     const halqaMap: Record<string, string> = {};
@@ -510,6 +605,7 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
                       {t.name}
                     </strong>
                     <span className="text-body-sm text-light-on-surface-variant truncate">{sub}</span>
+                    <RoleContextBadges user={t} excludeRole="teacher" halaqat={halaqat} className="mt-0.5" />
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {t.attendanceStatus === 'حاضر' ? (
@@ -838,6 +934,18 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
         isBusy={submitting}
         onCancel={() => setDeleting(null)}
         onConfirm={handleConfirmDelete}
+      />
+
+      <ExistingAccountLinkModal
+        open={!!existingMatch}
+        match={existingMatch}
+        targetRole="teacher"
+        targetMosqueNames={mosqueIds.map((id) => mosqueById.get(id)?.name || '').filter(Boolean)}
+        pendingName={name}
+        pendingPhone={phone}
+        isBusy={submitting}
+        onCancel={() => setExistingMatch(null)}
+        onConfirm={handleConfirmLinkExisting}
       />
     </div>
   );

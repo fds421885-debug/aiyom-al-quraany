@@ -24,7 +24,13 @@ import {
   normalizeJsonDigits,
   parseSupervisorCategoryStrict,
 } from '../utils/jsonHelpers';
-import { getUserMosqueIds, isMultiMosqueRole, normalizeMosqueIds } from '../utils/mosqueHelpers';
+import {
+  getUserMosqueIds,
+  isComplexWideRole,
+  isMultiMosqueRole,
+  normalizeMosqueIds,
+  normalizeRoleAssignments,
+} from '../utils/mosqueHelpers';
 import {
   AdminIncidentRecord,
   AttendanceStatus,
@@ -68,6 +74,7 @@ import {
   TripDirection,
   UserProfile,
   UserRole,
+  UserRoleAssignment,
 } from '../types';
 import {
   getAccountMissingFields,
@@ -2093,17 +2100,173 @@ function hydrateUsersWithMosqueMap(
   });
 }
 
+const LOCAL_USER_ROLE_ASSIGNMENTS_PREFIX = 'qd_user_role_assignments_';
+
+function readLocalUserRoleAssignmentsMap(
+  complexId: string
+): Record<string, UserRoleAssignment[]> {
+  if (!complexId || typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(`${LOCAL_USER_ROLE_ASSIGNMENTS_PREFIX}${complexId}`);
+    if (!raw) return {};
+    return parseUserRoleAssignmentsMapJson(raw);
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalUserRoleAssignmentsMap(
+  complexId: string,
+  map: Record<string, UserRoleAssignment[]>
+): void {
+  if (!complexId || typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(`${LOCAL_USER_ROLE_ASSIGNMENTS_PREFIX}${complexId}`, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function parseUserRoleAssignmentsMapJson(
+  rawValue: string | null | undefined
+): Record<string, UserRoleAssignment[]> {
+  if (!rawValue) return {};
+  try {
+    const parsed = JSON.parse(rawValue);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, UserRoleAssignment[]> = {};
+    for (const [uid, val] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(val)) {
+        const clean = normalizeRoleAssignments(val as Array<Partial<UserRoleAssignment>>);
+        if (clean.length > 0) out[uid] = clean;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+async function fetchComplexUserRoleAssignmentsMap(
+  complexId: string
+): Promise<Record<string, UserRoleAssignment[]>> {
+  if (!complexId) return {};
+  if (!supabase) return readLocalUserRoleAssignmentsMap(complexId);
+  try {
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', `user_role_assignments:${complexId}`)
+      .maybeSingle<{ value: string }>();
+    if (!error && data?.value) {
+      const parsed = parseUserRoleAssignmentsMapJson(data.value);
+      writeLocalUserRoleAssignmentsMap(complexId, parsed);
+      return parsed;
+    }
+    if (!error && !data) {
+      writeLocalUserRoleAssignmentsMap(complexId, {});
+      return {};
+    }
+  } catch {
+    // fallback below
+  }
+  return readLocalUserRoleAssignmentsMap(complexId);
+}
+
+async function saveUserRoleAssignmentsMapEntries(
+  complexId: string | null | undefined,
+  updates: Record<string, UserRoleAssignment[] | null>
+): Promise<void> {
+  if (!complexId || Object.keys(updates).length === 0) return;
+  const current = await fetchComplexUserRoleAssignmentsMap(complexId);
+  let changed = false;
+  const next: Record<string, UserRoleAssignment[]> = { ...current };
+
+  for (const [uid, val] of Object.entries(updates)) {
+    const normalized = Array.isArray(val) ? normalizeRoleAssignments(val) : [];
+    const prev = next[uid] || [];
+    if (normalized.length === 0) {
+      if (uid in next) {
+        delete next[uid];
+        changed = true;
+      }
+    } else if (JSON.stringify(prev) !== JSON.stringify(normalized)) {
+      next[uid] = normalized;
+      changed = true;
+    }
+  }
+
+  if (!changed) return;
+  writeLocalUserRoleAssignmentsMap(complexId, next);
+  if (!supabase) return;
+
+  await supabase.from('app_settings').upsert(
+    {
+      key: `user_role_assignments:${complexId}`,
+      value: JSON.stringify(next),
+      description: 'خريطة تعدد الأدوار والمساجد لنفس الحساب الواحد',
+    },
+    { onConflict: 'key' }
+  );
+}
+
+function hydrateUsersWithRoleAssignments(
+  users: UserProfile[],
+  assignmentsMap: Record<string, UserRoleAssignment[]>,
+  halaqat?: Array<{ id: string; mosqueId: string; teacherId?: string | null }>
+): UserProfile[] {
+  const teacherHalaqatMap = new Map<string, Array<{ id: string; mosqueId: string }>>();
+  if (Array.isArray(halaqat)) {
+    for (const h of halaqat) {
+      if (!h.teacherId || !h.mosqueId) continue;
+      const list = teacherHalaqatMap.get(h.teacherId) || [];
+      list.push({ id: h.id, mosqueId: h.mosqueId });
+      teacherHalaqatMap.set(h.teacherId, list);
+    }
+  }
+
+  return users.map((u) => {
+    const storedExtras = assignmentsMap[u.id] || [];
+    const tHalaqat = teacherHalaqatMap.get(u.id) || [];
+    const syntheticFromHalaqat: UserRoleAssignment[] =
+      u.role !== 'teacher'
+        ? tHalaqat.map((h) => ({ role: 'teacher' as UserRole, mosqueId: h.mosqueId, halqaId: h.id }))
+        : [];
+    const mergedExtras = normalizeRoleAssignments([...storedExtras, ...syntheticFromHalaqat]);
+    if (mergedExtras.length === 0) return u;
+
+    const allExtraMosqueIds = mergedExtras
+      .map((a) => a.mosqueId)
+      .filter((id): id is string => Boolean(id));
+    const mergedMosqueIds = normalizeMosqueIds(u.mosqueId, [
+      ...(u.mosqueIds || []),
+      ...allExtraMosqueIds,
+    ]);
+
+    return {
+      ...u,
+      roleAssignments: mergedExtras,
+      ...(mergedMosqueIds.length > 0
+        ? { mosqueId: u.mosqueId || mergedMosqueIds[0], mosqueIds: mergedMosqueIds }
+        : {}),
+    };
+  });
+}
+
 async function hydrateSingleUserSession(user: UserProfile): Promise<UserProfile> {
-  if (!user.complexId || !isMultiMosqueRole(user.role)) return user;
-  const [mosqueMap, teacherHalaqatRes] = await Promise.all([
+  if (!user.complexId) return user;
+  const [mosqueMap, roleAssignmentsMap, teacherHalaqatRes] = await Promise.all([
     fetchComplexUserMosqueMap(user.complexId),
-    user.role === 'teacher' && supabase
+    fetchComplexUserRoleAssignmentsMap(user.complexId),
+    supabase
       ? supabase
           .from('halaqat')
           .select('id, mosque_id, teacher_id')
           .eq('complex_id', user.complexId)
           .eq('teacher_id', user.id)
-      : Promise.resolve({ data: [] as Array<{ id: string; mosque_id: string; teacher_id: string | null }> }),
+      : Promise.resolve({
+          data: [] as Array<{ id: string; mosque_id: string; teacher_id: string | null }>,
+        }),
   ]);
 
   const teacherMosques = ((teacherHalaqatRes.data || []) as Array<{
@@ -2112,7 +2275,9 @@ async function hydrateSingleUserSession(user: UserProfile): Promise<UserProfile>
     teacher_id: string | null;
   }>).map((h) => ({ id: h.id, mosqueId: h.mosque_id, teacherId: h.teacher_id }));
 
-  return hydrateUsersWithMosqueMap([user], mosqueMap, teacherMosques)[0] || user;
+  const withMosques = hydrateUsersWithMosqueMap([user], mosqueMap, teacherMosques);
+  const withRoles = hydrateUsersWithRoleAssignments(withMosques, roleAssignmentsMap, teacherMosques);
+  return withRoles[0] || user;
 }
 
 async function insertPlatformUserSafe(payload: Record<string, unknown>) {
@@ -4009,6 +4174,7 @@ export async function updateAccount(
 
   if (existingUserBefore?.complex_id && existingUserBefore.complex_id !== mapped.complexId) {
     await saveUserMosqueMapEntries(existingUserBefore.complex_id, { [mapped.id]: null });
+    await saveUserRoleAssignmentsMapEntries(existingUserBefore.complex_id, { [mapped.id]: null });
   }
   if (mapped.complexId && touchesRoleOrAssignment) {
     await saveUserMosqueMapEntries(mapped.complexId, {
@@ -4021,8 +4187,12 @@ export async function updateAccount(
     if (touchesRoleOrAssignment) {
       await syncTeacherHalaqatLinks(mapped.id, resolvedAssignmentHalqaIds);
     }
-  } else if (existingUserBefore?.role === 'teacher') {
-    await syncTeacherHalaqatLinks(mapped.id, []);
+  } else if (existingUserBefore?.role === 'teacher' && mapped.complexId) {
+    const roleMap = await fetchComplexUserRoleAssignmentsMap(mapped.complexId);
+    const keepsTeacherRole = (roleMap[mapped.id] || []).some((a) => a.role === 'teacher');
+    if (!keepsTeacherRole) {
+      await syncTeacherHalaqatLinks(mapped.id, []);
+    }
   }
 
   if (mapped.complexId) {
@@ -4055,9 +4225,256 @@ export async function deleteAccount(id: string): Promise<ServiceResult> {
   if (error) return { error: formatDbError(error, 'تعذر حذف الحساب.') };
   if (data?.complex_id) {
     await saveUserMosqueMapEntries(data.complex_id, { [id]: null });
+    await saveUserRoleAssignmentsMapEntries(data.complex_id, { [id]: null });
     broadcastComplexTableEvent(data.complex_id, 'platform_users', 'delete', { id });
   }
   return {};
+}
+
+export interface ExistingAccountMatch {
+  user: UserProfile;
+  mosques: MosqueRecord[];
+  halaqat: HalqaRecord[];
+  sameComplex: boolean;
+  complexName?: string;
+}
+
+export async function findExistingAccountByNationalId(
+  nationalId: string,
+  expectedComplexId?: string | null
+): Promise<ServiceResult<ExistingAccountMatch | null>> {
+  if (!supabase) return { data: null };
+  const cleanId = normalizeArabicDigits(nationalId).replace(/\D/g, '').trim();
+  if (!/^\d{10}$/.test(cleanId)) return { data: null };
+
+  const { data: row, error } = await supabase
+    .from('platform_users')
+    .select('*')
+    .eq('national_id', cleanId)
+    .eq('is_trial', false)
+    .maybeSingle<DbUserRow>();
+
+  if (error || !row) return { data: null };
+
+  const baseUser = mapDbUser(row);
+  const hydratedUser = await hydrateSingleUserSession(baseUser);
+  const userComplexId = hydratedUser.complexId || null;
+
+  let mosques: MosqueRecord[] = [];
+  let halaqat: HalqaRecord[] = [];
+  let complexName = hydratedUser.assignedComplex || undefined;
+
+  if (userComplexId) {
+    const [mRes, hRes, cRes] = await Promise.all([
+      supabase.from('mosques').select('*').eq('complex_id', userComplexId),
+      supabase.from('halaqat').select('*').eq('complex_id', userComplexId),
+      supabase.from('complexes').select('name').eq('id', userComplexId).maybeSingle<{ name: string }>(),
+    ]);
+    mosques = ((mRes.data || []) as DbMosqueRow[]).map(mapDbMosque);
+    halaqat = ((hRes.data || []) as DbHalqaRow[]).map((h) => ({
+      id: h.id,
+      complexId: h.complex_id,
+      mosqueId: h.mosque_id,
+      name: h.name,
+      teacherId: h.teacher_id,
+      createdAt: h.created_at,
+    }));
+    if (cRes.data?.name) complexName = cRes.data.name;
+  }
+
+  return {
+    data: {
+      user: hydratedUser,
+      mosques,
+      halaqat,
+      sameComplex: Boolean(expectedComplexId && userComplexId === expectedComplexId),
+      complexName,
+    },
+  };
+}
+
+export async function attachExistingUserToRoleAndMosque(input: {
+  existingUserId: string;
+  complexId: string;
+  role: UserRole;
+  mosqueIds?: string[];
+  halqaIds?: string[];
+  halqaByMosque?: Record<string, string>;
+  syncSharedProfile?: boolean;
+  name?: string;
+  phone?: string;
+}): Promise<ServiceResult<UserProfile>> {
+  if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+
+  const { data: existingRow, error: fetchErr } = await supabase
+    .from('platform_users')
+    .select('*')
+    .eq('id', input.existingUserId)
+    .maybeSingle<DbUserRow>();
+
+  if (fetchErr || !existingRow) {
+    return { error: 'تعذر العثور على الحساب المسجل مسبقاً.' };
+  }
+
+  if (existingRow.complex_id && existingRow.complex_id !== input.complexId) {
+    return { error: 'هذا الرقم مسجل في مجمع قرآني آخر.' };
+  }
+
+  const targetMosqueIds = normalizeMosqueIds(null, input.mosqueIds || []);
+  const targetHalqaIds = Array.from(new Set((input.halqaIds || []).filter(Boolean)));
+
+  // Validate teacher halaqat aren't already taken by a DIFFERENT teacher
+  if (input.role === 'teacher' && targetHalqaIds.length > 0) {
+    const { data: hRows } = await supabase
+      .from('halaqat')
+      .select('id, name, mosque_id, teacher_id')
+      .in('id', targetHalqaIds);
+    for (const h of (hRows || []) as Array<{
+      id: string;
+      name: string;
+      mosque_id: string;
+      teacher_id: string | null;
+    }>) {
+      if (h.teacher_id && h.teacher_id !== existingRow.id) {
+        return { error: `الحلقة «${h.name}» مرتبطة بالفعل بمعلم آخر.` };
+      }
+    }
+  }
+
+  const [mosqueMap, roleAssignmentsMap] = await Promise.all([
+    fetchComplexUserMosqueMap(input.complexId),
+    fetchComplexUserRoleAssignmentsMap(input.complexId),
+  ]);
+
+  const nowIso = new Date().toISOString();
+  const existingAssignments = roleAssignmentsMap[existingRow.id] || [];
+  const nextAssignments: UserRoleAssignment[] = [...existingAssignments];
+
+  // Ensure the primary role assignment is also preserved if not already present
+  if (isComplexWideRole(existingRow.role as UserRole)) {
+    nextAssignments.push({
+      role: existingRow.role as UserRole,
+      mosqueId: null,
+      halqaId: null,
+    });
+  } else {
+    const baseMids = normalizeMosqueIds(
+      existingRow.mosque_id,
+      Array.isArray(existingRow.mosque_ids) ? (existingRow.mosque_ids as string[]) : []
+    );
+    for (const mid of baseMids) {
+      nextAssignments.push({
+        role: existingRow.role as UserRole,
+        mosqueId: mid,
+        halqaId:
+          existingRow.role === 'teacher' && mid === existingRow.mosque_id
+            ? existingRow.halqa_id || null
+            : null,
+      });
+    }
+  }
+
+  // Add the new role + mosque + halqa assignment(s)
+  if (isComplexWideRole(input.role)) {
+    nextAssignments.push({
+      role: input.role,
+      mosqueId: null,
+      halqaId: null,
+      addedAt: nowIso,
+    });
+  } else if (input.role === 'teacher') {
+    if (targetMosqueIds.length > 0) {
+      for (const mid of targetMosqueIds) {
+        const hid = input.halqaByMosque?.[mid] || null;
+        nextAssignments.push({
+          role: 'teacher',
+          mosqueId: mid,
+          halqaId: hid,
+          addedAt: nowIso,
+        });
+      }
+    } else if (targetHalqaIds.length > 0) {
+      for (const hid of targetHalqaIds) {
+        nextAssignments.push({
+          role: 'teacher',
+          mosqueId: null,
+          halqaId: hid,
+          addedAt: nowIso,
+        });
+      }
+    }
+  } else if (targetMosqueIds.length > 0) {
+    for (const mid of targetMosqueIds) {
+      nextAssignments.push({
+        role: input.role,
+        mosqueId: mid,
+        halqaId: null,
+        addedAt: nowIso,
+      });
+    }
+  } else {
+    nextAssignments.push({
+      role: input.role,
+      mosqueId: null,
+      halqaId: null,
+      addedAt: nowIso,
+    });
+  }
+
+  const normalizedNextAssignments = normalizeRoleAssignments(nextAssignments);
+  await saveUserRoleAssignmentsMapEntries(input.complexId, {
+    [existingRow.id]: normalizedNextAssignments,
+  });
+
+  // Merge all mosqueIds on the single account so it stays discoverable in every mosque
+  const prevMosqueIds = normalizeMosqueIds(existingRow.mosque_id, [
+    ...(Array.isArray(existingRow.mosque_ids) ? (existingRow.mosque_ids as string[]) : []),
+    ...(mosqueMap[existingRow.id] || []),
+  ]);
+  const mergedMosqueIds = normalizeMosqueIds(existingRow.mosque_id, [
+    ...prevMosqueIds,
+    ...targetMosqueIds,
+  ]);
+
+  if (mergedMosqueIds.length > 0) {
+    await saveUserMosqueMapEntries(input.complexId, {
+      [existingRow.id]: mergedMosqueIds,
+    });
+  }
+
+  // Link any newly selected halaqat for teacher role WITHOUT unlinking existing ones in other mosques
+  if (input.role === 'teacher' && targetHalqaIds.length > 0) {
+    const { error: hLinkErr } = await supabase
+      .from('halaqat')
+      .update({ teacher_id: existingRow.id })
+      .in('id', targetHalqaIds);
+    if (hLinkErr) {
+      return { error: formatDbError(hLinkErr, 'تعذر ربط المعلم بالحلقة الجديدة.') };
+    }
+  }
+
+  // Update the SINGLE platform_users row (shared profile sync if requested)
+  const patch: Record<string, unknown> = {
+    mosque_ids: mergedMosqueIds,
+  };
+  if (!existingRow.mosque_id && mergedMosqueIds[0]) {
+    patch.mosque_id = mergedMosqueIds[0];
+  }
+  if (input.syncSharedProfile) {
+    if (input.name?.trim()) patch.name = input.name.trim();
+    if (input.phone !== undefined) patch.phone = normalizePhoneInput(input.phone);
+  }
+
+  const { data: updatedRow, error: updErr } = await updatePlatformUserSafe(existingRow.id, patch);
+  if (updErr || !updatedRow) {
+    return { error: formatDbError(updErr, 'تعذر تحديث ارتباط الحساب.') };
+  }
+
+  const hydrated = await hydrateSingleUserSession(mapDbUser(updatedRow));
+  broadcastComplexTableEvent(input.complexId, 'halaqat', 'refresh');
+  broadcastComplexTableEvent(input.complexId, 'platform_users', 'refresh');
+
+  return { data: hydrated };
 }
 
 export async function deleteAccountsBulk(
@@ -6267,7 +6684,10 @@ export async function fetchComplexWorkspaceSnapshot(
   const committees = ((committeesRes.data || []) as DbCommitteeRow[]).map(mapDbCommittee);
 
   const rawDbUserRows = (usersRes.data || []) as DbUserRow[];
-  const mosqueMap = await fetchComplexUserMosqueMap(complexId);
+  const [mosqueMap, roleAssignmentsMap] = await Promise.all([
+    fetchComplexUserMosqueMap(complexId),
+    fetchComplexUserRoleAssignmentsMap(complexId),
+  ]);
   let rawUsers = hydrateUsersWithMosqueMap(rawDbUserRows.map(mapDbUser), mosqueMap, rawHalaqat);
   if (hasStudentsMissingParents(rawDbUserRows)) {
     const createdParents = await syncMissingParentAccounts(complexId);
@@ -6285,7 +6705,7 @@ export async function fetchComplexWorkspaceSnapshot(
     mosqueMap,
   });
   const halaqat = repairedLinks.halaqat;
-  rawUsers = repairedLinks.users;
+  rawUsers = hydrateUsersWithRoleAssignments(repairedLinks.users, roleAssignmentsMap, halaqat);
   const [
     { telemetryMap, clearedAtMs },
     honorTimingMap,

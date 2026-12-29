@@ -20,6 +20,7 @@ import { EscortNoticeBanner } from './components/EscortNoticeBanner';
 import { GroupDirectLinksPortal } from './components/GroupDirectLinksPortal';
 import { SectionSkeleton, SplashLoader } from './components/LoadingViews';
 import { LoginScreen } from './components/LoginScreen';
+import { MultiRoleSwitcherBar } from './components/MultiRoleMosqueSwitcher';
 import { ParentWorkspace } from './components/ParentWorkspace';
 import { ProfileCompletionPortal } from './components/ProfileCompletionPortal';
 import { SpreadsheetSharePortal } from './components/SpreadsheetSharePortal';
@@ -36,10 +37,17 @@ import {
 } from './services/platformService';
 import { getCopyableJsonGuide } from './utils/jsonHelpers';
 import {
+  getStoredActiveRole,
+  getUserEffectiveRoles,
+  setStoredActiveRole,
+} from './utils/mosqueHelpers';
+import {
   AdminNavTab,
   ComplexRecord,
   ComplexSectionTab,
+  ROLE_TO_LABEL,
   UserProfile,
+  UserRole,
 } from './types';
 
 const SESSION_KEY = 'qd_active_nid';
@@ -185,6 +193,24 @@ export default function App() {
     };
   }, []);
 
+  const [activeRole, setActiveRole] = useState<UserRole | null>(null);
+
+  const resolveInitialRole = useCallback((user: UserProfile): UserRole => {
+    const roles = getUserEffectiveRoles(user);
+    const stored = getStoredActiveRole(user.id);
+    if (stored && roles.includes(stored)) return stored;
+    return user.role;
+  }, []);
+
+  const handleSelectRole = useCallback(
+    (nextRole: UserRole) => {
+      if (!currentUser) return;
+      setActiveRole(nextRole);
+      setStoredActiveRole(currentUser.id, nextRole);
+    },
+    [currentUser]
+  );
+
   const handleAuthenticated = useCallback(
     (user: UserProfile) => {
       if (transitionTimerRef.current !== null) {
@@ -194,6 +220,7 @@ export default function App() {
       setActiveTab('home');
       setSelectedComplex(null);
       setComplexSection('overview');
+      setActiveRole(resolveInitialRole(user));
       try {
         sessionStorage.setItem(SESSION_KEY, user.nationalId || user.phone || '');
       } catch {
@@ -218,7 +245,7 @@ export default function App() {
         }, 280);
       }, 420);
     },
-    [prefersReducedMotion]
+    [prefersReducedMotion, resolveInitialRole]
   );
 
   useEffect(() => {
@@ -258,6 +285,7 @@ export default function App() {
           const res = await authenticateByNationalId(savedNid);
           if (!active) return;
           if (res.user) {
+            setActiveRole(resolveInitialRole(res.user));
             setCurrentUser(res.user);
           } else {
             sessionStorage.removeItem(SESSION_KEY);
@@ -313,6 +341,7 @@ export default function App() {
           prev.assignedComplex !== next.assignedComplex ||
           prev.mosqueId !== next.mosqueId ||
           JSON.stringify(prev.mosqueIds || []) !== JSON.stringify(next.mosqueIds || []) ||
+          JSON.stringify(prev.roleAssignments || []) !== JSON.stringify(next.roleAssignments || []) ||
           prev.halqaId !== next.halqaId ||
           prev.halqaName !== next.halqaName ||
           prev.quranCommitteeId !== next.quranCommitteeId ||
@@ -320,19 +349,25 @@ export default function App() {
           prev.isActive !== next.isActive;
         return changed ? next : prev;
       });
+      setActiveRole((prevRole) => {
+        const eff = getUserEffectiveRoles(next);
+        if (prevRole && eff.includes(prevRole)) return prevRole;
+        return resolveInitialRole(next);
+      });
     } else if (res.errorTitle === 'انتهت صلاحية الجلسة') {
       try {
         sessionStorage.removeItem(SESSION_KEY);
       } catch {
         // ignore
       }
+      setActiveRole(null);
       setCurrentUser(null);
       setLoginError({
         title: res.errorTitle,
         message: res.errorMessage || 'تم إيقاف الحساب من قِبل مدير النظام.',
       });
     }
-  }, [currentUser?.id]);
+  }, [currentUser?.id, resolveInitialRole]);
 
   useAutoRefreshOnReturn({
     enabled: Boolean(currentUser?.id) && !driverToken,
@@ -417,6 +452,7 @@ export default function App() {
 
     setCurrentUser(null);
     setToast(null);
+    setActiveRole(null);
     setSchemaMissing(false);
 
     transitionTimerRef.current = window.setTimeout(() => {
@@ -621,17 +657,33 @@ export default function App() {
       ? { opacity: 0, scale: 0.99 }
       : { opacity: 0 };
 
+    const availableRoles = currentUser ? getUserEffectiveRoles(currentUser) : [];
+    const currentEffectiveRole =
+      activeRole && availableRoles.includes(activeRole) ? activeRole : currentUser?.role;
+    const showGlobalRoleBar =
+      variant === 'workspace' &&
+      Boolean(currentUser) &&
+      availableRoles.length > 1 &&
+      Boolean(currentEffectiveRole);
+
     return (
       <>
         {variant !== 'splash' && gmpQuotaBanner}
         {authTransitionOverlay}
+        {showGlobalRoleBar && currentEffectiveRole && (
+          <MultiRoleSwitcherBar
+            roles={availableRoles}
+            activeRole={currentEffectiveRole}
+            onSelectRole={handleSelectRole}
+          />
+        )}
         <AnimatePresence mode="wait">
           <motion.div
             key={viewKey}
             initial={initialAnim}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={exitAnim}
-            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
             className="min-h-screen"
           >
             <WorkspaceErrorBoundary
@@ -666,92 +718,104 @@ export default function App() {
     );
   }
 
-  if (currentUser.role === 'complex_manager') {
+  const availableRoles = getUserEffectiveRoles(currentUser);
+  const effectiveRole: UserRole =
+    activeRole && availableRoles.includes(activeRole) ? activeRole : currentUser.role;
+  const effectiveUser: UserProfile =
+    effectiveRole === currentUser.role
+      ? currentUser
+      : {
+          ...currentUser,
+          role: effectiveRole,
+          roleTitle: ROLE_TO_LABEL[effectiveRole] || currentUser.roleTitle,
+        };
+
+  if (effectiveRole === 'complex_manager') {
     return renderAnimatedView(
-      `ws-complex-${currentUser.id}`,
+      `ws-complex-${currentUser.id}-${effectiveRole}`,
       <>
-        <EscortNoticeBanner currentUser={currentUser} />
-        <ComplexManagerWorkspace currentUser={currentUser} onLogout={handleLogout} />
+        <EscortNoticeBanner currentUser={effectiveUser} />
+        <ComplexManagerWorkspace currentUser={effectiveUser} onLogout={handleLogout} />
       </>,
       'workspace'
     );
   }
 
-  if (currentUser.role === 'admin_supervisor') {
+  if (effectiveRole === 'admin_supervisor') {
     return renderAnimatedView(
-      `ws-admin-sup-${currentUser.id}`,
+      `ws-admin-sup-${currentUser.id}-${effectiveRole}`,
       <>
-        <EscortNoticeBanner currentUser={currentUser} />
-        <AdminSupWorkspace currentUser={currentUser} onLogout={handleLogout} />
+        <EscortNoticeBanner currentUser={effectiveUser} />
+        <AdminSupWorkspace currentUser={effectiveUser} onLogout={handleLogout} />
       </>,
       'workspace'
     );
   }
 
-  if (currentUser.role === 'edu_supervisor') {
+  if (effectiveRole === 'edu_supervisor' || effectiveRole === 'supervisor') {
     return renderAnimatedView(
-      `ws-edu-sup-${currentUser.id}`,
+      `ws-edu-sup-${currentUser.id}-${effectiveRole}`,
       <>
-        <EscortNoticeBanner currentUser={currentUser} />
-        <EduSupWorkspace currentUser={currentUser} onLogout={handleLogout} />
+        <EscortNoticeBanner currentUser={effectiveUser} />
+        <EduSupWorkspace currentUser={effectiveUser} onLogout={handleLogout} />
       </>,
       'workspace'
     );
   }
 
-  if (currentUser.role === 'admin_staff') {
+  if (effectiveRole === 'admin_staff') {
     return renderAnimatedView(
-      `ws-admin-staff-${currentUser.id}`,
+      `ws-admin-staff-${currentUser.id}-${effectiveRole}`,
       <>
-        <EscortNoticeBanner currentUser={currentUser} />
-        <AdminStaffWorkspace currentUser={currentUser} onLogout={handleLogout} />
+        <EscortNoticeBanner currentUser={effectiveUser} />
+        <AdminStaffWorkspace currentUser={effectiveUser} onLogout={handleLogout} />
       </>,
       'workspace'
     );
   }
 
-  if (currentUser.role === 'edu_coordinator' || currentUser.role === 'coordinator') {
+  if (effectiveRole === 'edu_coordinator' || effectiveRole === 'coordinator') {
     return renderAnimatedView(
-      `ws-edu-coord-${currentUser.id}`,
+      `ws-edu-coord-${currentUser.id}-${effectiveRole}`,
       <>
-        <EscortNoticeBanner currentUser={currentUser} />
-        <EduCoordWorkspace currentUser={currentUser} onLogout={handleLogout} />
+        <EscortNoticeBanner currentUser={effectiveUser} />
+        <EduCoordWorkspace currentUser={effectiveUser} onLogout={handleLogout} />
       </>,
       'workspace'
     );
   }
 
-  if (currentUser.role === 'teacher') {
+  if (effectiveRole === 'teacher') {
     return renderAnimatedView(
-      `ws-teacher-${currentUser.id}`,
+      `ws-teacher-${currentUser.id}-${effectiveRole}`,
       <>
-        <EscortNoticeBanner currentUser={currentUser} />
-        <TeacherWorkspace currentUser={currentUser} onLogout={handleLogout} />
+        <EscortNoticeBanner currentUser={effectiveUser} />
+        <TeacherWorkspace currentUser={effectiveUser} onLogout={handleLogout} />
       </>,
       'workspace'
     );
   }
 
-  if (currentUser.role === 'parent') {
+  if (effectiveRole === 'parent') {
     return renderAnimatedView(
       `ws-parent-${currentUser.id}`,
-      <ParentWorkspace currentUser={currentUser} onLogout={handleLogout} />,
+      <ParentWorkspace currentUser={effectiveUser} onLogout={handleLogout} />,
       'workspace'
     );
   }
 
-  if (currentUser.role === 'student') {
+  if (effectiveRole === 'student') {
     return renderAnimatedView(
       `ws-student-${currentUser.id}`,
-      <StudentWorkspace currentUser={currentUser} onLogout={handleLogout} />,
+      <StudentWorkspace currentUser={effectiveUser} onLogout={handleLogout} />,
       'workspace'
     );
   }
 
-  if (currentUser.role === 'display') {
+  if (effectiveRole === 'display') {
     return renderAnimatedView(
-      `ws-display-${currentUser.id}`,
-      <DisplayWorkspace currentUser={currentUser} onLogout={handleLogout} />,
+      `ws-display-${currentUser.id}-${effectiveRole}`,
+      <DisplayWorkspace currentUser={effectiveUser} onLogout={handleLogout} />,
       'workspace'
     );
   }

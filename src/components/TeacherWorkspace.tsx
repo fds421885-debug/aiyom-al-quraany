@@ -17,7 +17,7 @@ import {
 } from '../types';
 import {
   getStoredActiveMosqueId,
-  resolveUserMosques,
+  resolveUserMosquesForRole,
   setStoredActiveMosqueId,
 } from '../utils/mosqueHelpers';
 import { ActiveMosqueSwitcher } from './ActiveMosqueSwitcher';
@@ -25,6 +25,7 @@ import { ToastMessage } from './AdminLayout';
 import { RestoredArchiveBanner } from './ComplexQuranDay';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
+import { MultiMosqueSwitcherBar } from './MultiRoleMosqueSwitcher';
 import { TeacherDashboard } from './TeacherDashboard';
 import { TeacherLayout } from './TeacherLayout';
 import { TeacherNominations } from './TeacherNominations';
@@ -141,9 +142,21 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
   );
 
   const assignedMosques = useMemo(
-    () => resolveUserMosques(liveTeacher, displayMosques, displayHalaqat),
+    () => resolveUserMosquesForRole(liveTeacher, 'teacher', displayMosques, displayHalaqat),
     [liveTeacher, displayMosques, displayHalaqat]
   );
+
+  const halqaNameByMosqueId = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const m of assignedMosques) {
+      const mHalaqat = displayHalaqat.filter((h) => h.mosqueId === m.id);
+      const own =
+        mHalaqat.find((h) => h.teacherId === liveTeacher.id) ||
+        mHalaqat.find((h) => liveTeacher.halqaId && h.id === liveTeacher.halqaId);
+      if (own?.name) map[m.id] = own.name;
+    }
+    return map;
+  }, [assignedMosques, displayHalaqat, liveTeacher.id, liveTeacher.halqaId]);
 
   const teacherMosque = useMemo(() => {
     if (assignedMosques.length === 0) {
@@ -380,16 +393,25 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
           حسابك غير مرتبط بمجمع قرآني حالياً. يرجى مراجعة مدير المجمع أو مدير النظام.
         </div>
       ) : (
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={`${activeArchive?.id || 'live'}-${isInsideQuranDay ? 'in' : 'out'}-${activeTab}-${teacherMosque?.id || 'none'}`}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.18, ease: 'easeOut' }}
-            className="flex flex-col gap-4"
-          >
-            <RestoredArchiveBanner archive={activeArchive} />
+        <div className="flex flex-col gap-4">
+          {assignedMosques.length > 1 && (
+            <MultiMosqueSwitcherBar
+              mosques={assignedMosques}
+              activeMosqueId={teacherMosque?.id || ''}
+              onSelectMosque={handleSelectMosque}
+              halqaNameByMosqueId={halqaNameByMosqueId}
+            />
+          )}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={`${activeArchive?.id || 'live'}-${isInsideQuranDay ? 'in' : 'out'}-${activeTab}-${teacherMosque?.id || 'none'}`}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              className="flex flex-col gap-4"
+            >
+              <RestoredArchiveBanner archive={activeArchive} />
             {activeTab === 'home' && (
               <TeacherDashboard
                 currentUser={effectiveTeacher}
@@ -442,6 +464,7 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
             )}
           </motion.div>
         </AnimatePresence>
+        </div>
       )}
     </TeacherLayout>
     <LiveSyncToast state={syncState} />

@@ -1,19 +1,28 @@
 import React, { useMemo, useState } from 'react';
 import {
+  attachExistingUserToRoleAndMosque,
   buildTelLink,
   buildWhatsAppLink,
   createAccount,
   deleteAccount,
+  ExistingAccountMatch,
+  findExistingAccountByNationalId,
   updateAccount,
 } from '../services/platformService';
 import { MosqueRecord, UserProfile, UserRole } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect, AppSelectOption } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
+import { ExistingAccountLinkModal, RoleContextBadges } from './ExistingAccountLinkModal';
 import { MultiMosqueSelector } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
 import { RegistrationLinkModal } from './RegistrationLinkModal';
-import { formatUserMosquesLabel, getUserMosqueIds } from '../utils/mosqueHelpers';
+import {
+  formatUserMosquesLabel,
+  getUserMosqueIds,
+  getUserMosqueIdsForRole,
+  userHasRole,
+} from '../utils/mosqueHelpers';
 
 interface ComplexStaffProps {
   complexId: string;
@@ -87,27 +96,29 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
   const [editNid, setEditNid] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editRole, setEditRole] = useState<StaffRoleValue>('edu_supervisor');
+  const [editRoleChanged, setEditRoleChanged] = useState(false);
   const [editMosqueIds, setEditMosqueIds] = useState<string[]>([]);
 
-  // Delete, Missing-Fields & Registration Link Modal State
+  // Delete, Missing-Fields, Existing-Account & Registration Link Modal State
   const [deleting, setDeleting] = useState<UserProfile | null>(null);
   const [missingFields, setMissingFields] = useState<string[] | null>(null);
+  const [existingMatch, setExistingMatch] = useState<ExistingAccountMatch | null>(null);
   const [regLinkModalOpen, setRegLinkModalOpen] = useState(false);
 
   const eduSupervisors = useMemo(
-    () => users.filter((u) => u.role === 'edu_supervisor' || u.role === 'supervisor'),
+    () => users.filter((u) => userHasRole(u, 'edu_supervisor') || userHasRole(u, 'supervisor')),
     [users]
   );
   const adminSupervisors = useMemo(
-    () => users.filter((u) => u.role === 'admin_supervisor'),
+    () => users.filter((u) => userHasRole(u, 'admin_supervisor')),
     [users]
   );
   const eduCoordinators = useMemo(
-    () => users.filter((u) => u.role === 'edu_coordinator' || u.role === 'coordinator'),
+    () => users.filter((u) => userHasRole(u, 'edu_coordinator') || userHasRole(u, 'coordinator')),
     [users]
   );
-  const adminStaff = useMemo(() => users.filter((u) => u.role === 'admin_staff'), [users]);
-  const displayScreens = useMemo(() => users.filter((u) => u.role === 'display'), [users]);
+  const adminStaff = useMemo(() => users.filter((u) => userHasRole(u, 'admin_staff')), [users]);
+  const displayScreens = useMemo(() => users.filter((u) => userHasRole(u, 'display')), [users]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,6 +140,13 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
       .filter((v): v is string => Boolean(v));
 
     setSubmitting(true);
+    const existingRes = await findExistingAccountByNationalId(nationalId.trim(), complexId);
+    if (existingRes.data) {
+      setSubmitting(false);
+      setExistingMatch(existingRes.data);
+      return;
+    }
+
     const res = await createAccount({
       name: name.trim(),
       nationalId: nationalId.trim(),
@@ -156,13 +174,46 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
     await onRefresh();
   };
 
-  const openEdit = (u: UserProfile) => {
+  const handleConfirmLinkExisting = async ({ syncSharedProfile }: { syncSharedProfile: boolean }) => {
+    if (!existingMatch || !role) return;
+    setSubmitting(true);
+    const res = await attachExistingUserToRoleAndMosque({
+      existingUserId: existingMatch.user.id,
+      complexId,
+      role: role as UserRole,
+      mosqueIds: needsMosque(role) ? mosqueIds : [],
+      syncSharedProfile,
+      name: name.trim(),
+      phone: phone.trim(),
+    });
+    setSubmitting(false);
+
+    if (res.error || !res.data) {
+      onShowToast({ type: 'error', text: res.error || 'تعذر ربط الحساب بهذا الدور.' });
+      return;
+    }
+
+    setExistingMatch(null);
+    setName('');
+    setNationalId('');
+    setPhone('');
+    setRole('');
+    setMosqueIds([]);
+    onShowToast({
+      type: 'success',
+      text: `تم ربط «${res.data.name}» بهذا الدور بنفس الحساب الموحد بنجاح.`,
+    });
+    await onRefresh();
+  };
+
+  const openEdit = (u: UserProfile, sectionRole?: StaffRoleValue) => {
     setEditing(u);
     setEditName(u.name);
     setEditNid(u.nationalId);
     setEditPhone(u.phone || '');
     const mappedRole: StaffRoleValue =
-      u.role === 'admin_supervisor'
+      sectionRole ||
+      (u.role === 'admin_supervisor'
         ? 'admin_supervisor'
         : u.role === 'edu_coordinator' || u.role === 'coordinator'
           ? 'edu_coordinator'
@@ -170,9 +221,11 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
             ? 'admin_staff'
             : u.role === 'display'
               ? 'display'
-              : 'edu_supervisor';
+              : 'edu_supervisor');
     setEditRole(mappedRole);
-    setEditMosqueIds(getUserMosqueIds(u));
+    setEditRoleChanged(false);
+    const scopedMids = getUserMosqueIdsForRole(u, mappedRole);
+    setEditMosqueIds(scopedMids.length > 0 ? scopedMids : getUserMosqueIds(u));
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -195,16 +248,27 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
       .map((mid) => mosqueObjById.get(mid)?.name)
       .filter((v): v is string => Boolean(v));
 
+    const keepPrimaryRole = !editRoleChanged && editing.role !== editRole;
+
     setSubmitting(true);
-    const res = await updateAccount(editing.id, {
-      name: editName.trim(),
-      nationalId: editNid.trim(),
-      phone: editPhone.trim(),
-      role: editRole,
-      mosqueId: needsMosque(editRole) ? editMosqueIds[0] || null : null,
-      mosqueIds: needsMosque(editRole) ? editMosqueIds : [],
-      halqaName: needsMosque(editRole) && mNames.length > 0 ? mNames.join('، ') : null,
-    });
+    const res = await updateAccount(
+      editing.id,
+      keepPrimaryRole
+        ? {
+            name: editName.trim(),
+            nationalId: editNid.trim(),
+            phone: editPhone.trim(),
+          }
+        : {
+            name: editName.trim(),
+            nationalId: editNid.trim(),
+            phone: editPhone.trim(),
+            role: editRole,
+            mosqueId: needsMosque(editRole) ? editMosqueIds[0] || null : null,
+            mosqueIds: needsMosque(editRole) ? editMosqueIds : [],
+            halqaName: needsMosque(editRole) && mNames.length > 0 ? mNames.join('، ') : null,
+          }
+    );
     setSubmitting(false);
 
     if (res.error) {
@@ -246,17 +310,18 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
       </span>
     );
 
-  const renderMemberCard = (u: UserProfile, subText: string) => {
+  const renderMemberCard = (u: UserProfile, subText: string, sectionRole?: StaffRoleValue) => {
     const wa = buildWhatsAppLink(u.phone);
     return (
       <div
-        key={u.id}
+        key={`${sectionRole || 'member'}-${u.id}`}
         className="p-3.5 rounded bg-light-surface-container-low border border-light-outline-variant/60 flex flex-col gap-2"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <strong className="block font-medium text-light-on-surface truncate">{u.name}</strong>
             <span className="text-body-sm text-light-primary block truncate">{subText}</span>
+            <RoleContextBadges user={u} excludeRole={sectionRole} className="mt-1" />
           </div>
           {renderBadge(u.attendanceStatus)}
         </div>
@@ -291,7 +356,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
             )}
             <button
               type="button"
-              onClick={() => openEdit(u)}
+              onClick={() => openEdit(u, sectionRole)}
               className="text-light-primary font-label text-label-md hover:underline"
             >
               تعديل
@@ -429,7 +494,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                 لا يوجد مشرفون تعليميون مسجلون في المجمع بعد.
               </p>
             ) : (
-              eduSupervisors.map((u) => renderMemberCard(u, 'نطاق: جميع مساجد المجمع'))
+              eduSupervisors.map((u) => renderMemberCard(u, 'نطاق: جميع مساجد المجمع', 'edu_supervisor'))
             )}
           </div>
         </section>
@@ -447,7 +512,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                 لا يوجد مشرفون إداريون مسجلون في المجمع بعد.
               </p>
             ) : (
-              adminSupervisors.map((u) => renderMemberCard(u, 'نطاق: جميع مساجد المجمع'))
+              adminSupervisors.map((u) => renderMemberCard(u, 'نطاق: جميع مساجد المجمع', 'admin_supervisor'))
             )}
           </div>
         </section>
@@ -473,7 +538,8 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                     mosqueObjById,
                     undefined,
                     u.halqaName || 'مسجد غير محدد'
-                  )
+                  ),
+                  'edu_coordinator'
                 )
               )
             )}
@@ -501,7 +567,8 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                     mosqueObjById,
                     undefined,
                     u.halqaName || 'مسجد غير محدد'
-                  )
+                  ),
+                  'admin_staff'
                 )
               )
             )}
@@ -521,7 +588,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                 لا توجد حسابات عارض مضافة بعد. يمكنك إضافة حساب «العارض» من النموذج أعلاه لتشغيله على شاشة القاعة.
               </p>
             ) : (
-              displayScreens.map((u) => renderMemberCard(u, 'نطاق: شاشة عرض مباشرة للمجمع'))
+              displayScreens.map((u) => renderMemberCard(u, 'نطاق: شاشة عرض مباشرة للمجمع', 'display'))
             )}
           </div>
         </section>
@@ -591,6 +658,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                   onChange={(val) => {
                     const next = (val || 'edu_supervisor') as StaffRoleValue;
                     setEditRole(next);
+                    setEditRoleChanged(true);
                     if (!needsMosque(next)) {
                       setEditMosqueIds([]);
                     } else if (editMosqueIds.length === 0 && mosques[0]?.id) {
@@ -698,6 +766,18 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
         complexName={complexName}
         mosques={mosques}
         onShowToast={onShowToast}
+      />
+
+      <ExistingAccountLinkModal
+        open={!!existingMatch}
+        match={existingMatch}
+        targetRole={(role || 'edu_supervisor') as UserRole}
+        targetMosqueNames={mosqueIds.map((id) => mosqueObjById.get(id)?.name || '').filter(Boolean)}
+        pendingName={name}
+        pendingPhone={phone}
+        isBusy={submitting}
+        onCancel={() => setExistingMatch(null)}
+        onConfirm={handleConfirmLinkExisting}
       />
     </div>
   );

@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  attachExistingUserToRoleAndMosque,
   createAccount,
   createHalqaWithMembers,
   deleteAccount,
   deleteHalqaWithDisposition,
+  ExistingAccountMatch,
+  findExistingAccountByNationalId,
   isValidPhoneInput,
   normalizePhoneInput,
   updateAccount,
@@ -21,6 +24,7 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
 import { AppSelect } from './AppSelect';
+import { ExistingAccountLinkModal, RoleContextBadges } from './ExistingAccountLinkModal';
 import { NoTeacherBadge } from './NoTeacherBadge';
 import { PhoneInput } from './PhoneInput';
 import {
@@ -28,6 +32,8 @@ import {
   isMultiMosqueRole,
   normalizeMosqueIds,
   userBelongsToMosque,
+  userBelongsToMosqueInRole,
+  userHasRole,
 } from '../utils/mosqueHelpers';
 
 interface ComplexMosqueDetailProps {
@@ -97,6 +103,8 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
   const [mNewHalqaName, setMNewHalqaName] = useState('');
   const [attachExistingId, setAttachExistingId] = useState('');
   const [unlinkingMember, setUnlinkingMember] = useState<UserProfile | null>(null);
+  const [existingMatch, setExistingMatch] = useState<ExistingAccountMatch | null>(null);
+  const [pendingCreatedHalqa, setPendingCreatedHalqa] = useState<{ id: string; name: string } | null>(null);
 
   const [deletingMember, setDeletingMember] = useState<UserProfile | null>(null);
 
@@ -129,24 +137,30 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
     if (activeTab === 'supervisors') {
       return allUsers.filter(
         (u) =>
-          (u.role === 'edu_supervisor' || u.role === 'admin_supervisor' || u.role === 'supervisor') &&
-          (!u.mosqueId || u.mosqueId === mosque.id)
+          (userHasRole(u, 'edu_supervisor') ||
+            userHasRole(u, 'admin_supervisor') ||
+            userHasRole(u, 'supervisor')) &&
+          (!u.mosqueId || u.mosqueId === mosque.id || userHasRole(u, 'edu_supervisor') || userHasRole(u, 'admin_supervisor'))
       );
     }
     if (activeTab === 'coord') {
       return allUsers.filter(
         (u) =>
-          (u.role === 'edu_coordinator' || u.role === 'coordinator') &&
-          userBelongsToMosque(u, mosque.id, halaqat)
+          userBelongsToMosqueInRole(u, mosque.id, 'edu_coordinator', halaqat) ||
+          userBelongsToMosqueInRole(u, mosque.id, 'coordinator', halaqat)
       );
     }
     if (activeTab === 'admin') {
-      return allUsers.filter(
-        (u) => u.role === 'admin_staff' && userBelongsToMosque(u, mosque.id, halaqat)
+      return allUsers.filter((u) =>
+        userBelongsToMosqueInRole(u, mosque.id, 'admin_staff', halaqat)
       );
     }
     if (activeTab === 'teachers') {
-      return mosqueUsers.filter((u) => u.role === 'teacher');
+      return allUsers.filter(
+        (u) =>
+          userHasRole(u, 'teacher', halaqat) &&
+          userBelongsToMosqueInRole(u, mosque.id, 'teacher', halaqat)
+      );
     }
     if (activeTab === 'parents') {
       const mStudents = mosqueUsers.filter((u) => u.role === 'student');
@@ -171,18 +185,32 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
     if (activeTab === 'coord') {
       return allUsers.filter(
         (u) =>
-          (u.role === 'edu_coordinator' || u.role === 'coordinator') &&
-          !userBelongsToMosque(u, mosque.id, halaqat)
+          u.role !== 'student' &&
+          u.role !== 'parent' &&
+          u.role !== 'system_admin' &&
+          u.role !== 'display' &&
+          !userBelongsToMosqueInRole(u, mosque.id, 'edu_coordinator', halaqat) &&
+          !userBelongsToMosqueInRole(u, mosque.id, 'coordinator', halaqat)
       );
     }
     if (activeTab === 'admin') {
       return allUsers.filter(
-        (u) => u.role === 'admin_staff' && !userBelongsToMosque(u, mosque.id, halaqat)
+        (u) =>
+          u.role !== 'student' &&
+          u.role !== 'parent' &&
+          u.role !== 'system_admin' &&
+          u.role !== 'display' &&
+          !userBelongsToMosqueInRole(u, mosque.id, 'admin_staff', halaqat)
       );
     }
     if (activeTab === 'teachers') {
       return allUsers.filter(
-        (u) => u.role === 'teacher' && !userBelongsToMosque(u, mosque.id, halaqat)
+        (u) =>
+          u.role !== 'student' &&
+          u.role !== 'parent' &&
+          u.role !== 'system_admin' &&
+          u.role !== 'display' &&
+          !userBelongsToMosqueInRole(u, mosque.id, 'teacher', halaqat)
       );
     }
     return [];
@@ -421,22 +449,13 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
         targetHalqaId = hRes.data.id;
       }
 
-      const nextMosqueIds = normalizeMosqueIds(targetUser.mosqueId || mosque.id, [
-        ...getUserMosqueIds(targetUser, halaqat),
-        mosque.id,
-      ]);
-      const existingHalqaIds = halaqat
-        .filter((h) => h.teacherId === targetUser.id || targetUser.halqaId === h.id)
-        .map((h) => h.id);
-      const nextHalqaIds =
-        activeTab === 'teachers' && targetHalqaId
-          ? Array.from(new Set([...existingHalqaIds, targetHalqaId]))
-          : existingHalqaIds;
-
-      const res = await updateAccount(targetUser.id, {
-        mosqueId: nextMosqueIds[0] || mosque.id,
-        mosqueIds: nextMosqueIds,
-        ...(activeTab === 'teachers' ? { halqaIds: nextHalqaIds } : {}),
+      const res = await attachExistingUserToRoleAndMosque({
+        existingUserId: targetUser.id,
+        complexId,
+        role: mRole,
+        mosqueIds: activeTab === 'supervisors' ? [] : [mosque.id],
+        halqaIds: activeTab === 'teachers' && targetHalqaId ? [targetHalqaId] : [],
+        halqaByMosque: activeTab === 'teachers' && targetHalqaId ? { [mosque.id]: targetHalqaId } : undefined,
       });
       setSubmitting(false);
       if (res.error) {
@@ -445,7 +464,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
       }
       setMemberModalOpen(false);
       await onRefresh();
-      onShowToast({ type: 'success', text: `تم ربط «${targetUser.name}» بهذا المسجد بنجاح.` });
+      onShowToast({ type: 'success', text: `تم ربط «${targetUser.name}» بهذا المسجد بنفس الحساب الموحد.` });
       return;
     }
 
@@ -498,6 +517,16 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
     }
 
     setSubmitting(true);
+    if (!editingMember && activeTab !== 'students' && activeTab !== 'parents' && /^\d{10}$/.test(cleanNid)) {
+      const existingRes = await findExistingAccountByNationalId(cleanNid, complexId);
+      if (existingRes.data) {
+        setSubmitting(false);
+        setPendingCreatedHalqa(null);
+        setExistingMatch(existingRes.data);
+        return;
+      }
+    }
+
     let targetHalqaId: string | null = mHalqaId || null;
     let targetHalqaName: string | null = targetHalqaId ? halqaById.get(targetHalqaId)?.name || null : null;
 
@@ -607,6 +636,56 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
     onShowToast({
       type: 'success',
       text: editingMember ? 'تم حفظ التعديلات بنجاح.' : 'تمت الإضافة بنجاح.',
+    });
+  };
+
+  const handleConfirmLinkExisting = async ({ syncSharedProfile }: { syncSharedProfile: boolean }) => {
+    if (!existingMatch) return;
+    setSubmitting(true);
+    let targetHalqaId: string | null = pendingCreatedHalqa?.id || mHalqaId || null;
+
+    if (activeTab === 'teachers' && mCreateNewHalqa && !targetHalqaId) {
+      const hRes = await createHalqaWithMembers({
+        complexId,
+        mosqueId: mosque.id,
+        name: mNewHalqaName.trim(),
+        teacherId: null,
+        studentIds: [],
+      });
+      if (hRes.error || !hRes.data) {
+        setSubmitting(false);
+        onShowToast({ type: 'error', text: hRes.error || 'تعذر إنشاء الحلقة الجديدة.' });
+        return;
+      }
+      targetHalqaId = hRes.data.id;
+      setPendingCreatedHalqa({ id: hRes.data.id, name: hRes.data.name });
+    }
+
+    const res = await attachExistingUserToRoleAndMosque({
+      existingUserId: existingMatch.user.id,
+      complexId,
+      role: mRole,
+      mosqueIds: activeTab === 'supervisors' ? [] : [mosque.id],
+      halqaIds: activeTab === 'teachers' && targetHalqaId ? [targetHalqaId] : [],
+      halqaByMosque: activeTab === 'teachers' && targetHalqaId ? { [mosque.id]: targetHalqaId } : undefined,
+      syncSharedProfile,
+      name: mName.trim(),
+      phone: mPhone.trim(),
+    });
+    setSubmitting(false);
+
+    if (res.error || !res.data) {
+      onShowToast({ type: 'error', text: res.error || 'تعذر ربط الحساب بالمسجد.' });
+      return;
+    }
+
+    setExistingMatch(null);
+    setPendingCreatedHalqa(null);
+    setMemberModalOpen(false);
+    await onRefresh();
+    onShowToast({
+      type: 'success',
+      text: `تم ربط «${res.data.name}» بهذا المسجد بنفس الحساب الموحد بنجاح.`,
     });
   };
 
@@ -847,8 +926,22 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                             }`
                           : activeTab === 'teachers'
                           ? `${teacherHalqaInMosque?.name || u.halqaName || 'غير محدد'} • ${u.attendanceStatus}`
-                          : `${ROLE_TO_LABEL[u.role]} • ${u.attendanceStatus}`}
+                          : `${ROLE_TO_LABEL[defaultRoleForTab(activeTab)]} • ${u.attendanceStatus}`}
                       </span>
+                      {activeTab !== 'students' && activeTab !== 'parents' && (
+                        <RoleContextBadges
+                          user={u}
+                          excludeRole={
+                            activeTab === 'supervisors'
+                              ? ['edu_supervisor', 'admin_supervisor', 'supervisor']
+                              : activeTab === 'coord'
+                              ? ['edu_coordinator', 'coordinator']
+                              : defaultRoleForTab(activeTab)
+                          }
+                          halaqat={halaqat}
+                          className="mt-1"
+                        />
+                      )}
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-label-sm font-mono tabular-nums text-light-on-surface-variant">
@@ -998,6 +1091,20 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                             </span>
                           )}
                         </div>
+                        {activeTab !== 'students' && activeTab !== 'parents' && (
+                          <RoleContextBadges
+                            user={u}
+                            excludeRole={
+                              activeTab === 'supervisors'
+                                ? ['edu_supervisor', 'admin_supervisor', 'supervisor']
+                                : activeTab === 'coord'
+                                ? ['edu_coordinator', 'coordinator']
+                                : defaultRoleForTab(activeTab)
+                            }
+                            halaqat={halaqat}
+                            className="mt-1"
+                          />
+                        )}
                       </td>
                       {activeTab !== 'parents' && (
                         <td className="px-4 py-3 font-mono tabular-nums">{u.nationalId}</td>
@@ -1605,6 +1712,21 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
         isBusy={submitting}
         onCancel={() => setDeletingMember(null)}
         onConfirm={handleConfirmDeleteMember}
+      />
+
+      <ExistingAccountLinkModal
+        open={!!existingMatch}
+        match={existingMatch}
+        targetRole={mRole}
+        targetMosqueNames={activeTab === 'supervisors' ? [] : [mosque.name]}
+        pendingName={mName}
+        pendingPhone={mPhone}
+        isBusy={submitting}
+        onCancel={() => {
+          setExistingMatch(null);
+          setPendingCreatedHalqa(null);
+        }}
+        onConfirm={handleConfirmLinkExisting}
       />
     </div>
   );

@@ -153,6 +153,14 @@ export interface StudentTransferRecord {
   completedAt?: string | null;
 }
 
+export interface UserRoleAssignment {
+  role: UserRole;
+  /** null or undefined means complex-wide role (e.g. complex_manager, edu_supervisor, admin_supervisor) */
+  mosqueId?: string | null;
+  halqaId?: string | null;
+  addedAt?: string;
+}
+
 export interface UserProfile {
   id: string;
   nationalId: string;
@@ -162,6 +170,7 @@ export interface UserProfile {
   parentPhone?: string;
   roleTitle: string;
   role: UserRole;
+  roleAssignments?: UserRoleAssignment[];
   assignedComplex?: string;
   assignedCommittee?: string;
   complexId?: string;
