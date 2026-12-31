@@ -31,6 +31,7 @@ import { TeacherLayout } from './TeacherLayout';
 import { TeacherNominations } from './TeacherNominations';
 import { TeacherRecitation } from './TeacherRecitation';
 import { TeacherStudents } from './TeacherStudents';
+import { MotherLinkButtons } from './MotherLinkButtons';
 
 interface TeacherWorkspaceProps {
   currentUser: UserProfile;
@@ -331,16 +332,7 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
   if (activeTab === 'students') {
     pageTitle = originalHalqa ? `طلاب ${originalHalqa.name}` : 'طلاب الحلقة';
     pageSubtitle = 'اضغط على أي طالب لعرض كامل إحصائياته واختباراته، أو عدّل بياناته';
-    headerAction = activeArchive ? undefined : (
-      <button
-        type="button"
-        onClick={() => setAddStudentModalOpen(true)}
-        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container whitespace-nowrap"
-      >
-        <span className="material-symbols-outlined text-[18px]">person_add</span>
-        <span>إضافة طالب</span>
-      </button>
-    );
+    headerAction = activeArchive ? undefined : <MotherLinkButtons createLabel="تسجيل طالب" />;
   } else if (activeTab === 'nominations') {
     pageTitle = 'المرشحون لليوم القرآني';
     pageSubtitle =

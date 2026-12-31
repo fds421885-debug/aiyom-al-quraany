@@ -377,7 +377,7 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
                   تعديل جداول البيانات للمجمع
                 </h2>
                 <p className="text-body-sm text-light-on-surface-variant">
-                  جدول مباشر شبيه بـ Excel مع حفظ فوري في قاعدة البيانات، تصفية بيانات الناقصين، لصق ورفع JSON مرن، ومشاركة روابط بالصلاحيات والمدة.
+                  جدول مباشر شبيه بـ Excel مع حفظ فوري في قاعدة البيانات، تصفية بيانات الناقصين، ومشاركة روابط بالصلاحيات والمدة.
                 </p>
               </div>
             </div>
@@ -398,7 +398,7 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
                 النسخة الاحتياطية للمجمع بالكامل (JSON)
               </h2>
               <p className="text-body-sm text-light-on-surface-variant">
-                تنزيل أو رفع نسخة احتياطية شاملة لجميع مساجد ومشرفي ومعلمي وأولياء أمور وطلاب المجمع.
+                تنزيل نسخة احتياطية شاملة. الأشخاص يُسجَّلون في المنصة الأم فقط، فلا رفع JSON للأشخاص هنا.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -409,25 +409,6 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
               >
                 <span className="material-symbols-outlined text-[18px]">download</span>
                 <span>تنزيل نسخة احتياطية للمجمع</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setUploadModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-surface-container border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-high"
-              >
-                <span className="material-symbols-outlined text-[18px]">upload</span>
-                <span>رفع نسخة JSON للمجمع</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setGuideInitialScope('full_complex');
-                  setGuideModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-info-container text-on-info-container font-label text-label-md hover:opacity-90"
-              >
-                <span className="material-symbols-outlined text-[18px]">content_copy</span>
-                <span>نسخ بنية JSON للمجمع</span>
               </button>
             </div>
           </section>
@@ -533,7 +514,7 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
                   members={members}
                   drafts={drafts}
                   viewerRole="system_admin"
-                  allowJsonUpload={true}
+                  allowJsonUpload={false}
                   allowShareLinks={true}
                   onRefresh={loadDetail}
                   onShowToast={onShowToast}
@@ -567,22 +548,6 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
           </AnimatePresence>
         </>
       )}
-
-      <JsonUploadModal
-        open={uploadModalOpen}
-        onClose={() => setUploadModalOpen(false)}
-        mode="scoped_complex"
-        allowScopeSelect={true}
-        initialScope="full_complex"
-        complexName={complex.name}
-        busy={jsonBusy}
-        onOpenGuide={(selectedScope) => {
-          setUploadModalOpen(false);
-          setGuideInitialScope(selectedScope);
-          setGuideModalOpen(true);
-        }}
-        onSubmitFile={handleUploadScopedBackup}
-      />
 
       <JsonSchemaGuideModal
         open={guideModalOpen}

@@ -24,7 +24,7 @@ import { MultiRoleSwitcherBar } from './components/MultiRoleMosqueSwitcher';
 import { ParentWorkspace } from './components/ParentWorkspace';
 import { ProfileCompletionPortal } from './components/ProfileCompletionPortal';
 import { SpreadsheetSharePortal } from './components/SpreadsheetSharePortal';
-import { StudentRegistrationPortal } from './components/StudentRegistrationPortal';
+import { MotherLinkButtons } from './components/MotherLinkButtons';
 import { StudentWorkspace } from './components/StudentWorkspace';
 import { TeacherWorkspace } from './components/TeacherWorkspace';
 import {
@@ -506,14 +506,28 @@ export default function App() {
   }
 
   if (studentRegToken) {
+    // Local self-registration is retired: registration happens only on the
+    // mother platform's public page (قواعد عزم /register?platform=yawm).
     return (
-      <StudentRegistrationPortal
-        token={studentRegToken}
-        onExitToLogin={() => {
-          window.history.replaceState({}, document.title, window.location.pathname);
-          setStudentRegToken(null);
-        }}
-      />
+      <div dir="rtl" className="min-h-dvh flex items-center justify-center p-4 bg-light-surface">
+        <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-6 flex flex-col items-center gap-4 text-center">
+          <h1 className="font-headline text-headline-sm text-light-on-surface">التسجيل في المنصة الأم</h1>
+          <p className="text-body-md text-light-on-surface-variant">
+            انتقل التسجيل إلى منصة قواعد عزم. سجّل هناك وستصل بياناتك إلى اليوم القرآني بالمزامنة.
+          </p>
+          <MotherLinkButtons createLabel="تسجيل طالب" />
+          <button
+            type="button"
+            onClick={() => {
+              window.history.replaceState({}, document.title, window.location.pathname);
+              setStudentRegToken(null);
+            }}
+            className="text-light-primary font-label text-label-md hover:underline"
+          >
+            العودة لتسجيل الدخول
+          </button>
+        </div>
+      </div>
     );
   }
 
@@ -844,36 +858,9 @@ export default function App() {
   if (activeTab === 'complexes') {
     if (!selectedComplex) {
       pageTitle = 'إدارة المجمعات القرآنية';
-      pageSubtitle = 'اختر مجمعًا لعرض تفاصيله أو أنشئ مجمعًا جديدًا أو ارفع ملف JSON كاملاً من الصفر';
+      pageSubtitle = 'اختر مجمعًا لعرض تفاصيله أو أنشئ مجمعًا جديدًا (الأشخاص يُسجَّلون في المنصة الأم)';
       headerAction = (
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setComplexJsonUploadOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-surface-container border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-high"
-          >
-            <span className="material-symbols-outlined text-[18px]">upload_file</span>
-            <span>رفع JSON</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void navigator.clipboard
-                ?.writeText(getCopyableJsonGuide('full_complex'))
-                .then(() => {
-                  setToast({
-                    type: 'success',
-                    text: 'تم نسخ شرح إنشاء المجمع من الصفر وصيغة JSON المطلوبة بالكامل.',
-                  });
-                })
-                .catch(() => undefined);
-              setComplexJsonGuideOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-info-container text-on-info-container font-label text-label-md hover:opacity-90"
-          >
-            <span className="material-symbols-outlined text-[18px]">content_copy</span>
-            <span>نسخ بنية JSON</span>
-          </button>
           <button
             type="button"
             onClick={() => setCreateComplexOpen(true)}
@@ -922,7 +909,7 @@ export default function App() {
     }
   } else if (activeTab === 'accounts') {
     pageTitle = 'إدارة الحسابات وروابط الدخول المباشر';
-    pageSubtitle = 'إنشاء وتعديل وحذف الحسابات وتوليد روابط دخول مباشر لمجموعة مخصصة أو أفراد';
+    pageSubtitle = 'الحسابات تُسجَّل وتُعدَّل هويتها في المنصة الأم؛ هنا روابط الدخول المباشر فقط';
     headerAction = (
       <button
         type="button"

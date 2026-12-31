@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useAutoRefreshOnReturn } from '../hooks/useAutoRefreshOnReturn';
 import { supabase } from '../lib/supabase';
 import {
-  createAccount,
   createComplex,
   deleteComplex,
   fetchAllAccounts,
@@ -24,6 +23,7 @@ import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { AppSelect } from './AppSelect';
 import { PhoneInput } from './PhoneInput';
+import { MotherLinkButtons } from './MotherLinkButtons';
 
 interface AdminComplexesProps {
   createModalOpen: boolean;
@@ -157,45 +157,6 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
     };
   }, [loadData, triggerSync, completeSync]);
 
-  const handleCreateInlineManager = async () => {
-    const cleanName = inlineMgrName.trim();
-    const cleanNid = inlineMgrNid.trim();
-    if (!cleanName || !/^\d{10}$/.test(cleanNid)) {
-      onShowToast({
-        type: 'error',
-        text: 'يرجى إدخال اسم مدير المجمع ورقم هوية صحيح من 10 أرقام.',
-      });
-      return;
-    }
-
-    setSubmitting(true);
-    const res = await createAccount({
-      name: cleanName,
-      nationalId: cleanNid,
-      phone: inlineMgrPhone,
-      role: 'complex_manager',
-      roleTitle: 'مدير مجمع',
-    });
-    setSubmitting(false);
-
-    if (res.error || !res.data) {
-      onShowToast({ type: 'error', text: res.error || 'تعذر إنشاء حساب مدير المجمع.' });
-      return;
-    }
-
-    const created = res.data;
-    setManagers((prev) => [created, ...prev]);
-    setSelectedMgrId(created.id);
-    setInlineMgrName('');
-    setInlineMgrNid('');
-    setInlineMgrPhone('');
-    setShowInlineMgr(false);
-    onShowToast({
-      type: 'success',
-      text: `تم إنشاء حساب مدير المجمع «${created.name}» وإضافته لقسم الحسابات واختياره.`,
-    });
-  };
-
   const handleCreateComplex = async () => {
     if (!newName.trim()) {
       onShowToast({ type: 'error', text: 'يرجى كتابة اسم المجمع.' });
@@ -327,25 +288,9 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
             لا توجد مجمعات مضافة حتى الآن
           </h2>
           <p className="text-body-md text-light-on-surface-variant max-w-md">
-            ابدأ بإنشاء أول مجمع قرآني يدوياً أو عبر رفع ملف JSON متكامل يضيف المجمع ومساجده وكادره وطلابه من الصفر.
+            ابدأ بإنشاء أول مجمع قرآني يدوياً. الأشخاص (الكادر والطلاب) يُسجَّلون في المنصة الأم ويصلون بالمزامنة.
           </p>
           <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={onOpenJsonUploadModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-sm bg-light-surface-container border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-high"
-            >
-              <span className="material-symbols-outlined text-[18px]">upload_file</span>
-              <span>رفع JSON لمجمع</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleQuickCopyComplexGuide}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-sm bg-info-container text-on-info-container font-label text-label-md hover:opacity-90"
-            >
-              <span className="material-symbols-outlined text-[18px]">content_copy</span>
-              <span>نسخ بنية JSON والشرح</span>
-            </button>
             <button
               type="button"
               onClick={onOpenCreateModal}
@@ -465,14 +410,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
                   <span className="font-label text-label-md text-light-on-surface">
                     اختر مدير المجمع (من قسم الحسابات)
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowInlineMgr((v) => !v)}
-                    className="font-label text-label-md text-light-primary hover:underline inline-flex items-center gap-1"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">person_add</span>
-                    <span>إنشاء مدير مجمع</span>
-                  </button>
+                  <MotherLinkButtons createLabel="إضافة حساب" />
                 </div>
                 <AppSelect
                   value={selectedMgrId}
@@ -489,57 +427,6 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
                 />
               </div>
 
-              {showInlineMgr && (
-                <div className="bg-light-surface-container-low border border-light-outline-variant rounded p-4 flex flex-col gap-3">
-                  <span className="font-label text-label-md text-light-primary">
-                    إضافة حساب مدير مجمع جديد (يُضاف للحسابات ويُختار تلقائيًا)
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input
-                      type="text"
-                      value={inlineMgrName}
-                      onChange={(e) => setInlineMgrName(e.target.value)}
-                      placeholder="الاسم الكامل لمدير المجمع"
-                      className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md min-w-0"
-                    />
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={10}
-                      value={inlineMgrNid}
-                      onChange={(e) =>
-                        setInlineMgrNid(e.target.value.replace(/[^\d]/g, '').slice(0, 10))
-                      }
-                      placeholder="رقم الهوية (10 أرقام)"
-                      className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md min-w-0"
-                    />
-                    <div className="sm:col-span-2 min-w-0">
-                      <PhoneInput
-                        value={inlineMgrPhone}
-                        onChange={setInlineMgrPhone}
-                        placeholder="الجوال (05xxxxxxxx)"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowInlineMgr(false)}
-                      className="px-3 py-1.5 rounded-sm border border-light-outline-variant text-label-md"
-                    >
-                      إلغاء
-                    </button>
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={handleCreateInlineManager}
-                      className="px-3 py-1.5 rounded-sm bg-light-secondary text-light-on-secondary font-label text-label-md disabled:opacity-60"
-                    >
-                      إضافة واختيار المدير
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
 
             <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
@@ -640,34 +527,6 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
         onConfirm={handleConfirmDelete}
       />
 
-      <JsonUploadModal
-        open={jsonUploadModalOpen}
-        onClose={onCloseJsonUploadModal}
-        mode="create_complex"
-        initialScope="full_complex"
-        busy={jsonBusy}
-        onOpenGuide={() => {
-          onCloseJsonUploadModal();
-          onOpenJsonGuideModal();
-        }}
-        onSubmitFile={handleJsonComplexUpload}
-      />
-
-      <JsonSchemaGuideModal
-        open={jsonGuideModalOpen}
-        onClose={onCloseJsonGuideModal}
-        allowScopeSelect={false}
-        initialScope="full_complex"
-        onShowToast={onShowToast}
-      />
-
-      <JsonImportReportModal
-        report={importReport}
-        onClose={() => setImportReport(null)}
-        onShowToast={onShowToast}
-      />
-
-      <LiveSyncToast state={syncState} />
     </div>
   );
 };

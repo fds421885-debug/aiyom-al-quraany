@@ -1,9 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   attachExistingUserToRoleAndMosque,
-  createAccount,
   createHalqaWithMembers,
-  deleteAccount,
   deleteHalqaWithDisposition,
   ExistingAccountMatch,
   findExistingAccountByNationalId,
@@ -24,7 +22,8 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
 import { AppSelect } from './AppSelect';
-import { ExistingAccountLinkModal, RoleContextBadges } from './ExistingAccountLinkModal';
+import { RoleContextBadges } from './ExistingAccountLinkModal';
+import { MotherLinkButtons } from './MotherLinkButtons';
 import { NoTeacherBadge } from './NoTeacherBadge';
 import { PhoneInput } from './PhoneInput';
 import {
@@ -358,337 +357,6 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
     return 'student';
   };
 
-  const openAddMember = () => {
-    const role = defaultRoleForTab(activeTab);
-    setEditingMember(null);
-    setAttachExistingId('');
-    setMName('');
-    setMNid('');
-    setMPhone('');
-    setMAge('');
-    setMRole(role);
-    setMExtra('');
-    const firstAvailable =
-      activeTab === 'teachers'
-        ? mosqueHalaqat.find((h) => !h.teacherId)
-        : mosqueHalaqat[0];
-    setMHalqaId(firstAvailable?.id || '');
-    setMCreateNewHalqa(
-      (activeTab === 'teachers' || activeTab === 'students') && !firstAvailable
-    );
-    setMNewHalqaName('');
-    setMemberModalOpen(true);
-  };
-
-  const openEditMember = (u: UserProfile) => {
-    const linkedHalqa =
-      u.role === 'teacher'
-        ? mosqueHalaqat.find((h) => h.teacherId === u.id || h.id === u.halqaId)
-        : u.halqaId
-        ? halqaById.get(u.halqaId)
-        : undefined;
-    setEditingMember(u);
-    setAttachExistingId('');
-    setMName(u.name);
-    setMNid(
-      u.role === 'parent' && (u.nationalId.startsWith('05') || u.nationalId.startsWith('99'))
-        ? ''
-        : u.nationalId
-    );
-    setMPhone(u.phone || '');
-    setMAge(u.age ? String(u.age) : '');
-    setMRole(u.role);
-    setMHalqaId(linkedHalqa?.id || '');
-    setMCreateNewHalqa(
-      (activeTab === 'teachers' || activeTab === 'students') &&
-        !linkedHalqa &&
-        !(activeTab === 'teachers' ? mosqueHalaqat.some((h) => !h.teacherId || h.teacherId === u.id) : mosqueHalaqat.length > 0)
-    );
-    setMNewHalqaName('');
-    if (u.role === 'student') setMExtra(u.track || '');
-    else if (u.role === 'parent') setMExtra(u.childrenNames || '');
-    else setMExtra(u.halqaName || '');
-    setMemberModalOpen(true);
-  };
-
-  const handleSaveMember = async () => {
-    // Attaching an existing member from the complex to this mosque
-    if (!editingMember && attachExistingId) {
-      const targetUser = userById.get(attachExistingId);
-      if (!targetUser) {
-        onShowToast({ type: 'error', text: 'تعذر العثور على العضو المختار.' });
-        return;
-      }
-
-      if (activeTab === 'teachers') {
-        if (mCreateNewHalqa && !mNewHalqaName.trim()) {
-          onShowToast({ type: 'error', text: 'يرجى إدخال اسم الحلقة الجديدة للمعلم في هذا المسجد.' });
-          return;
-        }
-        if (!mCreateNewHalqa && !mHalqaId) {
-          onShowToast({ type: 'error', text: 'يرجى اختيار حلقة للمعلم في هذا المسجد.' });
-          return;
-        }
-      }
-
-      setSubmitting(true);
-      let targetHalqaId: string | null = mHalqaId || null;
-      if (activeTab === 'teachers' && mCreateNewHalqa) {
-        const hRes = await createHalqaWithMembers({
-          complexId,
-          mosqueId: mosque.id,
-          name: mNewHalqaName.trim(),
-          teacherId: null,
-          studentIds: [],
-        });
-        if (hRes.error || !hRes.data) {
-          setSubmitting(false);
-          onShowToast({ type: 'error', text: hRes.error || 'تعذر إنشاء الحلقة الجديدة.' });
-          return;
-        }
-        targetHalqaId = hRes.data.id;
-      }
-
-      const res = await attachExistingUserToRoleAndMosque({
-        existingUserId: targetUser.id,
-        complexId,
-        role: mRole,
-        mosqueIds: activeTab === 'supervisors' ? [] : [mosque.id],
-        halqaIds: activeTab === 'teachers' && targetHalqaId ? [targetHalqaId] : [],
-        halqaByMosque: activeTab === 'teachers' && targetHalqaId ? { [mosque.id]: targetHalqaId } : undefined,
-      });
-      setSubmitting(false);
-      if (res.error) {
-        onShowToast({ type: 'error', text: res.error });
-        return;
-      }
-      setMemberModalOpen(false);
-      await onRefresh();
-      onShowToast({ type: 'success', text: `تم ربط «${targetUser.name}» بهذا المسجد بنفس الحساب الموحد.` });
-      return;
-    }
-
-    const cleanNid = mNid.trim();
-    if (mRole === 'parent') {
-      if (!mName.trim() || !isValidPhoneInput(mPhone)) {
-        onShowToast({
-          type: 'error',
-          text: 'يرجى إدخال اسم ولي الأمر ورقم الجوال (لتسجيل الدخول).',
-        });
-        return;
-      }
-      if (cleanNid && !/^\d{10}$/.test(cleanNid)) {
-        onShowToast({
-          type: 'error',
-          text: 'في حال إدخال رقم الهوية يجب أن يتكون من 10 أرقام.',
-        });
-        return;
-      }
-    } else if (!mName.trim() || !/^\d{10}$/.test(cleanNid)) {
-      onShowToast({ type: 'error', text: 'يرجى إدخال الاسم الكامل ورقم هوية من 10 أرقام.' });
-      return;
-    }
-
-    if (activeTab === 'students') {
-      const parsedAge = Number(mAge);
-      if (!Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 80) {
-        onShowToast({ type: 'error', text: 'عمر الطالب إلزامي (بين 4 و 80 سنة).' });
-        return;
-      }
-    }
-
-    const needsHalqa = activeTab === 'teachers' || activeTab === 'students';
-    if (needsHalqa) {
-      if (mCreateNewHalqa) {
-        if (!mNewHalqaName.trim()) {
-          onShowToast({ type: 'error', text: 'يرجى إدخال اسم الحلقة الجديدة لهذا المسجد.' });
-          return;
-        }
-      } else if (!mHalqaId) {
-        onShowToast({
-          type: 'error',
-          text:
-            activeTab === 'teachers'
-              ? 'إلحاق المعلم بحلقة في هذا المسجد شرط إلزامي.'
-              : 'إلحاق الطالب بحلقة في هذا المسجد شرط إلزامي.',
-        });
-        return;
-      }
-    }
-
-    setSubmitting(true);
-    if (!editingMember && activeTab !== 'students' && activeTab !== 'parents' && /^\d{10}$/.test(cleanNid)) {
-      const existingRes = await findExistingAccountByNationalId(cleanNid, complexId);
-      if (existingRes.data) {
-        setSubmitting(false);
-        setPendingCreatedHalqa(null);
-        setExistingMatch(existingRes.data);
-        return;
-      }
-    }
-
-    let targetHalqaId: string | null = mHalqaId || null;
-    let targetHalqaName: string | null = targetHalqaId ? halqaById.get(targetHalqaId)?.name || null : null;
-
-    if (needsHalqa && mCreateNewHalqa) {
-      const hRes = await createHalqaWithMembers({
-        complexId,
-        mosqueId: mosque.id,
-        name: mNewHalqaName.trim(),
-        teacherId: null,
-        studentIds: [],
-      });
-      if (hRes.error || !hRes.data) {
-        setSubmitting(false);
-        onShowToast({ type: 'error', text: hRes.error || 'تعذر إنشاء الحلقة الجديدة.' });
-        return;
-      }
-      targetHalqaId = hRes.data.id;
-      targetHalqaName = hRes.data.name;
-    }
-
-    const editingIsMultiMosque = Boolean(editingMember && isMultiMosqueRole(mRole));
-    const mergedMosqueIds =
-      editingMember && editingIsMultiMosque
-        ? normalizeMosqueIds(editingMember.mosqueId || mosque.id, [
-            ...getUserMosqueIds(editingMember, halaqat),
-            mosque.id,
-          ])
-        : activeTab === 'supervisors'
-        ? []
-        : [mosque.id];
-
-    const otherMosqueHalqaIds =
-      editingMember && activeTab === 'teachers'
-        ? halaqat
-            .filter(
-              (h) =>
-                h.mosqueId !== mosque.id &&
-                (h.teacherId === editingMember.id || editingMember.halqaId === h.id)
-            )
-            .map((h) => h.id)
-        : [];
-    const mergedHalqaIds =
-      activeTab === 'teachers'
-        ? Array.from(
-            new Set([
-              ...(targetHalqaId ? [targetHalqaId] : []),
-              ...otherMosqueHalqaIds,
-            ])
-          )
-        : undefined;
-
-    const res = editingMember
-      ? await updateAccount(editingMember.id, {
-          name: mName,
-          nationalId: mNid,
-          age: activeTab === 'students' ? Number(mAge) : undefined,
-          phone: mPhone,
-          role: mRole,
-          roleTitle: ROLE_TO_LABEL[mRole],
-          mosqueId: activeTab === 'supervisors' ? null : mergedMosqueIds[0] || mosque.id,
-          mosqueIds: activeTab === 'supervisors' ? [] : mergedMosqueIds,
-          halqaId:
-            activeTab === 'teachers'
-              ? mergedHalqaIds?.[0] || targetHalqaId || null
-              : needsHalqa
-              ? targetHalqaId
-              : null,
-          ...(activeTab === 'teachers' ? { halqaIds: mergedHalqaIds } : {}),
-          halqaName: needsHalqa
-            ? targetHalqaName || mosque.name
-            : activeTab === 'coord' || activeTab === 'admin'
-            ? mosque.name
-            : mExtra || null,
-          track: activeTab === 'students' ? mExtra || '5 أجزاء' : undefined,
-          childrenNames: activeTab === 'parents' ? mExtra || '—' : undefined,
-        })
-      : await createAccount({
-          name: mName,
-          nationalId: mNid,
-          age: activeTab === 'students' ? Number(mAge) : null,
-          phone: mPhone,
-          role: mRole,
-          roleTitle: ROLE_TO_LABEL[mRole],
-          complexId,
-          assignedComplex: complexName,
-          mosqueId: activeTab === 'supervisors' ? null : mosque.id,
-          mosqueIds: activeTab === 'supervisors' ? [] : [mosque.id],
-          halqaId: needsHalqa ? targetHalqaId : null,
-          ...(activeTab === 'teachers' && targetHalqaId ? { halqaIds: [targetHalqaId] } : {}),
-          halqaName: needsHalqa
-            ? targetHalqaName || mosque.name
-            : activeTab === 'coord' || activeTab === 'admin'
-            ? mosque.name
-            : mExtra || mosque.name,
-          track: activeTab === 'students' ? mExtra || '5 أجزاء' : null,
-          childrenNames: activeTab === 'parents' ? mExtra || '—' : null,
-        });
-    setSubmitting(false);
-
-    if (res.error) {
-      onShowToast({ type: 'error', text: res.error });
-      return;
-    }
-
-    setMemberModalOpen(false);
-    await onRefresh();
-    onShowToast({
-      type: 'success',
-      text: editingMember ? 'تم حفظ التعديلات بنجاح.' : 'تمت الإضافة بنجاح.',
-    });
-  };
-
-  const handleConfirmLinkExisting = async ({ syncSharedProfile }: { syncSharedProfile: boolean }) => {
-    if (!existingMatch) return;
-    setSubmitting(true);
-    let targetHalqaId: string | null = pendingCreatedHalqa?.id || mHalqaId || null;
-
-    if (activeTab === 'teachers' && mCreateNewHalqa && !targetHalqaId) {
-      const hRes = await createHalqaWithMembers({
-        complexId,
-        mosqueId: mosque.id,
-        name: mNewHalqaName.trim(),
-        teacherId: null,
-        studentIds: [],
-      });
-      if (hRes.error || !hRes.data) {
-        setSubmitting(false);
-        onShowToast({ type: 'error', text: hRes.error || 'تعذر إنشاء الحلقة الجديدة.' });
-        return;
-      }
-      targetHalqaId = hRes.data.id;
-      setPendingCreatedHalqa({ id: hRes.data.id, name: hRes.data.name });
-    }
-
-    const res = await attachExistingUserToRoleAndMosque({
-      existingUserId: existingMatch.user.id,
-      complexId,
-      role: mRole,
-      mosqueIds: activeTab === 'supervisors' ? [] : [mosque.id],
-      halqaIds: activeTab === 'teachers' && targetHalqaId ? [targetHalqaId] : [],
-      halqaByMosque: activeTab === 'teachers' && targetHalqaId ? { [mosque.id]: targetHalqaId } : undefined,
-      syncSharedProfile,
-      name: mName.trim(),
-      phone: mPhone.trim(),
-    });
-    setSubmitting(false);
-
-    if (res.error || !res.data) {
-      onShowToast({ type: 'error', text: res.error || 'تعذر ربط الحساب بالمسجد.' });
-      return;
-    }
-
-    setExistingMatch(null);
-    setPendingCreatedHalqa(null);
-    setMemberModalOpen(false);
-    await onRefresh();
-    onShowToast({
-      type: 'success',
-      text: `تم ربط «${res.data.name}» بهذا المسجد بنفس الحساب الموحد بنجاح.`,
-    });
-  };
-
   const handleConfirmUnlinkFromMosque = async () => {
     if (!unlinkingMember) return;
     const currentMosqueIds = getUserMosqueIds(unlinkingMember, halaqat);
@@ -729,28 +397,14 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
     onShowToast({ type: 'success', text: `تم فك ارتباط «${unlinkingMember.name}» عن هذا المسجد فقط.` });
   };
 
-  const handleConfirmDeleteMember = async () => {
-    if (!deletingMember) return;
-    setSubmitting(true);
-    const res = await deleteAccount(deletingMember.id);
-    setSubmitting(false);
-    if (res.error) {
-      onShowToast({ type: 'error', text: res.error });
-      return;
-    }
-    setDeletingMember(null);
-    await onRefresh();
-    onShowToast({ type: 'success', text: 'تم الحذف بنجاح.' });
-  };
-
   const tabMeta: Record<MosqueDetailTab, { title: string; addBtn: string }> = {
     halaqat: { title: 'حلقات المسجد', addBtn: 'إضافة حلقة' },
-    supervisors: { title: 'المشرفون', addBtn: 'إضافة مشرف' },
-    coord: { title: 'المنسق التعليمي', addBtn: 'إضافة منسق' },
-    admin: { title: 'الإداري', addBtn: 'إضافة إداري' },
-    teachers: { title: 'المعلمون', addBtn: 'إضافة معلم' },
-    parents: { title: 'أولياء الأمور', addBtn: 'إضافة ولي أمر' },
-    students: { title: 'الطلاب', addBtn: 'إضافة طالب' },
+    supervisors: { title: 'المشرفون', addBtn: 'إضافة حساب' },
+    coord: { title: 'المنسق التعليمي', addBtn: 'إضافة حساب' },
+    admin: { title: 'الإداري', addBtn: 'إضافة حساب' },
+    teachers: { title: 'المعلمون', addBtn: 'إضافة حساب' },
+    parents: { title: 'أولياء الأمور', addBtn: 'إضافة حساب' },
+    students: { title: 'الطلاب', addBtn: 'تسجيل طالب' },
   };
 
   return (
@@ -811,14 +465,18 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
           <h2 className="font-headline text-headline-sm text-light-on-surface">
             {tabMeta[activeTab].title}
           </h2>
-          <button
-            type="button"
-            onClick={() => (activeTab === 'halaqat' ? openAddHalqa() : openAddMember())}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
-          >
-            <span className="material-symbols-outlined text-[18px]">add</span>
-            <span>{tabMeta[activeTab].addBtn}</span>
-          </button>
+          {activeTab === 'halaqat' ? (
+            <button
+              type="button"
+              onClick={openAddHalqa}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
+            >
+              <span className="material-symbols-outlined text-[18px]">add</span>
+              <span>{tabMeta[activeTab].addBtn}</span>
+            </button>
+          ) : (
+            <MotherLinkButtons createLabel={tabMeta[activeTab].addBtn} />
+          )}
         </div>
 
         {/* Mobile Card View (< md) */}
@@ -949,13 +607,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                     <span>الجوال: {u.phone || '—'}</span>
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-light-outline-variant/60">
-                    <button
-                      type="button"
-                      onClick={() => openEditMember(u)}
-                      className="px-2 py-1 text-light-primary font-label text-label-md hover:underline"
-                    >
-                      تعديل
-                    </button>
+                        <MotherLinkButtons personId={u.motherPersonId} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
                     {userMosqueCount > 1 && (
                       <button
                         type="button"
@@ -965,13 +617,6 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                         فك الارتباط
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setDeletingMember(u)}
-                      className="px-2 py-1 text-light-error font-label text-label-md hover:underline"
-                    >
-                      حذف
-                    </button>
                   </div>
                 </article>
               );
@@ -1124,13 +769,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                           : `${ROLE_TO_LABEL[u.role]} • ${u.attendanceStatus}`}
                       </td>
                       <td className="px-4 py-3 flex flex-wrap gap-3">
-                        <button
-                          type="button"
-                          onClick={() => openEditMember(u)}
-                          className="text-light-primary font-label text-label-md hover:underline"
-                        >
-                          تعديل
-                        </button>
+                        <MotherLinkButtons personId={u.motherPersonId} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
                         {userMosqueCount > 1 && (
                           <button
                             type="button"
@@ -1140,13 +779,6 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                             فك الارتباط
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => setDeletingMember(u)}
-                          className="text-light-error font-label text-label-md hover:underline"
-                        >
-                          حذف
-                        </button>
                       </td>
                     </tr>
                   );
@@ -1493,209 +1125,6 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
         </div>
       )}
 
-      {/* Member Add / Edit Modal */}
-      {memberModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
-        >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
-              <h2 className="font-headline text-headline-sm text-light-on-surface">
-                {editingMember ? `تعديل: ${editingMember.name}` : tabMeta[activeTab].addBtn}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setMemberModalOpen(false)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low font-label text-label-sm"
-                aria-label="رجوع"
-              >
-                <span className="material-symbols-outlined text-[17px]">arrow_forward</span>
-                <span>رجوع</span>
-              </button>
-            </div>
-            <div className="flex flex-col gap-3">
-              {!editingMember && attachableExistingMembers.length > 0 && (
-                <div className="p-3 rounded-sm bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
-                  <span className="font-label text-label-sm text-light-primary">
-                    ربط عضو مسجل مسبقاً في المجمع بهذا المسجد (اختياري)
-                  </span>
-                  <AppSelect
-                    value={attachExistingId}
-                    onChange={setAttachExistingId}
-                    placeholder="— إنشاء حساب جديد —"
-                    options={[
-                      { value: '', label: '— إنشاء حساب جديد —' },
-                      ...attachableExistingMembers.map((cand) => ({
-                        value: cand.id,
-                        label: cand.name,
-                        subLabel: `هوية: ${cand.nationalId}`,
-                      })),
-                    ]}
-                  />
-                </div>
-              )}
-
-              {!attachExistingId && (
-                <>
-                  <label className="flex flex-col gap-1">
-                    <span className="font-label text-label-md">الاسم الكامل</span>
-                    <input
-                      type="text"
-                      value={mName}
-                      onChange={(e) => setMName(e.target.value)}
-                      className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
-                    />
-                  </label>
-                  {mRole !== 'parent' && (
-                    <label className="flex flex-col gap-1">
-                      <span className="font-label text-label-md">رقم الهوية (10 أرقام)</span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={10}
-                        value={mNid}
-                        onChange={(e) => setMNid(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
-                        className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
-                      />
-                    </label>
-                  )}
-                  <div className="flex flex-col gap-1 min-w-0">
-                    <span className="font-label text-label-md">
-                      {mRole === 'parent' ? 'رقم الجوال (لتسجيل الدخول) *' : 'رقم الجوال'}
-                    </span>
-                    <PhoneInput
-                      value={mPhone}
-                      onChange={setMPhone}
-                      placeholder="05xxxxxxxx"
-                      required={mRole === 'parent'}
-                    />
-                  </div>
-                  {activeTab === 'students' && (
-                    <label className="flex flex-col gap-1">
-                      <span className="font-label text-label-md">العمر (إلزامي للتوزيع المتقارب) *</span>
-                      <input
-                        type="number"
-                        min={4}
-                        max={80}
-                        required
-                        value={mAge}
-                        onChange={(e) => setMAge(e.target.value)}
-                        placeholder="مثال: 13"
-                        className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-body-md"
-                      />
-                    </label>
-                  )}
-                  {activeTab === 'supervisors' && (
-                    <div className="flex flex-col gap-1">
-                      <span className="font-label text-label-md">نوع الإشراف</span>
-                      <AppSelect
-                        value={mRole}
-                        onChange={(val) => setMRole(val as UserRole)}
-                        searchable={false}
-                        options={[
-                          { value: 'edu_supervisor', label: 'مشرف تعليمي' },
-                          { value: 'admin_supervisor', label: 'مشرف إداري' },
-                        ]}
-                      />
-                    </div>
-                  )}
-                </>
-              )}
-              {(activeTab === 'students' || activeTab === 'teachers') && (
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-label text-label-md">الحلقة الأساسية في المسجد *</span>
-                    <button
-                      type="button"
-                      onClick={() => setMCreateNewHalqa((prev) => !prev)}
-                      className="text-label-sm font-label text-light-primary hover:underline"
-                    >
-                      {mCreateNewHalqa ? 'اختيار من الحلقات الحالية' : '+ إنشاء حلقة جديدة'}
-                    </button>
-                  </div>
-                  {mCreateNewHalqa ? (
-                    <input
-                      type="text"
-                      value={mNewHalqaName}
-                      onChange={(e) => setMNewHalqaName(e.target.value)}
-                      placeholder="اكتب اسم الحلقة الجديدة..."
-                      className="rounded-sm border border-light-primary bg-light-surface-container-lowest px-3 py-2 text-body-md"
-                    />
-                  ) : (
-                    <AppSelect
-                      value={mHalqaId}
-                      onChange={setMHalqaId}
-                      placeholder={
-                        mosqueHalaqat.length === 0
-                          ? 'لا توجد حلقات في المسجد — أنشئ حلقة جديدة'
-                          : '— اختر الحلقة (إلزامي) —'
-                      }
-                      options={mosqueHalaqat.map((h) => {
-                        const takenByOther =
-                          activeTab === 'teachers' &&
-                          Boolean(
-                            h.teacherId &&
-                              h.teacherId !== (editingMember?.id || attachExistingId || '')
-                          );
-                        const takenTeacher =
-                          takenByOther && h.teacherId ? userById.get(h.teacherId) : null;
-                        return {
-                          value: h.id,
-                          label: h.name,
-                          subLabel: takenByOther
-                            ? `مرتبطة حالياً بالمعلم: ${takenTeacher?.name || 'آخر'}`
-                            : undefined,
-                          badge: !h.teacherId
-                            ? { text: 'لا تحتوي على معلم', tone: 'error' as const }
-                            : undefined,
-                          disabled: takenByOther,
-                        };
-                      })}
-                    />
-                  )}
-                </div>
-              )}
-              {!attachExistingId && activeTab !== 'teachers' && activeTab !== 'coord' && activeTab !== 'admin' && (
-                <label className="flex flex-col gap-1">
-                  <span className="font-label text-label-md">
-                    {activeTab === 'students'
-                      ? 'المسار (الأجزاء)'
-                      : activeTab === 'parents'
-                      ? 'أسماء الأبناء'
-                      : 'المهام / النطاق'}
-                  </span>
-                  <input
-                    type="text"
-                    value={mExtra}
-                    onChange={(e) => setMExtra(e.target.value)}
-                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
-                  />
-                </label>
-              )}
-            </div>
-            <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
-              <button
-                type="button"
-                onClick={() => setMemberModalOpen(false)}
-                className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleSaveMember}
-                className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
-              >
-                {attachExistingId ? 'ربط بالمسجد' : 'حفظ'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       <ConfirmModal
         open={!!unlinkingMember}
         title="فك الارتباط من هذا المسجد؟"
@@ -1706,28 +1135,6 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
         onConfirm={handleConfirmUnlinkFromMosque}
       />
 
-      <ConfirmModal
-        open={!!deletingMember}
-        description={`هل أنت متأكد من حذف «${deletingMember?.name || ''}»؟`}
-        isBusy={submitting}
-        onCancel={() => setDeletingMember(null)}
-        onConfirm={handleConfirmDeleteMember}
-      />
-
-      <ExistingAccountLinkModal
-        open={!!existingMatch}
-        match={existingMatch}
-        targetRole={mRole}
-        targetMosqueNames={activeTab === 'supervisors' ? [] : [mosque.name]}
-        pendingName={mName}
-        pendingPhone={mPhone}
-        isBusy={submitting}
-        onCancel={() => {
-          setExistingMatch(null);
-          setPendingCreatedHalqa(null);
-        }}
-        onConfirm={handleConfirmLinkExisting}
-      />
     </div>
   );
 };
