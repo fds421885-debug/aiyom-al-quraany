@@ -263,7 +263,7 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
                         اتصال
                       </a>
                     )}
-                    <MotherLinkButtons personId={t.motherPersonId} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
+                    <MotherLinkButtons personId={t.motherPersonId} nationalId={t.nationalId} phone={t.phone} personName={t.name} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
                   </div>
                 </div>
               </article>

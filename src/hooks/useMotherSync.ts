@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import {
   createMotherSyncState,
   getMotherSyncConfig,
+  MOTHER_SYNC_STORAGE_KEY,
   syncOnce,
   type MotherSyncState,
 } from '../lib/motherSync';
@@ -23,7 +24,7 @@ import {
  * browser never writes them. This hook keeps the client-side copy current.
  */
 
-const STORAGE_KEY = 'mother_sync_state_v1';
+const STORAGE_KEY = MOTHER_SYNC_STORAGE_KEY;
 let startedThisSession = false;
 
 function loadState(): MotherSyncState {

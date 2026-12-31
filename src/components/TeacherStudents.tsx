@@ -148,7 +148,7 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
                     الإحصائيات
                   </button>
                   <span onClick={(e) => e.stopPropagation()}>
-                    <MotherLinkButtons personId={stu.motherPersonId} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
+                    <MotherLinkButtons personId={stu.motherPersonId} nationalId={stu.nationalId} phone={stu.phone} personName={stu.name} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
                   </span>
                 </div>
               </article>

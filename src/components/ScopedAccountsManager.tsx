@@ -424,7 +424,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
                       <td className="py-3 px-4">
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
                         <MotherLinkButtons
-                          personId={u.motherPersonId}
+                          personId={u.motherPersonId} nationalId={u.nationalId} phone={u.phone} personName={u.name}
                           hideCreate
                           showPersonActions
                           editLabel="تعديل"

@@ -410,7 +410,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                     )}
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center gap-2">
-                        <MotherLinkButtons personId={u.motherPersonId} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
+                        <MotherLinkButtons personId={u.motherPersonId} nationalId={u.nationalId} phone={u.phone} personName={u.name} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
                       </div>
                     </td>
                   </tr>

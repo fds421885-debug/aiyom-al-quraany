@@ -276,7 +276,7 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
                       <td className="px-4 py-3 font-medium text-light-on-surface">
                         {stu.name}
                         <span className="mt-1 block" onClick={(e) => e.stopPropagation()}>
-                          <MotherLinkButtons personId={stu.motherPersonId} hideCreate showPersonActions />
+                          <MotherLinkButtons personId={stu.motherPersonId} nationalId={stu.nationalId} phone={stu.phone} personName={stu.name} hideCreate showPersonActions />
                         </span>
                       </td>
                       <td className="px-4 py-3 font-mono tabular-nums text-light-on-surface-variant">

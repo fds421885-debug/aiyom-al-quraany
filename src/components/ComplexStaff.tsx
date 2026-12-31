@@ -176,7 +176,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                 اتصال
               </a>
             )}
-            <MotherLinkButtons personId={u.motherPersonId} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
+            <MotherLinkButtons personId={u.motherPersonId} nationalId={u.nationalId} phone={u.phone} personName={u.name} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
           </div>
         </div>
       </div>

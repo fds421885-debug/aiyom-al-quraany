@@ -607,7 +607,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                     <span>الجوال: {u.phone || '—'}</span>
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-light-outline-variant/60">
-                        <MotherLinkButtons personId={u.motherPersonId} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
+                        <MotherLinkButtons personId={u.motherPersonId} nationalId={u.nationalId} phone={u.phone} personName={u.name} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
                     {userMosqueCount > 1 && (
                       <button
                         type="button"
@@ -770,7 +770,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-2">
-                          <MotherLinkButtons personId={u.motherPersonId} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
+                          <MotherLinkButtons personId={u.motherPersonId} nationalId={u.nationalId} phone={u.phone} personName={u.name} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
                           {userMosqueCount > 1 && (
                             <button
                               type="button"

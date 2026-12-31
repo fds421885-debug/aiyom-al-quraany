@@ -11,11 +11,13 @@ import {
   applyEvents,
   createMotherSyncState,
   fetchMotherEvents,
+  findMotherPersonId,
   getMotherSyncConfig,
   motherOpenRegisterUrl,
   motherPeopleUrl,
   motherPersonUrls,
   motherRegisterUrl,
+  MOTHER_SYNC_STORAGE_KEY,
   syncOnce,
   type MotherSyncEvent,
 } from './motherSync.ts';
@@ -110,16 +112,18 @@ test('out-of-order input is sorted by seq before applying', () => {
   assert.deepEqual(activePeople(state), []);
 });
 
-test('mother person URLs use the /?mother=person contract route', () => {
+test('mother person URLs are direct /person links with platform=yawm + return', () => {
   const rt = 'https://aiyom.example.test/students?x=1';
   const enc = encodeURIComponent(rt);
   const urls = motherPersonUrls('https://mother.example.test/', 'fake-person-1', rt);
-  assert.equal(urls.create, `https://mother.example.test/?mother=person&return_to=${enc}&action=new`);
-  assert.equal(urls.edit, `https://mother.example.test/?mother=person&return_to=${enc}&person_id=fake-person-1&action=edit`);
-  assert.equal(urls.disable, `https://mother.example.test/?mother=person&return_to=${enc}&person_id=fake-person-1&action=disable`);
+  assert.equal(urls.create, `https://mother.example.test/person?action=new&platform=yawm&return=${enc}`);
+  assert.equal(urls.edit, `https://mother.example.test/person?id=fake-person-1&action=edit&platform=yawm&return=${enc}`);
+  assert.equal(urls.disable, `https://mother.example.test/person?id=fake-person-1&action=disable&platform=yawm&return=${enc}`);
+  // Unresolved (not in the mother yet): still the mother person page with
+  // action/platform/return, just no id — never a local edit/disable.
   const noPerson = motherPersonUrls('https://mother.example.test', null, rt);
-  assert.equal(noPerson.edit, null);
-  assert.equal(noPerson.disable, null);
+  assert.equal(noPerson.edit, `https://mother.example.test/person?action=edit&platform=yawm&return=${enc}`);
+  assert.equal(noPerson.disable, `https://mother.example.test/person?action=disable&platform=yawm&return=${enc}`);
 });
 
 test('fetch adapter + syncOnce catch up from lastAppliedSeq (fake fetch)', async () => {
@@ -206,6 +210,95 @@ test('mother public register urls: platform=yawm + return (open link returns hom
   );
   assert.equal(
     motherPeopleUrl('https://mother.example.test/', rt),
-    `https://mother.example.test/?mother=person&return_to=${encodeURIComponent(rt)}`,
+    `https://mother.example.test/person?platform=yawm&return=${encodeURIComponent(rt)}`,
   );
+});
+
+/* ---------------- findMotherPersonId (fake data only) ---------------- */
+
+function syncStateWith(people: Record<string, Record<string, unknown>>) {
+  const state = createMotherSyncState();
+  for (const [id, fields] of Object.entries(people)) {
+    state.people[id] = { id, disabled: false, updated_seq: 1, ...fields };
+  }
+  return state;
+}
+
+const RESOLVER_STATE = syncStateWith({
+  'fake-mother-1': { full_name: 'طالب وهمي أول', national_id: '1000000001', phone: '0500000001' },
+  'fake-mother-2': { full_name: 'طالب وهمي ثانٍ', national_id: '1000000002', phone: '0500000002' },
+  'fake-mother-3': { full_name: 'أحمد وهمي', national_id: null, phone: '+966500000003' },
+});
+
+test('resolver: national id wins, digits normalized (spaces/Arabic digits)', () => {
+  assert.equal(findMotherPersonId({ nationalId: '1000000002' }, RESOLVER_STATE), 'fake-mother-2');
+  assert.equal(findMotherPersonId({ nationalId: ' 1000 0000-01 ' }, RESOLVER_STATE), 'fake-mother-1');
+  assert.equal(findMotherPersonId({ nationalId: '١٠٠٠٠٠٠٠٠١' }, RESOLVER_STATE), 'fake-mother-1');
+  // National id beats a conflicting phone+name.
+  assert.equal(
+    findMotherPersonId(
+      { nationalId: '1000000001', phone: '0500000002', name: 'طالب وهمي ثانٍ' },
+      RESOLVER_STATE,
+    ),
+    'fake-mother-1',
+  );
+});
+
+test('resolver: phone+name fallback when national id missing/unmatched', () => {
+  assert.equal(
+    findMotherPersonId({ phone: '0500000003', name: 'احمد وهمي' }, RESOLVER_STATE),
+    'fake-mother-3',
+  );
+  assert.equal(
+    findMotherPersonId(
+      { nationalId: '1999999999', phone: '00966500000002', name: 'طالب وهمي ثان' },
+      RESOLVER_STATE,
+    ),
+    'fake-mother-2',
+  );
+  // Phone alone or name alone never resolves (siblings share phones).
+  assert.equal(findMotherPersonId({ phone: '0500000001' }, RESOLVER_STATE), null);
+  assert.equal(findMotherPersonId({ name: 'طالب وهمي أول' }, RESOLVER_STATE), null);
+  assert.equal(
+    findMotherPersonId({ phone: '0500000001', name: 'اسم مختلف' }, RESOLVER_STATE),
+    null,
+  );
+});
+
+test('resolver: unknown/empty/ambiguous return null (not synced yet)', () => {
+  assert.equal(findMotherPersonId({ nationalId: '1999999999' }, RESOLVER_STATE), null);
+  assert.equal(findMotherPersonId({}, RESOLVER_STATE), null);
+  assert.equal(findMotherPersonId({ nationalId: '1000000001' }, createMotherSyncState()), null);
+  const dup = syncStateWith({
+    'fake-dup-a': { full_name: 'مكرر وهمي', national_id: '1000000009', phone: '0500000009' },
+    'fake-dup-b': { full_name: 'مكرر وهمي', national_id: '1000000009', phone: '0500000009' },
+  });
+  assert.equal(findMotherPersonId({ nationalId: '1000000009' }, dup), null, 'ambiguous national id');
+  assert.equal(
+    findMotherPersonId({ phone: '0500000009', name: 'مكرر وهمي' }, dup),
+    null,
+    'ambiguous phone+name',
+  );
+});
+
+test('resolver: default source is the localStorage sync copy', () => {
+  const store = new Map<string, string>();
+  const fakeStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  };
+  const g = globalThis as { localStorage?: unknown };
+  const previous = g.localStorage;
+  g.localStorage = fakeStorage;
+  try {
+    assert.equal(findMotherPersonId({ nationalId: '1000000001' }), null, 'empty copy');
+    store.set(MOTHER_SYNC_STORAGE_KEY, JSON.stringify(RESOLVER_STATE));
+    assert.equal(findMotherPersonId({ nationalId: '1000000001' }), 'fake-mother-1');
+    store.set(MOTHER_SYNC_STORAGE_KEY, '{broken json');
+    assert.equal(findMotherPersonId({ nationalId: '1000000001' }), null, 'corrupt copy is graceful');
+  } finally {
+    if (previous === undefined) delete g.localStorage;
+    else g.localStorage = previous;
+  }
 });
