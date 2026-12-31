@@ -4,9 +4,7 @@ import {
   fetchScopedRegistrationUrl,
   findMotherPersonId,
   getMotherSyncConfig,
-  motherOpenRegisterUrl,
   motherPersonUrls,
-  motherRegisterUrl,
   registrationScopeFields,
   scopedRegisterUrl,
   type FixedRoleInviteScope,
@@ -20,13 +18,16 @@ import { MOTHER_CREATOR_STORAGE_KEY } from '../hooks/useMotherSync';
  * identity-edited / disabled from Yawm.
  *
  *  - RegistrationLinksPanel («روابط التسجيل»): direct per-role links
- *    (رابط الطلاب/المعلمين/…) limited to the roles the logged-in user may
- *    add; each requests a fixed-role invite (fixed_role + complex/mosque/
- *    circle scope, capped server-side) and copies/opens it. Fallback is
- *    the generic register link with a notice via onCopied(false)/onNotice.
+ *    (رابط الطلاب/المعلمين/… — exactly nine roles) limited to the roles
+ *    the logged-in user may add; each requests a fixed-role invite
+ *    (fixed_role + complex/mosque/circle scope, capped server-side) and
+ *    copies/opens it.
  *  - Create («تسجيل طالب»/«إضافة حساب»): same scoped invite, optionally
  *    fixed to one role; opens the register page (no role choice there
  *    when fixed).
+ *  - NO silent generic fallback: if scoped invite creation fails, the
+ *    REAL error is shown (inline alert + onError/onNotice) and nothing
+ *    is copied or opened — never the generic register page.
  *  - Edit/disable: DIRECT link to that person's account only.
  * Creator identity comes from the session snapshot App stores after login
  * (name/phone/role/complex/mosque); scope props override complex/mosque.
@@ -54,6 +55,8 @@ interface MotherLinkButtonsProps extends MotherScopeProps {
   showPersonActions?: boolean;
   /** Fix the create link to this single role (no choice on register). */
   fixedRole?: RegistrationFixedRole | null;
+  /** Real invite-creation error (also shown inline); no generic fallback. */
+  onError?: (message: string) => void;
   className?: string;
 }
 
@@ -118,7 +121,7 @@ function inviteScopeOf(
         ? scope.mosqueName ?? null
         : null,
     // Smart scope per target role (admin: no circle; parent: mosque only;
-    // complex manager/financial/equipment/media/judge: complex only…).
+    // complex manager: complex only; platform manager: no scope…).
     scopeCircleId:
       !fixedRole || registrationScopeFields(fixedRole).includes('circle')
         ? scope.circleId ?? null
@@ -133,19 +136,35 @@ function inviteScopeOf(
 // Scoped links are cached per creator+role+scope for the session (10 minutes).
 const inviteCache = new Map<string, { url: string; at: number }>();
 
+/** Throws the real error on failure — callers must show it, never fall back. */
 export async function getScopedInviteUrl(
   scope: MotherScopeProps,
   fixedRole?: RegistrationFixedRole | null,
-): Promise<string | null> {
+): Promise<string> {
   const creator = readCreator(scope);
   const invite = inviteScopeOf(scope, fixedRole);
   const key = JSON.stringify({ creator, invite });
   const cached = inviteCache.get(key);
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.url;
   const url = await fetchScopedRegistrationUrl(creator, { invite });
-  if (url) inviteCache.set(key, { url, at: Date.now() });
+  inviteCache.set(key, { url, at: Date.now() });
   return url;
 }
+
+const errorText = (e: unknown): string =>
+  e instanceof Error && e.message
+    ? e.message
+    : 'تعذّر إنشاء رابط التسجيل من القاعدة الأساسية.';
+
+const ErrorAlert: React.FC<{ text: string | null }> = ({ text }) =>
+  text ? (
+    <span
+      role="alert"
+      className="block w-full rounded-sm border border-light-error/40 bg-light-error/10 px-3 py-2 text-body-sm text-light-error"
+    >
+      {text}
+    </span>
+  ) : null;
 
 export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
   personId = null,
@@ -159,6 +178,7 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
   disableLabel = 'تعطيل',
   showPersonActions = false,
   fixedRole = null,
+  onError,
   className = '',
   complexId,
   complexName,
@@ -196,24 +216,30 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
     ? `تعطيل ${who} في القاعدة الأساسية`
     : `${who} غير مُزامَن بعد — سيفتح صفحة الأشخاص في القاعدة الأساسية`;
 
+  const [inviteError, setInviteError] = useState<string | null>(null);
   const openRegister = async () => {
-    // Open synchronously so popup blockers allow it, then navigate.
+    // Open synchronously so popup blockers allow it, then navigate ONLY
+    // to the scoped invite. On failure: close the blank tab and show
+    // the real error — the generic register page is never opened.
     const win = window.open('', '_blank');
-    let target = motherRegisterUrl(base, currentUrl);
+    setInviteError(null);
     try {
       const invite = await getScopedInviteUrl(
         { complexId, complexName, mosqueId, mosqueName, circleId, circleName },
         fixedRole,
       );
-      if (invite) target = scopedRegisterUrl(invite, base, currentUrl);
-    } catch {
-      // Scoped invite unavailable: generic open register link (fallback).
-    }
-    if (win) {
-      win.opener = null;
-      win.location.href = target;
-    } else {
-      window.open(target, '_blank', 'noopener,noreferrer');
+      const target = scopedRegisterUrl(invite, base, currentUrl);
+      if (win) {
+        win.opener = null;
+        win.location.href = target;
+      } else {
+        window.open(target, '_blank', 'noopener,noreferrer');
+      }
+    } catch (e) {
+      win?.close();
+      const message = errorText(e);
+      setInviteError(message);
+      onError?.(message);
     }
   };
 
@@ -246,14 +272,15 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
         ))}
       {showActions && link(urls.edit, editLabel, ghostBtn, undefined, editTitle)}
       {showActions && link(urls.disable, disableLabel, dangerBtn, undefined, disableTitle)}
+      <ErrorAlert text={inviteError} />
     </span>
   );
 };
 
 /**
- * «رابط التسجيل»: copies the logged-in user's SCOPED registration link;
- * falls back to the generic open link with onCopied(false) so the caller
- * can show a notice.
+ * «رابط التسجيل»: copies the logged-in user's SCOPED registration link.
+ * On failure nothing is copied and the real error is shown/reported —
+ * never the generic open link.
  */
 export const MotherRegistrationLinkButton: React.FC<
   MotherScopeProps & {
@@ -262,54 +289,54 @@ export const MotherRegistrationLinkButton: React.FC<
     className?: string;
     fixedRole?: RegistrationFixedRole | null;
     onCopied?: (scoped: boolean) => void;
-    onError?: () => void;
+    onError?: (message: string) => void;
   }
 > = ({ baseUrl, label = 'رابط التسجيل', className = '', fixedRole = null, onCopied, onError, complexId, complexName, mosqueId, mosqueName, circleId, circleName }) => {
   const base = (baseUrl ?? getMotherSyncConfig().baseUrl).trim();
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
   const copy = async () => {
-    if (!base || busy) {
-      if (!base) onError?.();
+    if (busy) return;
+    if (!base) {
+      const message = 'لم يُضبط رابط القاعدة الأساسية بعد، فلا يمكن إنشاء رابط التسجيل.';
+      setInviteError(message);
+      onError?.(message);
       return;
     }
     setBusy(true);
-    let scoped = false;
-    let url = motherOpenRegisterUrl(base);
+    setInviteError(null);
     try {
-      const invite = await getScopedInviteUrl(
+      const url = await getScopedInviteUrl(
         { complexId, complexName, mosqueId, mosqueName, circleId, circleName },
         fixedRole,
       );
-      if (invite) {
-        url = invite;
-        scoped = true;
-      }
-    } catch {
-      scoped = false;
-    }
-    try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
-      onCopied?.(scoped);
+      onCopied?.(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch {
-      onError?.();
+    } catch (e) {
+      const message = errorText(e);
+      setInviteError(message);
+      onError?.(message);
     } finally {
       setBusy(false);
     }
   };
   return (
-    <button
-      type="button"
-      onClick={() => void copy()}
-      disabled={!base || busy}
-      title={base ? 'نسخ رابط التسجيل' : 'لم يُضبط رابط القاعدة الأساسية بعد'}
-      className={`${ghostBtn} ${!base || busy ? 'opacity-60 cursor-not-allowed' : ''} ${className}`}
-    >
-      <span className="material-symbols-outlined text-[18px] shrink-0">{copied ? 'check' : 'link'}</span>
-      <span className="min-w-0">{copied ? 'تم النسخ' : label}</span>
-    </button>
+    <span className="inline-flex max-w-full flex-wrap items-center gap-2">
+      <button
+        type="button"
+        onClick={() => void copy()}
+        disabled={!base || busy}
+        title={base ? 'نسخ رابط التسجيل' : 'لم يُضبط رابط القاعدة الأساسية بعد'}
+        className={`${ghostBtn} ${!base || busy ? 'opacity-60 cursor-not-allowed' : ''} ${className}`}
+      >
+        <span className="material-symbols-outlined text-[18px] shrink-0">{copied ? 'check' : 'link'}</span>
+        <span className="min-w-0">{copied ? 'تم النسخ' : label}</span>
+      </button>
+      <ErrorAlert text={inviteError} />
+    </span>
   );
 };
 
@@ -336,7 +363,7 @@ export interface RegistrationLinksPanelProps extends MotherScopeProps {
   onComplexChange?: (complexId: string) => void;
   onCopied?: (scoped: boolean, linkLabel: string) => void;
   onNotice?: (text: string) => void;
-  onError?: () => void;
+  onError?: (message: string) => void;
   className?: string;
 }
 
@@ -348,7 +375,8 @@ const selectCls =
  * Scope selectors (complex/mosque/circle) appear only when a list is
  * given and the scope is not locked by props; the picked scope applies
  * to every link. Copy/open request a fixed-role invite from
- * القاعدة الأساسية; failure falls back to the generic link + notice.
+ * القاعدة الأساسية; failure shows the REAL error in the panel (and via
+ * onNotice/onError) and copies/opens nothing — no generic fallback.
  */
 export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
   baseUrl,
@@ -387,6 +415,7 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
   const [pickedCircleId, setPickedCircleId] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [copiedRole, setCopiedRole] = useState<string | null>(null);
+  const [inviteError, setInviteError] = useState<string | null>(null);
   // Target role whose smart scope fields are shown; defaults to first link.
   const [targetRole, setTargetRole] = useState<RegistrationFixedRole | ''>('');
   const target =
@@ -400,8 +429,7 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
     () =>
       (mosques ?? []).filter(
         (m) =>
-          // Parent links are mosque-only: never filter mosques by a complex
-          // the target role does not carry.
+          // Never filter mosques by a complex the target role does not carry.
           !targetFields.includes('complex') ||
           !complexId ||
           !m.complexId ||
@@ -438,49 +466,46 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
     circleName,
   };
 
-  const resolveUrl = async (
-    fixedRole: RegistrationFixedRole,
-    linkLabel: string,
-    notify = true,
-  ): Promise<{ url: string; scoped: boolean }> => {
-    try {
-      const invite = await getScopedInviteUrl(scope, fixedRole);
-      if (invite) return { url: invite, scoped: true };
-    } catch {
-      // fall through to the generic link + notice
-    }
-    if (notify) onNotice?.(`تعذر إنشاء «${linkLabel}» المباشر، استُخدم رابط التسجيل العام.`);
-    return { url: motherOpenRegisterUrl(base), scoped: false };
+  const reportError = (linkLabel: string, e: unknown) => {
+    const message = `تعذّر إنشاء «${linkLabel}»: ${errorText(e)}`;
+    setInviteError(message);
+    // One external report only (callers wire both to the same toast).
+    if (onNotice) onNotice(message);
+    else onError?.(message);
   };
 
   const copyLink = async (fixedRole: RegistrationFixedRole, linkLabel: string) => {
-    if (!base || busyKey) {
-      if (!base) onError?.();
+    if (busyKey) return;
+    if (!base) {
+      reportError(linkLabel, new Error('لم يُضبط رابط القاعدة الأساسية بعد.'));
       return;
     }
     setBusyKey(`copy:${fixedRole}`);
+    setInviteError(null);
     try {
-      const { url, scoped } = await resolveUrl(fixedRole, linkLabel, false);
+      const url = await getScopedInviteUrl(scope, fixedRole);
       await navigator.clipboard.writeText(url);
       setCopiedRole(fixedRole);
-      onCopied?.(scoped, linkLabel);
+      onCopied?.(true, linkLabel);
       setTimeout(() => setCopiedRole(null), 2000);
-    } catch {
-      onError?.();
+    } catch (e) {
+      reportError(linkLabel, e);
     } finally {
       setBusyKey(null);
     }
   };
 
   const openLink = async (fixedRole: RegistrationFixedRole, linkLabel: string) => {
-    if (!base || busyKey) {
-      if (!base) onError?.();
+    if (busyKey) return;
+    if (!base) {
+      reportError(linkLabel, new Error('لم يُضبط رابط القاعدة الأساسية بعد.'));
       return;
     }
     const win = window.open('', '_blank');
     setBusyKey(`open:${fixedRole}`);
+    setInviteError(null);
     try {
-      const { url } = await resolveUrl(fixedRole, linkLabel);
+      const url = await getScopedInviteUrl(scope, fixedRole);
       const targetUrl = scopedRegisterUrl(url, base, window.location.href);
       if (win) {
         win.opener = null;
@@ -488,6 +513,9 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
       } else {
         window.open(targetUrl, '_blank', 'noopener,noreferrer');
       }
+    } catch (e) {
+      win?.close();
+      reportError(linkLabel, e);
     } finally {
       setBusyKey(null);
     }
@@ -524,6 +552,7 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
       className={`flex flex-col gap-3 rounded-md border border-light-outline-variant bg-light-surface-container-lowest/95 p-4 sm:p-5 ${className}`}
     >
       <h2 className="font-headline text-headline-sm text-light-on-surface">روابط التسجيل</h2>
+      <ErrorAlert text={inviteError} />
 
       {/* Smart scope: fields adapt to the target role. */}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">

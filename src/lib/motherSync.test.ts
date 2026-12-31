@@ -349,7 +349,8 @@ test('every non-student mother role maps to its Yawm list role', () => {
     ['media_officer', 'media_officer'], ['finance', 'financial_officer'],
     ['equipment', 'equipment_officer'], ['media', 'media_officer'],
     ['complex_manager', 'complex_manager'], ['system_admin', 'system_admin'],
-    ['judge', 'judge'], ['parent', 'parent'], ['viewer', 'display'],
+    ['judge', 'teacher'], ['chief_judge', 'teacher'], ['committee_head', 'teacher'],
+    ['parent', 'parent'], ['viewer', 'display'],
   ];
   for (const [mother, yawm] of cases) assert.equal(mapMotherRole(mother), yawm, mother);
   assert.equal(mapMotherRole('unknown_role'), null);
@@ -421,7 +422,11 @@ test('scoped invite request: derived URL, header, mosque-admin canonical role', 
   assert.equal((req.init.headers as Record<string, string>)['x-mother-sync-key'], 'fake-test-key');
   assert.deepEqual(req.body, {
     platform: 'yawm',
-    creator: { name: 'مدير مسجد وهمي', phone: '0500000041', role: 'mosque_admin', yawm_role: 'admin_staff' },
+    creator: {
+      id: '', mother_person_id: '', name: 'مدير مسجد وهمي', phone: '0500000041',
+      role: 'mosque_admin', yawm_role: 'admin_staff',
+      primary_role: 'admin_staff', role_title: '', is_platform_manager: false,
+    },
     complex_id: 'local-c1', complex_name: 'مجمع وهمي',
     mosque_id: 'local-m1', mosque_name: 'مسجد وهمي',
     scope_complex_id: 'local-c1', scope_complex_name: 'مجمع وهمي',
@@ -489,9 +494,9 @@ test('live polling cadence is 20 seconds', () => {
 
 test('registration link roles are capped by creator role', () => {
   const roles = (r: string) => allowedRegistrationRoles(r).map((o) => o.fixedRole);
-  assert.equal(roles('system_admin').length, 14);
+  assert.equal(roles('system_admin').length, 9);
   assert.ok(!roles('complex_manager').includes('complex_manager'));
-  assert.equal(roles('complex_manager').length, 12);
+  assert.equal(roles('complex_manager').length, 7);
   assert.deepEqual(roles('edu_supervisor'), ['student', 'teacher', 'edu_coordinator']);
   assert.deepEqual(roles('admin_supervisor'), ['student', 'teacher', 'edu_coordinator']);
   assert.deepEqual(roles('edu_coordinator'), ['student', 'teacher']);
@@ -565,7 +570,6 @@ const QA_ROLES: Array<[string, string, string]> = [
   ['financial_officer', 'financial_officer', 'مالي'],
   ['equipment_officer', 'equipment_officer', 'تجهيزات'],
   ['media_officer', 'media_officer', 'إعلام'],
-  ['judge', 'judge', 'محكّم'],
   ['parent', 'parent', 'ولي أمر'],
   ['system_admin', 'system_admin', 'مدير منصة'],
 ];
@@ -689,14 +693,10 @@ test('QA: smart scope fields per target role', () => {
     edu_supervisor: ['complex', 'mosque'],
     edu_admin: ['complex', 'mosque'],
     complex_manager: ['complex'],
-    financial_officer: ['complex'],
-    equipment_officer: ['complex'],
-    media_officer: ['complex'],
-    judge: ['complex'],
     parent: ['mosque'],
     system_admin: [],
   };
-  assert.equal(REGISTRATION_ROLE_OPTIONS.length, 14);
+  assert.equal(REGISTRATION_ROLE_OPTIONS.length, 9);
   for (const [role, fields] of Object.entries(expected)) {
     assert.deepEqual(registrationScopeFields(role), fields, role);
   }
@@ -730,8 +730,8 @@ test('QA: invite request strips scope fields the target role does not carry', ()
   // coordinator/supervisor: no circle
   assert.equal(bodyFor('edu_coordinator').scope_circle_id, undefined);
   assert.equal(bodyFor('edu_supervisor').scope_circle_id, undefined);
-  // complex manager / financial / equipment / media / judge: complex only
-  for (const role of ['complex_manager', 'financial_officer', 'equipment_officer', 'media_officer', 'judge']) {
+  // complex manager: complex only
+  for (const role of ['complex_manager']) {
     body = bodyFor(role);
     assert.equal(body.scope_complex_id, 'local-c1', role);
     assert.equal(body.scope_mosque_id, undefined, role);
@@ -752,11 +752,10 @@ test('QA: invite request strips scope fields the target role does not carry', ()
 
 test('QA: creator caps for every creator role', () => {
   const roles = (r: string) => allowedRegistrationRoles(r).map((o) => o.fixedRole);
-  assert.equal(roles('system_admin').length, 14, 'platform manager: all');
+  assert.equal(roles('system_admin').length, 9, 'platform manager: the nine panel links');
   assert.deepEqual(roles('complex_manager'), [
     'student', 'teacher', 'admin_staff', 'mosque_admin', 'edu_coordinator',
-    'edu_supervisor', 'edu_admin', 'financial_officer', 'equipment_officer',
-    'media_officer', 'judge', 'parent',
+    'edu_supervisor', 'edu_admin',
   ], 'complex manager: his complex, no other complex manager');
   for (const r of ['edu_supervisor', 'admin_supervisor', 'supervisor']) {
     assert.deepEqual(roles(r), ['student', 'teacher', 'edu_coordinator'], r);
@@ -765,9 +764,11 @@ test('QA: creator caps for every creator role', () => {
     assert.deepEqual(roles(r), ['student', 'teacher'], r);
   }
   assert.deepEqual(roles('teacher'), ['student']);
-  for (const r of ['student', 'parent', 'judge', 'financial_officer', 'equipment_officer', 'media_officer', 'display']) {
+  for (const r of ['student', 'parent', 'financial_officer', 'equipment_officer', 'media_officer', 'display']) {
     assert.deepEqual(roles(r), [], `${r} creates no links`);
   }
+  // Legacy judge creator is a teacher: student links only.
+  assert.deepEqual(roles('judge'), ['student']);
 });
 
 test('QA phase2: fake creator accounts offer targets only within ceiling', () => {
@@ -776,16 +777,14 @@ test('QA phase2: fake creator accounts offer targets only within ceiling', () =>
   const fakeCreators: Array<[string, string, string[]]> = [
     ['مدير منصة وهمي', 'system_admin',
       ['student', 'teacher', 'admin_staff', 'mosque_admin', 'edu_coordinator',
-       'edu_supervisor', 'edu_admin', 'complex_manager', 'financial_officer',
-       'equipment_officer', 'media_officer', 'judge', 'parent', 'system_admin']],
+       'edu_supervisor', 'edu_admin', 'complex_manager', 'system_admin']],
     ['إداري وهمي', 'admin_staff', ['student', 'teacher']],
     ['منسق وهمي', 'edu_coordinator', ['student', 'teacher']],
     ['مشرف تعليمي وهمي', 'edu_supervisor', ['student', 'teacher', 'edu_coordinator']],
     ['مشرف إداري وهمي', 'admin_supervisor', ['student', 'teacher', 'edu_coordinator']],
     ['مدير مجمع وهمي', 'complex_manager',
       ['student', 'teacher', 'admin_staff', 'mosque_admin', 'edu_coordinator',
-       'edu_supervisor', 'edu_admin', 'financial_officer', 'equipment_officer',
-       'media_officer', 'judge', 'parent']],
+       'edu_supervisor', 'edu_admin']],
   ];
   for (const [name, creatorRole, expected] of fakeCreators) {
     const offered = allowedRegistrationRoles(creatorRole).map((o) => o.fixedRole);
@@ -824,7 +823,9 @@ test('QA phase2: platform-manager link has NO complex/mosque/circle fields', () 
     scopeCircleId: 'local-h1', scopeCircleName: 'حلقة وهمية',
   });
   assert.ok(req);
-  assert.equal(req.body.fixed_role, 'system_admin');
+  assert.equal(req.body.fixed_role, 'platform_admin');
+  assert.equal(req.body.complex_id, undefined);
+  assert.equal(req.body.mosque_id, undefined);
   assert.equal(req.body.scope_complex_id, undefined);
   assert.equal(req.body.scope_complex_name, undefined);
   assert.equal(req.body.scope_mosque_id, undefined);
@@ -862,4 +863,187 @@ test('QA phase2: synced platform manager pending->approve->disable->reactivate',
   assert.equal(motherPeopleViews(state)[0].status, 'active');
   assert.equal(mapMotherRole('platform_admin'), 'system_admin');
   assert.equal(mapMotherRole('super_admin'), 'system_admin');
+});
+
+
+test('legacy judge is teacher/supervisor, never a separate category', () => {
+  // Judge alone -> teacher.
+  let state = stateWithPeople([
+    ['fake-judge-1', { full_name: 'محكّم وهمي قديم', national_id: '1000000301', status: 'active' },
+      { role: 'judge', status: 'active' }],
+  ]);
+  let view = motherPeopleViews(state)[0];
+  assert.equal(view.primaryRole, 'teacher');
+  assert.deepEqual(view.roles, ['teacher']);
+  // Judge + supervisor assignment -> supervisor (assignment says so).
+  state = stateWithPeople([
+    ['fake-judge-2', { full_name: 'مشرف وهمي محكّم', national_id: '1000000302', status: 'active' },
+      { role: 'judge', status: 'active' }],
+  ]);
+  // add a second assignment for the same person
+  state.assignments['a-judge-2b'] = {
+    id: 'a-judge-2b', person_id: 'fake-judge-2', role: 'edu_supervisor', status: 'active',
+  } as never;
+  view = motherPeopleViews(state)[0];
+  assert.equal(view.primaryRole, 'edu_supervisor');
+  assert.deepEqual(view.roles, ['edu_supervisor']);
+  // Judge + teacher assignment -> teacher once.
+  state = stateWithPeople([
+    ['fake-judge-3', { full_name: 'معلم وهمي محكّم', national_id: '1000000303', status: 'active' },
+      { role: 'committee_head', status: 'active' }],
+  ]);
+  state.assignments['a-judge-3b'] = {
+    id: 'a-judge-3b', person_id: 'fake-judge-3', role: 'teacher', status: 'active',
+  } as never;
+  view = motherPeopleViews(state)[0];
+  assert.deepEqual(view.roles, ['teacher']);
+  // Not registrable: no judge link option, stale fixed judge -> teacher.
+  assert.equal(
+    REGISTRATION_ROLE_OPTIONS.some((o) => (o.fixedRole as string) === 'judge'),
+    false,
+  );
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  const creator = { name: 'مدير وهمي', phone: '0500000304', role: 'system_admin', complexId: 'local-c1' };
+  const body = buildScopedInviteRequest(creator, config, {
+    fixedRole: 'judge', scopeComplexId: 'local-c1', scopeMosqueId: 'local-m1',
+  })!.body;
+  assert.equal(body.fixed_role, 'teacher');
+});
+
+test('panel offers exactly the nine kept links; deleted five are gone', () => {
+  assert.deepEqual(
+    REGISTRATION_ROLE_OPTIONS.map((o) => o.linkLabel),
+    [
+      'رابط الطلاب', 'رابط المعلمين', 'رابط الإداريين', 'رابط إداريي المساجد',
+      'رابط المنسقين', 'رابط المشرفين التعليميين', 'رابط المشرفين الإداريين',
+      'رابط مدراء المجمعات', 'رابط مدراء المنصة',
+    ],
+  );
+  for (const gone of ['financial_officer', 'equipment_officer', 'media_officer', 'parent', 'judge']) {
+    assert.equal(REGISTRATION_ROLE_OPTIONS.some((o) => (o.fixedRole as string) === gone), false, gone);
+    assert.equal(allowedRegistrationRoles('system_admin').some((o) => (o.fixedRole as string) === gone), false, gone);
+  }
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  const creator = { id: 'local-pm', name: 'مدير وهمي', phone: '0500000401', role: 'system_admin' };
+  for (const gone of ['financial_officer', 'equipment_officer', 'media_officer']) {
+    assert.equal(buildScopedInviteRequest(creator, config, { fixedRole: gone }), null, gone);
+  }
+});
+
+test('creator payload identifies مدير النظام as platform_admin with id+name', () => {
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  const creator = {
+    id: 'local-pm-1', motherPersonId: 'mother-pm-1',
+    name: 'مدير نظام وهمي', phone: '0500000402',
+    role: 'system_admin', primaryRole: 'system_admin', roleTitle: 'مدير النظام',
+    complexId: 'local-c1', complexName: 'مجمع وهمي',
+  };
+  assert.equal(canonicalCreatorRole(creator), 'platform_admin');
+  assert.equal(canonicalCreatorRole({ role: 'مدير النظام' }), 'platform_admin');
+  assert.equal(canonicalCreatorRole({ role: '', roleTitle: 'مدير النظام' }), 'platform_admin');
+  assert.equal(canonicalCreatorRole({ role: 'admin_supervisor' }), 'edu_admin');
+  assert.equal(canonicalCreatorRole({ role: 'edu_coordinator' }), 'edu_coordinator');
+  assert.equal(canonicalCreatorRole({ role: 'edu_supervisor' }), 'edu_supervisor');
+  const req = buildScopedInviteRequest(creator, config, { fixedRole: 'teacher' });
+  assert.ok(req);
+  assert.deepEqual(req.body.creator, {
+    id: 'local-pm-1', mother_person_id: 'mother-pm-1',
+    name: 'مدير نظام وهمي', phone: '0500000402',
+    role: 'platform_admin', yawm_role: 'system_admin',
+    primary_role: 'system_admin', role_title: 'مدير النظام',
+    is_platform_manager: true,
+  });
+});
+
+test('invite failure throws the REAL server error (no generic fallback)', async () => {
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  const creator = { id: 'local-pm', name: 'مدير وهمي', phone: '0500000403', role: 'system_admin' };
+  await assert.rejects(
+    fetchRegistrationInvite(creator, {
+      config,
+      invite: { fixedRole: 'teacher' },
+      fetchFn: async () => ({
+        ok: false, status: 403,
+        json: async () => ({ ok: false, error: 'منشئ الرابط غير موجود في القاعدة الأساسية.' }),
+      }) as Response,
+    }),
+    /منشئ الرابط غير موجود في القاعدة الأساسية.*HTTP 403/,
+  );
+  await assert.rejects(
+    fetchScopedRegistrationUrl(creator, {
+      config: { baseUrl: 'https://mother.example.test', syncEventsUrl: '', syncKey: '' },
+      invite: { fixedRole: 'teacher' },
+    }),
+    /لم تُضبط إعدادات الربط مع القاعدة الأساسية/,
+  );
+  await assert.rejects(
+    fetchRegistrationInvite(creator, {
+      config,
+      invite: { fixedRole: 'teacher' },
+      fetchFn: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }) as Response,
+    }),
+    /دون رابط تسجيل/,
+  );
+});
+
+test('person.deleted removes merged copy AND local row by mother id, no ghost', () => {
+  const id = 'fake-deleted-1';
+  let state = applyEvents(createMotherSyncState(), [
+    ev(1, 'person.created', {
+      id, full_name: 'معلم وهمي محذوف', national_id: '1000000401', phone: '0500000404',
+      status: 'active', complex_id: 'mc1', mosque_id: 'mm1',
+      assignments: [{ id: 'a-del-1', person_id: id, role: 'teacher', status: 'active', complex_id: 'mc1', mosque_id: 'mm1' }],
+    }, id),
+    ev(2, 'person.created', {
+      id: 'fake-kept-1', full_name: 'معلم وهمي باقٍ', national_id: '1000000402', phone: '0500000405',
+      status: 'active', complex_id: 'mc1', mosque_id: 'mm1',
+      assignments: [{ id: 'a-kept-1', person_id: 'fake-kept-1', role: 'teacher', status: 'active', complex_id: 'mc1', mosque_id: 'mm1' }],
+    }, 'fake-kept-1'),
+  ]);
+  const local = [
+    { id: 'local-del', motherPersonId: id, nationalId: '1000000401', phone: '0500000404', name: 'معلم وهمي محذوف', complexId: 'local-c1', mosqueId: 'local-m1' },
+    { id: `mother:${id}`, motherPersonId: id, nationalId: '1000000401', phone: '0500000404', name: 'معلم وهمي محذوف', complexId: 'local-c1', mosqueId: 'local-m1' },
+    { id: 'local-kept', motherPersonId: 'fake-kept-1', nationalId: '1000000402', phone: '0500000405', name: 'معلم وهمي باقٍ', complexId: 'local-c1', mosqueId: 'local-m1' },
+    { id: 'local-plain', nationalId: '1000000403', phone: '0500000406', name: 'محلي وهمي بلا أم', complexId: 'local-c1', mosqueId: 'local-m1' },
+  ];
+  let merged = mergeMotherViews(local, motherPeopleViews(state), {
+    deletedMotherIds: Object.keys(state.deletedPersonIds ?? {}),
+  });
+  assert.ok(merged.rows.some((r) => r.id === 'local-del'));
+
+  state = applyEvent(state, ev(3, 'person.deleted', { id }, id));
+  assert.equal(state.people[id], undefined);
+  assert.equal(Object.values(state.assignments).some((a) => a.person_id === id), false);
+  assert.equal(state.deletedPersonIds?.[id], 3);
+  assert.equal(motherPeopleViews(state).some((v) => v.motherId === id), false);
+  assert.equal(activePeople(state).some((p) => p.id === id), false);
+
+  merged = mergeMotherViews(local, motherPeopleViews(state), {
+    deletedMotherIds: Object.keys(state.deletedPersonIds ?? {}),
+  });
+  assert.deepEqual(merged.rows.map((r) => r.id), ['local-kept', 'local-plain']);
+  assert.equal(merged.motherOnly.length, 0);
+  assert.equal(applyEvent(state, ev(3, 'person.deleted', { id }, id)), state);
+  const recreated = applyEvent(state, ev(4, 'person.created', {
+    id, full_name: 'معلم وهمي محذوف', national_id: '1000000401', phone: '0500000404', status: 'pending',
+    assignments: [{ id: 'a-del-2', person_id: id, role: 'teacher', status: 'pending' }],
+  }, id));
+  assert.equal(recreated.deletedPersonIds?.[id], undefined);
+  assert.equal(motherPeopleViews(recreated).some((v) => v.motherId === id), true);
 });

@@ -490,7 +490,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
             mosqueName={mosque.name}
             circles={halaqat}
             roles={activeTab === 'parents' ? ['parent'] : undefined}
-            onCopied={(scoped, linkLabel) => onShowToast({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
+            onCopied={(_scoped, linkLabel) => onShowToast({ type: 'success', text: `تم نسخ «${linkLabel}».` })}
         onNotice={(text) => onShowToast({ type: 'error', text })}
         onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
           />

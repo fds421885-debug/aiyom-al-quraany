@@ -514,9 +514,6 @@ function roleRedirectMessage(role: UserRole): string {
   if (role === 'supervisor' || role === 'edu_supervisor' || role === 'admin_supervisor') {
     return 'تم التحقق من هويتك كمشرف في قاعدة البيانات بنجاح.';
   }
-  if (role === 'judge') {
-    return 'تم التحقق من هويتك كرئيس لجنة تحكيم في قاعدة البيانات بنجاح.';
-  }
   if (role === 'teacher') {
     return 'تم التحقق من هويتك كمعلم حلقة بنجاح.';
   }
@@ -694,6 +691,10 @@ function mapDbTransfer(t: DbTransferRow): StudentTransferRecord {
 }
 
 function mapDbUser(row: DbUserRow): UserProfile {
+  // Judges are teachers/supervisors (committee duty, not a role): a
+  // legacy judge row displays as teacher unless its assignments carry a
+  // supervisor role, which the assignment normalization then surfaces.
+  const legacyJudge = (row.role as string) === 'judge';
   const rawPhone = row.phone?.trim()
     ? row.phone
     : row.role === 'parent' && /^0?5\d{8}$/.test(normalizeArabicDigits(row.national_id))
@@ -706,8 +707,10 @@ function mapDbUser(row: DbUserRow): UserProfile {
     age: typeof row.age === 'number' && Number.isFinite(row.age) ? row.age : null,
     phone: rawPhone ? normalizePhoneInput(rawPhone) : '',
     parentPhone: row.parent_phone?.trim() ? normalizePhoneInput(row.parent_phone) : '',
-    role: row.role,
-    roleTitle: row.role_title || ROLE_TO_LABEL[row.role] || row.role,
+    role: legacyJudge ? 'teacher' : row.role,
+    roleTitle: legacyJudge
+      ? ROLE_TO_LABEL.teacher
+      : row.role_title || ROLE_TO_LABEL[row.role] || row.role,
     assignedComplex: row.assigned_complex ?? undefined,
     assignedCommittee: row.assigned_committee ?? undefined,
     complexId: row.complex_id ?? undefined,

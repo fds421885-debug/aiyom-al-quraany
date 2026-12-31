@@ -131,8 +131,10 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
     [users]
   );
   const displayScreens = useMemo(() => users.filter((u) => userHasRole(u, 'display')), [users]);
-  const judgesAndManagers = useMemo(
-    () => users.filter((u) => userHasRole(u, 'judge') || userHasRole(u, 'complex_manager') || userHasRole(u, 'system_admin')),
+  // Committee heads are teachers/supervisors (shown in their own
+  // sections/lists), not a separate judge category here.
+  const complexManagers = useMemo(
+    () => users.filter((u) => userHasRole(u, 'complex_manager') || userHasRole(u, 'system_admin')),
     [users]
   );
 
@@ -209,7 +211,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
         complexId={complexId}
         complexName={complexName}
         mosques={mosques}
-        onCopied={(scoped, linkLabel) => onShowToast({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
+        onCopied={(_scoped, linkLabel) => onShowToast({ type: 'success', text: `تم نسخ «${linkLabel}».` })}
         onNotice={(text) => onShowToast({ type: 'error', text })}
         onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
       />
@@ -313,17 +315,17 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
         <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
             <h2 className="font-headline text-headline-sm text-light-on-surface">
-              رؤساء لجان التحكيم ومدراء المجمع ({judgesAndManagers.length})
+              مدراء المجمع ({complexManagers.length})
             </h2>
             <span className="text-body-sm text-light-primary">جميع المساجد</span>
           </div>
           <div className="flex flex-col gap-2.5">
-            {judgesAndManagers.length === 0 ? (
+            {complexManagers.length === 0 ? (
               <p className="text-body-sm text-light-on-surface-variant py-3">
-                لا يوجد رؤساء لجان تحكيم أو مدراء مجمع مسجلون بعد.
+                لا يوجد مدراء مجمع مسجلون بعد.
               </p>
             ) : (
-              judgesAndManagers.map((u) => renderMemberCard(u, u.role === 'judge' ? 'محكّم' : u.role === 'system_admin' ? 'مدير منصة' : 'مدير مجمع'))
+              complexManagers.map((u) => renderMemberCard(u, u.role === 'system_admin' ? 'مدير منصة' : 'مدير مجمع'))
             )}
           </div>
         </section>

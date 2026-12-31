@@ -10,7 +10,7 @@
  * Contract (shared with the mother):
  *   event = { seq, id, type, person_id, payload, occurred_at }
  *   type ∈ person.created | person.updated | person.disabled |
- *          person.reactivated | assignment.changed |
+ *          person.reactivated | person.deleted | assignment.changed |
  *          complex.upserted | mosque.upserted
  *   person payload: id, full_name, national_id, phone, birth_date, gender,
  *                   status, complex_id, mosque_id
@@ -24,6 +24,7 @@ export type MotherEventType =
   | 'person.updated'
   | 'person.disabled'
   | 'person.reactivated'
+  | 'person.deleted'
   | 'assignment.changed'
   | 'complex.upserted'
   | 'mosque.upserted';
@@ -82,12 +83,19 @@ export interface MotherSyncState {
   assignments: Record<string, MotherAssignment>;
   complexes: Record<string, MotherNamedRecord>;
   mosques: Record<string, MotherNamedRecord>;
+  /**
+   * Tombstones: mother person_id -> seq of its person.deleted event.
+   * The person and assignments leave the copy entirely; the tombstone
+   * remains so list merging also drops the LOCAL row matched by that
+   * mother id (no disabled ghost reappearing as an ordinary local row).
+   */
+  deletedPersonIds?: Record<string, number>;
   /** Highest seq applied so far; events with seq <= this are ignored. */
   lastAppliedSeq: number;
 }
 
 export function createMotherSyncState(): MotherSyncState {
-  return { version: MOTHER_SYNC_STATE_VERSION, people: {}, assignments: {}, complexes: {}, mosques: {}, lastAppliedSeq: 0 };
+  return { version: MOTHER_SYNC_STATE_VERSION, people: {}, assignments: {}, complexes: {}, mosques: {}, deletedPersonIds: {}, lastAppliedSeq: 0 };
 }
 
 /**
@@ -164,10 +172,12 @@ export function applyEvent(state: MotherSyncState, event: MotherSyncEvent): Moth
 
   const next: MotherSyncState = { ...state, lastAppliedSeq: event.seq };
   const payload = event.payload ?? {};
+  const deletedPersonId =
+    event.type === 'person.deleted' ? str(payload.id) ?? event.person_id : null;
   // Live person payloads carry their assignments inline (mother contract);
   // upsert them too so role/scope/status are right even if the separate
   // assignment.changed event is in another page or was filtered.
-  if (Array.isArray(payload.assignments)) {
+  if (!deletedPersonId && Array.isArray(payload.assignments)) {
     let assignments = state.assignments;
     for (const raw of payload.assignments) {
       if (!raw || typeof raw !== 'object') continue;
@@ -195,6 +205,12 @@ export function applyEvent(state: MotherSyncState, event: MotherSyncEvent): Moth
   switch (event.type) {
     case 'person.created':
     case 'person.updated': {
+      const pid = str(payload.id) ?? event.person_id;
+      if (pid && state.deletedPersonIds?.[pid] !== undefined) {
+        const tombstones = { ...state.deletedPersonIds };
+        delete tombstones[pid];
+        next.deletedPersonIds = tombstones;
+      }
       const status = str(payload.status);
       const disabled = status ? INACTIVE_STATUSES.has(status.toLowerCase()) : undefined;
       next.people = upsertPerson(state, event, disabled === undefined ? {} : { disabled });
@@ -204,6 +220,27 @@ export function applyEvent(state: MotherSyncState, event: MotherSyncEvent): Moth
       // Soft-disable: keep the record (history/grades stay linked), drop from active lists.
       next.people = upsertPerson(state, event, { status: 'disabled', disabled: true });
       break;
+    case 'person.deleted': {
+      // Hard delete from القاعدة الأساسية: the merged copy AND every
+      // assignment go, and a tombstone stays so mergeMotherViews drops
+      // the local record matched by this mother id too. Unlike
+      // person.disabled there is no retained record and no ghost row.
+      if (deletedPersonId) {
+        const people = { ...state.people };
+        delete people[deletedPersonId];
+        next.people = people;
+        next.assignments = Object.fromEntries(
+          Object.entries(next.assignments ?? state.assignments).filter(
+            ([, a]) => a.person_id !== deletedPersonId,
+          ),
+        );
+        next.deletedPersonIds = {
+          ...(state.deletedPersonIds ?? {}),
+          [deletedPersonId]: event.seq,
+        };
+      }
+      break;
+    }
     case 'person.reactivated':
       next.people = upsertPerson(state, event, {
         status: str(payload.status) ?? 'active',
@@ -616,8 +653,21 @@ export function pollMotherSync(
 export type YawmRole =
   | 'system_admin' | 'complex_manager' | 'edu_supervisor' | 'admin_supervisor'
   | 'edu_coordinator' | 'admin_staff' | 'display' | 'teacher' | 'parent'
-  | 'student' | 'supervisor' | 'judge' | 'coordinator'
+  | 'student' | 'supervisor' | 'coordinator'
   | 'mosque_admin' | 'financial_officer' | 'equipment_officer' | 'media_officer';
+
+/**
+ * Judges are teachers/supervisors, never a separate role (Mohammed's
+ * correction): judging-committee membership/chair is an assignment given
+ * to an existing teacher or supervisor. A legacy judge role arriving via
+ * sync therefore normalizes to teacher — or stays supervisor when the
+ * person's assignments also say supervisor (see motherPeopleViews).
+ */
+export const LEGACY_JUDGE_ROLES = new Set(['judge', 'chief_judge', 'committee_head']);
+export function isLegacyJudgeRole(role?: string | null): boolean {
+  if (!role) return false;
+  return LEGACY_JUDGE_ROLES.has(String(role).trim().toLowerCase().replace(/[\s-]+/g, '_'));
+}
 
 const MOTHER_ROLE_MAP: Record<string, YawmRole> = {
   student: 'student',
@@ -650,9 +700,10 @@ const MOTHER_ROLE_MAP: Record<string, YawmRole> = {
   super_admin: 'system_admin',
   complex_manager: 'complex_manager',
   complex_admin: 'complex_manager',
-  judge: 'judge',
-  chief_judge: 'judge',
-  committee_head: 'judge',
+  // Legacy judge = teacher (committee duty, not a role of its own).
+  judge: 'teacher',
+  chief_judge: 'teacher',
+  committee_head: 'teacher',
   parent: 'parent',
   guardian: 'parent',
   viewer: 'display',
@@ -710,7 +761,11 @@ export function motherPeopleViews(state: MotherSyncState): MotherPersonView[] {
     list.push(a);
     byPerson.set(a.person_id, list);
   }
-  return Object.values(state.people).map((person) => {
+  return Object.values(state.people)
+    // person.deleted removed the record; tombstone filter is defensive so
+    // a stale copy can never resurrect a deleted person as a ghost view.
+    .filter((person) => state.deletedPersonIds?.[person.id] === undefined)
+    .map((person) => {
     const allAssignments = byPerson.get(person.id) ?? [];
     const assignments = allAssignments.filter(
       (a) =>
@@ -718,13 +773,23 @@ export function motherPeopleViews(state: MotherSyncState): MotherPersonView[] {
         !INACTIVE_STATUSES.has(String(a.status ?? 'active').toLowerCase()),
     );
     const roles: YawmRole[] = [];
+    let legacyJudge = false;
     const pushRole = (r?: string | null) => {
+      if (isLegacyJudgeRole(r)) {
+        legacyJudge = true;
+        return;
+      }
       const mapped = mapMotherRole(r);
       if (mapped && !roles.includes(mapped)) roles.push(mapped);
     };
     for (const a of assignments) pushRole(a.role);
     pushRole(str(person.role));
     if (Array.isArray(person.roles)) for (const r of person.roles) pushRole(str(r));
+    // Legacy judge: displayed as supervisor when an assignment says so,
+    // otherwise as teacher — never as a separate judge category.
+    if (legacyJudge && !roles.some((r) => r === 'teacher' || r === 'edu_supervisor' || r === 'admin_supervisor' || r === 'supervisor')) {
+      roles.unshift('teacher');
+    }
 
     const personStatusRaw = String(person.status ?? '').toLowerCase();
     const personStatus = personStatusRaw || 'active';
@@ -795,6 +860,13 @@ export interface MotherMergeScope {
   /** Local complexes/mosques for mother-id -> local-id translation by name. */
   complexes?: Array<{ id: string; name?: string | null }>;
   mosques?: Array<{ id: string; name?: string | null; complexId?: string | null }>;
+  /**
+   * Mother person_ids deleted in القاعدة الأساسية (person.deleted
+   * tombstones). Local rows matched by mother id (motherPersonId or the
+   * synthetic mother:<id> row id) are REMOVED from the merged list —
+   * not hidden as disabled, not left as ordinary local ghosts.
+   */
+  deletedMotherIds?: Iterable<string>;
 }
 
 export interface MotherMergeResult<T> {
@@ -863,6 +935,14 @@ export function mergeMotherViews<T extends LocalPersonLike>(
   scope: MotherMergeScope = {},
   annotate?: (row: T, view: MotherPersonView) => T,
 ): MotherMergeResult<T> {
+  const deletedIds = new Set(scope.deletedMotherIds ?? []);
+  const isDeletedRow = (row: T): boolean =>
+    Boolean(row.motherPersonId && deletedIds.has(row.motherPersonId)) ||
+    (row.id.startsWith('mother:') && deletedIds.has(row.id.slice(7)));
+  if (deletedIds.size) {
+    localRows = localRows.filter((row) => !isDeletedRow(row));
+    views = views.filter((view) => !deletedIds.has(view.motherId));
+  }
   const byMotherId = new Map<string, T>();
   const byNational = new Map<string, T>();
   const byPhoneName = new Map<string, T>();
@@ -968,10 +1048,18 @@ export function applyMotherViewToLocalRow<T extends LocalPersonLike & Record<str
 /* ------------------------------------------------------------------ */
 
 export interface MotherInviteCreator {
+  /** Local Yawm account id of the logged-in user. */
+  id?: string | null;
+  /** Mother person_id when this account is synced from القاعدة الأساسية. */
+  motherPersonId?: string | null;
   name?: string | null;
   phone?: string | null;
-  /** Yawm role of the logged-in user. */
+  /** Yawm role of the logged-in user (active role when switched). */
   role?: string | null;
+  /** Primary account role before any role-view switching. */
+  primaryRole?: string | null;
+  /** Arabic role title as shown in Yawm (e.g. «مدير النظام»). */
+  roleTitle?: string | null;
   complexId?: string | null;
   complexName?: string | null;
   mosqueId?: string | null;
@@ -983,6 +1071,12 @@ export interface MotherInviteCreator {
  * offers NO role choice — fixed_role + scope are enforced server-side by
  * القاعدة الأساسية, capped by the creator's role there.
  */
+/**
+ * Roles offered as direct links in the «روابط التسجيل» panel — exactly
+ * these nine. Financial / equipment / media / parent / judge links were
+ * deleted from the panel for good; 'parent' stays in the type only for
+ * the existing «إضافة ولي أمر» buttons outside the panel.
+ */
 export type RegistrationFixedRole =
   | 'student'
   | 'teacher'
@@ -992,12 +1086,13 @@ export type RegistrationFixedRole =
   | 'edu_supervisor'
   | 'edu_admin'
   | 'complex_manager'
-  | 'financial_officer'
-  | 'equipment_officer'
-  | 'media_officer'
-  | 'judge'
   | 'parent'
   | 'system_admin';
+
+/** Fixed roles deleted from the panel: never sent to registration-invites. */
+export const DELETED_REGISTRATION_ROLES: ReadonlySet<string> = new Set([
+  'financial_officer', 'equipment_officer', 'media_officer',
+]);
 
 export type RegistrationScopeField = 'complex' | 'mosque' | 'circle';
 
@@ -1012,9 +1107,9 @@ export interface RegistrationRoleOption {
    * exactly these, and the invite request strips everything else:
    * student complex+mosque+circle; teacher complex+mosque(+circle);
    * admin/mosque-admin complex+mosque, NO circle; coordinator/supervisor
-   * complex(+mosque), no circle; complex manager / financial / equipment /
-   * media / judge complex only; parent mosque only; platform manager
-   * (system_admin) NO complex/mosque/circle fields at all.
+   * complex(+mosque), no circle; complex manager complex only; parent
+   * (add-parent button only, not a panel link) mosque only; platform
+   * manager (system_admin) NO complex/mosque/circle fields at all.
    */
   scopeFields: RegistrationScopeField[];
   /** Fields shown but optional (teacher circle, coordinator mosque…). */
@@ -1030,11 +1125,6 @@ export const REGISTRATION_ROLE_OPTIONS: RegistrationRoleOption[] = [
   { fixedRole: 'edu_supervisor', label: 'مشرف تعليمي', linkLabel: 'رابط المشرفين التعليميين', scopeFields: ['complex', 'mosque'], optionalScopeFields: ['mosque'] },
   { fixedRole: 'edu_admin', label: 'مشرف إداري', linkLabel: 'رابط المشرفين الإداريين', scopeFields: ['complex', 'mosque'], optionalScopeFields: ['mosque'] },
   { fixedRole: 'complex_manager', label: 'مدير مجمع', linkLabel: 'رابط مدراء المجمعات', scopeFields: ['complex'] },
-  { fixedRole: 'financial_officer', label: 'مالي', linkLabel: 'رابط الماليين', scopeFields: ['complex'] },
-  { fixedRole: 'equipment_officer', label: 'تجهيزات', linkLabel: 'رابط التجهيزات', scopeFields: ['complex'] },
-  { fixedRole: 'media_officer', label: 'إعلام', linkLabel: 'رابط الإعلاميين', scopeFields: ['complex'] },
-  { fixedRole: 'judge', label: 'محكّم', linkLabel: 'رابط المحكّمين', scopeFields: ['complex'] },
-  { fixedRole: 'parent', label: 'ولي أمر', linkLabel: 'رابط أولياء الأمور', scopeFields: ['mosque'] },
   { fixedRole: 'system_admin', label: 'مدير منصة', linkLabel: 'رابط مدراء المنصة', scopeFields: [] },
 ];
 
@@ -1043,7 +1133,10 @@ export function registrationScopeFields(
   fixedRole?: string | null,
 ): RegistrationScopeField[] {
   const option = REGISTRATION_ROLE_OPTIONS.find((o) => o.fixedRole === fixedRole);
-  return option ? [...option.scopeFields] : ['complex', 'mosque'];
+  if (option) return [...option.scopeFields];
+  // Not panel links: parent (add-parent button) is mosque-only.
+  if (fixedRole === 'parent') return ['mosque'];
+  return ['complex', 'mosque'];
 }
 
 /**
@@ -1052,13 +1145,16 @@ export function registrationScopeFields(
  * platform manager all; complex manager his complex's people (not another
  * complex manager); supervisor +coordinator over student/teacher;
  * coordinator / admin / mosque admin student+teacher; teacher students;
- * everyone else (student/parent/judge/financial/equipment/media/display)
- * creates no links.
+ * everyone else (student/parent/financial/equipment/media/display)
+ * creates no links. The panel itself offers only the nine roles in
+ * REGISTRATION_ROLE_OPTIONS for every creator.
  */
 export function allowedRegistrationRoles(
   creatorRole?: string | null,
 ): RegistrationRoleOption[] {
-  const role = String(creatorRole ?? '').trim().toLowerCase();
+  const rawRole = String(creatorRole ?? '').trim().toLowerCase();
+  // A legacy judge account is a teacher for link caps too.
+  const role = isLegacyJudgeRole(rawRole) ? 'teacher' : rawRole;
   const pick = (roles: RegistrationFixedRole[]) =>
     REGISTRATION_ROLE_OPTIONS.filter((o) => roles.includes(o.fixedRole));
   switch (role) {
@@ -1104,20 +1200,42 @@ export interface FixedRoleInviteScope {
 
 /** Canonical creator role the mother enforces scope by. */
 export function canonicalCreatorRole(creator: MotherInviteCreator): string {
-  const role = String(creator.role ?? '').trim();
+  const role = String(creator.role ?? '').trim().toLowerCase();
+  // «مدير النظام» in Yawm (system_admin) IS the platform manager:
+  // القاعدة الأساسية knows him only as platform_admin. Sending the raw
+  // Yawm name left the creator unidentified there and invite creation
+  // failed (then the UI silently opened the generic register page).
+  if (
+    role === 'system_admin' || role === 'platform_admin' || role === 'super_admin' ||
+    role === 'مدير النظام' || role === 'مدير المنصة' ||
+    String(creator.roleTitle ?? '').trim() === 'مدير النظام' && !role
+  ) return 'platform_admin';
   // A Yawm admin_staff bound to one mosque is the mosque admin: the mother
   // restricts his link to student+teacher in his mosque automatically.
   if (role === 'admin_staff' && (creator.mosqueId || creator.mosqueName)) return 'mosque_admin';
-  if (role === 'display') return 'viewer';
-  if (role === 'edu_coordinator' || role === 'coordinator') return 'coordinator';
-  if (role === 'edu_supervisor' || role === 'admin_supervisor' || role === 'supervisor') return 'supervisor';
-  return role || 'viewer';
+  if (role === 'display' || role === 'viewer') return 'display';
+  if (role === 'edu_coordinator' || role === 'coordinator') return 'edu_coordinator';
+  if (role === 'edu_supervisor' || role === 'supervisor') return 'edu_supervisor';
+  // مشرف إداري is edu_admin in القاعدة الأساسية — NOT edu_supervisor.
+  if (role === 'edu_admin' || role === 'admin_supervisor') return 'edu_admin';
+  if (isLegacyJudgeRole(role)) return 'teacher';
+  return role || 'display';
+}
+
+/** Canonical fixed_role sent to registration-invites (system_admin -> platform_admin). */
+export function canonicalFixedRole(fixedRole?: string | null): string | null {
+  if (!fixedRole) return null;
+  if (isLegacyJudgeRole(fixedRole)) return 'teacher';
+  if (fixedRole === 'system_admin' || fixedRole === 'super_admin') return 'platform_admin';
+  if (fixedRole === 'admin_supervisor') return 'edu_admin';
+  return fixedRole;
 }
 
 /**
  * Derive the registration-invites Edge Function from the sync-events one:
  * …/functions/v1/sync-events -> …/functions/v1/registration-invites.
- * Legacy same-host fallback URLs yield '' (caller falls back to generic).
+ * Legacy same-host fallback URLs yield '' (caller shows the real error;
+ * there is NO generic-register fallback).
  */
 export function registrationInvitesUrl(config: MotherSyncConfig = getMotherSyncConfig()): string {
   const url = config.syncEventsUrl.trim().replace(/\/+$/, '');
@@ -1139,21 +1257,41 @@ export function buildScopedInviteRequest(
 ): ScopedInviteRequest | null {
   const url = registrationInvitesUrl(config);
   if (!url || !config.syncKey) return null;
+  // Deleted panel roles are never requested, even from a stale UI.
+  if (invite.fixedRole && DELETED_REGISTRATION_ROLES.has(String(invite.fixedRole))) {
+    return null;
+  }
+  const creatorRole = canonicalCreatorRole(creator);
   const body: Record<string, unknown> = {
     platform: MOTHER_REGISTER_PLATFORM,
     creator: {
+      // Identify the creator fully: local id + mother person_id + name +
+      // phone + canonical role (مدير النظام -> platform_admin), keeping
+      // the raw Yawm role/title alongside for traceability.
+      id: creator.id ?? '',
+      mother_person_id: creator.motherPersonId ?? '',
       name: creator.name ?? '',
       phone: creator.phone ?? '',
-      role: canonicalCreatorRole(creator),
+      role: creatorRole,
       yawm_role: creator.role ?? '',
+      primary_role: creator.primaryRole ?? creator.role ?? '',
+      role_title: creator.roleTitle ?? '',
+      is_platform_manager: creatorRole === 'platform_admin',
     },
   };
-  if (creator.complexId) body.complex_id = creator.complexId;
-  if (creator.complexName) body.complex_name = creator.complexName;
-  if (creator.mosqueId) body.mosque_id = creator.mosqueId;
-  if (creator.mosqueName) body.mosque_name = creator.mosqueName;
   // Fixed-role direct link: single role, no choice on the register page.
-  if (invite.fixedRole) body.fixed_role = invite.fixedRole;
+  // Judge is not registrable (committee duty for teachers/supervisors);
+  // a stale judge fixed role registers a teacher instead.
+  const fixedRole = canonicalFixedRole(invite.fixedRole);
+  if (fixedRole) body.fixed_role = fixedRole;
+  // A platform-manager link carries NO scope at all — not even the
+  // creator's own complex/mosque as fallback fields.
+  if (fixedRole !== 'platform_admin') {
+    if (creator.complexId) body.complex_id = creator.complexId;
+    if (creator.complexName) body.complex_name = creator.complexName;
+    if (creator.mosqueId) body.mosque_id = creator.mosqueId;
+    if (creator.mosqueName) body.mosque_name = creator.mosqueName;
+  }
   const scopeComplexId = invite.scopeComplexId ?? creator.complexId;
   const scopeComplexName = invite.scopeComplexName ?? creator.complexName;
   const scopeMosqueId = invite.scopeMosqueId ?? creator.mosqueId;
@@ -1162,7 +1300,9 @@ export function buildScopedInviteRequest(
   // (e.g. an admin link never carries a circle, a parent link carries the
   // mosque only, a complex-manager link the complex only) even when the
   // panel/creator scope has more. No fixed role = creator's full scope.
-  const fields = invite.fixedRole ? registrationScopeFields(invite.fixedRole) : null;
+  const fields = fixedRole
+    ? registrationScopeFields(fixedRole === 'platform_admin' ? 'system_admin' : fixedRole)
+    : null;
   if ((!fields || fields.includes('complex')) && scopeComplexId) body.scope_complex_id = scopeComplexId;
   if ((!fields || fields.includes('complex')) && scopeComplexName) body.scope_complex_name = scopeComplexName;
   if ((!fields || fields.includes('mosque')) && scopeMosqueId) body.scope_mosque_id = scopeMosqueId;
@@ -1196,24 +1336,42 @@ export interface RegistrationInviteResult {
 export async function fetchRegistrationInvite(
   creator: MotherInviteCreator,
   options: { config?: MotherSyncConfig; fetchFn?: FetchFn; invite?: FixedRoleInviteScope } = {},
-): Promise<RegistrationInviteResult | null> {
+): Promise<RegistrationInviteResult> {
   const request = buildScopedInviteRequest(
     creator,
     options.config ?? getMotherSyncConfig(),
     options.invite ?? {},
   );
-  if (!request) return null;
+  // No silent generic fallback anywhere: every failure throws the REAL
+  // reason so the UI shows it instead of opening the generic register page.
+  if (!request) {
+    throw new Error(
+      options.invite?.fixedRole && DELETED_REGISTRATION_ROLES.has(String(options.invite.fixedRole))
+        ? 'هذا الرابط محذوف من روابط التسجيل ولا يمكن إنشاؤه.'
+        : 'لم تُضبط إعدادات الربط مع القاعدة الأساسية (رابط الأحداث أو مفتاح المزامنة) فلا يمكن إنشاء رابط التسجيل.',
+    );
+  }
   const fetchFn = options.fetchFn ?? fetch;
   const response = await fetchFn(request.url, request.init);
-  if (!response.ok) throw new Error(`registration-invites failed: HTTP ${response.status}`);
-  const body = (await response.json()) as {
+  const body = (await response.json().catch(() => null)) as {
     url?: unknown;
     token?: unknown;
     fixed_role?: unknown;
     scope?: unknown;
-  };
+    error?: unknown;
+  } | null;
+  if (!response.ok) {
+    const serverError = typeof body?.error === 'string' && body.error ? body.error : '';
+    throw new Error(
+      serverError
+        ? `${serverError} (HTTP ${response.status})`
+        : `تعذّر إنشاء رابط التسجيل من القاعدة الأساسية (HTTP ${response.status}).`,
+    );
+  }
   const url = typeof body?.url === 'string' && body.url ? body.url : null;
-  if (!url) return null;
+  if (!url) {
+    throw new Error('ردّت القاعدة الأساسية دون رابط تسجيل، فلم يُفتح أي رابط عام بديل.');
+  }
   return {
     url,
     token: typeof body.token === 'string' ? body.token : null,
@@ -1229,9 +1387,9 @@ export async function fetchRegistrationInvite(
 export async function fetchScopedRegistrationUrl(
   creator: MotherInviteCreator,
   options: { config?: MotherSyncConfig; fetchFn?: FetchFn; invite?: FixedRoleInviteScope } = {},
-): Promise<string | null> {
+): Promise<string> {
   const result = await fetchRegistrationInvite(creator, options);
-  return result?.url ?? null;
+  return result.url;
 }
 
 /**

@@ -10,7 +10,6 @@ export type UserRole =
   | 'parent'
   | 'student'
   | 'supervisor'
-  | 'judge'
   | 'coordinator'
   | 'mosque_admin'
   | 'financial_officer'
@@ -38,7 +37,6 @@ export const ROLE_TO_LABEL: Record<UserRole, string> = {
   parent: 'ولي أمر',
   student: 'طالب',
   supervisor: 'مشرف عام',
-  judge: 'رئيس لجنة تحكيم',
   coordinator: 'منسق مجمع',
   mosque_admin: 'إداري مسجد',
   financial_officer: 'مالي',

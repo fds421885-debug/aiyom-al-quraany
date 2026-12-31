@@ -70,9 +70,19 @@ export function normalizeRoleAssignments(
   const seen = new Set<string>();
   const result: UserRoleAssignment[] = [];
 
+  const hasSupervisor = assignments.some(
+    (item) =>
+      item?.role === 'edu_supervisor' ||
+      item?.role === 'admin_supervisor' ||
+      item?.role === 'supervisor'
+  );
   for (const item of assignments) {
     if (!item || !item.role) continue;
-    const role = item.role as UserRole;
+    // Judges are teachers/supervisors, not a separate role: a legacy
+    // judge assignment displays as teacher, or is dropped when a
+    // supervisor assignment already says who the person is.
+    if ((item.role as string) === 'judge' && hasSupervisor) continue;
+    const role = ((item.role as string) === 'judge' ? 'teacher' : item.role) as UserRole;
     const mosqueId = typeof item.mosqueId === 'string' && item.mosqueId.trim() ? item.mosqueId.trim() : null;
     const halqaId = typeof item.halqaId === 'string' && item.halqaId.trim() ? item.halqaId.trim() : null;
     const key = `${role}|${mosqueId || '*'}|${halqaId || '*'}`;
