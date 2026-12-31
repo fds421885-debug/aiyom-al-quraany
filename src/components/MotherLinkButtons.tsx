@@ -18,7 +18,7 @@ import { MOTHER_CREATOR_STORAGE_KEY } from '../hooks/useMotherSync';
  * identity-edited / disabled from Yawm.
  *
  *  - RegistrationLinksPanel («روابط التسجيل»): direct per-role links
- *    (رابط الطلاب/المعلمين/… — exactly nine roles) limited to the roles
+ *    (رابط الطلاب/المعلمين/… — exactly eight roles) limited to the roles
  *    the logged-in user may add; each requests a fixed-role invite
  *    (fixed_role + complex/mosque/circle scope, capped server-side) and
  *    copies/opens it.

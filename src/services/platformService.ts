@@ -49,6 +49,7 @@ import {
   LivePlatformStats,
   MosqueRecord,
   MosqueType,
+  normalizeLegacyAdminRole,
   PHONE_LOGIN_ELIGIBLE_ROLES,
   QuestionEvaluation,
   QuranCommitteeRecord,
@@ -695,6 +696,11 @@ function mapDbUser(row: DbUserRow): UserProfile {
   // legacy judge row displays as teacher unless its assignments carry a
   // supervisor role, which the assignment normalization then surfaces.
   const legacyJudge = (row.role as string) === 'judge';
+  // «إداري» only: a stored legacy mosque-admin row displays, filters and
+  // logs in as admin_staff (same interface/permissions); the stored
+  // value is not rewritten here.
+  const normalizedRole = normalizeLegacyAdminRole(row.role);
+  const legacyMosqueAdmin = normalizedRole !== row.role;
   const rawPhone = row.phone?.trim()
     ? row.phone
     : row.role === 'parent' && /^0?5\d{8}$/.test(normalizeArabicDigits(row.national_id))
@@ -707,10 +713,12 @@ function mapDbUser(row: DbUserRow): UserProfile {
     age: typeof row.age === 'number' && Number.isFinite(row.age) ? row.age : null,
     phone: rawPhone ? normalizePhoneInput(rawPhone) : '',
     parentPhone: row.parent_phone?.trim() ? normalizePhoneInput(row.parent_phone) : '',
-    role: legacyJudge ? 'teacher' : row.role,
+    role: legacyJudge ? 'teacher' : normalizedRole,
     roleTitle: legacyJudge
       ? ROLE_TO_LABEL.teacher
-      : row.role_title || ROLE_TO_LABEL[row.role] || row.role,
+      : legacyMosqueAdmin || row.role_title === 'إداري مسجد'
+        ? ROLE_TO_LABEL.admin_staff
+        : row.role_title || ROLE_TO_LABEL[normalizedRole] || normalizedRole,
     assignedComplex: row.assigned_complex ?? undefined,
     assignedCommittee: row.assigned_committee ?? undefined,
     complexId: row.complex_id ?? undefined,
@@ -3840,6 +3848,8 @@ export interface UpsertAccountInput {
 
 export async function createAccount(input: UpsertAccountInput): Promise<ServiceResult<UserProfile>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  // A stale UI sending the removed mosque-admin role creates an «إداري».
+  input = { ...input, role: normalizeLegacyAdminRole(input.role) };
   const cleanName = input.name.trim();
   let cleanId = normalizeArabicDigits(input.nationalId).replace(/\D/g, '').trim();
   let cleanPhone = normalizePhoneInput(input.phone);
@@ -3984,6 +3994,7 @@ export async function updateAccount(
   input: Partial<UpsertAccountInput>
 ): Promise<ServiceResult<UserProfile>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
+  if (input.role) input = { ...input, role: normalizeLegacyAdminRole(input.role) };
 
   const patch: Record<string, unknown> = {};
   if (input.name !== undefined) {
@@ -5046,8 +5057,8 @@ export async function bulkImportComplexUsers(
           : null,
       phone: cleanPhone,
       parent_phone: item.parentPhone ? normalizePhoneInput(item.parentPhone) : '',
-      role: item.role,
-      role_title: ROLE_TO_LABEL[item.role] || item.role,
+      role: normalizeLegacyAdminRole(item.role),
+      role_title: ROLE_TO_LABEL[normalizeLegacyAdminRole(item.role)] || normalizeLegacyAdminRole(item.role),
       complex_id: complexId,
       assigned_complex: complexName,
       mosque_id: resolvedMosqueId,
@@ -5298,7 +5309,7 @@ async function loadSmartImportState(
       id: String(r.id),
       name: String(r.name || ''),
       nationalId: nid,
-      role: r.role as UserRole,
+      role: normalizeLegacyAdminRole(r.role as UserRole),
       complexId: r.complex_id ? String(r.complex_id) : null,
       mosqueId: r.mosque_id ? String(r.mosque_id) : null,
       halqaId: r.halqa_id ? String(r.halqa_id) : null,
@@ -17478,9 +17489,9 @@ export async function fetchDirectLinkGroup(
             name: live.name || item.name,
             nationalId: live.national_id || item.nationalId,
             token: liveToken,
-            role: live.role || item.role,
+            role: normalizeLegacyAdminRole(live.role || item.role),
             roleTitle:
-              ROLE_TO_LABEL[live.role || item.role] ||
+              ROLE_TO_LABEL[normalizeLegacyAdminRole(live.role || item.role)] ||
               live.role_title ||
               item.roleTitle,
             scopeLabel: scopeParts.length ? scopeParts.join(' — ') : item.scopeLabel,
@@ -19588,7 +19599,10 @@ function resolveFlexibleRole(rawRole: unknown, sectionHint?: string): UserRole |
   if (check === 'edu_coordinator' || check === 'coordinator' || check.includes('منسق')) {
     return 'edu_coordinator';
   }
-  if (check === 'admin_staff' || check.includes('اداري') || check === 'اداريين') {
+  if (
+    check === 'admin_staff' || check === 'mosque_admin' || check === 'mosque_manager' ||
+    check.includes('اداري') || check === 'اداريين'
+  ) {
     return 'admin_staff';
   }
   if (check === 'teacher' || check.includes('معلم') || check.includes('محفظ') || check.includes('استاذ') || check.includes('شيخ')) {

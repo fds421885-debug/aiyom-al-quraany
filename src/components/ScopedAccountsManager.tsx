@@ -4,7 +4,7 @@ import {
   isUserOnlineAt,
   isValidPhoneInput,
 } from '../services/platformService';
-import { HalqaRecord, MosqueRecord, ROLE_TO_LABEL, UserProfile, UserRole } from '../types';
+import { HalqaRecord, MosqueRecord, normalizeLegacyAdminRole, ROLE_TO_LABEL, UserProfile, UserRole } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
@@ -121,7 +121,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
   const [deletingUser, setDeletingUser] = useState<UserProfile | null>(null);
 
   const normalizeRole = (r: UserRole): UserRole =>
-    r === 'coordinator' ? 'edu_coordinator' : r;
+    r === 'coordinator' ? 'edu_coordinator' : normalizeLegacyAdminRole(r);
 
   const isRoleAllowed = (r: UserRole): boolean => allowedSet.has(normalizeRole(r));
 
@@ -194,7 +194,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
       r === 'admin_supervisor' ? 'edu_admin'
       : r === 'coordinator' ? 'edu_coordinator'
       : r === 'supervisor' ? 'edu_supervisor'
-      : (['student', 'teacher', 'admin_staff', 'mosque_admin', 'edu_coordinator', 'edu_supervisor', 'complex_manager', 'financial_officer', 'equipment_officer', 'media_officer', 'parent', 'system_admin'] as string[]).includes(r)
+      : (['student', 'teacher', 'admin_staff', 'edu_coordinator', 'edu_supervisor', 'complex_manager', 'financial_officer', 'equipment_officer', 'media_officer', 'parent', 'system_admin'] as string[]).includes(r)
         ? (r as RegistrationFixedRole)
         : null,
     )

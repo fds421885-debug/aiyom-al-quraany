@@ -11,7 +11,6 @@ export type UserRole =
   | 'student'
   | 'supervisor'
   | 'coordinator'
-  | 'mosque_admin'
   | 'financial_officer'
   | 'equipment_officer'
   | 'media_officer';
@@ -38,11 +37,37 @@ export const ROLE_TO_LABEL: Record<UserRole, string> = {
   student: 'طالب',
   supervisor: 'مشرف عام',
   coordinator: 'منسق مجمع',
-  mosque_admin: 'إداري مسجد',
   financial_officer: 'مالي',
   equipment_officer: 'تجهيزات',
   media_officer: 'إعلام',
 };
+
+/**
+ * «إداري» is the only admin role (Mohammed's correction): an admin bound
+ * to one mosque is exactly the same function/interface as any other
+ * admin, so there is no separate mosque-admin role. Legacy stored or
+ * synced values (mosque_admin / mosque_manager / «إداري مسجد») normalize
+ * to admin_staff for display, filtering and permissions; the stored
+ * value itself is never rewritten by this helper.
+ */
+export const LEGACY_MOSQUE_ADMIN_ROLES: ReadonlySet<string> = new Set([
+  'mosque_admin',
+  'mosque_manager',
+  'إداري مسجد',
+  'اداري مسجد',
+]);
+
+export function isLegacyMosqueAdminRole(role?: string | null): boolean {
+  if (!role) return false;
+  return LEGACY_MOSQUE_ADMIN_ROLES.has(
+    String(role).trim().toLowerCase().replace(/[\s-]+/g, '_'),
+  ) || LEGACY_MOSQUE_ADMIN_ROLES.has(String(role).trim());
+}
+
+/** Normalize a legacy mosque-admin value to «إداري» (admin_staff). */
+export function normalizeLegacyAdminRole<T extends string>(role: T): UserRole | T {
+  return isLegacyMosqueAdminRole(role) ? 'admin_staff' : role;
+}
 
 export const STAFF_PHONE_LOGIN_ROLES: readonly UserRole[] = [
   'system_admin',

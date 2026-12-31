@@ -654,7 +654,7 @@ export type YawmRole =
   | 'system_admin' | 'complex_manager' | 'edu_supervisor' | 'admin_supervisor'
   | 'edu_coordinator' | 'admin_staff' | 'display' | 'teacher' | 'parent'
   | 'student' | 'supervisor' | 'coordinator'
-  | 'mosque_admin' | 'financial_officer' | 'equipment_officer' | 'media_officer';
+  | 'financial_officer' | 'equipment_officer' | 'media_officer';
 
 /**
  * Judges are teachers/supervisors, never a separate role (Mohammed's
@@ -685,8 +685,10 @@ const MOTHER_ROLE_MAP: Record<string, YawmRole> = {
   admin: 'admin_staff',
   admin_staff: 'admin_staff',
   administrator: 'admin_staff',
-  mosque_admin: 'mosque_admin',
-  mosque_manager: 'mosque_admin',
+  // «إداري» only: a legacy mosque-admin value is the same admin
+  // (same function/interface on his mosque), never a separate role.
+  mosque_admin: 'admin_staff',
+  mosque_manager: 'admin_staff',
   financial_officer: 'financial_officer',
   finance: 'financial_officer',
   financial: 'financial_officer',
@@ -1073,15 +1075,21 @@ export interface MotherInviteCreator {
  */
 /**
  * Roles offered as direct links in the «روابط التسجيل» panel — exactly
- * these nine. Financial / equipment / media / parent / judge links were
+ * these eight. Financial / equipment / media / parent / judge links were
  * deleted from the panel for good; 'parent' stays in the type only for
  * the existing «إضافة ولي أمر» buttons outside the panel.
  */
+/** Legacy mosque-admin values: the same «إداري» (admin_staff), not a role. */
+export function isLegacyMosqueAdminFixedRole(role?: string | null): boolean {
+  if (!role) return false;
+  const key = String(role).trim().toLowerCase().replace(/[\s-]+/g, '_');
+  return key === 'mosque_admin' || key === 'mosque_manager' || String(role).trim() === 'إداري مسجد';
+}
+
 export type RegistrationFixedRole =
   | 'student'
   | 'teacher'
   | 'admin_staff'
-  | 'mosque_admin'
   | 'edu_coordinator'
   | 'edu_supervisor'
   | 'edu_admin'
@@ -1106,7 +1114,7 @@ export interface RegistrationRoleOption {
    * Smart scope fields for this target role — the link-generation UI shows
    * exactly these, and the invite request strips everything else:
    * student complex+mosque+circle; teacher complex+mosque(+circle);
-   * admin/mosque-admin complex+mosque, NO circle; coordinator/supervisor
+   * admin complex+mosque, NO circle; coordinator/supervisor
    * complex(+mosque), no circle; complex manager complex only; parent
    * (add-parent button only, not a panel link) mosque only; platform
    * manager (system_admin) NO complex/mosque/circle fields at all.
@@ -1120,7 +1128,6 @@ export const REGISTRATION_ROLE_OPTIONS: RegistrationRoleOption[] = [
   { fixedRole: 'student', label: 'طالب', linkLabel: 'رابط الطلاب', scopeFields: ['complex', 'mosque', 'circle'] },
   { fixedRole: 'teacher', label: 'معلم', linkLabel: 'رابط المعلمين', scopeFields: ['complex', 'mosque', 'circle'], optionalScopeFields: ['circle'] },
   { fixedRole: 'admin_staff', label: 'إداري', linkLabel: 'رابط الإداريين', scopeFields: ['complex', 'mosque'] },
-  { fixedRole: 'mosque_admin', label: 'إداري مسجد', linkLabel: 'رابط إداريي المساجد', scopeFields: ['complex', 'mosque'] },
   { fixedRole: 'edu_coordinator', label: 'منسق تعليمي', linkLabel: 'رابط المنسقين', scopeFields: ['complex', 'mosque'], optionalScopeFields: ['mosque'] },
   { fixedRole: 'edu_supervisor', label: 'مشرف تعليمي', linkLabel: 'رابط المشرفين التعليميين', scopeFields: ['complex', 'mosque'], optionalScopeFields: ['mosque'] },
   { fixedRole: 'edu_admin', label: 'مشرف إداري', linkLabel: 'رابط المشرفين الإداريين', scopeFields: ['complex', 'mosque'], optionalScopeFields: ['mosque'] },
@@ -1132,7 +1139,9 @@ export const REGISTRATION_ROLE_OPTIONS: RegistrationRoleOption[] = [
 export function registrationScopeFields(
   fixedRole?: string | null,
 ): RegistrationScopeField[] {
-  const option = REGISTRATION_ROLE_OPTIONS.find((o) => o.fixedRole === fixedRole);
+  // A stale mosque-admin fixed role is the admin link (complex+mosque).
+  const normalized = isLegacyMosqueAdminFixedRole(fixedRole) ? 'admin_staff' : fixedRole;
+  const option = REGISTRATION_ROLE_OPTIONS.find((o) => o.fixedRole === normalized);
   if (option) return [...option.scopeFields];
   // Not panel links: parent (add-parent button) is mosque-only.
   if (fixedRole === 'parent') return ['mosque'];
@@ -1144,17 +1153,22 @@ export function registrationScopeFields(
  * the server caps in القاعدة الأساسية, which stay authoritative):
  * platform manager all; complex manager his complex's people (not another
  * complex manager); supervisor +coordinator over student/teacher;
- * coordinator / admin / mosque admin student+teacher; teacher students;
+ * coordinator / admin student+teacher; teacher students;
  * everyone else (student/parent/financial/equipment/media/display)
- * creates no links. The panel itself offers only the nine roles in
+ * creates no links. The panel itself offers only the eight roles in
  * REGISTRATION_ROLE_OPTIONS for every creator.
  */
 export function allowedRegistrationRoles(
   creatorRole?: string | null,
 ): RegistrationRoleOption[] {
   const rawRole = String(creatorRole ?? '').trim().toLowerCase();
-  // A legacy judge account is a teacher for link caps too.
-  const role = isLegacyJudgeRole(rawRole) ? 'teacher' : rawRole;
+  // A legacy judge account is a teacher for link caps too, and a legacy
+  // mosque-admin account is simply an admin (student+teacher ceiling).
+  const role = isLegacyJudgeRole(rawRole)
+    ? 'teacher'
+    : isLegacyMosqueAdminFixedRole(rawRole) || rawRole === 'admin'
+      ? 'admin_staff'
+      : rawRole;
   const pick = (roles: RegistrationFixedRole[]) =>
     REGISTRATION_ROLE_OPTIONS.filter((o) => roles.includes(o.fixedRole));
   switch (role) {
@@ -1176,8 +1190,6 @@ export function allowedRegistrationRoles(
     case 'edu_coordinator':
     case 'coordinator':
     case 'admin_staff':
-    case 'mosque_admin':
-    case 'admin':
       return pick(['student', 'teacher']);
     case 'teacher':
       return pick(['student']);
@@ -1210,9 +1222,11 @@ export function canonicalCreatorRole(creator: MotherInviteCreator): string {
     role === 'مدير النظام' || role === 'مدير المنصة' ||
     String(creator.roleTitle ?? '').trim() === 'مدير النظام' && !role
   ) return 'platform_admin';
-  // A Yawm admin_staff bound to one mosque is the mosque admin: the mother
-  // restricts his link to student+teacher in his mosque automatically.
-  if (role === 'admin_staff' && (creator.mosqueId || creator.mosqueName)) return 'mosque_admin';
+  // «إداري» is the only admin role, mosque-bound or not: the creator is
+  // sent as admin_staff and القاعدة الأساسية restricts his link to
+  // student+teacher in his mosque/complex scope automatically. A legacy
+  // mosque-admin creator value normalizes to the same admin.
+  if (role === 'admin_staff' || role === 'admin' || isLegacyMosqueAdminFixedRole(role)) return 'admin_staff';
   if (role === 'display' || role === 'viewer') return 'display';
   if (role === 'edu_coordinator' || role === 'coordinator') return 'edu_coordinator';
   if (role === 'edu_supervisor' || role === 'supervisor') return 'edu_supervisor';
@@ -1226,6 +1240,8 @@ export function canonicalCreatorRole(creator: MotherInviteCreator): string {
 export function canonicalFixedRole(fixedRole?: string | null): string | null {
   if (!fixedRole) return null;
   if (isLegacyJudgeRole(fixedRole)) return 'teacher';
+  // Stale mosque-admin link = admin link (same role, complex+mosque).
+  if (isLegacyMosqueAdminFixedRole(fixedRole)) return 'admin_staff';
   if (fixedRole === 'system_admin' || fixedRole === 'super_admin') return 'platform_admin';
   if (fixedRole === 'admin_supervisor') return 'edu_admin';
   return fixedRole;
@@ -1374,10 +1390,10 @@ export async function fetchRegistrationInvite(
   }
   return {
     url,
-    token: typeof body.token === 'string' ? body.token : null,
-    fixedRole: typeof body.fixed_role === 'string' ? body.fixed_role : null,
+    token: typeof body?.token === 'string' ? body.token : null,
+    fixedRole: typeof body?.fixed_role === 'string' ? body.fixed_role : null,
     scope:
-      body.scope && typeof body.scope === 'object'
+      body?.scope && typeof body.scope === 'object'
         ? (body.scope as Record<string, unknown>)
         : null,
   };

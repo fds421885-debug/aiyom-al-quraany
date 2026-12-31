@@ -1,4 +1,4 @@
-import { HalqaRecord, MosqueRecord, ROLE_TO_LABEL, UserProfile, UserRole, UserRoleAssignment } from '../types';
+import { HalqaRecord, MosqueRecord, normalizeLegacyAdminRole, ROLE_TO_LABEL, UserProfile, UserRole, UserRoleAssignment } from '../types';
 
 export const MULTI_MOSQUE_ROLES = new Set<string>([
   'teacher',
@@ -26,7 +26,7 @@ export const SWITCHABLE_ROLE_ORDER: readonly UserRole[] = [
 ];
 
 export function isMultiMosqueRole(role?: string | null): boolean {
-  return Boolean(role && MULTI_MOSQUE_ROLES.has(role));
+  return Boolean(role && MULTI_MOSQUE_ROLES.has(normalizeLegacyAdminRole(role)));
 }
 
 export function isComplexWideRole(role?: UserRole | null): boolean {
@@ -82,7 +82,10 @@ export function normalizeRoleAssignments(
     // judge assignment displays as teacher, or is dropped when a
     // supervisor assignment already says who the person is.
     if ((item.role as string) === 'judge' && hasSupervisor) continue;
-    const role = ((item.role as string) === 'judge' ? 'teacher' : item.role) as UserRole;
+    // Legacy mosque-admin assignment = «إداري» (admin_staff), same role.
+    const role = normalizeLegacyAdminRole(
+      ((item.role as string) === 'judge' ? 'teacher' : item.role) as UserRole,
+    );
     const mosqueId = typeof item.mosqueId === 'string' && item.mosqueId.trim() ? item.mosqueId.trim() : null;
     const halqaId = typeof item.halqaId === 'string' && item.halqaId.trim() ? item.halqaId.trim() : null;
     const key = `${role}|${mosqueId || '*'}|${halqaId || '*'}`;
@@ -104,6 +107,8 @@ export function getUserRoleAssignments(
   halaqat?: Array<Pick<HalqaRecord, 'id' | 'mosqueId' | 'teacherId'>>
 ): UserRoleAssignment[] {
   if (!user) return [];
+  // A legacy mosque-admin primary role displays/filters as «إداري».
+  user = { ...user, role: normalizeLegacyAdminRole(user.role) };
   const collected: UserRoleAssignment[] = [];
 
   // Primary role assignment(s)
@@ -181,7 +186,7 @@ export function getUserEffectiveRoles(
   if (!user) return [];
   const assignments = getUserRoleAssignments(user, halaqat);
   const roleSet = new Set<UserRole>(assignments.map((a) => a.role));
-  roleSet.add(user.role);
+  roleSet.add(normalizeLegacyAdminRole(user.role));
 
   const ordered: UserRole[] = [];
   for (const r of SWITCHABLE_ROLE_ORDER) {
@@ -199,8 +204,9 @@ export function userHasRole(
   halaqat?: Array<Pick<HalqaRecord, 'id' | 'mosqueId' | 'teacherId'>>
 ): boolean {
   if (!user || !role) return false;
-  if (user.role === role) return true;
-  if (Array.isArray(user.roleAssignments) && user.roleAssignments.some((a) => a.role === role)) {
+  const wanted = normalizeLegacyAdminRole(role);
+  if (normalizeLegacyAdminRole(user.role) === wanted) return true;
+  if (Array.isArray(user.roleAssignments) && user.roleAssignments.some((a) => normalizeLegacyAdminRole(a.role) === wanted)) {
     return true;
   }
   if (
@@ -387,7 +393,8 @@ export function getStoredActiveRole(userId?: string | null): UserRole | null {
   if (!userId || typeof window === 'undefined') return null;
   try {
     const val = window.localStorage.getItem(`${ACTIVE_ROLE_STORAGE_PREFIX}${userId}`);
-    return (val as UserRole) || null;
+    // A stored legacy mosque-admin active role is the admin interface.
+    return val ? normalizeLegacyAdminRole(val as UserRole) : null;
   } catch {
     return null;
   }

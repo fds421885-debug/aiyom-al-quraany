@@ -117,7 +117,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
     [users]
   );
   const adminStaff = useMemo(
-    () => users.filter((u) => userHasRole(u, 'admin_staff') || userHasRole(u, 'mosque_admin')),
+    () => users.filter((u) => userHasRole(u, 'admin_staff')),
     [users]
   );
   const officers = useMemo(
