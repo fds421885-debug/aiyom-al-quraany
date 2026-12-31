@@ -9,6 +9,8 @@ import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ModalShell } from './ModalShell';
 import { PhoneInput } from './PhoneInput';
+import { MotherLinkButtons } from './MotherLinkButtons';
+import { useMotherSyncOnMount } from '../hooks/useMotherSync';
 
 interface AdminStaffStudentsProps {
   complexId: string;
@@ -50,6 +52,8 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
   onShowToast,
 }) => {
   const [subTab, setSubTab] = useState<'inside' | 'outside'>('inside');
+  // Mother-platform sync catch-up on admin screen load (no-op when env unset).
+  useMotherSyncOnMount();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
@@ -267,6 +271,8 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
           </button>
         </div>
 
+        {/* Mother platform (قواعد عزم): تسجيل طالب — opens mother person page */}
+        <MotherLinkButtons />
         <div className="relative w-full sm:w-72">
           <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute right-3 top-1/2 -translate-y-1/2">
             search
@@ -367,6 +373,14 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
                       </td>
                       <td className="px-4 py-3 font-medium text-light-on-surface">
                         {stu.name}
+                        {stu.motherPersonId && (
+                          <span
+                            className="mt-1 block"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <MotherLinkButtons personId={stu.motherPersonId} hideCreate />
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 font-mono tabular-nums text-light-on-surface-variant">
                         {stu.nationalId}
