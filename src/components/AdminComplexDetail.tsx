@@ -398,7 +398,7 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
                 النسخة الاحتياطية للمجمع بالكامل (JSON)
               </h2>
               <p className="text-body-sm text-light-on-surface-variant">
-                تنزيل نسخة احتياطية شاملة. الأشخاص يُسجَّلون في المنصة الأم فقط، فلا رفع JSON للأشخاص هنا.
+                تنزيل نسخة احتياطية شاملة.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">

@@ -31,7 +31,7 @@ import { AppSelect } from './AppSelect';
 import { ModalShell } from './ModalShell';
 import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
-import { MotherLinkButtons, MotherRegistrationLinkButton, MotherStatusBadge } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import { getUserMosqueIds, isMultiMosqueRole } from '../utils/mosqueHelpers';
 
@@ -544,25 +544,15 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Mother platform: people are registered ONLY on قواعد عزم (public /register) */}
-      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-headline text-headline-sm text-light-on-surface min-w-0">
-            إضافة حساب (بما في ذلك مدراء المنصة) — عبر المنصة الأم
-          </h2>
-          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <MotherRegistrationLinkButton
-              label="رابط التسجيل"
-              onCopied={(scoped) => onShowToast({ type: 'success', text: scoped ? 'تم نسخ رابط التسجيل المقيّد بحسابك.' : 'تعذر إنشاء رابط مقيّد، نُسخ رابط التسجيل العام من المنصة الأم.' })}
-              onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل (تحقق من ضبط رابط المنصة الأم).' })}
-            />
-            <MotherLinkButtons createLabel="إضافة حساب" />
-          </div>
-        </div>
-        <p className="text-body-sm text-light-on-surface-variant">
-          التسجيل وتعديل الهوية والتعطيل تتم في المنصة الأم فقط، وتصل الحسابات هنا بالمزامنة.
-        </p>
-      </section>
+      <RegistrationLinksPanel
+        complexes={complexes}
+        mosques={Object.values(complexDetailsMap).flatMap((d) => d.mosques)}
+        circles={Object.values(complexDetailsMap).flatMap((d) => d.halaqat)}
+        onComplexChange={(id) => setSelectedComplexId(id)}
+        onCopied={(scoped, linkLabel) => onShowToast({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
+        onNotice={(text) => onShowToast({ type: 'error', text })}
+        onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
+      />
 
       {/* Search + Group Filter + Table */}
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-4">
@@ -585,7 +575,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
               searchable={false}
               options={[
                 { value: 'الكل', label: 'جميع الفئات' },
-                { value: 'بانتظار الاعتماد', label: 'بانتظار الاعتماد (من المنصة الأم)' },
+                { value: 'بانتظار الاعتماد', label: 'بانتظار الاعتماد' },
                 { value: 'مدير منصة', label: 'مدراء المنصة' },
                 { value: 'مدير مجمع', label: 'مدراء المجمعات' },
                 { value: 'مشرف', label: 'المشرفون والمنسقون' },

@@ -26,7 +26,7 @@ import { JsonImportReportModal, JsonSchemaGuideModal } from './JsonImportModals'
 import { AppSelect } from './AppSelect';
 import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
-import { MotherLinkButtons, MotherRegistrationLinkButton, MotherStatusBadge } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import { formatUserMosquesLabel, getUserMosqueIds, isMultiMosqueRole } from '../utils/mosqueHelpers';
 
@@ -235,12 +235,12 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
 
   const sectionTitle =
     kind === 'supervisors'
-      ? 'إضافة مشرف أو منسق — عبر المنصة الأم'
+      ? 'المشرفون والمنسقون'
       : kind === 'teachers'
-      ? 'إضافة معلم — عبر المنصة الأم'
+      ? 'المعلمون'
       : kind === 'parents'
-      ? 'إضافة ولي أمر — عبر المنصة الأم'
-      : 'تسجيل طالب — عبر المنصة الأم';
+      ? 'أولياء الأمور'
+      : 'الطلاب';
 
   return (
     <div className="flex flex-col gap-6">
@@ -322,8 +322,9 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                 عرض الكل
               </button>
             )}
-            <MotherRegistrationLinkButton label="رابط التسجيل" complexId={complexId} complexName={complexName} onCopied={(scoped) => onShowToast({ type: 'success', text: scoped ? 'تم نسخ رابط التسجيل المقيّد بحسابك.' : 'تعذر إنشاء رابط مقيّد، نُسخ رابط التسجيل العام من المنصة الأم.' })} onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل (تحقق من ضبط رابط المنصة الأم).' })} />
-            <MotherLinkButtons createLabel={kind === 'students' ? 'تسجيل طالب' : 'إضافة حساب'} complexId={complexId} complexName={complexName} />
+            {kind === 'parents' && (
+              <MotherLinkButtons createLabel="إضافة حساب" complexId={complexId} complexName={complexName} />
+            )}
             <button
               type="button"
               onClick={handleDownloadJson}
@@ -334,9 +335,19 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
             </button>
           </div>
         </div>
-
-        <p className="text-body-sm text-light-on-surface-variant">التسجيل وتعديل الهوية والتعطيل تتم في المنصة الأم فقط، وتصل الحسابات هنا بالمزامنة.</p>
       </section>
+
+      {kind !== 'parents' && (
+        <RegistrationLinksPanel
+          complexId={complexId}
+          complexName={complexName}
+          mosques={mosques}
+          circles={halaqat}
+          onCopied={(scoped, linkLabel) => onShowToast({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
+        onNotice={(text) => onShowToast({ type: 'error', text })}
+        onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
+        />
+      )}
 
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md overflow-hidden">
         <div className="overflow-x-auto">

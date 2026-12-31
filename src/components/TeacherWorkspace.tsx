@@ -332,7 +332,7 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
   if (activeTab === 'students') {
     pageTitle = originalHalqa ? `طلاب ${originalHalqa.name}` : 'طلاب الحلقة';
     pageSubtitle = 'اضغط على أي طالب لعرض كامل إحصائياته واختباراته، أو عدّل بياناته';
-    headerAction = activeArchive ? undefined : <MotherLinkButtons createLabel="تسجيل طالب" />;
+    headerAction = activeArchive ? undefined : <MotherLinkButtons createLabel="تسجيل طالب" fixedRole="student" complexId={teacherMosque?.complexId} mosqueId={teacherMosque?.id} mosqueName={teacherMosque?.name} circleId={originalHalqa?.id} circleName={originalHalqa?.name} />;
   } else if (activeTab === 'nominations') {
     pageTitle = 'المرشحون لليوم القرآني';
     pageSubtitle =

@@ -54,7 +54,7 @@ import { AlertAcknowledgeModal } from './AlertFeedback';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect, AppSelectOption } from './AppSelect';
 import { ExistingAccountLinkModal, RoleContextBadges } from './ExistingAccountLinkModal';
-import { MotherLinkButtons } from './MotherLinkButtons';
+import { RegistrationLinksPanel } from './MotherLinkButtons';
 import { NoTeacherBadge, NotNeededCell } from './NoTeacherBadge';
 
 interface ComplexSpreadsheetWorkspaceProps {
@@ -1699,7 +1699,6 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                 </div>
               )}
 
-              <MotherLinkButtons createLabel="إضافة حساب" className="w-full lg:w-auto [&>*]:w-full lg:[&>*]:w-auto" />
             </div>
             </div>
 
@@ -1719,6 +1718,16 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
               </span>
             </div>
           </section>
+
+          <RegistrationLinksPanel
+            complexId={complex.id}
+            complexName={complex.name}
+            mosques={mosques}
+            circles={halaqat}
+            onCopied={(scoped, linkLabel) => onShowToast?.({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
+            onNotice={(text) => onShowToast?.({ type: 'error', text })}
+            onError={() => onShowToast?.({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
+          />
 
           {/* Responsive Data View: Mobile/Tablet Cards (< lg) + Desktop Excel-like Spreadsheet (>= lg) */}
           <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden shadow-xs">
@@ -1786,7 +1795,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                 </strong>
                 <p className="text-body-sm text-light-on-surface-variant">
                   {completionFilter === 'incomplete'
-                    ? 'يمكنك التبديل إلى «عرض الكل». الأشخاص الجدد يُسجَّلون في المنصة الأم عبر زر «إضافة حساب».'
+                    ? 'يمكنك التبديل إلى «عرض الكل».'
                     : 'جرّب مسح نص البحث أو تغيير الفلاتر بالأعلى.'}
                 </p>
               </div>

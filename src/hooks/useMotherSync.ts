@@ -5,6 +5,7 @@ import {
   mergeMotherViews,
   MOTHER_SYNC_STATE_VERSION,
   MOTHER_SYNC_STORAGE_KEY,
+  MOTHER_SYNC_POLL_MS,
   motherPeopleViews,
   syncOnce,
   type MotherMergeScope,
@@ -17,8 +18,10 @@ import { ROLE_TO_LABEL, type UserProfile } from '../types';
  * Mother-platform (data-azm / قواعد عزم) sync runner + UI merge.
  *
  * Runner: mounted globally in App after login (not only student screens),
- * runs on mount, on window focus and when the tab becomes visible again —
- * returning from the mother registration page must refresh the lists.
+ * polls every 20s while logged in and the tab is visible (paused while
+ * hidden), and syncs immediately on focus / visibility return / pageshow —
+ * an approval in القاعدة الأساسية drops the «بانتظار الاعتماد» badge
+ * without a reload, and returning from registration refreshes the lists.
  * It fetches events since the last applied seq and applies them to the
  * local read-only light copy (localStorage mother_sync_state_v2), then
  * broadcasts `mother-sync-updated` so every list re-merges. The v2 key is
@@ -104,14 +107,25 @@ export function useMotherSyncOnMount(enabled = true): void {
   useEffect(() => {
     if (!enabled) return;
     void runMotherSync(true);
-    const onFocus = () => void runMotherSync();
+    // Immediate catch-up on return; runMotherSync dedupes in-flight calls,
+    // so focus + visibilitychange firing together fetch only once.
+    const onReturn = () => void runMotherSync(true);
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void runMotherSync();
+      if (document.visibilityState === 'visible') void runMotherSync(true);
     };
-    window.addEventListener('focus', onFocus);
+    // Live polling: every 20s while logged in, paused while hidden.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void runMotherSync();
+    }, MOTHER_SYNC_POLL_MS);
+    window.addEventListener('focus', onReturn);
+    window.addEventListener('pageshow', onReturn);
+    window.addEventListener('online', onReturn);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      window.removeEventListener('focus', onFocus);
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onReturn);
+      window.removeEventListener('pageshow', onReturn);
+      window.removeEventListener('online', onReturn);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [enabled]);
@@ -207,7 +221,10 @@ export function useMergedMotherPeople(
     const result = mergeMotherViews(localRows, views, scope, (row, view) => ({
       ...row,
       motherPersonId: row.motherPersonId || view.motherId,
+      // Existing rows track every transition (pending -> active removes the
+      // badge, -> disabled deactivates) on each sync, never a stale stamp.
       motherStatus: view.status,
+      isActive: view.status === 'active' ? true : view.status === 'disabled' ? false : row.isActive,
       fromMother: true,
     }));
     if (!result.motherOnly.length) return result.rows;

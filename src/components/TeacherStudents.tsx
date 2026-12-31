@@ -8,7 +8,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { ModalShell } from './ModalShell';
 import { PhoneInput } from './PhoneInput';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
-import { MotherLinkButtons, MotherStatusBadge } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 
 interface TeacherStudentsProps {
@@ -77,6 +77,17 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
 
   return (
     <div className="flex flex-col gap-4">
+      <RegistrationLinksPanel
+        complexId={complexId}
+        mosqueId={mosque?.id}
+        mosqueName={mosque?.name}
+        circleId={originalHalqa?.id}
+        circleName={originalHalqa?.name}
+        roles={['student']}
+        onCopied={(scoped, linkLabel) => onShowToast({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
+        onNotice={(text) => onShowToast({ type: 'error', text })}
+        onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
+      />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative min-w-0 flex-1 basis-[220px] max-w-md">
           <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
@@ -98,7 +109,7 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
       {filteredStudents.length === 0 ? (
         <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-8 text-center text-body-md text-light-on-surface-variant">
           {students.length === 0
-            ? 'لا يوجد طلاب مسجلون في حلقتك بعد. اضغط «تسجيل طالب» للتسجيل في المنصة الأم.'
+            ? 'لا يوجد طلاب مسجلون في حلقتك بعد. استخدم «رابط الطلاب» في الأعلى.'
             : 'لا توجد نتائج مطابقة للبحث.'}
         </div>
       ) : (

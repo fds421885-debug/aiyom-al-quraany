@@ -23,7 +23,7 @@ import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
 import { AppSelect } from './AppSelect';
 import { RoleContextBadges } from './ExistingAccountLinkModal';
-import { MotherLinkButtons, MotherStatusBadge } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import { NoTeacherBadge } from './NoTeacherBadge';
 import { PhoneInput } from './PhoneInput';
@@ -476,10 +476,23 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
               <span className="material-symbols-outlined text-[18px]">add</span>
               <span>{tabMeta[activeTab].addBtn}</span>
             </button>
-          ) : (
+          ) : activeTab === 'parents' ? (
             <MotherLinkButtons createLabel={tabMeta[activeTab].addBtn} complexId={complexId} complexName={complexName} mosqueId={mosque.id} mosqueName={mosque.name} />
-          )}
+          ) : null}
         </div>
+
+        {activeTab !== 'halaqat' && activeTab !== 'parents' && (
+          <RegistrationLinksPanel
+            complexId={complexId}
+            complexName={complexName}
+            mosqueId={mosque.id}
+            mosqueName={mosque.name}
+            circles={halaqat}
+            onCopied={(scoped, linkLabel) => onShowToast({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
+        onNotice={(text) => onShowToast({ type: 'error', text })}
+        onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
+          />
+        )}
 
         {/* Mobile Card View (< md) */}
         <div className="md:hidden flex flex-col gap-3">

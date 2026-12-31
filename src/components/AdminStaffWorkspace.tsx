@@ -906,7 +906,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   if (activeTab === 'students') {
     pageTitle = `الطلاب — ${mosqueName}`;
     pageSubtitle = 'الطلاب المعتمدون لليوم القرآني وجميع طلاب المسجد وتحديد وسائل النقل';
-    headerAction = activeArchive ? undefined : <MotherLinkButtons createLabel="تسجيل طالب" />;
+    headerAction = activeArchive ? undefined : <MotherLinkButtons createLabel="تسجيل طالب" fixedRole="student" complexId={adminMosque?.complexId} mosqueId={adminMosque?.id} mosqueName={adminMosque?.name} />;
   } else if (activeTab === 'halaqat') {
     pageTitle = `الحلقات — ${mosqueName}`;
     pageSubtitle = 'عرض حلقات المسجد والمعلمين والطلاب وإدارة تفاصيل كل حلقة';
@@ -946,7 +946,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     headerAction = undefined;
   } else if (activeTab === 'accounts') {
     pageTitle = `الحسابات — ${mosqueName}`;
-    pageSubtitle = 'إضافة وتعديل وحذف حسابات الطلاب والمعلمين في مسجدك فقط';
+    pageSubtitle = 'حسابات الطلاب والمعلمين في مسجدك فقط';
     headerAction = undefined;
   } else if (activeTab === 'incidents') {
     pageTitle = `البلاغات الميدانية — ${mosqueName}`;

@@ -13,7 +13,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { RoleContextBadges } from './ExistingAccountLinkModal';
 import { MultiMosqueSelector } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
-import { MotherLinkButtons, MotherRegistrationLinkButton, MotherStatusBadge } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import {
   formatUserMosquesLabel,
@@ -192,17 +192,14 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Mother platform: registration only on قواعد عزم (public /register) */}
-      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-headline text-headline-sm text-light-on-surface">إضافة مشرف أو منسق أو إداري — عبر المنصة الأم</h2>
-          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <MotherRegistrationLinkButton label="رابط التسجيل" complexId={complexId} complexName={complexName} onCopied={(scoped) => onShowToast({ type: 'success', text: scoped ? 'تم نسخ رابط التسجيل المقيّد بحسابك.' : 'تعذر إنشاء رابط مقيّد، نُسخ رابط التسجيل العام من المنصة الأم.' })} onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل (تحقق من ضبط رابط المنصة الأم).' })} />
-            <MotherLinkButtons createLabel="إضافة حساب" complexId={complexId} complexName={complexName} />
-          </div>
-        </div>
-        <p className="text-body-sm text-light-on-surface-variant">التسجيل وتعديل الهوية والتعطيل تتم في المنصة الأم فقط، وتصل الحسابات هنا بالمزامنة.</p>
-      </section>
+      <RegistrationLinksPanel
+        complexId={complexId}
+        complexName={complexName}
+        mosques={mosques}
+        onCopied={(scoped, linkLabel) => onShowToast({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
+        onNotice={(text) => onShowToast({ type: 'error', text })}
+        onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
+      />
 
       {/* 4 Role Groups */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -328,7 +325,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {displayScreens.length === 0 ? (
               <p className="md:col-span-2 text-body-sm text-light-on-surface-variant py-3">
-                لا توجد حسابات عارض بعد. يُسجَّل حساب «العارض» في المنصة الأم عبر زر «إضافة حساب» أعلاه.
+                لا توجد حسابات عارض بعد.
               </p>
             ) : (
               displayScreens.map((u) => renderMemberCard(u, 'نطاق: شاشة عرض مباشرة للمجمع', 'display'))

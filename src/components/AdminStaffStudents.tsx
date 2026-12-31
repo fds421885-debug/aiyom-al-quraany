@@ -8,7 +8,7 @@ import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ModalShell } from './ModalShell';
 import { PhoneInput } from './PhoneInput';
-import { MotherLinkButtons, MotherStatusBadge } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 
 interface AdminStaffStudentsProps {
@@ -146,6 +146,16 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
 
   return (
     <div className="flex flex-col gap-5">
+      <RegistrationLinksPanel
+        complexId={complexId}
+        complexName={complexName}
+        mosqueId={mosque.id}
+        mosqueName={mosque.name}
+        circles={mosqueHalaqat}
+        onCopied={(scoped, linkLabel) => onShowToast({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
+        onNotice={(text) => onShowToast({ type: 'error', text })}
+        onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
+      />
       {/* Sub-tabs & Search */}
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
@@ -173,8 +183,6 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
           </button>
         </div>
 
-        {/* Mother platform (قواعد عزم): تسجيل طالب — opens mother person page */}
-        <MotherLinkButtons complexId={complexId} complexName={complexName} mosqueId={mosque.id} mosqueName={mosque.name} />
         <div className="relative w-full md:min-w-[220px] md:flex-1 xl:w-72 xl:flex-none">
           <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute right-3 top-1/2 -translate-y-1/2">
             search

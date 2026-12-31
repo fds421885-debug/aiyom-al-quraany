@@ -421,6 +421,8 @@ test('scoped invite request: derived URL, header, mosque-admin canonical role', 
     creator: { name: 'مدير مسجد وهمي', phone: '0500000041', role: 'mosque_admin', yawm_role: 'admin_staff' },
     complex_id: 'local-c1', complex_name: 'مجمع وهمي',
     mosque_id: 'local-m1', mosque_name: 'مسجد وهمي',
+    scope_complex_id: 'local-c1', scope_complex_name: 'مجمع وهمي',
+    scope_mosque_id: 'local-m1', scope_mosque_name: 'مسجد وهمي',
   });
 
   const url = await fetchScopedRegistrationUrl(creator, {
@@ -432,4 +434,111 @@ test('scoped invite request: derived URL, header, mosque-admin canonical role', 
     scopedRegisterUrl(url!, 'https://mother.example.test', 'https://aiyom.example.test/students'),
     'https://mother.example.test/register?invite=fake-token-1&platform=yawm&return=https%3A%2F%2Faiyom.example.test%2Fstudents',
   );
+});
+
+/* ------- live transitions, fixed-role links, role caps (fake data) ------- */
+import {
+  allowedRegistrationRoles,
+  fetchRegistrationInvite,
+  MOTHER_SYNC_POLL_MS,
+} from './motherSync.ts';
+
+test('pending -> active -> disabled transitions reach views and merged rows', () => {
+  const local = [{
+    id: 'local-9', nationalId: '1000000091', phone: '0500000091', name: 'طالب وهمي انتقال',
+    complexId: 'local-c1', mosqueId: 'local-m1', motherStatus: 'pending' as string,
+  }];
+  const annotate = (row: typeof local[number], view: { motherId: string; status: string }) =>
+    ({ ...row, motherPersonId: view.motherId, motherStatus: view.status });
+  const person = { ...FAKE_PERSON, id: 'fake-trans-1', national_id: '1000000091', phone: '0500000091', full_name: 'طالب وهمي انتقال', status: 'pending' };
+
+  let state = applyEvents(createMotherSyncState(), [
+    ev(1, 'person.created', person, person.id),
+    ev(2, 'assignment.changed', { id: 'a-trans', person_id: person.id, role: 'student', status: 'pending', complex_id: 'mc1', mosque_id: 'mm1' }, person.id),
+  ]);
+  let views = motherPeopleViews(state);
+  assert.equal(views[0].status, 'pending');
+  assert.equal(mergeMotherViews(local, views, {}, annotate).rows[0].motherStatus, 'pending');
+
+  // Approval marks the PERSON active; the assignment copy is still pending
+  // in this event batch — the badge must still drop (no stale pending).
+  state = applyEvent(state, ev(3, 'person.updated', { id: person.id, status: 'active' }, person.id));
+  views = motherPeopleViews(state);
+  assert.equal(views[0].status, 'active', 'person approval wins over pending assignment');
+  assert.equal(views[0].pending, false);
+  assert.equal(mergeMotherViews(local, views, {}, annotate).rows[0].motherStatus, 'active');
+
+  // Disable: view disabled, mother-only row hidden from active lists.
+  state = applyEvent(state, ev(4, 'person.disabled', { id: person.id, status: 'disabled' }, person.id));
+  views = motherPeopleViews(state);
+  assert.equal(views[0].status, 'disabled');
+  assert.equal(mergeMotherViews([], views, {}).motherOnly.length, 0);
+  assert.equal(mergeMotherViews(local, views, {}, annotate).rows[0].motherStatus, 'disabled');
+
+  // Reactivation returns to active.
+  state = applyEvent(state, ev(5, 'person.reactivated', { id: person.id, status: 'active' }, person.id));
+  assert.equal(motherPeopleViews(state)[0].status, 'active');
+});
+
+test('live polling cadence is 20 seconds', () => {
+  assert.equal(MOTHER_SYNC_POLL_MS, 20_000);
+});
+
+test('registration link roles are capped by creator role', () => {
+  const roles = (r: string) => allowedRegistrationRoles(r).map((o) => o.fixedRole);
+  assert.deepEqual(roles('system_admin'),
+    ['student', 'teacher', 'admin_staff', 'edu_coordinator', 'edu_supervisor', 'edu_admin', 'complex_manager']);
+  assert.deepEqual(roles('complex_manager'),
+    ['student', 'teacher', 'admin_staff', 'edu_coordinator', 'edu_supervisor', 'edu_admin']);
+  assert.deepEqual(roles('edu_supervisor'), ['student', 'teacher', 'edu_coordinator']);
+  assert.deepEqual(roles('admin_supervisor'), ['student', 'teacher', 'edu_coordinator']);
+  assert.deepEqual(roles('edu_coordinator'), ['student', 'teacher']);
+  assert.deepEqual(roles('admin_staff'), ['student', 'teacher']);
+  assert.deepEqual(roles('mosque_admin'), ['student', 'teacher']);
+  assert.deepEqual(roles('teacher'), ['student']);
+  assert.deepEqual(roles('student'), []);
+  assert.deepEqual(roles('display'), []);
+  assert.equal(allowedRegistrationRoles('system_admin')[0].linkLabel, 'رابط الطلاب');
+});
+
+test('fixed-role invite request carries fixed_role + complex/mosque/circle scope', async () => {
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  const creator = {
+    name: 'مدير مجمع وهمي', phone: '0500000092', role: 'complex_manager',
+    complexId: 'local-c1', complexName: 'مجمع وهمي',
+  };
+  const invite = {
+    fixedRole: 'student' as const,
+    scopeComplexId: 'local-c1', scopeComplexName: 'مجمع وهمي',
+    scopeMosqueId: 'local-m1', scopeMosqueName: 'مسجد وهمي',
+    scopeCircleId: 'local-h1', scopeCircleName: 'حلقة وهمية',
+  };
+  const req = buildScopedInviteRequest(creator, config, invite);
+  assert.ok(req);
+  assert.equal(req.body.fixed_role, 'student');
+  assert.equal(req.body.scope_complex_id, 'local-c1');
+  assert.equal(req.body.scope_mosque_name, 'مسجد وهمي');
+  assert.equal(req.body.scope_circle_id, 'local-h1');
+  assert.equal(req.body.scope_circle_name, 'حلقة وهمية');
+
+  const result = await fetchRegistrationInvite(creator, {
+    config,
+    invite,
+    fetchFn: async () => ({
+      ok: true, status: 200,
+      json: async () => ({
+        url: 'https://mother.example.test/register?invite=fake-token-2',
+        token: 'fake-token-2',
+        fixed_role: 'student',
+        scope: { complex_id: 'local-c1', mosque_id: 'local-m1', circle_id: 'local-h1' },
+      }),
+    }) as Response,
+  });
+  assert.equal(result?.fixedRole, 'student');
+  assert.equal(result?.token, 'fake-token-2');
+  assert.deepEqual(result?.scope, { complex_id: 'local-c1', mosque_id: 'local-m1', circle_id: 'local-h1' });
 });

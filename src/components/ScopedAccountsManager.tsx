@@ -11,7 +11,8 @@ import { ConfirmModal } from './ConfirmModal';
 import { ModalShell } from './ModalShell';
 import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
-import { MotherLinkButtons, MotherRegistrationLinkButton, MotherStatusBadge } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
+import type { RegistrationFixedRole } from '../lib/motherSync';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import {
   formatUserMosquesLabel,
@@ -188,6 +189,16 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
   }, [halaqat, formMosqueId, lockedMosqueId]);
 
   const lockedMosqueName = lockedMosqueId ? mosqueById.get(lockedMosqueId)?.name : null;
+  const panelRoles = allowedRoles
+    .map((r): RegistrationFixedRole | null =>
+      r === 'admin_supervisor' ? 'edu_admin'
+      : r === 'coordinator' ? 'edu_coordinator'
+      : r === 'supervisor' ? 'edu_supervisor'
+      : (['student', 'teacher', 'admin_staff', 'edu_coordinator', 'edu_supervisor', 'complex_manager'] as string[]).includes(r)
+        ? (r as RegistrationFixedRole)
+        : null,
+    )
+    .filter((r): r is RegistrationFixedRole => Boolean(r));
 
   return (
     <div className="flex flex-col gap-5">
@@ -239,6 +250,19 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
         })}
       </section>
 
+      <RegistrationLinksPanel
+        complexId={complexId}
+        complexName={complexName}
+        mosqueId={lockedMosqueId}
+        mosqueName={lockedMosqueName}
+        mosques={lockedMosqueId ? undefined : mosques}
+        circles={halaqat}
+        roles={panelRoles}
+        onCopied={(scoped, linkLabel) => onShowToast({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
+        onNotice={(text) => onShowToast({ type: 'error', text })}
+        onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
+      />
+
       {/* Toolbar: Search, Filters & Add Button */}
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -271,18 +295,6 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <MotherRegistrationLinkButton
-              label="رابط التسجيل"
-              complexId={complexId}
-              complexName={complexName}
-              mosqueId={lockedMosqueId}
-              mosqueName={lockedMosqueName}
-              onCopied={(scoped) => onShowToast({ type: 'success', text: scoped ? 'تم نسخ رابط التسجيل المقيّد بحسابك.' : 'تعذر إنشاء رابط مقيّد، نُسخ رابط التسجيل العام من المنصة الأم.' })}
-              onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل (تحقق من ضبط رابط المنصة الأم).' })}
-            />
-            <MotherLinkButtons createLabel="إضافة حساب" complexId={complexId} complexName={complexName} mosqueId={lockedMosqueId} mosqueName={lockedMosqueName} />
-          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant/60">
@@ -335,7 +347,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
               لا توجد حسابات مطابقة للتصفية الحالية
             </p>
             <p className="text-body-sm">
-              يمكنك إضافة حساب عبر زر «إضافة حساب» في الأعلى (تسجيل في المنصة الأم).
+              يمكنك إضافة حساب عبر «روابط التسجيل» في الأعلى.
             </p>
           </div>
         ) : (
