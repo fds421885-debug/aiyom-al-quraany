@@ -54,6 +54,7 @@ import { AlertAcknowledgeModal } from './AlertFeedback';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect, AppSelectOption } from './AppSelect';
 import { ExistingAccountLinkModal, RoleContextBadges } from './ExistingAccountLinkModal';
+import { MotherLinkButtons } from './MotherLinkButtons';
 import { NoTeacherBadge, NotNeededCell } from './NoTeacherBadge';
 
 interface ComplexSpreadsheetWorkspaceProps {
@@ -263,7 +264,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
   drafts = [],
   viewerRole,
   allowedMosqueIds,
-  allowJsonUpload = true,
+  allowJsonUpload: _allowJsonUploadProp = false,
   allowShareLinks = true,
   viewerId,
   onRefresh,
@@ -958,79 +959,6 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
     notifySuccess(`تمت إضافة مسجد «${createdMosque.name}» وتعيينه للعضو.`);
   };
 
-  const handleCreateNewRow = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newName.trim()) {
-      notifyError('بيانات مطلوبة', 'يرجى كتابة الاسم الكامل.');
-      return;
-    }
-    setAddingRow(true);
-    const targetMosqueIds =
-      isMosqueRequiredForAccountRole(newRole) && newMosqueId ? [newMosqueId] : [];
-    const targetHalqaIds =
-      newRole === 'teacher' && newHalqaId ? [newHalqaId] : [];
-
-    // Intercept duplicate national ID (live account OR draft row) to show confirmation modal
-    if (newNid.trim() && isLinkableRole(newRole)) {
-      const opened = await tryOpenExistingLinkModal({
-        nationalId: newNid.trim(),
-        targetRole: newRole,
-        mosqueIds: targetMosqueIds,
-        halqaIds: targetHalqaIds,
-        halqaByMosque:
-          newRole === 'teacher' && newHalqaId && newMosqueId
-            ? { [newMosqueId]: newHalqaId }
-            : undefined,
-        pendingName: newName.trim(),
-        pendingPhone: newPhone.trim(),
-        fromAddRow: true,
-      });
-      if (opened) {
-        setAddingRow(false);
-        return;
-      }
-    }
-
-    const parsedAge = newAge.trim() ? Number(newAge.trim()) : null;
-    const res = await createSpreadsheetAccountRow({
-      complexId: complex.id,
-      complexName: complex.name,
-      role: newRole,
-      name: newName.trim(),
-      nationalId: newNid.trim() || undefined,
-      phone: newPhone.trim() || undefined,
-      parentPhone: newRole === 'student' ? newParentPhone.trim() || undefined : undefined,
-      age: newRole === 'student' ? parsedAge : null,
-      mosqueId: isMosqueRequiredForAccountRole(newRole) ? newMosqueId || null : null,
-      halqaId: newRole === 'teacher' || newRole === 'student' ? newHalqaId || null : null,
-      track: newRole === 'student' ? newTrack : null,
-    });
-    setAddingRow(false);
-    if (res.error || !res.data) {
-      notifyError('تعذر إضافة الصف', res.error || 'حدث خطأ غير متوقع.');
-      return;
-    }
-    const createdResult = res.data;
-    setNewName('');
-    setNewNid('');
-    setNewPhone('');
-    setNewParentPhone('');
-    setNewAge('');
-    setNewHalqaId('');
-    setAddRowOpen(false);
-    if (createdResult.promoted) {
-      triggerRowGreenSweep(createdResult.user.id);
-      notifySuccess(
-        `تمت إضافة «${createdResult.user.name}» وإنشاء حسابه وظهوره في المنصة للجميع.`
-      );
-    } else {
-      notifySuccess(
-        `تمت إضافة «${createdResult.user.name}» في الجدول (صف أبيض) لحين استكمال بياناته وتفعيله بالمنصة.`
-      );
-    }
-    await onRefresh();
-  };
-
   const handleCopyJsonSchema = async () => {
     try {
       await navigator.clipboard.writeText(FLEXIBLE_JSON_TEMPLATE);
@@ -1424,7 +1352,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
             </span>
           </button>
 
-          {allowJsonUpload && (
+          {false && (
             <button
               type="button"
               onClick={() => setActiveTab('upload')}
@@ -1771,14 +1699,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={() => setAddRowOpen((p) => !p)}
-                className="sm:col-span-2 lg:col-span-1 inline-flex items-center justify-center gap-1.5 h-[38px] px-3.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container whitespace-nowrap shrink-0"
-              >
-                <span className="material-symbols-outlined text-[18px]">person_add</span>
-                <span>إضافة صف جديد</span>
-              </button>
+              <MotherLinkButtons createLabel="إضافة حساب" />
             </div>
             </div>
 
@@ -1798,128 +1719,6 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
               </span>
             </div>
           </section>
-
-          {/* Inline Add New Row Drawer */}
-          {addRowOpen && (
-            <form
-              onSubmit={handleCreateNewRow}
-              className="bg-light-surface-container-lowest border border-light-primary/40 rounded-md p-3.5 sm:p-4 flex flex-col gap-3"
-            >
-              <div className="flex items-start sm:items-center justify-between gap-2">
-                <strong className="font-headline text-title-sm text-light-on-surface">
-                  إضافة سجل جديد مباشرة إلى الجدول (يمكن ترك البيانات الناقصة وإكمالها لاحقاً)
-                </strong>
-                <button
-                  type="button"
-                  onClick={() => setAddRowOpen(false)}
-                  className="p-1 text-light-on-surface-variant hover:text-light-on-surface shrink-0"
-                >
-                  <span className="material-symbols-outlined text-[18px]">close</span>
-                </button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                <input
-                  type="text"
-                  required
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="الاسم الكامل *"
-                  className="h-[38px] px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
-                />
-                <AppSelect
-                  size="sm"
-                  searchable={false}
-                  aria-label="اختيار الرتبة"
-                  value={newRole}
-                  onChange={(val) => {
-                    const nextR = val as UserRole;
-                    setNewRole(nextR);
-                    setNewHalqaId('');
-                  }}
-                  options={newRoleOptions}
-                />
-                {newRoleFieldSpec.needsNationalId && (
-                  <input
-                    type="text"
-                    dir="ltr"
-                    maxLength={10}
-                    value={newNid}
-                    onChange={(e) => setNewNid(e.target.value.replace(/\D/g, ''))}
-                    placeholder="رقم الهوية (اختياري الآن)"
-                    className="h-[38px] px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm font-mono tabular-nums"
-                  />
-                )}
-                {newRoleFieldSpec.phoneMode !== 'not_needed' && (
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={newPhone}
-                    onChange={(e) => setNewPhone(e.target.value)}
-                    placeholder="الجوال (اختياري الآن)"
-                    className="h-[38px] px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm font-mono tabular-nums"
-                  />
-                )}
-                {newRoleFieldSpec.mosqueMode === 'select' && (
-                  <AppSelect
-                    size="sm"
-                    value={newMosqueId}
-                    onChange={(val) => {
-                      setNewMosqueId(val);
-                      setNewHalqaId('');
-                    }}
-                    placeholder="-- اختر المسجد --"
-                    options={[{ value: '', label: 'بدون مسجد' }, ...mosqueSelectOptions]}
-                  />
-                )}
-                {newRoleFieldSpec.needsHalqa && (
-                  <AppSelect
-                    size="sm"
-                    value={newHalqaId}
-                    onChange={setNewHalqaId}
-                    placeholder="-- بدون حلقة حالياً --"
-                    options={newRowHalqaOptions}
-                  />
-                )}
-                {newRole === 'student' && (
-                  <>
-                    <input
-                      type="number"
-                      min={4}
-                      max={80}
-                      value={newAge}
-                      onChange={(e) => setNewAge(e.target.value)}
-                      placeholder="العمر"
-                      className="h-[38px] px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm font-mono tabular-nums"
-                    />
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={newParentPhone}
-                      onChange={(e) => setNewParentPhone(e.target.value)}
-                      placeholder="جوال ولي الأمر"
-                      className="h-[38px] px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm font-mono tabular-nums"
-                    />
-                    <AppSelect
-                      size="sm"
-                      searchable={false}
-                      value={newTrack}
-                      onChange={setNewTrack}
-                      options={trackSelectOptions(newTrack)}
-                    />
-                  </>
-                )}
-              </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="submit"
-                  disabled={addingRow}
-                  className="h-[38px] px-4 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-60"
-                >
-                  {addingRow ? 'جارٍ الحفظ...' : 'إضافة وحفظ في الجدول'}
-                </button>
-              </div>
-            </form>
-          )}
 
           {/* Responsive Data View: Mobile/Tablet Cards (< lg) + Desktop Excel-like Spreadsheet (>= lg) */}
           <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden shadow-xs">
@@ -1987,7 +1786,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                 </strong>
                 <p className="text-body-sm text-light-on-surface-variant">
                   {completionFilter === 'incomplete'
-                    ? 'يمكنك التبديل إلى «عرض الكل» أو إضافة صف جديد أو استيراد بيانات JSON.'
+                    ? 'يمكنك التبديل إلى «عرض الكل». الأشخاص الجدد يُسجَّلون في المنصة الأم عبر زر «إضافة حساب».'
                     : 'جرّب مسح نص البحث أو تغيير الفلاتر بالأعلى.'}
                 </p>
               </div>

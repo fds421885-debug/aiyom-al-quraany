@@ -12,7 +12,10 @@ import {
   createMotherSyncState,
   fetchMotherEvents,
   getMotherSyncConfig,
+  motherOpenRegisterUrl,
+  motherPeopleUrl,
   motherPersonUrls,
+  motherRegisterUrl,
   syncOnce,
   type MotherSyncEvent,
 } from './motherSync.ts';
@@ -189,4 +192,20 @@ test('sync-events URL: explicit env wins, platform URL is only a fallback', asyn
   const none = getMotherSyncConfig({ VITE_MOTHER_SYNC_KEY: 'fake-test-key' });
   assert.equal(none.syncEventsUrl, '');
   assert.deepEqual(await fetchMotherEvents({ sinceSeq: 0, config: none }), []);
+});
+
+test('mother public register urls: platform=yawm + return (open link returns home)', () => {
+  const rt = 'https://aiyom-al-quraany.ai.studio/students?x=1';
+  assert.equal(
+    motherRegisterUrl('https://mother.example.test/', rt),
+    `https://mother.example.test/register?platform=yawm&return=${encodeURIComponent(rt)}`,
+  );
+  assert.equal(
+    motherOpenRegisterUrl('https://mother.example.test'),
+    'https://mother.example.test/register?platform=yawm&return=https%3A%2F%2Faiyom-al-quraany.ai.studio',
+  );
+  assert.equal(
+    motherPeopleUrl('https://mother.example.test/', rt),
+    `https://mother.example.test/?mother=person&return_to=${encodeURIComponent(rt)}`,
+  );
 });

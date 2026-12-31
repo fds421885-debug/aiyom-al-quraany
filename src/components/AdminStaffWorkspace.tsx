@@ -59,6 +59,7 @@ import { HonorRollBoard } from './HonorRollBoard';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { ScopedAccountsManager } from './ScopedAccountsManager';
+import { MotherLinkButtons } from './MotherLinkButtons';
 
 interface AdminStaffWorkspaceProps {
   currentUser: UserProfile;
@@ -905,16 +906,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   if (activeTab === 'students') {
     pageTitle = `الطلاب — ${mosqueName}`;
     pageSubtitle = 'الطلاب المعتمدون لليوم القرآني وجميع طلاب المسجد وتحديد وسائل النقل';
-    headerAction = activeArchive ? undefined : (
-      <button
-        type="button"
-        onClick={() => setAddStudentModalOpen(true)}
-        className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container shrink-0"
-      >
-        <span className="material-symbols-outlined text-[18px]">person_add</span>
-        <span>إضافة طالب</span>
-      </button>
-    );
+    headerAction = activeArchive ? undefined : <MotherLinkButtons createLabel="تسجيل طالب" />;
   } else if (activeTab === 'halaqat') {
     pageTitle = `الحلقات — ${mosqueName}`;
     pageSubtitle = 'عرض حلقات المسجد والمعلمين والطلاب وإدارة تفاصيل كل حلقة';

@@ -1,9 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   buildTelLink,
-  createMosqueStudent,
-  deleteAccount,
-  updateAccount,
 } from '../services/platformService';
 import { HalqaRecord, MosqueRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
@@ -11,6 +8,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { ModalShell } from './ModalShell';
 import { PhoneInput } from './PhoneInput';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
+import { MotherLinkButtons } from './MotherLinkButtons';
 
 interface TeacherStudentsProps {
   complexId: string;
@@ -74,82 +72,6 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
     );
   }, [students, search]);
 
-  const handleSave = async () => {
-    const cleanName = fName.trim();
-    const ageNum = Number(fAge);
-    if (!cleanName) {
-      onShowToast({ type: 'error', text: 'يرجى إدخال اسم الطالب.' });
-      return;
-    }
-    if (!fAge.trim() || !Number.isFinite(ageNum) || ageNum < 4 || ageNum > 60) {
-      onShowToast({ type: 'error', text: 'العمر حقل إلزامي (بين 4 و 60 سنة).' });
-      return;
-    }
-
-    setBusy(true);
-    if (editingStudent) {
-      const res = await updateAccount(editingStudent.id, {
-        name: cleanName,
-        age: Math.round(ageNum),
-        parentPhone: fParentPhone.trim(),
-      });
-      setBusy(false);
-      if (res.error) {
-        onShowToast({ type: 'error', text: res.error });
-        return;
-      }
-      onShowToast({ type: 'success', text: 'تم تحديث بيانات الطالب بنجاح.' });
-    } else {
-      const cleanNid = fNationalId.trim();
-      if (!/^\d{10}$/.test(cleanNid)) {
-        setBusy(false);
-        onShowToast({
-          type: 'error',
-          text: 'يرجى إدخال رقم هوية وطنية صحيح مكوّن من 10 أرقام.',
-        });
-        return;
-      }
-      if (!mosque || !originalHalqa?.id) {
-        setBusy(false);
-        onShowToast({ type: 'error', text: 'يجب أن يكون حسابك مرتبطاً بمسجد وحلقة قبل إضافة الطلاب.' });
-        return;
-      }
-      const res = await createMosqueStudent({
-        complexId,
-        mosqueId: mosque.id,
-        halqaId: originalHalqa.id,
-        halqaName: originalHalqa.name,
-        name: cleanName,
-        nationalId: cleanNid,
-        age: Math.round(ageNum),
-        parentPhone: fParentPhone.trim(),
-      });
-      setBusy(false);
-      if (res.error) {
-        onShowToast({ type: 'error', text: res.error });
-        return;
-      }
-      onShowToast({ type: 'success', text: 'تمت إضافة الطالب إلى حلقتك بنجاح.' });
-    }
-
-    closeForm();
-    await onRefresh();
-  };
-
-  const handleDelete = async () => {
-    if (!deletingStudent) return;
-    setBusy(true);
-    const res = await deleteAccount(deletingStudent.id);
-    setBusy(false);
-    if (res.error) {
-      onShowToast({ type: 'error', text: res.error });
-      return;
-    }
-    setDeletingStudent(null);
-    onShowToast({ type: 'success', text: 'تم حذف الطالب بنجاح.' });
-    await onRefresh();
-  };
-
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -173,7 +95,7 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
       {filteredStudents.length === 0 ? (
         <div className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-8 text-center text-body-md text-light-on-surface-variant">
           {students.length === 0
-            ? 'لا يوجد طلاب مسجلون في حلقتك بعد. اضغط «إضافة طالب» لبدء الإضافة.'
+            ? 'لا يوجد طلاب مسجلون في حلقتك بعد. اضغط «تسجيل طالب» للتسجيل في المنصة الأم.'
             : 'لا توجد نتائج مطابقة للبحث.'}
         </div>
       ) : (
@@ -225,110 +147,15 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
                   >
                     الإحصائيات
                   </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openEdit(stu);
-                    }}
-                    className="text-light-primary font-label text-label-md hover:underline"
-                  >
-                    تعديل
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setDeletingStudent(stu);
-                    }}
-                    className="text-light-error font-label text-label-md hover:underline"
-                  >
-                    حذف
-                  </button>
+                  <span onClick={(e) => e.stopPropagation()}>
+                    <MotherLinkButtons personId={stu.motherPersonId} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
+                  </span>
                 </div>
               </article>
             );
           })}
         </div>
       )}
-
-      {/* Add / Edit Student Modal (Age Mandatory) */}
-      <ModalShell
-        open={isFormOpen}
-        onClose={closeForm}
-        title={editingStudent ? 'تعديل بيانات الطالب' : 'إضافة طالب جديد للحلقة'}
-        subtitle="إدخال العمر إلزامي لتوزيع الطلاب المتقاربين عمرًا في اليوم القرآني."
-        maxWidthClass="max-w-md"
-      >
-        <div className="flex flex-col gap-3.5">
-          <label className="flex flex-col gap-1">
-            <span className="font-label text-label-md">اسم الطالب *</span>
-            <input
-              type="text"
-              value={fName}
-              onChange={(e) => setFName(e.target.value)}
-              placeholder="مثال: عبد الله بن سعد القحطاني"
-              className="rounded-sm border border-light-outline-variant px-3 py-2 text-body-md"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1">
-            <span className="font-label text-label-md">العمر (إلزامي) *</span>
-            <input
-              type="number"
-              min={4}
-              max={60}
-              required
-              value={fAge}
-              onChange={(e) => setFAge(e.target.value)}
-              placeholder="مثال: 12"
-              className="rounded-sm border border-light-outline-variant px-3 py-2 font-mono text-body-md"
-            />
-          </label>
-
-          {!editingStudent && (
-            <label className="flex flex-col gap-1">
-              <span className="font-label text-label-md">رقم الهوية الوطنية (10 أرقام) *</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={10}
-                value={fNationalId}
-                onChange={(e) => setFNationalId(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                placeholder="10XXXXXXXX"
-                className="rounded-sm border border-light-outline-variant px-3 py-2 font-mono text-body-md"
-              />
-            </label>
-          )}
-
-          <div className="flex flex-col gap-1">
-            <span className="font-label text-label-md">رقم جوال ولي الأمر (اختياري)</span>
-            <PhoneInput
-              value={fParentPhone}
-              onChange={setFParentPhone}
-              placeholder="05XXXXXXXX"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-3 border-t border-light-outline-variant">
-            <button
-              type="button"
-              onClick={closeForm}
-              className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
-            >
-              إلغاء
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleSave}
-              className="px-5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
-            >
-              {busy ? 'جارٍ الحفظ...' : 'حفظ'}
-            </button>
-          </div>
-        </div>
-      </ModalShell>
 
       {/* Full Student Statistics & Evaluations Modal */}
       <ModalShell
@@ -397,16 +224,6 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
         )}
       </ModalShell>
 
-      {/* Delete Confirmation */}
-      <ConfirmModal
-        open={deletingStudent !== null}
-        title="حذف الطالب من الحلقة؟"
-        description={`هل أنت متأكد من حذف الطالب «${deletingStudent?.name || ''}»؟ لا يمكن التراجع عن هذا الإجراء.`}
-        confirmLabel="نعم، حذف"
-        isBusy={busy}
-        onCancel={() => setDeletingStudent(null)}
-        onConfirm={handleDelete}
-      />
     </div>
   );
 };

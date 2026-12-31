@@ -296,6 +296,33 @@ export function motherPersonUrls(
   };
 }
 
+export const MOTHER_REGISTER_PLATFORM = 'yawm';
+export const YAWM_PUBLIC_URL = 'https://aiyom-al-quraany.ai.studio';
+
+/**
+ * Public mother registration page (open, no login needed):
+ *   {VITE_MOTHER_PLATFORM_URL}/register?platform=yawm&return=<url>
+ * People are registered ONLY there; this platform has no local
+ * add/create/register person form. returnTo defaults to the current page.
+ */
+export function motherRegisterUrl(baseUrl: string, returnTo?: string): string {
+  const base = baseUrl.trim().replace(/\/+$/, '');
+  const rt = returnTo ?? (typeof window !== 'undefined' ? window.location.href : YAWM_PUBLIC_URL);
+  return `${base}/register?platform=${MOTHER_REGISTER_PLATFORM}&return=${encodeURIComponent(rt)}`;
+}
+
+/** Shareable open registration link (رابط التسجيل): returns to Yawm home. */
+export function motherOpenRegisterUrl(baseUrl: string): string {
+  return motherRegisterUrl(baseUrl, YAWM_PUBLIC_URL);
+}
+
+/** Mother secure people page (identity edit/disable lives there only). */
+export function motherPeopleUrl(baseUrl: string, returnTo?: string): string {
+  const base = baseUrl.trim().replace(/\/+$/, '');
+  const rt = returnTo ?? (typeof window !== 'undefined' ? window.location.href : YAWM_PUBLIC_URL);
+  return `${base}/?mother=person&return_to=${encodeURIComponent(rt)}`;
+}
+
 /* ------------------------------------------------------------------ */
 /* Fetch adapter + polling (stub against the mother's events endpoint) */
 /* ------------------------------------------------------------------ */

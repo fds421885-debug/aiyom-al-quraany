@@ -26,7 +26,7 @@ status, complex_id, mosque_id`. هذه المنصة مسموح لها كل أح�
 |---|---|
 | `src/lib/motherSync.ts` | حالة النسخة الخفيفة + `applyEvent`/`applyEvents` (نقية، idempotent، مرتبة بـ seq، لحاق بعد التوقف) + محوّل جلب وpolling |
 | `src/lib/motherSync.test.ts` | اختبارات ببيانات وهمية فقط: `npm run test:mother-sync` |
-| `src/components/MotherLinkButtons.tsx` | أزرار: تسجيل طالب / تعديل بيانات طالب / تعطيل طالب (تفتح الأم في تبويب جديد) |
+| `src/components/MotherLinkButtons.tsx` | زر التسجيل الوحيد بثيم اليوم القرآني (تسجيل طالب / إضافة حساب) + تعديل/تعطيل + زر «رابط التسجيل» الناسخ (تفتح الأم في تبويب جديد) |
 | `supabase/migrations/20261231000000_mother_sync_light_copy.sql` | جداول `mother_people` / `mother_assignments` / `mother_sync_state` مع RLS وبذرة وهمية معلّقة |
 
 سلوك الاستهلاك:
@@ -39,11 +39,18 @@ status, complex_id, mosque_id`. هذه المنصة مسموح لها كل أح�
 
 ## متغيرات البيئة (أسماء فقط — القيم عند النشر)
 
-- `VITE_MOTHER_PLATFORM_URL` — رابط واجهة المنصة الأم، لروابط صفحة الأشخاص
-  فقط. الأزرار تفتح صفحة الأشخاص
-  الوحيدة في الأم (لا توجد مسارات `/people/*`):
-  `${VITE_MOTHER_PLATFORM_URL}/?mother=person&return_to=<رابط الصفحة الحالية>&action=new`
-  وللتعديل/التعطيل يُضاف `&person_id=<id>&action=edit|disable`.
+- `VITE_MOTHER_PLATFORM_URL` — رابط واجهة المنصة الأم (يُضبط في AI Studio).
+  لا توجد أي نماذج/أزرار إضافة أو إنشاء أو تسجيل شخص محلية في اليوم
+  القرآني (طلاب، حسابات، مدير منصة، معلمون، مشرفون، مساجد، جدول بيانات،
+  استيراد JSON للأشخاص، رابط تسجيل محلي — كلها أُزيلت). زر التسجيل الوحيد
+  في كل شاشة يفتح صفحة التسجيل العامة في الأم (مفتوحة بلا دخول):
+  `${VITE_MOTHER_PLATFORM_URL}/register?platform=yawm&return=<رابط الصفحة الحالية>`
+  وزر «رابط التسجيل» ينسخ الرابط المفتوح نفسه مع
+  `return=https://aiyom-al-quraany.ai.studio`.
+  تعديل الهوية/التعطيل يفتحان صفحة الأشخاص الآمنة في الأم:
+  `${VITE_MOTHER_PLATFORM_URL}/?mother=person&return_to=<رابط الصفحة الحالية>`
+  ويُضاف `&person_id=<id>&action=edit|disable` عند توفر معرّف الأم المُزامن.
+  الحقول التشغيلية المحلية (حلقة/لجنة/مسار/نقل/فك ارتباط بمسجد) تبقى منفصلة.
 - `VITE_MOTHER_SYNC_EVENTS_URL` — الرابط الكامل لنقطة جلب الأحداث (دالة
   الحافة في الأم، بلا query): `https://mtqiiaxrtitbhcxbltic.supabase.co/functions/v1/sync-events`.
   هذا ما يُستخدم فعليًا لجلب الأحداث؛ رابط الواجهة أعلاه لا يخدم الأحداث.

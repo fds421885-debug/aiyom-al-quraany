@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   createHalqaWithMembers,
-  createMosqueStudent,
   isValidPhoneInput,
 } from '../services/platformService';
 import { HalqaRecord, MosqueRecord, UserProfile } from '../types';
@@ -135,103 +134,6 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
     } else {
       setSelectedIds(Array.from(new Set([...selectedIds, ...allIds])));
     }
-  };
-
-  const handleCreateStudent = async () => {
-    const cleanName = newName.trim();
-    const cleanNid = newNid.replace(/\D/g, '').trim();
-    const parsedAge = Number(newAge);
-
-    if (!cleanName) {
-      onShowToast({ type: 'error', text: 'يرجى إدخال اسم الطالب كاملاً.' });
-      return;
-    }
-    if (!/^\d{10}$/.test(cleanNid)) {
-      onShowToast({ type: 'error', text: 'رقم الهوية يجب أن يتكون من 10 أرقام صحيحة.' });
-      return;
-    }
-    if (!Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 80) {
-      onShowToast({
-        type: 'error',
-        text: 'يرجى إدخال عمر الطالب (إلزامي، بين 4 و 80 سنة) للتوزيع المتقارب في العمر.',
-      });
-      return;
-    }
-    if (!isValidPhoneInput(newParentPhone)) {
-      onShowToast({
-        type: 'error',
-        text: 'يرجى إدخال رقم جوال ولي الأمر بشكل صحيح (مثال: 05XXXXXXXX).',
-      });
-      return;
-    }
-    if (newStudentPhone.trim() && !isValidPhoneInput(newStudentPhone)) {
-      onShowToast({
-        type: 'error',
-        text: 'رقم جوال الطالب المدخل غير صحيح.',
-      });
-      return;
-    }
-    if (createNewHalqa) {
-      if (!newHalqaName.trim()) {
-        onShowToast({ type: 'error', text: 'يرجى إدخال اسم الحلقة الجديدة لهذا المسجد.' });
-        return;
-      }
-    } else if (!newHalqaId || !halqaById.has(newHalqaId)) {
-      onShowToast({ type: 'error', text: 'اختيار الحلقة في مسجدك شرط إلزامي لإضافة الطالب.' });
-      return;
-    }
-
-    setSaving(true);
-    let targetHalqaId = newHalqaId;
-    let targetHalqaName = halqaById.get(newHalqaId)?.name || null;
-    if (createNewHalqa) {
-      const hRes = await createHalqaWithMembers({
-        complexId,
-        mosqueId: mosque.id,
-        name: newHalqaName.trim(),
-        teacherId: null,
-        studentIds: [],
-      });
-      if (hRes.error || !hRes.data) {
-        setSaving(false);
-        onShowToast({ type: 'error', text: hRes.error || 'تعذر إنشاء الحلقة الجديدة.' });
-        return;
-      }
-      targetHalqaId = hRes.data.id;
-      targetHalqaName = hRes.data.name;
-    }
-
-    const res = await createMosqueStudent({
-      complexId,
-      assignedComplex: complexName,
-      mosqueId: mosque.id,
-      name: newName,
-      nationalId: newNid,
-      age: parsedAge,
-      parentPhone: newParentPhone,
-      studentPhone: newStudentPhone,
-      halqaId: targetHalqaId,
-      halqaName: targetHalqaName,
-      track: newTrack,
-    });
-    setSaving(false);
-
-    if (res.error) {
-      onShowToast({ type: 'error', text: res.error });
-      return;
-    }
-
-    onShowToast({ type: 'success', text: 'تمت إضافة الطالب وربطه بمسجدك وحلقته بنجاح.' });
-    setNewName('');
-    setNewNid('');
-    setNewAge('');
-    setNewParentPhone('');
-    setNewStudentPhone('');
-    setNewHalqaId(mosqueHalaqat[0]?.id || '');
-    setCreateNewHalqa(false);
-    setNewHalqaName('');
-    onCloseAddModal();
-    await onRefresh();
   };
 
   const transportLabel = (stu: UserProfile) => {
@@ -373,14 +275,9 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
                       </td>
                       <td className="px-4 py-3 font-medium text-light-on-surface">
                         {stu.name}
-                        {stu.motherPersonId && (
-                          <span
-                            className="mt-1 block"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <MotherLinkButtons personId={stu.motherPersonId} hideCreate />
-                          </span>
-                        )}
+                        <span className="mt-1 block" onClick={(e) => e.stopPropagation()}>
+                          <MotherLinkButtons personId={stu.motherPersonId} hideCreate showPersonActions />
+                        </span>
                       </td>
                       <td className="px-4 py-3 font-mono tabular-nums text-light-on-surface-variant">
                         {stu.nationalId}
@@ -422,137 +319,6 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
         </div>
       </section>
 
-      {/* Add Student Modal — Mosque locked to Admin's Mosque */}
-      <ModalShell
-        open={addModalOpen}
-        onClose={onCloseAddModal}
-        title="إضافة طالب جديد للمسجد"
-        subtitle={`المسجد: ${mosque.name} (مقيد تلقائياً بمسجدك)`}
-        footer={
-          <>
-            <button
-              type="button"
-              onClick={onCloseAddModal}
-              className="px-4 py-2 min-h-[42px] rounded-sm border border-light-outline-variant text-light-on-surface font-label text-label-md"
-            >
-              إلغاء
-            </button>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={handleCreateStudent}
-              className="px-4 py-2 min-h-[42px] rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-60"
-            >
-              {saving ? 'جارٍ الإضافة...' : 'حفظ وإضافة الطالب'}
-            </button>
-          </>
-        }
-      >
-        <div className="flex flex-col gap-3.5">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="sm:col-span-2">
-              <label className="block font-label text-label-md mb-1">اسم الطالب الرباعي *</label>
-              <input
-                type="text"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="مثال: عبد الله محمد الأحمد"
-                className="w-full h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-md"
-              />
-            </div>
-            <div>
-              <label className="block font-label text-label-md mb-1">العمر (إلزامي) *</label>
-              <input
-                type="number"
-                min={4}
-                max={80}
-                required
-                value={newAge}
-                onChange={(e) => setNewAge(e.target.value)}
-                placeholder="مثال: 13"
-                className="w-full h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-mono text-body-md"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-label text-label-md mb-1">رقم الهوية (10 أرقام) *</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={10}
-                value={newNid}
-                onChange={(e) => setNewNid(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                placeholder="10xxxxxxxx"
-                className="w-full h-11 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest font-mono text-body-md"
-                dir="ltr"
-              />
-            </div>
-
-            <div className="min-w-0">
-              <span className="block font-label text-label-md mb-1">جوال ولي الأمر (إلزامي) *</span>
-              <PhoneInput
-                value={newParentPhone}
-                onChange={setNewParentPhone}
-                placeholder="05xxxxxxxx"
-                required
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="min-w-0">
-              <span className="block font-label text-label-md mb-1">جوال الطالب (اختياري)</span>
-              <PhoneInput
-                value={newStudentPhone}
-                onChange={setNewStudentPhone}
-                placeholder="05xxxxxxxx (اختياري)"
-              />
-            </div>
-
-            <div>
-              <label className="block font-label text-label-md mb-1">المسار القرآني</label>
-              <AppSelect
-                value={newTrack}
-                onChange={setNewTrack}
-                options={TRACK_OPTIONS}
-                searchable={false}
-              />
-            </div>
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between gap-2 mb-1">
-              <label className="block font-label text-label-md">الحلقة (من حلقات مسجدك — إلزامي) *</label>
-              <button
-                type="button"
-                onClick={() => setCreateNewHalqa((prev) => !prev)}
-                className="text-label-sm font-label text-light-primary hover:underline"
-              >
-                {createNewHalqa ? 'اختيار من حلقات المسجد' : '+ إنشاء حلقة جديدة'}
-              </button>
-            </div>
-            {createNewHalqa ? (
-              <input
-                type="text"
-                value={newHalqaName}
-                onChange={(e) => setNewHalqaName(e.target.value)}
-                placeholder="اكتب اسم الحلقة الجديدة في مسجدك..."
-                className="w-full h-11 px-3 rounded-sm border border-light-primary bg-light-surface-container-lowest text-body-md"
-              />
-            ) : (
-              <AppSelect
-                value={newHalqaId}
-                onChange={setNewHalqaId}
-                options={halqaOptions}
-                placeholder="اختر الحلقة (إلزامي)..."
-                searchable
-              />
-            )}
-          </div>
-        </div>
-      </ModalShell>
     </div>
   );
 };
