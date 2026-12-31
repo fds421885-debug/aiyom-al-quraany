@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useUrlTabState, writeUrlParam } from '../hooks/useUrlTabState';
 import { AnimatePresence, motion } from 'motion/react';
 import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
@@ -52,8 +53,16 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
   currentUser,
   onLogout,
 }) => {
-  const [activeTab, setActiveTab] = useState<ComplexManagerTab>('home');
-  const [selectedMosqueId, setSelectedMosqueId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useUrlTabState<ComplexManagerTab>('tab', 'home', ['home', 'quran_day', 'mosques', 'halaqat', 'students', 'teachers', 'staff', 'transport', 'attendance', 'committees', 'results', 'honor_roll', 'comparisons', 'reports']);
+  // ?mosqueId= captures the opened mosque so returnUrl lands exactly there.
+  const [selectedMosqueId, setSelectedMosqueId] = useState<string | null>(() =>
+    typeof window === 'undefined'
+      ? null
+      : new URLSearchParams(window.location.search).get('mosqueId'),
+  );
+  useEffect(() => {
+    writeUrlParam('mosqueId', selectedMosqueId);
+  }, [selectedMosqueId]);
   const [tabSwitching, setTabSwitching] = useState(false);
 
   const [complex, setComplex] = useState<ComplexRecord | null>(null);

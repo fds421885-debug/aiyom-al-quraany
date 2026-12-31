@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useUrlTabState } from '../hooks/useUrlTabState';
 import { AnimatePresence, motion } from 'motion/react';
 import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
@@ -52,7 +53,7 @@ export const EduSupWorkspace: React.FC<EduSupWorkspaceProps> = ({
   currentUser,
   onLogout,
 }) => {
-  const [activeTab, setActiveTab] = useState<EduSupTab>('home');
+  const [activeTab, setActiveTab] = useUrlTabState<EduSupTab>('tab', 'home', ['home', 'committees', 'attendance', 'approved_results', 'honor_roll', 'criteria', 'stumbles', 'members_perf', 'teachers', 'mosques', 'allocation', 'live_ops', 'accounts', 'reports']);
   const [tabSwitching, setTabSwitching] = useState(false);
 
   const [complex, setComplex] = useState<ComplexRecord | null>(null);

@@ -32,6 +32,7 @@ import { TeacherNominations } from './TeacherNominations';
 import { TeacherRecitation } from './TeacherRecitation';
 import { TeacherStudents } from './TeacherStudents';
 import { MotherLinkButtons } from './MotherLinkButtons';
+import { useUrlTabState } from '../hooks/useUrlTabState';
 
 interface TeacherWorkspaceProps {
   currentUser: UserProfile;
@@ -42,7 +43,7 @@ export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
   currentUser,
   onLogout,
 }) => {
-  const [activeTab, setActiveTab] = useState<TeacherTab>('home');
+  const [activeTab, setActiveTab] = useUrlTabState<TeacherTab>('tab', 'home', ['home', 'students', 'nominations', 'recitation']);
   const [complex, setComplex] = useState<ComplexRecord | null>(null);
   const [mosques, setMosques] = useState<MosqueRecord[]>([]);
   const [halaqat, setHalaqat] = useState<HalqaRecord[]>([]);
