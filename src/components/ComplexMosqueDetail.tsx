@@ -460,7 +460,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
       </nav>
 
       {/* Active Tab CRUD Panel */}
-      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-4">
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-headline text-headline-sm text-light-on-surface">
             {tabMeta[activeTab].title}
@@ -612,7 +612,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                       <button
                         type="button"
                         onClick={() => setUnlinkingMember(u)}
-                        className="px-2 py-1 text-warning font-label text-label-md hover:underline"
+                        className="inline-flex min-h-[40px] items-center px-2 py-1 text-warning font-label text-label-md hover:underline"
                       >
                         فك الارتباط
                       </button>
@@ -768,17 +768,19 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                           ? `${teacherHalqaInMosque?.name || u.halqaName || 'غير محدد'} • ${u.attendanceStatus}`
                           : `${ROLE_TO_LABEL[u.role]} • ${u.attendanceStatus}`}
                       </td>
-                      <td className="px-4 py-3 flex flex-wrap gap-3">
-                        <MotherLinkButtons personId={u.motherPersonId} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
-                        {userMosqueCount > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => setUnlinkingMember(u)}
-                            className="text-warning font-label text-label-md hover:underline"
-                          >
-                            فك الارتباط
-                          </button>
-                        )}
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <MotherLinkButtons personId={u.motherPersonId} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
+                          {userMosqueCount > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setUnlinkingMember(u)}
+                              className="inline-flex min-h-[40px] items-center px-2 text-warning font-label text-label-md hover:underline"
+                            >
+                              فك الارتباط
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

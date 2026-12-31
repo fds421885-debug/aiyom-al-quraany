@@ -259,7 +259,7 @@ export const EduCoordHalaqat: React.FC<EduCoordHalaqatProps> = ({
                   )}
                 </div>
 
-                <MotherLinkButtons createLabel="تسجيل طالب" />
+                <MotherLinkButtons createLabel="تسجيل طالب" className="w-full [&>*]:w-full" />
               </article>
             );
           })}

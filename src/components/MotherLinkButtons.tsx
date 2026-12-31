@@ -43,8 +43,12 @@ interface MotherLinkButtonsProps {
   className?: string;
 }
 
+// Responsive: >=40px touch target (label-md is 12/16, so py-2 alone was 32px),
+// never wider than its container, label may wrap instead of clipping/overflowing,
+// and on phones buttons share the row equally (flex-1) instead of shrink-0 crowding
+// search/filters/table cells. Desktop (>=sm) keeps the natural inline size.
 const baseBtn =
-  'inline-flex items-center gap-1.5 px-4 py-2 rounded-sm font-label text-label-md whitespace-nowrap transition-colors shrink-0';
+  'inline-flex min-h-[40px] max-w-full max-sm:flex-1 items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-sm font-label text-label-md leading-snug text-center transition-colors touch-manipulation';
 // Yawm theme: identical to the former local «إضافة طالب» primary button.
 const primaryBtn = `${baseBtn} bg-light-primary text-light-on-primary hover:bg-light-primary-container`;
 const ghostBtn = `${baseBtn} border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low`;
@@ -56,8 +60,8 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
   baseUrl,
   hideCreate = false,
   createLabel = 'تسجيل طالب',
-  editLabel = 'تعديل بيانات طالب',
-  disableLabel = 'تعطيل طالب',
+  editLabel = 'تعديل',
+  disableLabel = 'تعطيل',
   showPersonActions = false,
   className = '',
 }) => {
@@ -68,24 +72,29 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
   const peoplePage = motherPeopleUrl(base, currentUrl);
   const showActions = showPersonActions || Boolean(personId);
 
-  const link = (href: string, label: string, cls: string, icon?: string) =>
+  const link = (href: string, label: string, cls: string, icon?: string, title?: string) =>
     configured ? (
-      <a href={href} target="_blank" rel="noopener noreferrer" className={cls}>
-        {icon && <span className="material-symbols-outlined text-[18px]">{icon}</span>}
-        <span>{label}</span>
+      <a href={href} target="_blank" rel="noopener noreferrer" className={cls} title={title}>
+        {icon && <span className="material-symbols-outlined text-[18px] shrink-0">{icon}</span>}
+        <span className="min-w-0">{label}</span>
       </a>
     ) : (
       <span className={disabledBtn} title="لم يُضبط رابط المنصة الأم (VITE_MOTHER_PLATFORM_URL) بعد">
-        {icon && <span className="material-symbols-outlined text-[18px]">{icon}</span>}
-        <span>{label}</span>
+        {icon && <span className="material-symbols-outlined text-[18px] shrink-0">{icon}</span>}
+        <span className="min-w-0">{label}</span>
       </span>
     );
 
   return (
-    <span className={`inline-flex flex-wrap items-center gap-2 ${className}`} dir="rtl">
+    <span
+      className={`flex max-w-full min-w-0 flex-wrap items-center gap-2 max-sm:flex-1 ${className}`}
+      dir="rtl"
+    >
       {!hideCreate && link(motherRegisterUrl(base, currentUrl), createLabel, primaryBtn, 'person_add')}
-      {showActions && link(urls.edit ?? peoplePage, editLabel, ghostBtn)}
-      {showActions && link(urls.disable ?? peoplePage, disableLabel, dangerBtn)}
+      {showActions &&
+        link(urls.edit ?? peoplePage, editLabel, ghostBtn, undefined, 'تعديل بيانات الشخص في المنصة الأم')}
+      {showActions &&
+        link(urls.disable ?? peoplePage, disableLabel, dangerBtn, undefined, 'تعطيل الشخص في المنصة الأم')}
     </span>
   );
 };
@@ -126,8 +135,8 @@ export const MotherRegistrationLinkButton: React.FC<{
       title={base ? 'نسخ رابط التسجيل المفتوح في المنصة الأم' : 'لم يُضبط رابط المنصة الأم (VITE_MOTHER_PLATFORM_URL) بعد'}
       className={`${ghostBtn} ${!base ? 'opacity-60 cursor-not-allowed' : ''} ${className}`}
     >
-      <span className="material-symbols-outlined text-[18px]">{copied ? 'check' : 'link'}</span>
-      <span>{copied ? 'تم النسخ' : label}</span>
+      <span className="material-symbols-outlined text-[18px] shrink-0">{copied ? 'check' : 'link'}</span>
+      <span className="min-w-0">{copied ? 'تم النسخ' : label}</span>
     </button>
   );
 };

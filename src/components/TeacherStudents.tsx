@@ -75,7 +75,7 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="relative flex-1 min-w-[220px] max-w-md">
+        <div className="relative min-w-0 flex-1 basis-[220px] max-w-md">
           <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
             search
           </span>
@@ -136,14 +136,14 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3 shrink-0">
+                <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto sm:gap-3">
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       setStatsStudent(stu);
                     }}
-                    className="px-2.5 py-1 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:border-light-primary"
+                    className="inline-flex min-h-[40px] items-center px-2.5 py-1 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:border-light-primary"
                   >
                     الإحصائيات
                   </button>

@@ -147,10 +147,10 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
   return (
     <div className="flex flex-col gap-5">
       {/* Mother platform: registration only on قواعد عزم (public /register) */}
-      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-headline text-headline-sm text-light-on-surface">إضافة معلم للمجمع — عبر المنصة الأم</h2>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <MotherLinkButtons createLabel="إضافة حساب" />
           </div>
         </div>
@@ -242,7 +242,7 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
                     {t.phone && <span dir="ltr">{t.phone}</span>}
                   </div>
                   <div
-                    className="flex items-center gap-3"
+                    className="flex w-full flex-wrap items-center gap-2 sm:w-auto"
                     onClick={(e) => e.stopPropagation()}
                   >
                     {wa && (
@@ -250,7 +250,7 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
                         href={wa}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-success font-label text-label-sm hover:underline"
+                        className="inline-flex min-h-[40px] items-center px-1 text-success font-label text-label-sm hover:underline"
                       >
                         واتساب
                       </a>
@@ -258,7 +258,7 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
                     {buildTelLink(t.phone) && (
                       <a
                         href={buildTelLink(t.phone)}
-                        className="text-light-primary font-label text-label-sm hover:underline"
+                        className="inline-flex min-h-[40px] items-center px-1 text-light-primary font-label text-label-sm hover:underline"
                       >
                         اتصال
                       </a>

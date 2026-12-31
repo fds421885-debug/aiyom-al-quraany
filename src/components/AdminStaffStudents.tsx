@@ -148,11 +148,11 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
     <div className="flex flex-col gap-5">
       {/* Sub-tabs & Search */}
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
           <button
             type="button"
             onClick={() => setSubTab('inside')}
-            className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md transition-colors ${
+            className={`max-lg:flex-1 px-3 sm:px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md leading-snug text-center transition-colors ${
               subTab === 'inside'
                 ? 'bg-light-primary text-light-on-primary'
                 : 'bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface'
@@ -163,7 +163,7 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('outside')}
-            className={`px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md transition-colors ${
+            className={`max-lg:flex-1 px-3 sm:px-4 py-2 min-h-[44px] rounded-sm font-label text-label-md leading-snug text-center transition-colors ${
               subTab === 'outside'
                 ? 'bg-light-primary text-light-on-primary'
                 : 'bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface'
@@ -175,7 +175,7 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
 
         {/* Mother platform (قواعد عزم): تسجيل طالب — opens mother person page */}
         <MotherLinkButtons />
-        <div className="relative w-full sm:w-72">
+        <div className="relative w-full md:min-w-[220px] md:flex-1 xl:w-72 xl:flex-none">
           <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute right-3 top-1/2 -translate-y-1/2">
             search
           </span>
@@ -219,7 +219,7 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
       {/* Students Table */}
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-right">
+          <table className="w-full min-w-[820px] text-right">
             <thead className="bg-light-surface-container-low border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
               <tr>
                 <th className="px-3 py-3 w-12 text-center">

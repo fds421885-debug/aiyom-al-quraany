@@ -1699,7 +1699,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                 </div>
               )}
 
-              <MotherLinkButtons createLabel="إضافة حساب" />
+              <MotherLinkButtons createLabel="إضافة حساب" className="w-full lg:w-auto [&>*]:w-full lg:[&>*]:w-auto" />
             </div>
             </div>
 
