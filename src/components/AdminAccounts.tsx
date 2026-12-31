@@ -721,7 +721,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                           نسخ الرابط
                         </button>
                         <MotherLinkButtons
-                          personId={a.motherPersonId}
+                          personId={a.motherPersonId} nationalId={a.nationalId} phone={a.phone} personName={a.name}
                           hideCreate
                           showPersonActions
                           editLabel="تعديل"

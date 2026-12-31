@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  findMotherPersonId,
   getMotherSyncConfig,
   motherOpenRegisterUrl,
-  motherPeopleUrl,
   motherPersonUrls,
   motherRegisterUrl,
 } from '../lib/motherSync';
@@ -16,11 +16,17 @@ import {
  *    «إضافة طالب» button: bg-light-primary) opening the mother's public
  *    registration page, no login needed:
  *      {VITE_MOTHER_PLATFORM_URL}/register?platform=yawm&return=<current url>
- *  - Edit/disable: mother secure people page
- *      {VITE_MOTHER_PLATFORM_URL}/?mother=person&return_to=<current url>
- *      [&person_id=<id>&action=edit|disable]
- *    Without a synced motherPersonId the buttons still route to that secure
- *    page (admin finds the person there); identity is never edited locally.
+ *  - Edit/disable: DIRECT link to that person's account only in the mother
+ *    (name shown there, its own edit/disable button, return to origin):
+ *      {VITE_MOTHER_PLATFORM_URL}/person?id=<motherId>&action=edit|disable
+ *        &platform=yawm&return=<current url>
+ *    Local rows carry no motherPersonId, so the id is resolved from the
+ *    light sync copy (localStorage mother_sync_state_v1) by national id,
+ *    then phone+name — pass nationalId/phone/personName from the row.
+ *    An explicit personId prop wins over resolution. If the person is not
+ *    in the mother yet (unresolved), the buttons still open the mother
+ *    person page with action/platform/return (no id) and a title hint
+ *    saying so; identity is never edited/disabled locally.
  *  - MotherRegistrationLinkButton («رابط التسجيل»): copies the mother's
  *    open link with return=https://aiyom-al-quraany.ai.studio.
  *
@@ -29,8 +35,12 @@ import {
  */
 
 interface MotherLinkButtonsProps {
-  /** Mother person_id; when present, edit/disable deep-link to the person. */
+  /** Mother person_id; when present it wins over sync-copy resolution. */
   personId?: string | null;
+  /** Row identity used to resolve the mother id from the sync copy. */
+  nationalId?: string | null;
+  phone?: string | null;
+  personName?: string | null;
   /** Override for tests/storybook; defaults to VITE_MOTHER_PLATFORM_URL. */
   baseUrl?: string;
   hideCreate?: boolean;
@@ -38,7 +48,7 @@ interface MotherLinkButtonsProps {
   createLabel?: string;
   editLabel?: string;
   disableLabel?: string;
-  /** Show edit/disable even without a motherPersonId (routes to people page). */
+  /** Show edit/disable even when unresolved (mother person page, no id). */
   showPersonActions?: boolean;
   className?: string;
 }
@@ -57,6 +67,9 @@ const disabledBtn = `${baseBtn} border border-light-outline-variant text-light-o
 
 export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
   personId = null,
+  nationalId = null,
+  phone = null,
+  personName = null,
   baseUrl,
   hideCreate = false,
   createLabel = 'تسجيل طالب',
@@ -68,9 +81,31 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
   const base = (baseUrl ?? getMotherSyncConfig().baseUrl).trim();
   const configured = Boolean(base);
   const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
-  const urls = motherPersonUrls(base, personId, currentUrl);
-  const peoplePage = motherPeopleUrl(base, currentUrl);
-  const showActions = showPersonActions || Boolean(personId);
+  // Re-resolve shortly after mount: the sync catch-up may land in
+  // localStorage after first render, turning generic links into direct ones.
+  const [, setResolveTick] = useState(0);
+  useEffect(() => {
+    if (personId) return;
+    const bump = () => setResolveTick((t) => t + 1);
+    const timers = [setTimeout(bump, 2500), setTimeout(bump, 7000)];
+    window.addEventListener('storage', bump);
+    return () => {
+      timers.forEach(clearTimeout);
+      window.removeEventListener('storage', bump);
+    };
+  }, [personId, nationalId, phone, personName]);
+  const resolvedId =
+    personId || findMotherPersonId({ nationalId, phone, name: personName });
+  const urls = motherPersonUrls(base, resolvedId, currentUrl);
+  const showActions =
+    showPersonActions || Boolean(resolvedId) || Boolean(nationalId || phone || personName);
+  const who = personName ? `«${personName}»` : 'هذا الشخص';
+  const editTitle = resolvedId
+    ? `تعديل بيانات ${who} في المنصة الأم`
+    : `${who} غير مُزامَن في المنصة الأم بعد — سيفتح صفحة الأشخاص في المنصة الأم لتعديله هناك`;
+  const disableTitle = resolvedId
+    ? `تعطيل ${who} في المنصة الأم`
+    : `${who} غير مُزامَن في المنصة الأم بعد — سيفتح صفحة الأشخاص في المنصة الأم لتعطيله هناك`;
 
   const link = (href: string, label: string, cls: string, icon?: string, title?: string) =>
     configured ? (
@@ -91,10 +126,8 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
       dir="rtl"
     >
       {!hideCreate && link(motherRegisterUrl(base, currentUrl), createLabel, primaryBtn, 'person_add')}
-      {showActions &&
-        link(urls.edit ?? peoplePage, editLabel, ghostBtn, undefined, 'تعديل بيانات الشخص في المنصة الأم')}
-      {showActions &&
-        link(urls.disable ?? peoplePage, disableLabel, dangerBtn, undefined, 'تعطيل الشخص في المنصة الأم')}
+      {showActions && link(urls.edit, editLabel, ghostBtn, undefined, editTitle)}
+      {showActions && link(urls.disable, disableLabel, dangerBtn, undefined, disableTitle)}
     </span>
   );
 };

@@ -47,9 +47,14 @@ status, complex_id, mosque_id`. هذه المنصة مسموح لها كل أح�
   `${VITE_MOTHER_PLATFORM_URL}/register?platform=yawm&return=<رابط الصفحة الحالية>`
   وزر «رابط التسجيل» ينسخ الرابط المفتوح نفسه مع
   `return=https://aiyom-al-quraany.ai.studio`.
-  تعديل الهوية/التعطيل يفتحان صفحة الأشخاص الآمنة في الأم:
-  `${VITE_MOTHER_PLATFORM_URL}/?mother=person&return_to=<رابط الصفحة الحالية>`
-  ويُضاف `&person_id=<id>&action=edit|disable` عند توفر معرّف الأم المُزامن.
+  تعديل الهوية/التعطيل رابط مباشر لحساب الشخص نفسه فقط في الأم (اسمه
+  ظاهر وزر التعديل/التعطيل هناك، ثم رجوع لشاشة الأصل):
+  `${VITE_MOTHER_PLATFORM_URL}/person?id=<motherId>&action=edit|disable&platform=yawm&return=<رابط الصفحة الحالية>`
+  الصفوف المحلية بلا `motherPersonId`، فيُحلّ المعرّف من النسخة الخفيفة
+  في localStorage (`mother_sync_state_v1`) عبر `findMotherPersonId`:
+  مطابقة `national_id` أولًا (أرقام مُطبّعة)، ثم الجوال+الاسم معًا.
+  إن لم يُزامَن الشخص في الأم بعد، يفتح الزر صفحة أشخاص الأم مع
+  `action`/`platform`/`return` دون `id` وتلميح بذلك — لا تعديل/تعطيل محلي أبدًا.
   الحقول التشغيلية المحلية (حلقة/لجنة/مسار/نقل/فك ارتباط بمسجد) تبقى منفصلة.
 - `VITE_MOTHER_SYNC_EVENTS_URL` — الرابط الكامل لنقطة جلب الأحداث (دالة
   الحافة في الأم، بلا query): `https://mtqiiaxrtitbhcxbltic.supabase.co/functions/v1/sync-events`.
@@ -83,7 +88,7 @@ import { MotherLinkButtons } from './MotherLinkButtons'; // أو المسار ا
 <MotherLinkButtons />  {/* تسجيل طالب */}
 
 // في إجراءات صف كل طالب، بمعرّفه في المنصة الأم:
-<MotherLinkButtons personId={student.mother_person_id} hideCreate />
+<MotherLinkButtons personId={student.motherPersonId} nationalId={student.nationalId} phone={student.phone} personName={student.name} hideCreate showPersonActions />
 {/* تعديل بيانات طالب + تعطيل طالب */}
 ```
 

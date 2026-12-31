@@ -341,7 +341,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5">
                     <span onClick={(e) => e.stopPropagation()}>
-                      <MotherLinkButtons personId={s.motherPersonId} hideCreate showPersonActions />
+                      <MotherLinkButtons personId={s.motherPersonId} nationalId={s.nationalId} phone={s.phone} personName={s.name} hideCreate showPersonActions />
                     </span>
                     <button
                       type="button"
