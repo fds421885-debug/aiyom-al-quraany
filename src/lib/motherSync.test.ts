@@ -1355,3 +1355,131 @@ test('coordinator + admin link: complex AND mosque mandatory, no optional', asyn
   );
   assert.equal(called, false);
 });
+
+/* ------- section-only links + mosque dialog + creator payload ------- */
+import {
+  mergeCreatorScope,
+  registrationRolesForSection,
+  registrationScopeDialogFields,
+  requiredRegistrationScopeFields,
+} from './motherSync.ts';
+
+test('section-only links: each section shows only its own links, capped by creator', () => {
+  const roles = (creator: string, section: 'students' | 'teachers' | 'staff' | 'accounts') =>
+    registrationRolesForSection(creator, section).map((o) => o.fixedRole);
+  // Teacher: student link only, in the students section only.
+  assert.deepEqual(roles('teacher', 'students'), ['student']);
+  assert.deepEqual(roles('teacher', 'teachers'), []);
+  assert.deepEqual(roles('teacher', 'staff'), []);
+  assert.deepEqual(roles('teacher', 'accounts'), []);
+  // Coordinator / admin: student+teacher in their respective sections.
+  for (const creator of ['edu_coordinator', 'coordinator', 'admin_staff', 'mosque_admin']) {
+    assert.deepEqual(roles(creator, 'students'), ['student'], creator);
+    assert.deepEqual(roles(creator, 'teachers'), ['teacher'], creator);
+    assert.deepEqual(roles(creator, 'staff'), [], creator);
+    assert.deepEqual(roles(creator, 'accounts'), [], creator);
+  }
+  // Supervisors: student/teacher + coordinator in the staff section.
+  for (const creator of ['edu_supervisor', 'admin_supervisor', 'supervisor']) {
+    assert.deepEqual(roles(creator, 'students'), ['student'], creator);
+    assert.deepEqual(roles(creator, 'teachers'), ['teacher'], creator);
+    assert.deepEqual(roles(creator, 'staff'), ['edu_coordinator'], creator);
+    assert.deepEqual(roles(creator, 'accounts'), [], creator);
+  }
+  // Complex manager: all his allowed, split by section (no other
+  // complex manager / platform manager link anywhere).
+  assert.deepEqual(roles('complex_manager', 'students'), ['student']);
+  assert.deepEqual(roles('complex_manager', 'teachers'), ['teacher']);
+  assert.deepEqual(roles('complex_manager', 'staff'), [
+    'edu_supervisor', 'edu_admin', 'edu_coordinator', 'admin_staff',
+  ]);
+  assert.deepEqual(roles('complex_manager', 'accounts'), []);
+  // Platform manager: section links everywhere + full panel on accounts.
+  assert.deepEqual(roles('system_admin', 'students'), ['student']);
+  assert.deepEqual(roles('system_admin', 'teachers'), ['teacher']);
+  assert.deepEqual(roles('system_admin', 'staff'), [
+    'edu_supervisor', 'edu_admin', 'edu_coordinator', 'admin_staff',
+  ]);
+  assert.equal(roles('system_admin', 'accounts').length, 8);
+  // Restrict still applies inside a section (mosque coord/admin tabs).
+  assert.deepEqual(
+    registrationRolesForSection('complex_manager', 'staff', ['edu_coordinator']).map((o) => o.fixedRole),
+    ['edu_coordinator'],
+  );
+});
+
+test('mosque dialog fields: asked only when the mosque/complex must be specified', () => {
+  assert.deepEqual(requiredRegistrationScopeFields('student'), ['complex', 'mosque']);
+  assert.deepEqual(requiredRegistrationScopeFields('edu_supervisor'), ['complex']);
+  assert.deepEqual(requiredRegistrationScopeFields('system_admin'), []);
+  // Student, nothing specified: dialog asks complex+mosque+circle(optional).
+  assert.deepEqual(registrationScopeDialogFields('student', {}), ['complex', 'mosque', 'circle']);
+  // Complex known, mosque missing: dialog asks mosque (+optional circle).
+  assert.deepEqual(
+    registrationScopeDialogFields('student', { complexId: 'c1', complexName: 'مجمع وهمي' }),
+    ['mosque', 'circle'],
+  );
+  // Mosque specified: no dialog at all (circle stays optional).
+  assert.deepEqual(
+    registrationScopeDialogFields('student', {
+      complexId: 'c1', complexName: 'مجمع وهمي', mosqueId: 'm1', mosqueName: 'مسجد وهمي',
+    }),
+    [],
+  );
+  // Coordinator/admin: mosque mandatory, no circle ever.
+  assert.deepEqual(
+    registrationScopeDialogFields('edu_coordinator', { complexId: 'c1' }),
+    ['mosque'],
+  );
+  assert.deepEqual(registrationScopeDialogFields('admin_staff', {}), ['complex', 'mosque']);
+  // Supervisor: complex only required; mosque optional rides along.
+  assert.deepEqual(registrationScopeDialogFields('edu_supervisor', {}), ['complex', 'mosque']);
+  assert.deepEqual(
+    registrationScopeDialogFields('edu_supervisor', { complexId: 'c1', complexName: 'مجمع وهمي' }),
+    [],
+  );
+  // Complex-manager link: complex dialog; platform-manager link: none.
+  assert.deepEqual(registrationScopeDialogFields('complex_manager', {}), ['complex']);
+  assert.deepEqual(registrationScopeDialogFields('system_admin', {}), []);
+});
+
+test('creator payload sends complex/mosque names+ids together', () => {
+  // Mosque id without name (App snapshot) + chosen mosque pair: the
+  // chosen pair wins whole — never id of one mosque with name of another.
+  const merged = mergeCreatorScope(
+    { role: 'edu_supervisor', complexId: 'c1', complexName: 'مجمع وهمي', mosqueId: 'm-old', mosqueName: null },
+    { complexId: 'c1', complexName: 'مجمع وهمي', mosqueId: 'm1', mosqueName: 'مسجد وهمي' },
+  );
+  assert.equal(merged.mosqueId, 'm1');
+  assert.equal(merged.mosqueName, 'مسجد وهمي');
+  assert.equal(merged.complexId, 'c1');
+  assert.equal(merged.complexName, 'مجمع وهمي');
+  // Complete creator pair (his own place) is kept as identity.
+  const kept = mergeCreatorScope(
+    { complexId: 'c1', complexName: 'مجمع وهمي', mosqueId: 'm1', mosqueName: 'مسجد وهمي' },
+    { complexId: 'c2', complexName: 'مجمع آخر وهمي', mosqueId: 'm2', mosqueName: 'مسجد آخر وهمي' },
+  );
+  assert.equal(kept.complexId, 'c1');
+  assert.equal(kept.mosqueName, 'مسجد وهمي');
+  // Request body: creator nested+flat pairs completed from chosen scope.
+  const req = buildScopedInviteRequest(
+    { name: 'مشرف وهمي', phone: '0500000441', role: 'edu_supervisor', complexId: 'c1', mosqueId: 'm-old' },
+    { baseUrl: 'https://mother.example.test', syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events', syncKey: 'fake-test-key' },
+    {
+      fixedRole: 'edu_coordinator',
+      scopeComplexId: 'c1', scopeComplexName: 'مجمع وهمي',
+      scopeMosqueId: 'm1', scopeMosqueName: 'مسجد وهمي',
+      returnUrl: 'https://aiyom.example.test/?tab=staff',
+    },
+  );
+  assert.ok(req);
+  const creator = req.body.creator as Record<string, unknown>;
+  assert.deepEqual(creator.complex, { id: 'c1', name: 'مجمع وهمي' });
+  assert.deepEqual(creator.mosque, { id: 'm1', name: 'مسجد وهمي' });
+  assert.equal(creator.complex_name, 'مجمع وهمي');
+  assert.equal(creator.mosque_id, 'm1');
+  assert.equal(creator.mosque_name, 'مسجد وهمي');
+  assert.equal(req.body.scope_mosque_id, 'm1');
+  assert.equal(req.body.scope_mosque_name, 'مسجد وهمي');
+  assert.equal(req.body.return, 'https://aiyom.example.test/?tab=staff');
+});

@@ -54,7 +54,6 @@ import { AlertAcknowledgeModal } from './AlertFeedback';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect, AppSelectOption } from './AppSelect';
 import { ExistingAccountLinkModal, RoleContextBadges } from './ExistingAccountLinkModal';
-import { RegistrationLinksPanel } from './MotherLinkButtons';
 import { useUrlTabState } from '../hooks/useUrlTabState';
 import { NoTeacherBadge, NotNeededCell } from './NoTeacherBadge';
 
@@ -1719,16 +1718,6 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
               </span>
             </div>
           </section>
-
-          <RegistrationLinksPanel
-            complexId={complex.id}
-            complexName={complex.name}
-            mosques={mosques}
-            circles={halaqat}
-            onCopied={(_scoped, linkLabel) => onShowToast?.({ type: 'success', text: `تم نسخ «${linkLabel}».` })}
-            onNotice={(text) => onShowToast?.({ type: 'error', text })}
-            onError={() => onShowToast?.({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
-          />
 
           {/* Responsive Data View: Mobile/Tablet Cards (< lg) + Desktop Excel-like Spreadsheet (>= lg) */}
           <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden shadow-xs">

@@ -553,6 +553,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   return (
     <div className="flex flex-col gap-6">
       <RegistrationLinksPanel
+        section="accounts"
         complexes={complexes}
         mosques={Object.values(complexDetailsMap).flatMap((d) => d.mosques)}
         circles={Object.values(complexDetailsMap).flatMap((d) => d.halaqat)}

@@ -208,6 +208,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
   return (
     <div className="flex flex-col gap-6">
       <RegistrationLinksPanel
+        section="staff"
         complexId={complexId}
         complexName={complexName}
         mosques={mosques}

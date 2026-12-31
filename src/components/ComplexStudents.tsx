@@ -264,6 +264,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
       </section>
 
       <RegistrationLinksPanel
+        section="students"
         complexId={complexId}
         complexName={complexName}
         mosques={mosques}
