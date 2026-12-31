@@ -39,14 +39,21 @@ status, complex_id, mosque_id`. هذه المنصة مسموح لها كل أح�
 
 ## متغيرات البيئة (أسماء فقط — القيم عند النشر)
 
-- `VITE_MOTHER_PLATFORM_URL` — رابط المنصة الأم. الأزرار تفتح
-  `${VITE_MOTHER_PLATFORM_URL}/people/new` و`/people/:id/edit` و`/people/:id/disable`.
+- `VITE_MOTHER_PLATFORM_URL` — رابط المنصة الأم. الأزرار تفتح صفحة الأشخاص
+  الوحيدة في الأم (لا توجد مسارات `/people/*`):
+  `${VITE_MOTHER_PLATFORM_URL}/?mother=person&return_to=<رابط الصفحة الحالية>&action=new`
+  وللتعديل/التعطيل يُضاف `&person_id=<id>&action=edit|disable`.
 - `VITE_MOTHER_SYNC_KEY` — مفتاح مزامنة قراءة فقط ومقيّد بهذه المنصة.
   **ليس** مفتاح service_role أبدًا؛ أي متغير `VITE_*` ظاهر في حزمة المتصفح.
 
 محوّل الجلب يطلب:
 `GET ${VITE_MOTHER_PLATFORM_URL}/sync/events?since=<lastAppliedSeq>&platform=aiyom-al-quraany`
 مع ترويسة `x-mother-sync-key`، ويقبل مصفوفة مباشرة أو `{ events: [...] }`.
+**على المنصة الأم أن تقدّم هذه النقطة فعليًا** (خادم/دالة حافة تتحقق من مفتاح
+المنصة `x-mother-sync-key` مقابل بصمته في `platform_registry` ثم تستدعي دالة
+SQL `mother_events_for_platform(slug, since, limit)` وتطبّق تصفية الحقول/
+الأنواع المسموحة لهذه المنصة وتعيد `{ events: [...] }` مرتبة بـ `seq`).
+العقد الكامل موثّق في مستودع الأم: `docs/mother-sync-contract.md`.
 `pollMotherSync(state, { onState, onError, intervalMs })` يكرر اللحاق دوريًا
 ويعيد دالة إيقاف؛ خطأ الأم لا يوقف الـ polling، والنجاح التالي يلحق بالفائت.
 
