@@ -307,12 +307,16 @@ test('resolver: default source is the localStorage sync copy', () => {
 import {
   buildScopedInviteRequest,
   canonicalCreatorRole,
+  fetchRegistrationInvite,
+  isCompleteMotherAccount,
+  isPlatformManagerRoleValue,
   mapMotherRole,
   mergeMotherViews,
   motherPeopleViews,
   registrationInvitesUrl,
   scopedRegisterUrl,
   fetchScopedRegistrationUrl,
+  validateRegistrationScope,
 } from './motherSync.ts';
 
 function stateWithPeople(entries: Array<[string, Record<string, unknown>, Record<string, unknown>?]>) {
@@ -582,7 +586,7 @@ const QA_ROLES: Array<[string, string, string]> = [
   ['system_admin', 'system_admin', 'مدير منصة'],
 ];
 
-test('QA: every role pending->approve->edit->disable(hidden w/ local)->reactivate', () => {
+test('QA: every role complete=active directly->edit->disable(hidden w/ local)->reactivate', () => {
   for (const [motherRole, yawmRole, label] of QA_ROLES) {
     const id = `fake-qa-${motherRole}`;
     const nid = `100000${String(QA_ROLES.findIndex((r) => r[0] === motherRole)).padStart(4, '0')}`;
@@ -601,7 +605,8 @@ test('QA: every role pending->approve->edit->disable(hidden w/ local)->reactivat
       mosques: [{ id: 'local-m1', name: 'مسجد وهمي' }],
       circles: [{ id: 'local-h1', name: 'حلقة وهمية' }],
     };
-    // 1) pending from sync: correct role list, badge state, deduped vs local
+    // 1) complete account from sync (even flagged pending): ACTIVE
+    // directly, no pending badge/review, deduped vs local
     let state = applyEvents(createMotherSyncState(), [
       ev(1, 'person.created', {
         id, full_name: `${label} وهمي`, national_id: nid, phone: '0500000100',
@@ -611,11 +616,12 @@ test('QA: every role pending->approve->edit->disable(hidden w/ local)->reactivat
     ]);
     let views = motherPeopleViews(state);
     assert.equal(views[0].primaryRole, yawmRole, `${label} role`);
-    assert.equal(views[0].status, 'pending', `${label} pending badge`);
+    assert.equal(views[0].status, 'active', `${label} complete = active directly`);
+    assert.equal(views[0].pending, false, `${label} no pending badge`);
     let merged = mergeMotherViews(local, views, scope, annotate as never);
     assert.equal(merged.rows.length, 1, `${label} dedupe vs local`);
     assert.equal(merged.motherOnly.length, 0, `${label} no duplicate synthetic`);
-    assert.equal((merged.rows[0] as { motherStatus?: string }).motherStatus, 'pending');
+    assert.equal((merged.rows[0] as { motherStatus?: string }).motherStatus, 'active');
     // mother-only (no local row) also appears in scope
     assert.equal(mergeMotherViews([], views, scope).motherOnly.length, 1, `${label} mother-only in scope`);
     // wrong complex name excludes mother-only
@@ -623,7 +629,7 @@ test('QA: every role pending->approve->edit->disable(hidden w/ local)->reactivat
       mergeMotherViews([], views, { complexName: 'مجمع آخر وهمي' }).motherOnly.length, 0,
       `${label} scope filtering`,
     );
-    // 2) approve: badge gone / active (assignment + person, live shape)
+    // 2) explicit approval events: still active (assignment + person)
     state = applyEvents(state, [
       ev(2, 'assignment.changed', { id: `a-${id}`, person_id: id, role: motherRole, status: 'active', complex_id: 'mc1', complex_name: 'مجمع وهمي', mosque_id: 'mm1', mosque_name: 'مسجد وهمي', halaqa_id: 'mh1', halaqa_name: 'حلقة وهمية' }, id),
       ev(3, 'person.updated', { id, status: 'active' }, id),
@@ -841,7 +847,7 @@ test('QA phase2: platform-manager link has NO complex/mosque/circle fields', () 
   assert.equal(req.body.scope_circle_name, undefined);
 });
 
-test('QA phase2: synced platform manager pending->approve->disable->reactivate', () => {
+test('QA phase2: synced platform manager complete=active->disable->reactivate', () => {
   // Fake person only; state is local to this test and discarded.
   const id = 'fake-qa-platform-manager';
   let state = applyEvents(createMotherSyncState(), [
@@ -853,7 +859,8 @@ test('QA phase2: synced platform manager pending->approve->disable->reactivate',
   ]);
   let views = motherPeopleViews(state);
   assert.equal(views[0].primaryRole, 'system_admin', 'lands in admin/accounts list role');
-  assert.equal(views[0].status, 'pending');
+  assert.equal(views[0].status, 'active', 'complete مدير منصة is active directly, no review');
+  assert.equal(views[0].pending, false);
   assert.equal(mergeMotherViews([], views, {}).motherOnly.length, 1, 'global accounts list');
   state = applyEvents(state, [
     ev(2, 'assignment.changed', { id: 'a-pm', person_id: id, role: 'system_admin', status: 'active' }, id),
@@ -861,7 +868,7 @@ test('QA phase2: synced platform manager pending->approve->disable->reactivate',
   ]);
   views = motherPeopleViews(state);
   assert.equal(views[0].status, 'active');
-  assert.equal(views[0].pending, false, 'badge gone after approval');
+  assert.equal(views[0].pending, false, 'no badge');
   state = applyEvent(state, ev(4, 'person.disabled', { id, status: 'disabled' }, id));
   views = motherPeopleViews(state);
   assert.equal(views[0].status, 'disabled');
@@ -1257,4 +1264,94 @@ test('register url: mother /register directly, attribution stripped, exact retur
     `https://mother.example.test/register?invite=fake-token-2&platform=yawm&return=${encodeURIComponent(rt)}`,
   );
   assert.ok(!url.includes('creator') && !url.includes('invited_by'));
+});
+
+
+/* ------- مدير منصة login-capable + multi-manager + mandatory scope ------- */
+
+test('platform manager role variants normalize (مدير منصة/مدير النظام/platform_admin)', () => {
+  for (const v of ['system_admin', 'platform_admin', 'platform_manager', 'super_admin', 'مدير منصة', 'مدير المنصة', 'مدير النظام']) {
+    assert.equal(mapMotherRole(v), 'system_admin', v);
+    assert.equal(isPlatformManagerRoleValue(v), true, v);
+  }
+  assert.equal(isPlatformManagerRoleValue(null, 'مدير النظام'), true);
+  assert.equal(isPlatformManagerRoleValue('complex_manager', 'مدير مجمع'), false);
+  assert.equal(canonicalCreatorRole({ role: 'مدير منصة' }), 'platform_admin');
+  assert.equal(canonicalCreatorRole({ roleTitle: 'مدير منصة' }), 'platform_admin');
+  // Link-created manager synced with an Arabic role value + phone only
+  // (no national id) is still a complete, active, login-capable account.
+  const state = stateWithPeople([
+    ['fake-pm-ar', { full_name: 'مدير منصة وهمي رابط', phone: '0500000301', status: 'pending' },
+      { role: 'مدير النظام', status: 'pending' }],
+    ['fake-pm-withdrawn', { full_name: 'مدير منصة وهمي منسحب', national_id: '1000000302', phone: '0500000302', status: 'withdrawn' },
+      { role: 'platform_admin', status: 'withdrawn' }],
+  ]);
+  const views = motherPeopleViews(state);
+  const pm = views.find((v) => v.motherId === 'fake-pm-ar')!;
+  assert.equal(pm.primaryRole, 'system_admin');
+  assert.equal(pm.status, 'active');
+  const withdrawn = views.find((v) => v.motherId === 'fake-pm-withdrawn')!;
+  assert.equal(withdrawn.status, 'disabled', 'withdrawn wins over completeness');
+  assert.equal(mergeMotherViews([], views, {}).motherOnly.length, 1, 'withdrawn hidden');
+});
+
+test('complete account active directly; legacy incomplete pending keeps badge', () => {
+  const state = stateWithPeople([
+    ['fake-complete-admin', { full_name: 'إداري وهمي مكتمل', national_id: '1000000311', phone: '0500000311', status: 'pending' },
+      { role: 'admin_staff', status: 'pending', complex_id: 'mc1', mosque_id: 'mm1' }],
+    ['fake-legacy-admin', { full_name: 'إداري وهمي قديم', status: 'pending' },
+      { role: 'admin_staff', status: 'pending' }],
+    ['fake-complete-coord', { full_name: 'منسق وهمي مكتمل', national_id: '1000000312', phone: '0500000312', status: 'pending' },
+      { role: 'edu_coordinator', status: 'pending', complex_id: 'mc1', mosque_id: 'mm1' }],
+  ]);
+  const views = motherPeopleViews(state);
+  const byId = new Map(views.map((v) => [v.motherId, v]));
+  assert.equal(byId.get('fake-complete-admin')!.status, 'active');
+  assert.equal(byId.get('fake-complete-coord')!.status, 'active');
+  assert.equal(byId.get('fake-legacy-admin')!.status, 'pending', 'legacy incomplete only');
+  assert.equal(isCompleteMotherAccount(
+    { id: 'x', full_name: 'وهمي', phone: '0500000313', disabled: false, updated_seq: 1 },
+    [], ['system_admin'],
+  ), true);
+});
+
+test('more than one manager for the same complex (merged list)', () => {
+  const state = stateWithPeople([
+    ['fake-mgr-1', { full_name: 'مدير مجمع وهمي أول', national_id: '1000000321', phone: '0500000321', status: 'pending' },
+      { role: 'complex_manager', status: 'pending', complex_id: 'mc1', complex_name: 'مجمع وهمي' }],
+    ['fake-mgr-2', { full_name: 'مدير مجمع وهمي ثانٍ', national_id: '1000000322', phone: '0500000322', status: 'active' },
+      { role: 'complex_admin', status: 'active', complex_id: 'mc1', complex_name: 'مجمع وهمي' }],
+  ]);
+  const views = motherPeopleViews(state);
+  assert.equal(views.length, 2);
+  assert.ok(views.every((v) => v.primaryRole === 'complex_manager' && v.status === 'active'));
+  const merged = mergeMotherViews([], views, { complexName: 'مجمع وهمي' });
+  assert.equal(merged.motherOnly.length, 2, 'both managers of one complex appear');
+});
+
+test('coordinator + admin link: complex AND mosque mandatory, no optional', async () => {
+  const coord = REGISTRATION_ROLE_OPTIONS.find((o) => o.fixedRole === 'edu_coordinator');
+  assert.equal(coord?.optionalScopeFields, undefined, 'coordinator mosque not optional');
+  for (const role of ['edu_coordinator', 'admin_staff']) {
+    assert.match(validateRegistrationScope(role, {})!, /المجمع والمسجد إلزامي/, role);
+    assert.match(validateRegistrationScope(role, { complexId: 'c1' })!, /المسجد إلزامي/, role);
+    assert.match(validateRegistrationScope(role, { mosqueId: 'm1' })!, /المجمع إلزامي/, role);
+    assert.equal(validateRegistrationScope(role, { complexId: 'c1', mosqueId: 'm1' }), null, role);
+    assert.equal(validateRegistrationScope(role, { complexName: 'مجمع وهمي', mosqueName: 'مسجد وهمي' }), null, role);
+  }
+  assert.equal(validateRegistrationScope('system_admin', {}), null);
+  // Generation is blocked before any request when scope is missing.
+  let called = false;
+  await assert.rejects(
+    fetchRegistrationInvite(
+      { name: 'مدير منصة وهمي', phone: '0500000331', role: 'system_admin' },
+      {
+        config: { baseUrl: 'https://mother.example.test', syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events', syncKey: 'fake-test-key' },
+        invite: { fixedRole: 'edu_coordinator', scopeComplexId: 'c1' },
+        fetchFn: async () => { called = true; throw new Error('must not be called'); },
+      },
+    ),
+    /المسجد إلزامي/,
+  );
+  assert.equal(called, false);
 });

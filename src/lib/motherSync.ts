@@ -1,5 +1,5 @@
 /**
- * Mother-platform (data-azm / قواعد عزم) sync consumer for اليوم القرآني.
+ * Mother-platform (data-azm / القاعدة الأساسية) sync consumer for اليوم القرآني.
  *
  * The mother platform is the single source of truth for people, assignments,
  * complexes and mosques. This module keeps a light, read-only local copy by
@@ -110,7 +110,7 @@ export const MOTHER_SYNC_STORAGE_KEY = 'mother_sync_state_v2';
 export const MOTHER_SYNC_LEGACY_STORAGE_KEY = 'mother_sync_state_v1';
 export const MOTHER_SYNC_STATE_VERSION = 2;
 
-const INACTIVE_STATUSES = new Set(['disabled', 'inactive', 'archived', 'deleted', 'suspended']);
+const INACTIVE_STATUSES = new Set(['disabled', 'inactive', 'archived', 'deleted', 'suspended', 'withdrawn', 'منسحب', 'معطّل', 'معطل']);
 
 export function isActivePerson(person: MotherPerson): boolean {
   if (person.disabled) return false;
@@ -699,6 +699,7 @@ const MOTHER_ROLE_MAP: Record<string, YawmRole> = {
   media: 'media_officer',
   system_admin: 'system_admin',
   platform_admin: 'system_admin',
+  platform_manager: 'system_admin',
   super_admin: 'system_admin',
   complex_manager: 'complex_manager',
   complex_admin: 'complex_manager',
@@ -716,8 +717,30 @@ const MOTHER_ROLE_MAP: Record<string, YawmRole> = {
 /** Map a mother canonical role to the Yawm role whose list shows the person. */
 export function mapMotherRole(role?: string | null): YawmRole | null {
   if (!role) return null;
-  const key = String(role).trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const raw = String(role).trim();
+  // Arabic platform-manager titles arriving as the role value itself:
+  // «مدير منصة» / «مدير المنصة» / legacy «مدير النظام» are ONE role.
+  if (raw === 'مدير منصة' || raw === 'مدير المنصة' || raw === 'مدير النظام') return 'system_admin';
+  if (raw === 'مدير مجمع' || raw === 'مدير المجمع') return 'complex_manager';
+  if (raw === 'منسق تعليمي') return 'edu_coordinator';
+  if (raw === 'إداري') return 'admin_staff';
+  const key = raw.toLowerCase().replace(/[\s-]+/g, '_');
   return MOTHER_ROLE_MAP[key] ?? null;
+}
+
+/**
+ * Is this role value / Arabic title the platform manager (مدير منصة)?
+ * Yawm stores him as system_admin, القاعدة الأساسية as platform_admin,
+ * and old rows may carry «مدير النظام» — all normalize to the same
+ * login-capable platform manager, never a separate/lesser account.
+ */
+export function isPlatformManagerRoleValue(
+  role?: string | null,
+  roleTitle?: string | null,
+): boolean {
+  if (mapMotherRole(role) === 'system_admin') return true;
+  const title = String(roleTitle ?? '').trim();
+  return title === 'مدير منصة' || title === 'مدير المنصة' || title === 'مدير النظام';
 }
 
 export type MotherPersonStatus = 'pending' | 'active' | 'disabled';
@@ -746,10 +769,61 @@ export interface MotherPersonView {
 const PENDING_STATUSES = new Set(['pending', 'awaiting_approval', 'under_review', 'new']);
 
 /**
+ * A COMPLETE account (name + national id or phone + known role + the
+ * scope that role needs) is ACTIVE directly — no pending badge, no
+ * review step — even when a stale person/assignment copy still says
+ * pending. «بانتظار الاعتماد» remains only for legacy/incomplete
+ * records that are missing part of that data. Disabled/withdrawn
+ * always wins over completeness (checked by the caller).
+ */
+export function isCompleteMotherAccount(
+  person: MotherPerson,
+  assignments: MotherAssignment[],
+  roles: YawmRole[],
+): boolean {
+  if (!String(person.full_name ?? '').trim()) return false;
+  const hasNational = normalizeDigits(person.national_id).length === 10;
+  const hasPhone = normalizePhone(person.phone).length >= 9;
+  if (!hasNational && !hasPhone) return false;
+  if (!roles.length) return false;
+  const hasComplex = Boolean(
+    str(person.complex_id) || str(person.complex_name) ||
+    assignments.some((a) => str(a.complex_id) || str(a.complex_name)),
+  );
+  const hasMosque = Boolean(
+    str(person.mosque_id) || str(person.mosque_name) ||
+    assignments.some((a) => str(a.mosque_id) || str(a.mosque_name)),
+  );
+  const hasCircle = Boolean(
+    str(person.halaqa_id) || str(person.circle_id) || str(person.halaqa_name) || str(person.circle_name) ||
+    assignments.some((a) => str(a.halaqa_id) || str(a.circle_id) || str(a.halaqa_name) || str(a.circle_name)),
+  );
+  return roles.every((role) => {
+    switch (role) {
+      case 'system_admin':
+        return true; // platform manager: no complex/mosque scope at all
+      case 'complex_manager':
+      case 'display':
+      case 'financial_officer':
+      case 'equipment_officer':
+      case 'media_officer':
+        return hasComplex;
+      case 'student':
+        return hasComplex && hasMosque && hasCircle;
+      case 'parent':
+        return hasComplex || hasMosque;
+      default:
+        // teacher / coordinator / supervisors / admin: complex + mosque
+        return hasComplex && hasMosque;
+    }
+  });
+}
+
+/**
  * Join people + assignments from the light copy into UI-ready views.
- * Status: disabled (person disabled/inactive) wins; otherwise pending when
- * the person OR any live assignment is pending (public-register creates
- * both as pending); otherwise active. Role comes from assignments first,
+ * Status: disabled/withdrawn wins; a complete account is active
+ * directly (no pending badge/review); pending remains only for
+ * legacy/incomplete records flagged pending; otherwise active. Role comes from assignments first,
  * then a role/roles field on the person payload; a person with no known
  * role yet (assignment event not arrived) defaults to student so they are
  * visible as «بانتظار الاعتماد» instead of invisible — the exact bug this
@@ -805,11 +879,14 @@ export function motherPeopleViews(state: MotherSyncState): MotherPersonView[] {
     // the person active, a still-pending assignment copy must not keep the
     // «بانتظار الاعتماد» badge alive (stale-badge bug). Assignment-pending
     // only counts while the person status itself is pending or not yet known.
-    const pending =
-      !disabled &&
+    const pendingFlagged =
       personStatusRaw !== 'active' &&
       (PENDING_STATUSES.has(personStatus) ||
         assignments.some((a) => PENDING_STATUSES.has(String(a.status ?? '').toLowerCase())));
+    // Complete new accounts are active immediately in merged lists;
+    // only incomplete legacy records keep the pending badge.
+    const pending =
+      !disabled && pendingFlagged && !isCompleteMotherAccount(person, assignments, roles);
     const first = assignments[0];
     const complexId = str(first?.complex_id) ?? str(person.complex_id);
     const mosqueId = str(first?.mosque_id) ?? str(person.mosque_id);
@@ -1133,7 +1210,7 @@ export const REGISTRATION_ROLE_OPTIONS: RegistrationRoleOption[] = [
   { fixedRole: 'student', label: 'طالب', linkLabel: 'رابط الطلاب', scopeFields: ['complex', 'mosque', 'circle'] },
   { fixedRole: 'teacher', label: 'معلم', linkLabel: 'رابط المعلمين', scopeFields: ['complex', 'mosque', 'circle'], optionalScopeFields: ['circle'] },
   { fixedRole: 'admin_staff', label: 'إداري', linkLabel: 'رابط الإداريين', scopeFields: ['complex', 'mosque'] },
-  { fixedRole: 'edu_coordinator', label: 'منسق تعليمي', linkLabel: 'رابط المنسقين', scopeFields: ['complex', 'mosque'], optionalScopeFields: ['mosque'] },
+  { fixedRole: 'edu_coordinator', label: 'منسق تعليمي', linkLabel: 'رابط المنسقين', scopeFields: ['complex', 'mosque'] },
   { fixedRole: 'edu_supervisor', label: 'مشرف تعليمي', linkLabel: 'رابط المشرفين التعليميين', scopeFields: ['complex', 'mosque'], optionalScopeFields: ['mosque'] },
   { fixedRole: 'edu_admin', label: 'مشرف إداري', linkLabel: 'رابط المشرفين الإداريين', scopeFields: ['complex', 'mosque'], optionalScopeFields: ['mosque'] },
   { fixedRole: 'complex_manager', label: 'مدير مجمع', linkLabel: 'رابط مدراء المجمعات', scopeFields: ['complex'] },
@@ -1151,6 +1228,35 @@ export function registrationScopeFields(
   // Not panel links: parent (add-parent button) is mosque-only.
   if (fixedRole === 'parent') return ['mosque'];
   return ['complex', 'mosque'];
+}
+
+/** Roles whose link MUST carry both a complex AND a mosque. */
+export const MANDATORY_COMPLEX_MOSQUE_ROLES: ReadonlySet<string> = new Set([
+  'edu_coordinator', 'coordinator', 'admin_staff', 'admin',
+]);
+
+/**
+ * UI/request validation for link generation: a coordinator
+ * (منسق تعليمي) or admin (إداري) link is never generated without BOTH
+ * a chosen complex and a chosen mosque — neither is optional.
+ * Returns an Arabic error message, or null when generation may proceed.
+ */
+export function validateRegistrationScope(
+  fixedRole: string | null | undefined,
+  scope: {
+    complexId?: string | null; complexName?: string | null;
+    mosqueId?: string | null; mosqueName?: string | null;
+  },
+): string | null {
+  const normalized = isLegacyMosqueAdminFixedRole(fixedRole) ? 'admin_staff' : fixedRole;
+  if (!normalized || !MANDATORY_COMPLEX_MOSQUE_ROLES.has(normalized)) return null;
+  const label = normalized === 'admin_staff' || normalized === 'admin' ? 'الإداري' : 'المنسق التعليمي';
+  const hasComplex = Boolean(scope.complexId?.trim() || scope.complexName?.trim());
+  const hasMosque = Boolean(scope.mosqueId?.trim() || scope.mosqueName?.trim());
+  if (!hasComplex && !hasMosque) return `اختيار المجمع والمسجد إلزامي لإنشاء رابط ${label} — لا يمكن توليد الرابط بدونهما.`;
+  if (!hasComplex) return `اختيار المجمع إلزامي لإنشاء رابط ${label} — لا يمكن توليد الرابط بدونه.`;
+  if (!hasMosque) return `اختيار المسجد إلزامي لإنشاء رابط ${label} — لا يمكن توليد الرابط بدونه.`;
+  return null;
 }
 
 /**
@@ -1225,9 +1331,9 @@ export function canonicalCreatorRole(creator: MotherInviteCreator): string {
   // Yawm name left the creator unidentified there and invite creation
   // failed (then the UI silently opened the generic register page).
   if (
-    role === 'system_admin' || role === 'platform_admin' || role === 'super_admin' ||
-    role === 'مدير النظام' || role === 'مدير المنصة' ||
-    String(creator.roleTitle ?? '').trim() === 'مدير النظام' && !role
+    role === 'system_admin' || role === 'platform_admin' || role === 'platform_manager' || role === 'super_admin' ||
+    role === 'مدير النظام' || role === 'مدير المنصة' || role === 'مدير منصة' ||
+    (isPlatformManagerRoleValue(null, creator.roleTitle) && !role)
   ) return 'platform_admin';
   // «إداري» is the only admin role, mosque-bound or not: the creator is
   // sent as admin_staff and القاعدة الأساسية restricts his link to
@@ -1382,10 +1488,20 @@ export async function fetchRegistrationInvite(
   creator: MotherInviteCreator,
   options: { config?: MotherSyncConfig; fetchFn?: FetchFn; invite?: FixedRoleInviteScope } = {},
 ): Promise<RegistrationInviteResult> {
+  // Coordinator/admin links require BOTH complex and mosque (chosen in
+  // the panel or locked by the creator's own scope) — never optional.
+  const inviteScope = options.invite ?? {};
+  const scopeError = validateRegistrationScope(inviteScope.fixedRole, {
+    complexId: inviteScope.scopeComplexId ?? creator.complexId,
+    complexName: inviteScope.scopeComplexName ?? creator.complexName,
+    mosqueId: inviteScope.scopeMosqueId ?? creator.mosqueId,
+    mosqueName: inviteScope.scopeMosqueName ?? creator.mosqueName,
+  });
+  if (scopeError) throw new Error(scopeError);
   const request = buildScopedInviteRequest(
     creator,
     options.config ?? getMotherSyncConfig(),
-    options.invite ?? {},
+    inviteScope,
   );
   // No silent generic fallback anywhere: every failure throws the REAL
   // reason so the UI shows it instead of opening the generic register page.

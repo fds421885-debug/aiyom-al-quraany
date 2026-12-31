@@ -49,7 +49,10 @@ import {
   LivePlatformStats,
   MosqueRecord,
   MosqueType,
+  isPlatformManagerRole,
+  normalizeComplexManagerRole,
   normalizeLegacyAdminRole,
+  normalizePlatformManagerRole,
   PHONE_LOGIN_ELIGIBLE_ROLES,
   QuestionEvaluation,
   QuranCommitteeRecord,
@@ -699,8 +702,16 @@ function mapDbUser(row: DbUserRow): UserProfile {
   // «إداري» only: a stored legacy mosque-admin row displays, filters and
   // logs in as admin_staff (same interface/permissions); the stored
   // value is not rewritten here.
-  const normalizedRole = normalizeLegacyAdminRole(row.role);
-  const legacyMosqueAdmin = normalizedRole !== row.role;
+  // مدير منصة variants (platform_admin / «مدير النظام» / «مدير منصة»)
+  // and مدير مجمع variants normalize to the canonical Yawm roles, so
+  // old + synced-from-القاعدة الأساسية managers display, filter and
+  // sign in as platform/complex managers. Stored values are not
+  // rewritten here (link generation repairs them, see below).
+  const normalizedRole = normalizeComplexManagerRole(
+    normalizePlatformManagerRole(normalizeLegacyAdminRole(row.role), row.role_title),
+  );
+  const legacyMosqueAdmin = normalizeLegacyAdminRole(row.role) !== row.role;
+  const platformManager = normalizedRole === 'system_admin';
   const rawPhone = row.phone?.trim()
     ? row.phone
     : row.role === 'parent' && /^0?5\d{8}$/.test(normalizeArabicDigits(row.national_id))
@@ -716,9 +727,11 @@ function mapDbUser(row: DbUserRow): UserProfile {
     role: legacyJudge ? 'teacher' : normalizedRole,
     roleTitle: legacyJudge
       ? ROLE_TO_LABEL.teacher
-      : legacyMosqueAdmin || row.role_title === 'إداري مسجد'
-        ? ROLE_TO_LABEL.admin_staff
-        : row.role_title || ROLE_TO_LABEL[normalizedRole] || normalizedRole,
+      : platformManager
+        ? ROLE_TO_LABEL.system_admin
+        : legacyMosqueAdmin || row.role_title === 'إداري مسجد'
+          ? ROLE_TO_LABEL.admin_staff
+          : row.role_title || ROLE_TO_LABEL[normalizedRole] || normalizedRole,
     assignedComplex: row.assigned_complex ?? undefined,
     assignedCommittee: row.assigned_committee ?? undefined,
     complexId: row.complex_id ?? undefined,
@@ -816,7 +829,7 @@ function mapDbUser(row: DbUserRow): UserProfile {
     lastSeenAt: row.last_seen_at ?? undefined,
     isActive: row.is_active,
     lastLoginAt: row.last_login_at ?? undefined,
-    redirectMessage: roleRedirectMessage(row.role),
+    redirectMessage: roleRedirectMessage(normalizedRole),
   };
 }
 
@@ -2362,7 +2375,13 @@ export async function authenticateByNationalId(credential: string): Promise<Auth
     const phoneRes = await supabase
       .from('platform_users')
       .select('*')
-      .in('role', [...PHONE_LOGIN_ELIGIBLE_ROLES])
+      .in('role', [
+        ...PHONE_LOGIN_ELIGIBLE_ROLES,
+        // Old/synced مدير منصة rows may store a variant role value.
+        'platform_admin', 'platform_manager', 'super_admin',
+        'مدير منصة', 'مدير المنصة', 'مدير النظام',
+        'complex_admin', 'مدير مجمع',
+      ])
       .eq('is_trial', false);
 
     if (phoneRes.error) {
@@ -2510,12 +2529,33 @@ export async function authenticateByDirectLink(
     };
   }
 
-  const { data: row, error } = await supabase
+  let { data: row, error } = await supabase
     .from('platform_users')
     .select('*')
     .eq('national_id', cleanId)
     .eq('direct_token', cleanToken)
     .maybeSingle<DbUserRow>();
+
+  if (!error && !row) {
+    // Login id may be the phone (مدير منصة added by link/phone only):
+    // match the token against phone-normalized rows instead of failing.
+    const phoneKey = normalizePhoneLookupKey(cleanId);
+    if (phoneKey.length >= 8) {
+      const byToken = await supabase
+        .from('platform_users')
+        .select('*')
+        .eq('direct_token', cleanToken)
+        .eq('is_trial', false);
+      if (!byToken.error && Array.isArray(byToken.data)) {
+        row =
+          (byToken.data as DbUserRow[]).find(
+            (r) =>
+              normalizePhoneLookupKey(r.phone) === phoneKey ||
+              normalizePhoneLookupKey(r.national_id) === phoneKey,
+          ) ?? null;
+      }
+    }
+  }
 
   if (error) {
     return {
@@ -2725,15 +2765,25 @@ export async function fetchComplexes(): Promise<ServiceResult<ComplexRecord[]>> 
   ]);
 
   const records: ComplexRecord[] = complexes.map((c) => {
-    const mgr = c.manager_id ? userById.get(c.manager_id) : undefined;
+    // A complex may have MORE THAN ONE manager: every platform_users row
+    // with role complex_manager (or a variant) assigned to this complex,
+    // plus the legacy complexes.manager_id pointer. No unique constraint.
+    const managers = users.filter(
+      (u) =>
+        normalizeComplexManagerRole(u.role) === 'complex_manager' &&
+        (u.complex_id === c.id || u.id === c.manager_id),
+    );
+    const mgr = managers[0] ?? (c.manager_id ? userById.get(c.manager_id) : undefined);
     const cMosques = mosques.filter((m) => m.complex_id === c.id).length;
     const cUsers = users.filter((u) => u.complex_id === c.id);
 
     return {
       id: c.id,
       name: c.name,
-      managerId: c.manager_id,
-      managerName: mgr?.name,
+      managerId: mgr?.id ?? c.manager_id,
+      managerIds: managers.map((m) => m.id),
+      managerNames: managers.map((m) => m.name),
+      managerName: managers.length ? managers.map((m) => m.name).join('، ') : mgr?.name,
       managerNationalId: mgr?.national_id?.trim(),
       mosquesCount: cMosques,
       supervisorsCount: cUsers.filter((u) => supervisorRoles.has(u.role)).length,
@@ -2749,15 +2799,19 @@ export async function fetchComplexes(): Promise<ServiceResult<ComplexRecord[]>> 
 
 export async function createComplex(
   name: string,
-  managerId?: string | null
+  managerId?: string | string[] | null
 ): Promise<ServiceResult<ComplexRecord>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const cleanName = name.trim();
   if (!cleanName) return { error: 'يرجى كتابة اسم المجمع.' };
+  // More than one manager per complex is allowed; complexes.manager_id
+  // stays as the legacy first-manager pointer only.
+  const managerIds = (Array.isArray(managerId) ? managerId : managerId ? [managerId] : [])
+    .filter((id) => id && !id.startsWith('mother:'));
 
   const { data, error } = await supabase
     .from('complexes')
-    .insert({ name: cleanName, manager_id: managerId || null })
+    .insert({ name: cleanName, manager_id: managerIds[0] || null })
     .select('*')
     .single<DbComplexRow>();
 
@@ -2768,11 +2822,11 @@ export async function createComplex(
     };
   }
 
-  if (managerId) {
+  for (const mid of managerIds) {
     await supabase
       .from('platform_users')
       .update({ complex_id: data.id, assigned_complex: cleanName })
-      .eq('id', managerId);
+      .eq('id', mid);
   }
 
   return {
@@ -2780,6 +2834,7 @@ export async function createComplex(
       id: data.id,
       name: data.name,
       managerId: data.manager_id,
+      managerIds,
       mosquesCount: 0,
       supervisorsCount: 0,
       teachersCount: 0,
@@ -2793,26 +2848,51 @@ export async function createComplex(
 export async function updateComplex(
   id: string,
   name: string,
-  managerId?: string | null
+  managerId?: string | string[] | null
 ): Promise<ServiceResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
   const cleanName = name.trim();
   if (!cleanName) return { error: 'يرجى كتابة اسم المجمع.' };
+  // MANY managers per complex: the array is the full local manager set;
+  // a bare string keeps the old single-manager call working. Synthetic
+  // mother: ids are scoped in القاعدة الأساسية, never written locally.
+  const managerIds = (Array.isArray(managerId) ? managerId : managerId ? [managerId] : [])
+    .filter((mid) => mid && !mid.startsWith('mother:'));
 
   const { error } = await supabase
     .from('complexes')
-    .update({ name: cleanName, manager_id: managerId || null })
+    .update({ name: cleanName, manager_id: managerIds[0] || null })
     .eq('id', id);
 
   if (error) {
     return { error: formatDbError(error, 'تعذر تعديل بيانات المجمع.') };
   }
 
-  if (managerId) {
+  for (const mid of managerIds) {
     await supabase
       .from('platform_users')
       .update({ complex_id: id, assigned_complex: cleanName })
-      .eq('id', managerId);
+      .eq('id', mid);
+  }
+  if (Array.isArray(managerId)) {
+    // Unassign local complex managers removed from the selection.
+    const { data: current } = await supabase
+      .from('platform_users')
+      .select('id, role')
+      .eq('complex_id', id);
+    for (const row of (current || []) as Array<{ id: string; role: string }>) {
+      if (
+        normalizeComplexManagerRole(row.role) === 'complex_manager' &&
+        !managerIds.includes(row.id)
+      ) {
+        await supabase
+          .from('platform_users')
+          .update({ complex_id: null, assigned_complex: null })
+          .eq('id', row.id);
+      }
+    }
+  }
+  if (managerIds.length) {
     broadcastComplexTableEvent(id, 'platform_users', 'refresh');
   }
   broadcastComplexTableEvent(id, 'complexes', 'refresh', { label: cleanName });
@@ -4845,27 +4925,146 @@ export async function deleteAccountsBulk(
   return { data: deletedCount };
 }
 
+export interface DirectLoginLinkInfo {
+  token: string;
+  /** Id put in the login URL (national id, or phone when none exists). */
+  loginId: string;
+  /** Real platform_users row id the token was persisted on. */
+  userId: string;
+}
+
+function userIsPlatformManager(user: UserProfile): boolean {
+  return (
+    isPlatformManagerRole(user.role, user.roleTitle) ||
+    (user.roleAssignments ?? []).some((a) => isPlatformManagerRole(a.role))
+  );
+}
+
+/**
+ * Generate (and PERSIST) a direct-login token for each user.
+ *
+ * Root cause of «تعذر توليد رابط الدخول لهذا الحساب» for مدير منصة
+ * accounts: link-created managers exist only in القاعدة الأساسية, so
+ * the merged accounts list shows a synthetic `mother:<id>` row with no
+ * platform_users row — updating platform_users by that id matched no
+ * row (or errored on the uuid column), and old managers could carry a
+ * variant role («مدير النظام»/platform_admin), no national id, or
+ * is_active=false, so even a copied link would not open.
+ *
+ * Repair (login capability only, no other account data touched):
+ * resolve the real row by id, then national id, then phone; for a
+ * platform manager normalize role/role_title to system_admin/«مدير
+ * منصة», reactivate unless disabled/withdrawn in القاعدة الأساسية
+ * (motherStatus='disabled' is never resurrected and gets no link),
+ * backfill phone, and if no local row exists at all create the minimal
+ * login row. The token is returned ONLY after the write is read back,
+ * so a link that cannot sign in is never handed out as if it worked.
+ */
+export async function ensureDirectLoginLinksForUsers(
+  users: UserProfile[]
+): Promise<Map<string, DirectLoginLinkInfo>> {
+  const linkMap = new Map<string, DirectLoginLinkInfo>();
+  if (!supabase) return linkMap;
+  const sb = supabase;
+
+  for (const user of users) {
+    if (user.motherStatus === 'disabled') continue; // تعطيل/انسحاب: no link
+    const platformManager = userIsPlatformManager(user);
+    const nationalId = normalizeArabicDigits(user.nationalId || '').replace(/\D/g, '');
+    const phone = normalizePhoneInput(user.phone || '');
+    const phoneKey = normalizePhoneLookupKey(phone);
+
+    // Resolve the real platform_users row.
+    let row: DbUserRow | null = null;
+    if (user.id && !user.id.startsWith('mother:')) {
+      const res = await sb.from('platform_users').select('*').eq('id', user.id).maybeSingle<DbUserRow>();
+      row = res.data ?? null;
+    }
+    if (!row && nationalId.length === 10) {
+      const res = await sb.from('platform_users').select('*').eq('national_id', nationalId).maybeSingle<DbUserRow>();
+      row = res.data ?? null;
+    }
+    if (!row && phoneKey.length >= 8) {
+      const res = await sb.from('platform_users').select('*').eq('is_trial', false);
+      if (!res.error && Array.isArray(res.data)) {
+        const matches = (res.data as DbUserRow[]).filter(
+          (r) =>
+            normalizePhoneLookupKey(r.phone) === phoneKey ||
+            normalizePhoneLookupKey(r.national_id) === phoneKey,
+        );
+        // Prefer a platform-manager row; otherwise a single match only.
+        row =
+          matches.find((r) => isPlatformManagerRole(r.role, r.role_title)) ??
+          (matches.length === 1 ? matches[0] : null);
+      }
+    }
+
+    if (row) {
+      if (row.is_trial) continue;
+      const token = row.direct_token || user.directToken || generateDirectToken();
+      const patch: Record<string, unknown> = { direct_token: token };
+      if (platformManager) {
+        // Repair login capability of old + link-created managers.
+        patch.role = 'system_admin';
+        patch.role_title = ROLE_TO_LABEL.system_admin;
+        patch.is_active = true;
+        if (!row.phone && phone) patch.phone = phone;
+      }
+      const { data: updated, error } = await sb
+        .from('platform_users')
+        .update(patch)
+        .eq('id', row.id)
+        .select('id, national_id, phone, direct_token')
+        .maybeSingle<{ id: string; national_id: string; phone: string | null; direct_token: string | null }>();
+      if (error || !updated?.direct_token) continue;
+      linkMap.set(user.id, {
+        token: updated.direct_token,
+        loginId: updated.national_id?.trim() || updated.phone?.trim() || nationalId || phone,
+        userId: updated.id,
+      });
+      continue;
+    }
+
+    // No local row: only a platform manager gets a minimal login row
+    // created (synced from القاعدة الأساسية, login-capable here).
+    if (!platformManager) continue;
+    const loginId = nationalId.length === 10 ? nationalId : phone.replace(/\D/g, '');
+    if (!user.name?.trim() || loginId.length < 8) continue;
+    const token = generateDirectToken();
+    const { data: inserted, error } = await insertPlatformUserSafe({
+      name: user.name.trim(),
+      national_id: loginId,
+      phone,
+      role: 'system_admin',
+      role_title: ROLE_TO_LABEL.system_admin,
+      complex_id: null,
+      mosque_id: null,
+      assigned_complex: null,
+      halqa_name: null,
+      attendance_status: 'غائب',
+      arrival_method: 'لم يحضر بعد',
+      recitation_status: 'لم يبدأ',
+      has_tested: false,
+      exam_questions: [],
+      direct_token: token,
+      is_trial: false,
+      is_active: true,
+    });
+    if (error || !inserted?.direct_token) continue;
+    linkMap.set(user.id, {
+      token: inserted.direct_token,
+      loginId: inserted.national_id?.trim() || loginId,
+      userId: inserted.id,
+    });
+  }
+  return linkMap;
+}
+
 export async function ensureDirectTokensForUsers(
   users: UserProfile[]
 ): Promise<Map<string, string>> {
-  const tokenMap = new Map<string, string>();
-  if (!supabase) return tokenMap;
-
-  for (const user of users) {
-    if (user.directToken) {
-      tokenMap.set(user.id, user.directToken);
-    } else {
-      const fresh = generateDirectToken();
-      const { error } = await supabase
-        .from('platform_users')
-        .update({ direct_token: fresh })
-        .eq('id', user.id);
-      if (!error) {
-        tokenMap.set(user.id, fresh);
-      }
-    }
-  }
-  return tokenMap;
+  const links = await ensureDirectLoginLinksForUsers(users);
+  return new Map(Array.from(links.entries()).map(([id, info]) => [id, info.token]));
 }
 
 export async function bulkImportMosques(
@@ -17348,17 +17547,19 @@ export async function createDirectLinkGroup(
     return { error: 'يرجى تحديد حساب واحد على الأقل لإنشاء الرابط الخاص.' };
   }
 
-  const ensuredTokens = await ensureDirectTokensForUsers(users);
+  const ensuredLinks = await ensureDirectLoginLinksForUsers(users);
   const items: DirectLinkGroupItem[] = [];
 
   for (const user of users) {
-    const token = user.directToken || ensuredTokens.get(user.id) || '';
-    if (!token || !user.nationalId) continue;
+    const info = ensuredLinks.get(user.id);
+    const token = info?.token || '';
+    const loginId = info?.loginId || user.nationalId;
+    if (!token || !loginId) continue;
     const scopeParts = [user.assignedComplex, user.halqaName].filter(Boolean);
     items.push({
-      userId: user.id,
+      userId: info?.userId || user.id,
       name: user.name,
-      nationalId: user.nationalId,
+      nationalId: loginId,
       token,
       role: user.role,
       roleTitle: ROLE_TO_LABEL[user.role] || user.roleTitle || '',

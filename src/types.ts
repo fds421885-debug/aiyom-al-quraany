@@ -69,6 +69,41 @@ export function normalizeLegacyAdminRole<T extends string>(role: T): UserRole | 
   return isLegacyMosqueAdminRole(role) ? 'admin_staff' : role;
 }
 
+/**
+ * مدير منصة is ONE role: Yawm stores system_admin, القاعدة الأساسية
+ * syncs platform_admin, old rows may say «مدير النظام». Every variant
+ * (role value or Arabic title) normalizes to system_admin / «مدير منصة»
+ * so old and link-created platform managers stay login-capable.
+ */
+export const PLATFORM_MANAGER_ROLE_VALUES: ReadonlySet<string> = new Set([
+  'system_admin', 'platform_admin', 'platform_manager', 'super_admin',
+  'مدير منصة', 'مدير المنصة', 'مدير النظام',
+]);
+
+export function isPlatformManagerRole(
+  role?: string | null,
+  roleTitle?: string | null,
+): boolean {
+  const r = String(role ?? '').trim();
+  if (PLATFORM_MANAGER_ROLE_VALUES.has(r) || PLATFORM_MANAGER_ROLE_VALUES.has(r.toLowerCase())) return true;
+  return PLATFORM_MANAGER_ROLE_VALUES.has(String(roleTitle ?? '').trim());
+}
+
+export function normalizePlatformManagerRole<T extends string>(
+  role: T,
+  roleTitle?: string | null,
+): UserRole | T {
+  return isPlatformManagerRole(role, roleTitle) ? 'system_admin' : role;
+}
+
+/** مدير مجمع variants (complex_admin / Arabic titles) -> complex_manager. */
+export function normalizeComplexManagerRole<T extends string>(role: T): UserRole | T {
+  const r = String(role ?? '').trim();
+  return r === 'complex_admin' || r === 'مدير مجمع' || r === 'مدير المجمع'
+    ? 'complex_manager'
+    : role;
+}
+
 export const STAFF_PHONE_LOGIN_ROLES: readonly UserRole[] = [
   'system_admin',
   'complex_manager',
@@ -279,7 +314,11 @@ export interface UserProfile {
 export interface ComplexRecord {
   id: string;
   name: string;
+  /** Legacy single pointer (first manager); a complex may have MANY managers. */
   managerId?: string | null;
+  /** All complex managers (platform_users role=complex_manager on this complex). */
+  managerIds?: string[];
+  managerNames?: string[];
   managerName?: string;
   managerNationalId?: string;
   mosquesCount: number;
