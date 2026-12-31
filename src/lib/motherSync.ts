@@ -233,7 +233,16 @@ export function applyEvents(state: MotherSyncState, events: MotherSyncEvent[]): 
 /* ------------------------------------------------------------------ */
 
 export interface MotherSyncConfig {
+  /** Mother frontend base URL — person-page links only (/?mother=person). */
   baseUrl: string;
+  /**
+   * Full mother sync-events endpoint base URL (no query string), e.g. the
+   * mother Supabase Edge Function .../functions/v1/sync-events. From
+   * VITE_MOTHER_SYNC_EVENTS_URL; only when that is absent does it fall back
+   * to {VITE_MOTHER_PLATFORM_URL}/sync/events (legacy same-host wiring,
+   * which needs a rewrite/proxy on the mother frontend host).
+   */
+  syncEventsUrl: string;
   /** Read-only, platform-scoped sync key. Never a service-role/secret key. */
   syncKey: string;
 }
@@ -242,8 +251,13 @@ export interface MotherSyncConfig {
 export function getMotherSyncConfig(
   env: Record<string, string | undefined> = (import.meta as { env?: Record<string, string | undefined> }).env ?? {},
 ): MotherSyncConfig {
+  const baseUrl = (env.VITE_MOTHER_PLATFORM_URL ?? '').trim().replace(/\/+$/, '');
+  const syncEventsUrl =
+    (env.VITE_MOTHER_SYNC_EVENTS_URL ?? '').trim().replace(/\/+$/, '') ||
+    (baseUrl ? `${baseUrl}/sync/events` : '');
   return {
-    baseUrl: (env.VITE_MOTHER_PLATFORM_URL ?? '').trim().replace(/\/+$/, ''),
+    baseUrl,
+    syncEventsUrl,
     syncKey: (env.VITE_MOTHER_SYNC_KEY ?? '').trim(),
   };
 }
@@ -297,18 +311,19 @@ export interface FetchMotherEventsOptions {
 }
 
 /**
- * GET {VITE_MOTHER_PLATFORM_URL}/sync/events?since=<seq>&platform=aiyom-al-quraany
- * with header x-mother-sync-key. The mother must serve this endpoint
- * (backed by mother_events_for_platform + platform key check; see
- * docs/mother-sync.md). Response: { events: [...] } (a bare array is
- * also accepted defensively).
+ * GET {VITE_MOTHER_SYNC_EVENTS_URL}?since=<seq>&platform=aiyom-al-quraany
+ * with header x-mother-sync-key. The events endpoint is the mother Edge
+ * Function (https://mtqiiaxrtitbhcxbltic.supabase.co/functions/v1/sync-events), NOT a path on the mother frontend; VITE_MOTHER_PLATFORM_URL
+ * is only for person-page links. Fallback when VITE_MOTHER_SYNC_EVENTS_URL
+ * is absent: {VITE_MOTHER_PLATFORM_URL}/sync/events (see getMotherSyncConfig).
+ * Response: { events: [...] } (a bare array is also accepted defensively).
  */
 export async function fetchMotherEvents(options: FetchMotherEventsOptions): Promise<MotherSyncEvent[]> {
   const config = options.config ?? getMotherSyncConfig();
-  if (!config.baseUrl) return [];
+  if (!config.syncEventsUrl) return [];
   const fetchFn = options.fetchFn ?? fetch;
   const platform = options.platform ?? 'aiyom-al-quraany';
-  const url = `${config.baseUrl}/sync/events?since=${encodeURIComponent(String(options.sinceSeq))}&platform=${encodeURIComponent(platform)}`;
+  const url = `${config.syncEventsUrl}?since=${encodeURIComponent(String(options.sinceSeq))}&platform=${encodeURIComponent(platform)}`;
   const response = await fetchFn(url, {
     method: 'GET',
     headers: {

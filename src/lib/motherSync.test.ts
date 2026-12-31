@@ -11,6 +11,7 @@ import {
   applyEvents,
   createMotherSyncState,
   fetchMotherEvents,
+  getMotherSyncConfig,
   motherPersonUrls,
   syncOnce,
   type MotherSyncEvent,
@@ -135,7 +136,11 @@ test('fetch adapter + syncOnce catch up from lastAppliedSeq (fake fetch)', async
       }),
     } as Response;
   };
-  const config = { baseUrl: 'https://mother.example.test', syncKey: 'fake-test-key' };
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://mother.example.test/sync/events',
+    syncKey: 'fake-test-key',
+  };
   const events = await fetchMotherEvents({ sinceSeq: 0, config, fetchFn: fakeFetch });
   assert.equal(events.length, 2);
   assert.match(seenUrls[0], /\/sync\/events\?since=0&platform=aiyom-al-quraany/);
@@ -147,4 +152,41 @@ test('fetch adapter + syncOnce catch up from lastAppliedSeq (fake fetch)', async
   const state = await syncOnce(createMotherSyncState(), { config, fetchFn: fakeFetch });
   assert.equal(state.lastAppliedSeq, 2);
   assert.equal(state.people['fake-person-1'].phone, '0555555555');
+});
+
+test('sync-events URL: explicit env wins, platform URL is only a fallback', async () => {
+  // Explicit full endpoint (mother Edge Function shape) is used as-is.
+  const explicit = getMotherSyncConfig({
+    VITE_MOTHER_PLATFORM_URL: 'https://mother.example.test',
+    VITE_MOTHER_SYNC_EVENTS_URL: 'https://fn.example.test/functions/v1/sync-events/',
+    VITE_MOTHER_SYNC_KEY: 'fake-test-key',
+  });
+  assert.equal(explicit.baseUrl, 'https://mother.example.test');
+  assert.equal(explicit.syncEventsUrl, 'https://fn.example.test/functions/v1/sync-events');
+
+  const seen: string[] = [];
+  await fetchMotherEvents({
+    sinceSeq: 7,
+    config: explicit,
+    fetchFn: async (input: string) => {
+      seen.push(input);
+      return { ok: true, status: 200, json: async () => ({ events: [] }) } as Response;
+    },
+  });
+  assert.equal(
+    seen[0],
+    'https://fn.example.test/functions/v1/sync-events?since=7&platform=aiyom-al-quraany',
+  );
+
+  // Absent explicit var: documented fallback derives from the platform URL.
+  const fallback = getMotherSyncConfig({
+    VITE_MOTHER_PLATFORM_URL: 'https://mother.example.test/',
+    VITE_MOTHER_SYNC_KEY: 'fake-test-key',
+  });
+  assert.equal(fallback.syncEventsUrl, 'https://mother.example.test/sync/events');
+
+  // Neither var: no endpoint, fetch is a no-op.
+  const none = getMotherSyncConfig({ VITE_MOTHER_SYNC_KEY: 'fake-test-key' });
+  assert.equal(none.syncEventsUrl, '');
+  assert.deepEqual(await fetchMotherEvents({ sinceSeq: 0, config: none }), []);
 });

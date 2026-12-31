@@ -45,5 +45,9 @@ services:
         sync: false
       - key: VITE_MOTHER_PLATFORM_URL
         sync: false
+      # Full mother sync-events endpoint (Edge Function, no query string).
+      # Non-secret URL; kept sync:false so the value is set in Render.
+      - key: VITE_MOTHER_SYNC_EVENTS_URL
+        sync: false
       - key: VITE_MOTHER_SYNC_KEY
         sync: false

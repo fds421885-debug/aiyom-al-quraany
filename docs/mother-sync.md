@@ -39,17 +39,24 @@ status, complex_id, mosque_id`. هذه المنصة مسموح لها كل أح�
 
 ## متغيرات البيئة (أسماء فقط — القيم عند النشر)
 
-- `VITE_MOTHER_PLATFORM_URL` — رابط المنصة الأم. الأزرار تفتح صفحة الأشخاص
+- `VITE_MOTHER_PLATFORM_URL` — رابط واجهة المنصة الأم، لروابط صفحة الأشخاص
+  فقط. الأزرار تفتح صفحة الأشخاص
   الوحيدة في الأم (لا توجد مسارات `/people/*`):
   `${VITE_MOTHER_PLATFORM_URL}/?mother=person&return_to=<رابط الصفحة الحالية>&action=new`
   وللتعديل/التعطيل يُضاف `&person_id=<id>&action=edit|disable`.
+- `VITE_MOTHER_SYNC_EVENTS_URL` — الرابط الكامل لنقطة جلب الأحداث (دالة
+  الحافة في الأم، بلا query): `https://mtqiiaxrtitbhcxbltic.supabase.co/functions/v1/sync-events`.
+  هذا ما يُستخدم فعليًا لجلب الأحداث؛ رابط الواجهة أعلاه لا يخدم الأحداث.
+  إن غاب هذا المتغير فقط يُشتق احتياطيًا
+  `${VITE_MOTHER_PLATFORM_URL}/sync/events` (ربط قديم يتطلب rewrite/proxy
+  على استضافة واجهة الأم).
 - `VITE_MOTHER_SYNC_KEY` — مفتاح مزامنة قراءة فقط ومقيّد بهذه المنصة.
   **ليس** مفتاح service_role أبدًا؛ أي متغير `VITE_*` ظاهر في حزمة المتصفح.
 
 محوّل الجلب يطلب:
-`GET ${VITE_MOTHER_PLATFORM_URL}/sync/events?since=<lastAppliedSeq>&platform=aiyom-al-quraany`
+`GET ${VITE_MOTHER_SYNC_EVENTS_URL}?since=<lastAppliedSeq>&platform=aiyom-al-quraany`
 مع ترويسة `x-mother-sync-key`، ويقبل مصفوفة مباشرة أو `{ events: [...] }`.
-**على المنصة الأم أن تقدّم هذه النقطة فعليًا** (خادم/دالة حافة تتحقق من مفتاح
+النقطة هي دالة حافة الأم `sync-events` (تتحقق من مفتاح
 المنصة `x-mother-sync-key` مقابل بصمته في `platform_registry` ثم تستدعي دالة
 SQL `mother_events_for_platform(slug, since, limit)` وتطبّق تصفية الحقول/
 الأنواع المسموحة لهذه المنصة وتعيد `{ events: [...] }` مرتبة بـ `seq`).
@@ -84,13 +91,21 @@ import { MotherLinkButtons } from './MotherLinkButtons'; // أو المسار ا
   `motherPersonId` (حقل اختياري جديد في `UserProfile`؛ لا يظهر شيء بدونه).
 - مشغّل المزامنة `src/hooks/useMotherSync.ts`: عند فتح أيٍّ من شاشتي
   الطلاب يجلب الأحداث من آخر `seq` مطبَّق ويطبّقها على النسخة الخفيفة
-  المحلية (localStorage). غياب `VITE_MOTHER_PLATFORM_URL` أو
-  `VITE_MOTHER_SYNC_KEY` = لا عملية إطلاقًا، وأي خطأ جلب يُبتلع بتحذير
+  المحلية (localStorage). غياب نقطة الأحداث (`VITE_MOTHER_SYNC_EVENTS_URL` ولا
+  احتياطي من `VITE_MOTHER_PLATFORM_URL`) أو `VITE_MOTHER_SYNC_KEY`
+  = لا عملية إطلاقًا، وأي خطأ جلب يُبتلع بتحذير
   في وحدة التحكم فقط — الدخول والتدفقات القائمة لا تتأثر.
 - متغيرا البيئة أُضيفا بالاسم فقط إلى `.env.example` و`render.yaml`
   (`sync: false`)؛ القيم تُضبط في لوحة Render عند النشر.
-- **تنبيه CSP:** ترويسة Content-Security-Policy في `render.yaml` تقيّد
-  `connect-src`؛ قبل التفعيل الحي يجب إضافة أصل (origin) المنصة الأم
-  إلى `connect-src` وإلا حظر المتصفح جلب `/sync/events`.
+- **إصلاح ربط رابط الأحداث (2026-12-31):** أُضيف
+  `VITE_MOTHER_SYNC_EVENTS_URL` (قيمته غير السرية في `.env.example`:
+  `https://mtqiiaxrtitbhcxbltic.supabase.co/functions/v1/sync-events`) إلى الكود و`.env.example` و`render.yaml`
+  (`sync: false` — تُضبط القيمة في لوحة Render). الجلب كان يبني
+  `${VITE_MOTHER_PLATFORM_URL}/sync/events` فيصيب واجهة الأم لا الدالة؛
+  صار ذلك احتياطيًا فقط عند غياب المتغير الجديد، وبقي
+  `VITE_MOTHER_PLATFORM_URL` لروابط صفحة الأشخاص.
+- **CSP:** `connect-src` في `render.yaml` يسمح أصلًا بـ
+  `https://*.supabase.co` فيشمل أصل دالة `sync-events`؛ لا تعديل لازم
+  لجلب الأحداث.
 - جداول Supabase الخفيفة (`mother_people` إلخ) يكتبها كاتب مزامنة
   خادمي فقط (service_role)؛ المتصفح لا يكتبها.
