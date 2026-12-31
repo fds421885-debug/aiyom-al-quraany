@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   allowedRegistrationRoles,
+  fetchPersonActionUrl,
   fetchScopedRegistrationUrl,
   findMotherPersonId,
   getMotherSyncConfig,
-  motherPersonUrls,
   registrationScopeFields,
   scopedRegisterUrl,
   type FixedRoleInviteScope,
@@ -28,9 +28,17 @@ import { MOTHER_CREATOR_STORAGE_KEY } from '../hooks/useMotherSync';
  *  - NO silent generic fallback: if scoped invite creation fails, the
  *    REAL error is shown (inline alert + onError/onNotice) and nothing
  *    is copied or opened — never the generic register page.
- *  - Edit/disable: DIRECT link to that person's account only.
+ *  - Edit/disable: request a SIGNED token URL from القاعدة الأساسية
+ *    (POST person-action) and open it directly — no mother login. If
+ *    token creation fails the REAL error is shown and nothing opens
+ *    (never the login page silently); a person who is not in
+ *    القاعدة الأساسية gets a clear message saying so.
  * Creator identity comes from the session snapshot App stores after login
- * (name/phone/role/complex/mosque); scope props override complex/mosque.
+ * (name/mobile/nationalId/role/complex/mosque/circle — sent in full for
+ * every account type); scope props only fill fields the creator lacks.
+ * returnUrl is always the full current URL incl. ?tab=… state, and
+ * registration links open the mother /register directly with no
+ * creator-attribution text (never shown).
  */
 
 export interface MotherScopeProps {
@@ -89,12 +97,18 @@ function readCreator(scope: MotherScopeProps): MotherInviteCreator {
   } catch {
     stored = {};
   }
+  // The creator's OWN identity wins; the screen scope only fills gaps
+  // (e.g. an admin whose snapshot has no mosque name / circle yet), so
+  // القاعدة الأساسية can auto-link the creator for every account type.
   return {
     ...stored,
-    complexId: scope.complexId ?? stored.complexId,
-    complexName: scope.complexName ?? stored.complexName,
-    mosqueId: scope.mosqueId ?? stored.mosqueId,
-    mosqueName: scope.mosqueName ?? stored.mosqueName,
+    mobile: stored.mobile ?? stored.phone ?? null,
+    complexId: stored.complexId ?? scope.complexId ?? null,
+    complexName: stored.complexName ?? scope.complexName ?? null,
+    mosqueId: stored.mosqueId ?? scope.mosqueId ?? null,
+    mosqueName: stored.mosqueName ?? scope.mosqueName ?? null,
+    circleId: stored.circleId ?? scope.circleId ?? null,
+    circleName: stored.circleName ?? scope.circleName ?? null,
   };
 }
 
@@ -142,11 +156,15 @@ export async function getScopedInviteUrl(
   fixedRole?: RegistrationFixedRole | null,
 ): Promise<string> {
   const creator = readCreator(scope);
-  const invite = inviteScopeOf(scope, fixedRole);
+  // Exact return screen + direct mother /register (no intermediate page,
+  // no attribution): normalize whatever invite URL comes back.
+  const returnUrl = typeof window !== 'undefined' ? window.location.href : '';
+  const invite = { ...inviteScopeOf(scope, fixedRole), returnUrl };
   const key = JSON.stringify({ creator, invite });
   const cached = inviteCache.get(key);
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.url;
-  const url = await fetchScopedRegistrationUrl(creator, { invite });
+  const raw = await fetchScopedRegistrationUrl(creator, { invite });
+  const url = scopedRegisterUrl(raw, getMotherSyncConfig().baseUrl, returnUrl);
   inviteCache.set(key, { url, at: Date.now() });
   return url;
 }
@@ -205,16 +223,12 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
   }, [personId, nationalId, phone, personName]);
   const resolvedId =
     personId || findMotherPersonId({ nationalId, phone, name: personName });
-  const urls = motherPersonUrls(base, resolvedId, currentUrl);
   const showActions =
     showPersonActions || Boolean(resolvedId) || Boolean(nationalId || phone || personName);
   const who = personName ? `«${personName}»` : 'هذا الشخص';
-  const editTitle = resolvedId
-    ? `تعديل بيانات ${who} في القاعدة الأساسية`
-    : `${who} غير مُزامَن بعد — سيفتح صفحة الأشخاص في القاعدة الأساسية`;
-  const disableTitle = resolvedId
-    ? `تعطيل ${who} في القاعدة الأساسية`
-    : `${who} غير مُزامَن بعد — سيفتح صفحة الأشخاص في القاعدة الأساسية`;
+  const editTitle = `تعديل بيانات ${who} في القاعدة الأساسية`;
+  const disableTitle = `تعطيل ${who} في القاعدة الأساسية`;
+  const [actionBusy, setActionBusy] = useState<'edit' | 'disable' | null>(null);
 
   const [inviteError, setInviteError] = useState<string | null>(null);
   const openRegister = async () => {
@@ -240,6 +254,39 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
       const message = errorText(e);
       setInviteError(message);
       onError?.(message);
+    }
+  };
+
+  const openPersonAction = async (forAction: 'edit' | 'disable') => {
+    if (actionBusy) return;
+    // Open synchronously so popup blockers allow it, then navigate ONLY
+    // to the signed URL. On failure: close the blank tab and show the
+    // real error — the mother login page is never opened silently.
+    const win = window.open('', '_blank');
+    setActionBusy(forAction);
+    setInviteError(null);
+    try {
+      const url = await fetchPersonActionUrl({
+        personId: resolvedId,
+        nationalId,
+        mobile: phone,
+        name: personName,
+        forAction,
+        returnUrl: window.location.href,
+      });
+      if (win) {
+        win.opener = null;
+        win.location.href = url;
+      } else {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+    } catch (e) {
+      win?.close();
+      const message = errorText(e);
+      setInviteError(message);
+      onError?.(message);
+    } finally {
+      setActionBusy(null);
     }
   };
 
@@ -270,8 +317,28 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
         ) : (
           link('', createLabel, primaryBtn, 'person_add')
         ))}
-      {showActions && link(urls.edit, editLabel, ghostBtn, undefined, editTitle)}
-      {showActions && link(urls.disable, disableLabel, dangerBtn, undefined, disableTitle)}
+      {showActions && (
+        <button
+          type="button"
+          disabled={Boolean(actionBusy)}
+          onClick={() => void openPersonAction('edit')}
+          className={`${ghostBtn} ${actionBusy ? 'opacity-60 cursor-not-allowed' : ''}`}
+          title={editTitle}
+        >
+          <span className="min-w-0">{actionBusy === 'edit' ? 'جارٍ الفتح…' : editLabel}</span>
+        </button>
+      )}
+      {showActions && (
+        <button
+          type="button"
+          disabled={Boolean(actionBusy)}
+          onClick={() => void openPersonAction('disable')}
+          className={`${dangerBtn} ${actionBusy ? 'opacity-60 cursor-not-allowed' : ''}`}
+          title={disableTitle}
+        >
+          <span className="min-w-0">{actionBusy === 'disable' ? 'جارٍ الفتح…' : disableLabel}</span>
+        </button>
+      )}
       <ErrorAlert text={inviteError} />
     </span>
   );
@@ -400,7 +467,9 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
   const creatorRole = useMemo(() => {
     try {
       const raw = window.sessionStorage.getItem(MOTHER_CREATOR_STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as MotherInviteCreator).role ?? null : null;
+      if (!raw) return null;
+      const creator = JSON.parse(raw) as MotherInviteCreator;
+      return creator.role ?? creator.primaryRole ?? null;
     } catch {
       return null;
     }

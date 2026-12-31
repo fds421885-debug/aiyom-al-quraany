@@ -55,6 +55,7 @@ import { ToastMessage } from './AdminLayout';
 import { AppSelect, AppSelectOption } from './AppSelect';
 import { ExistingAccountLinkModal, RoleContextBadges } from './ExistingAccountLinkModal';
 import { RegistrationLinksPanel } from './MotherLinkButtons';
+import { useUrlTabState } from '../hooks/useUrlTabState';
 import { NoTeacherBadge, NotNeededCell } from './NoTeacherBadge';
 
 interface ComplexSpreadsheetWorkspaceProps {
@@ -270,7 +271,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
   onRefresh,
   onShowToast,
 }) => {
-  const [activeTab, setActiveTab] = useState<'sheet' | 'upload'>('sheet');
+  const [activeTab, setActiveTab] = useUrlTabState<'sheet' | 'upload'>('sheetTab', 'sheet', ['sheet', 'upload']);
   const [completionFilter, setCompletionFilter] = useState<'all' | 'incomplete'>('all');
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [mosqueFilter, setMosqueFilter] = useState<string>('all');

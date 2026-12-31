@@ -1056,6 +1056,9 @@ export interface MotherInviteCreator {
   motherPersonId?: string | null;
   name?: string | null;
   phone?: string | null;
+  /** Same as phone; the contract field name sent to القاعدة الأساسية. */
+  mobile?: string | null;
+  nationalId?: string | null;
   /** Yawm role of the logged-in user (active role when switched). */
   role?: string | null;
   /** Primary account role before any role-view switching. */
@@ -1066,6 +1069,8 @@ export interface MotherInviteCreator {
   complexName?: string | null;
   mosqueId?: string | null;
   mosqueName?: string | null;
+  circleId?: string | null;
+  circleName?: string | null;
 }
 
 /**
@@ -1208,6 +1213,8 @@ export interface FixedRoleInviteScope {
   /** Circle (حلقة) scope — students/teachers. */
   scopeCircleId?: string | null;
   scopeCircleName?: string | null;
+  /** Full current Yawm URL (incl. ?tab=…) to return to after registering. */
+  returnUrl?: string | null;
 }
 
 /** Canonical creator role the mother enforces scope by. */
@@ -1281,18 +1288,34 @@ export function buildScopedInviteRequest(
   const body: Record<string, unknown> = {
     platform: MOTHER_REGISTER_PLATFORM,
     creator: {
-      // Identify the creator fully: local id + mother person_id + name +
-      // phone + canonical role (مدير النظام -> platform_admin), keeping
-      // the raw Yawm role/title alongside for traceability.
+      // FULL creator identity for EVERY account type (admin, coordinator,
+      // supervisors, complex manager, teacher, platform manager) and every
+      // target role, so القاعدة الأساسية auto-links the creator instead of
+      // rejecting the link (403 when an admin created a student link):
+      // {name, mobile, nationalId, role, complex, mosque, circle} plus the
+      // legacy flat aliases the mother already reads.
       id: creator.id ?? '',
       mother_person_id: creator.motherPersonId ?? '',
+      motherPersonId: creator.motherPersonId ?? '',
       name: creator.name ?? '',
-      phone: creator.phone ?? '',
+      mobile: creator.mobile ?? creator.phone ?? '',
+      phone: creator.phone ?? creator.mobile ?? '',
+      nationalId: creator.nationalId ?? '',
+      national_id: creator.nationalId ?? '',
       role: creatorRole,
       yawm_role: creator.role ?? '',
       primary_role: creator.primaryRole ?? creator.role ?? '',
       role_title: creator.roleTitle ?? '',
       is_platform_manager: creatorRole === 'platform_admin',
+      complex: { id: creator.complexId ?? '', name: creator.complexName ?? '' },
+      mosque: { id: creator.mosqueId ?? '', name: creator.mosqueName ?? '' },
+      circle: { id: creator.circleId ?? '', name: creator.circleName ?? '' },
+      complex_id: creator.complexId ?? '',
+      complex_name: creator.complexName ?? '',
+      mosque_id: creator.mosqueId ?? '',
+      mosque_name: creator.mosqueName ?? '',
+      circle_id: creator.circleId ?? '',
+      circle_name: creator.circleName ?? '',
     },
   };
   // Fixed-role direct link: single role, no choice on the register page.
@@ -1325,6 +1348,12 @@ export function buildScopedInviteRequest(
   if ((!fields || fields.includes('mosque')) && scopeMosqueName) body.scope_mosque_name = scopeMosqueName;
   if ((!fields || fields.includes('circle')) && invite.scopeCircleId) body.scope_circle_id = invite.scopeCircleId;
   if ((!fields || fields.includes('circle')) && invite.scopeCircleName) body.scope_circle_name = invite.scopeCircleName;
+  // Exact return screen: full current URL incl. tab/state query params.
+  if (invite.returnUrl) {
+    body.returnUrl = invite.returnUrl;
+    body.return_url = invite.returnUrl;
+    body.return = invite.returnUrl;
+  }
   return {
     url,
     body,
@@ -1409,21 +1438,179 @@ export async function fetchScopedRegistrationUrl(
 }
 
 /**
- * Turn a scoped invite URL into the register URL to open: preserve its
- * invite token, force platform=yawm and return=<current page>.
+ * Turn a scoped invite URL into the register URL to open: ALWAYS the
+ * mother /register page directly (never an intermediate Yawm page),
+ * preserving its invite token, forcing platform=yawm and
+ * return=<full current URL incl. tab>. Creator-attribution params are stripped — no creator name is
+ * ever shown on a registration link.
  */
+const ATTRIBUTION_PARAMS = [
+  'creator', 'creator_name', 'creatorName', 'invited_by', 'invitedBy',
+  'by', 'from', 'referrer', 'ref_name',
+];
 export function scopedRegisterUrl(inviteUrl: string, baseUrl: string, returnTo?: string): string {
   const rt = returnTo ?? (typeof window !== 'undefined' ? window.location.href : YAWM_PUBLIC_URL);
+  const base = baseUrl.trim().replace(/\/+$/, '');
   try {
     const parsed = new URL(inviteUrl);
     const token = parsed.searchParams.get('invite') || parsed.searchParams.get('token');
-    if (token && baseUrl) {
-      return `${baseUrl.trim().replace(/\/+$/, '')}/register?invite=${encodeURIComponent(token)}&platform=${MOTHER_REGISTER_PLATFORM}&return=${encodeURIComponent(rt)}`;
+    if (base) {
+      const target = new URL(`${base}/register`);
+      if (token) {
+        target.searchParams.set('invite', token);
+      } else {
+        parsed.searchParams.forEach((value, key) => {
+          if (!ATTRIBUTION_PARAMS.includes(key)) target.searchParams.set(key, value);
+        });
+      }
+      target.searchParams.set('platform', MOTHER_REGISTER_PLATFORM);
+      target.searchParams.set('return', rt);
+      return target.toString();
     }
+    ATTRIBUTION_PARAMS.forEach((key) => parsed.searchParams.delete(key));
     parsed.searchParams.set('platform', MOTHER_REGISTER_PLATFORM);
     parsed.searchParams.set('return', rt);
     return parsed.toString();
   } catch {
     return inviteUrl;
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Signed person-action links (edit / disable without mother login)    */
+/* ------------------------------------------------------------------ */
+
+export type MotherPersonAction = 'edit' | 'disable';
+
+export interface MotherPersonActionInput {
+  /** Mother person id when known (personId/motherId are the same id). */
+  personId?: string | null;
+  motherId?: string | null;
+  nationalId?: string | null;
+  mobile?: string | null;
+  phone?: string | null;
+  name?: string | null;
+  forAction: MotherPersonAction;
+  /** Full current Yawm URL incl. tab/state — the exact return screen. */
+  returnUrl?: string | null;
+}
+
+/**
+ * Derive the person-action Edge Function from the sync-events one:
+ * …/functions/v1/sync-events -> …/functions/v1/person-action.
+ */
+export function personActionUrl(config: MotherSyncConfig = getMotherSyncConfig()): string {
+  const url = config.syncEventsUrl.trim().replace(/\/+$/, '');
+  if (!url.includes('/functions/v1/')) return '';
+  return url.replace(/\/[^/]+$/, '/person-action');
+}
+
+export interface PersonActionRequest {
+  url: string;
+  init: RequestInit;
+  body: Record<string, unknown>;
+}
+
+/** Build the POST {action:'create',…} to the mother person-action fn (pure). */
+export function buildPersonActionRequest(
+  input: MotherPersonActionInput,
+  config: MotherSyncConfig = getMotherSyncConfig(),
+): PersonActionRequest | null {
+  const url = personActionUrl(config);
+  if (!url || !config.syncKey) return null;
+  const personId = (input.personId ?? input.motherId ?? '').trim();
+  const body: Record<string, unknown> = {
+    action: 'create',
+    forAction: input.forAction,
+    platform: MOTHER_REGISTER_PLATFORM,
+    returnUrl:
+      input.returnUrl ??
+      (typeof window !== 'undefined' ? window.location.href : YAWM_PUBLIC_URL),
+  };
+  if (personId) {
+    body.personId = personId;
+    body.motherId = personId;
+  }
+  if (input.nationalId) body.nationalId = input.nationalId;
+  const mobile = input.mobile ?? input.phone;
+  if (mobile) body.mobile = mobile;
+  if (input.name) body.name = input.name;
+  return {
+    url,
+    body,
+    init: {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        // Same platform sync key header as the registration-invites calls.
+        'x-mother-sync-key': config.syncKey,
+      },
+      body: JSON.stringify(body),
+    },
+  };
+}
+
+/**
+ * Ask القاعدة الأساسية for a signed edit/disable URL for ONE person and
+ * return it to open directly (no mother login). On ANY failure this
+ * throws the REAL error — the caller shows it and opens nothing; the
+ * mother login page is never opened silently as a fallback. A person
+ * who is not in القاعدة الأساسية gets a clear message saying so.
+ */
+export async function fetchPersonActionUrl(
+  input: MotherPersonActionInput,
+  options: { config?: MotherSyncConfig; fetchFn?: FetchFn } = {},
+): Promise<string> {
+  const personId = (input.personId ?? input.motherId ?? '').trim();
+  if (!personId && !input.nationalId && !(input.mobile ?? input.phone) && !input.name) {
+    throw new Error(
+      'هذا الشخص غير موجود في القاعدة الأساسية بعد (لا معرّف ولا هوية ولا جوال)، فلا يمكن فتح التعديل أو التعطيل.',
+    );
+  }
+  const request = buildPersonActionRequest(
+    input,
+    options.config ?? getMotherSyncConfig(),
+  );
+  if (!request) {
+    throw new Error(
+      'لم تُضبط إعدادات الربط مع القاعدة الأساسية (رابط الأحداث أو مفتاح المزامنة) فلا يمكن إنشاء رابط التعديل أو التعطيل.',
+    );
+  }
+  const fetchFn = options.fetchFn ?? fetch;
+  const response = await fetchFn(request.url, request.init);
+  const body = (await response.json().catch(() => null)) as {
+    url?: unknown;
+    actionUrl?: unknown;
+    link?: unknown;
+    error?: unknown;
+  } | null;
+  if (!response.ok) {
+    const serverError = typeof body?.error === 'string' && body.error ? body.error : '';
+    const notInMother =
+      response.status === 404 ||
+      /غير موجود|not found|no such person/i.test(serverError);
+    if (notInMother) {
+      throw new Error(
+        `هذا الشخص غير موجود في القاعدة الأساسية، فلا يمكن ${input.forAction === 'disable' ? 'تعطيله' : 'تعديله'} منها.${serverError ? ` (${serverError})` : ''} (HTTP ${response.status})`,
+      );
+    }
+    throw new Error(
+      serverError
+        ? `${serverError} (HTTP ${response.status})`
+        : `تعذّر إنشاء رابط ${input.forAction === 'disable' ? 'التعطيل' : 'التعديل'} من القاعدة الأساسية (HTTP ${response.status}).`,
+    );
+  }
+  const url =
+    typeof body?.url === 'string' && body.url
+      ? body.url
+      : typeof body?.actionUrl === 'string' && body.actionUrl
+        ? body.actionUrl
+        : typeof body?.link === 'string' && body.link
+          ? body.link
+          : null;
+  if (!url) {
+    throw new Error('ردّت القاعدة الأساسية دون رابط موقّع، فلم تُفتح صفحة تسجيل دخول بديلة.');
+  }
+  return url;
 }

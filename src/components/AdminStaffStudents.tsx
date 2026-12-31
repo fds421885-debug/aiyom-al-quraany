@@ -10,6 +10,7 @@ import { ModalShell } from './ModalShell';
 import { PhoneInput } from './PhoneInput';
 import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
+import { useUrlTabState } from '../hooks/useUrlTabState';
 
 interface AdminStaffStudentsProps {
   complexId: string;
@@ -52,7 +53,7 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
 }) => {
   const merged = useMergedMotherPeople(localMosqueStudents, { complexId, complexName, mosqueId: mosque.id, mosqueName: mosque.name, mosques: [mosque] });
   const mosqueStudents = merged.filter((u) => u.role === 'student');
-  const [subTab, setSubTab] = useState<'inside' | 'outside'>('inside');
+  const [subTab, setSubTab] = useUrlTabState<'inside' | 'outside'>('subTab', 'inside', ['inside', 'outside']);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 

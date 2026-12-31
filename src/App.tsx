@@ -24,7 +24,8 @@ import { MultiRoleSwitcherBar } from './components/MultiRoleMosqueSwitcher';
 import { ParentWorkspace } from './components/ParentWorkspace';
 import { ProfileCompletionPortal } from './components/ProfileCompletionPortal';
 import { SpreadsheetSharePortal } from './components/SpreadsheetSharePortal';
-import { MotherLinkButtons } from './components/MotherLinkButtons';
+import { getMotherSyncConfig } from './lib/motherSync';
+import { useUrlTabState, writeUrlParam } from './hooks/useUrlTabState';
 import { MOTHER_CREATOR_STORAGE_KEY, useMotherSyncOnMount } from './hooks/useMotherSync';
 import { StudentWorkspace } from './components/StudentWorkspace';
 import { TeacherWorkspace } from './components/TeacherWorkspace';
@@ -32,6 +33,7 @@ import {
   authenticateByDirectLink,
   authenticateByNationalId,
   DirectLinkGroupItem,
+  fetchComplexes,
   fetchCurrentUserSession,
   markUserOffline,
   sendPresenceHeartbeat,
@@ -133,9 +135,22 @@ export default function App() {
   const [loginError, setLoginError] = useState<{ title: string; message: string } | null>(null);
 
   // System Admin Navigation State
-  const [activeTab, setActiveTab] = useState<AdminNavTab>('home');
+  // Exact-screen return: tab/section/complex live in the URL query, so
+  // location.href (the returnUrl sent to القاعدة الأساسية) restores
+  // this exact tab after register/edit/disable there.
+  const [activeTab, setActiveTab] = useUrlTabState<AdminNavTab>(
+    'tab',
+    'home',
+    ['home', 'complexes', 'accounts'],
+    { enabled: currentUser?.role === 'system_admin' },
+  );
   const [selectedComplex, setSelectedComplex] = useState<ComplexRecord | null>(null);
-  const [complexSection, setComplexSection] = useState<ComplexSectionTab>('overview');
+  const [complexSection, setComplexSection] = useUrlTabState<ComplexSectionTab>(
+    'section',
+    'overview',
+    ['overview', 'data_sheet', 'mosques', 'supervisors', 'teachers', 'parents', 'students'],
+    { enabled: currentUser?.role === 'system_admin' && activeTab === 'complexes' },
+  );
   const [createComplexOpen, setCreateComplexOpen] = useState(false);
   const [complexJsonUploadOpen, setComplexJsonUploadOpen] = useState(false);
   const [complexJsonGuideOpen, setComplexJsonGuideOpen] = useState(false);
@@ -218,6 +233,8 @@ export default function App() {
           motherPersonId: currentUser.motherPersonId ?? null,
           name: currentUser.name,
           phone: currentUser.phone ?? '',
+          mobile: currentUser.phone ?? '',
+          nationalId: currentUser.nationalId ?? '',
           role: activeRole ?? currentUser.role,
           primaryRole: currentUser.role,
           roleTitle: currentUser.roleTitle ?? null,
@@ -225,6 +242,8 @@ export default function App() {
           complexName: currentUser.assignedComplex ?? null,
           mosqueId: currentUser.mosqueId ?? currentUser.mosqueIds?.[0] ?? null,
           mosqueName: null,
+          circleId: currentUser.halqaId ?? null,
+          circleName: currentUser.halqaName ?? null,
         })
       );
     } catch {
@@ -232,6 +251,36 @@ export default function App() {
       // error in the UI (no generic-link fallback).
     }
   }, [currentUser, activeRole]);
+
+  // ?complexId= captures the opened complex; restore it on return.
+  const complexRestoreAttemptedRef = useRef(false);
+  useEffect(() => {
+    if (currentUser?.role !== 'system_admin') return;
+    // Do not erase ?complexId= before the restore below has read it.
+    if (
+      !selectedComplex &&
+      !complexRestoreAttemptedRef.current &&
+      new URLSearchParams(window.location.search).has('complexId')
+    ) {
+      return;
+    }
+    writeUrlParam('complexId', selectedComplex?.id ?? null);
+  }, [currentUser?.role, selectedComplex?.id]);
+  useEffect(() => {
+    if (currentUser?.role !== 'system_admin' || selectedComplex) return;
+    const complexId = new URLSearchParams(window.location.search).get('complexId');
+    if (!complexId) return;
+    complexRestoreAttemptedRef.current = true;
+    let active = true;
+    void fetchComplexes().then((res) => {
+      if (!active) return;
+      const found = res.data?.find((c) => c.id === complexId);
+      if (found) setSelectedComplex(found);
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.role, selectedComplex]);
 
   const resolveInitialRole = useCallback((user: UserProfile): UserRole => {
     const roles = getUserEffectiveRoles(user);
@@ -255,9 +304,13 @@ export default function App() {
         window.clearTimeout(transitionTimerRef.current);
       }
       setLoginError(null);
-      setActiveTab('home');
-      setSelectedComplex(null);
-      setComplexSection('overview');
+      // Returning from القاعدة الأساسية via returnUrl (?tab=…&section=…):
+      // keep the exact screen instead of resetting to home.
+      if (!new URLSearchParams(window.location.search).has('tab')) {
+        setActiveTab('home');
+        setSelectedComplex(null);
+        setComplexSection('overview');
+      }
       setActiveRole(resolveInitialRole(user));
       try {
         sessionStorage.setItem(SESSION_KEY, user.nationalId || user.phone || '');
@@ -544,27 +597,28 @@ export default function App() {
   }
 
   if (studentRegToken) {
-    // Local self-registration is retired: registration happens only on the
-    // mother platform's public page (قواعد عزم /register?platform=yawm).
+    // Registration links open القاعدة الأساسية /register DIRECTLY — no
+    // intermediate Yawm page. Return goes to the Yawm home (not back to
+    // this ?reg= link, which would redirect again).
+    const motherBase = getMotherSyncConfig().baseUrl;
+    if (motherBase) {
+      const target = new URL(`${motherBase}/register`);
+      target.searchParams.set('invite', studentRegToken);
+      target.searchParams.set('reg', studentRegToken);
+      target.searchParams.set('platform', 'yawm');
+      target.searchParams.set(
+        'return',
+        `${window.location.origin}${window.location.pathname}`,
+      );
+      window.location.replace(target.toString());
+    }
     return (
       <div dir="rtl" className="min-h-dvh flex items-center justify-center p-4 bg-light-surface">
-        <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-5 sm:p-6 flex flex-col items-center gap-4 text-center">
-          <h1 className="font-headline text-headline-sm text-light-on-surface">التسجيل</h1>
-          <p className="text-body-md text-light-on-surface-variant">
-            سجّل في القاعدة الأساسية.
-          </p>
-          <MotherLinkButtons createLabel="تسجيل طالب" className="w-full" />
-          <button
-            type="button"
-            onClick={() => {
-              window.history.replaceState({}, document.title, window.location.pathname);
-              setStudentRegToken(null);
-            }}
-            className="text-light-primary font-label text-label-md hover:underline"
-          >
-            العودة لتسجيل الدخول
-          </button>
-        </div>
+        <p className="text-body-md text-light-on-surface-variant">
+          {motherBase
+            ? 'جارٍ التحويل إلى التسجيل في القاعدة الأساسية…'
+            : 'لم يُضبط رابط القاعدة الأساسية بعد، فلا يمكن فتح التسجيل.'}
+        </p>
       </div>
     );
   }

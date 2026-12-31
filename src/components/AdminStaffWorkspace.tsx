@@ -60,6 +60,7 @@ import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { ScopedAccountsManager } from './ScopedAccountsManager';
 import { MotherLinkButtons } from './MotherLinkButtons';
+import { useUrlTabState } from '../hooks/useUrlTabState';
 
 interface AdminStaffWorkspaceProps {
   currentUser: UserProfile;
@@ -70,7 +71,10 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   currentUser,
   onLogout,
 }) => {
-  const [activeTab, setActiveTab] = useState<AdminStaffTab>('home');
+  const [activeTab, setActiveTab] = useUrlTabState<AdminStaffTab>('tab', 'home', [
+    'home', 'students', 'halaqat', 'transport', 'attendance', 'allocation',
+    'live_tasks', 'history', 'honor_roll', 'accounts', 'incidents',
+  ]);
   const [tabSwitching, setTabSwitching] = useState(false);
   const [selectedMosqueId, setSelectedMosqueId] = useState<string>(
     () => getStoredActiveMosqueId(currentUser.id) || ''

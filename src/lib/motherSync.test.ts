@@ -424,9 +424,16 @@ test('scoped invite request: derived URL, header, admin canonical role', async (
   assert.deepEqual(req.body, {
     platform: 'yawm',
     creator: {
-      id: '', mother_person_id: '', name: 'إداري وهمي', phone: '0500000041',
+      id: '', mother_person_id: '', motherPersonId: '', name: 'إداري وهمي',
+      mobile: '0500000041', phone: '0500000041', nationalId: '', national_id: '',
       role: 'admin_staff', yawm_role: 'admin_staff',
       primary_role: 'admin_staff', role_title: '', is_platform_manager: false,
+      complex: { id: 'local-c1', name: 'مجمع وهمي' },
+      mosque: { id: 'local-m1', name: 'مسجد وهمي' },
+      circle: { id: '', name: '' },
+      complex_id: 'local-c1', complex_name: 'مجمع وهمي',
+      mosque_id: 'local-m1', mosque_name: 'مسجد وهمي',
+      circle_id: '', circle_name: '',
     },
     complex_id: 'local-c1', complex_name: 'مجمع وهمي',
     mosque_id: 'local-m1', mosque_name: 'مسجد وهمي',
@@ -959,11 +966,17 @@ test('creator payload identifies مدير النظام as platform_admin with id
   const req = buildScopedInviteRequest(creator, config, { fixedRole: 'teacher' });
   assert.ok(req);
   assert.deepEqual(req.body.creator, {
-    id: 'local-pm-1', mother_person_id: 'mother-pm-1',
-    name: 'مدير نظام وهمي', phone: '0500000402',
+    id: 'local-pm-1', mother_person_id: 'mother-pm-1', motherPersonId: 'mother-pm-1',
+    name: 'مدير نظام وهمي', mobile: '0500000402', phone: '0500000402',
+    nationalId: '', national_id: '',
     role: 'platform_admin', yawm_role: 'system_admin',
     primary_role: 'system_admin', role_title: 'مدير النظام',
     is_platform_manager: true,
+    complex: { id: 'local-c1', name: 'مجمع وهمي' },
+    mosque: { id: '', name: '' },
+    circle: { id: '', name: '' },
+    complex_id: 'local-c1', complex_name: 'مجمع وهمي',
+    mosque_id: '', mosque_name: '', circle_id: '', circle_name: '',
   });
 });
 
@@ -1112,4 +1125,136 @@ test('legacy mosque-admin is «إداري» in sync merge/display, never a separ
   assert.equal(body.scope_complex_id, 'local-c1');
   assert.equal(body.scope_mosque_id, 'local-m1');
   assert.equal(body.scope_circle_id, undefined, 'admin link carries no circle');
+});
+
+/* ---- signed person-action + full creator + exact return (fake) ---- */
+import {
+  buildPersonActionRequest,
+  fetchPersonActionUrl,
+  personActionUrl,
+} from './motherSync.ts';
+
+test('person-action: signed edit/disable URL request contract', async () => {
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  assert.equal(personActionUrl(config), 'https://fn.example.test/functions/v1/person-action');
+  const returnUrl = 'https://aiyom.example.test/?tab=accounts&section=teachers';
+  const req = buildPersonActionRequest(
+    { personId: 'fake-mother-9', nationalId: '1000000009', mobile: '0500000009', name: 'شخص وهمي', forAction: 'disable', returnUrl },
+    config,
+  );
+  assert.ok(req);
+  assert.equal(req.url, 'https://fn.example.test/functions/v1/person-action');
+  assert.equal((req.init.headers as Record<string, string>)['x-mother-sync-key'], 'fake-test-key');
+  assert.deepEqual(req.body, {
+    action: 'create', forAction: 'disable', platform: 'yawm', returnUrl,
+    personId: 'fake-mother-9', motherId: 'fake-mother-9',
+    nationalId: '1000000009', mobile: '0500000009', name: 'شخص وهمي',
+  });
+  // Identity-only lookup (no mother id yet) is still sent for matching.
+  const byIdentity = buildPersonActionRequest(
+    { nationalId: '1000000010', phone: '0500000010', name: 'وهمي آخر', forAction: 'edit', returnUrl },
+    config,
+  );
+  assert.deepEqual(byIdentity!.body, {
+    action: 'create', forAction: 'edit', platform: 'yawm', returnUrl,
+    nationalId: '1000000010', mobile: '0500000010', name: 'وهمي آخر',
+  });
+  const url = await fetchPersonActionUrl(
+    { personId: 'fake-mother-9', forAction: 'edit', returnUrl },
+    { config, fetchFn: async () => ({ ok: true, status: 200, json: async () => ({ url: 'https://mother.example.test/person-action?token=fake-signed' }) }) as Response },
+  );
+  assert.equal(url, 'https://mother.example.test/person-action?token=fake-signed');
+});
+
+test('person-action failure: real error, clear not-in-mother, no login fallback', async () => {
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  await assert.rejects(
+    fetchPersonActionUrl(
+      { nationalId: '1000000011', forAction: 'edit', returnUrl: 'https://aiyom.example.test/?tab=students' },
+      { config, fetchFn: async () => ({ ok: false, status: 404, json: async () => ({ error: 'person not found' }) }) as Response },
+    ),
+    /غير موجود في القاعدة الأساسية/,
+  );
+  await assert.rejects(
+    fetchPersonActionUrl(
+      { personId: 'fake-1', forAction: 'disable', returnUrl: 'https://aiyom.example.test/?tab=students' },
+      { config, fetchFn: async () => ({ ok: false, status: 403, json: async () => ({ error: 'غير مصرّح بهذا الإجراء.' }) }) as Response },
+    ),
+    /غير مصرّح بهذا الإجراء.*HTTP 403/,
+  );
+  await assert.rejects(
+    fetchPersonActionUrl({ forAction: 'edit' }, { config }),
+    /غير موجود في القاعدة الأساسية بعد/,
+  );
+  await assert.rejects(
+    fetchPersonActionUrl(
+      { personId: 'fake-1', forAction: 'edit' },
+      { config: { baseUrl: '', syncEventsUrl: '', syncKey: '' } },
+    ),
+    /لم تُضبط إعدادات الربط مع القاعدة الأساسية/,
+  );
+});
+
+test('full creator payload for ALL account types incl. admin student link (403 fix)', () => {
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  const returnUrl = 'https://aiyom.example.test/?tab=students&subTab=inside';
+  const creators: Array<[string, string]> = [
+    ['admin_staff', 'admin_staff'],
+    ['edu_coordinator', 'edu_coordinator'],
+    ['edu_supervisor', 'edu_supervisor'],
+    ['edu_admin', 'edu_admin'],
+    ['complex_manager', 'complex_manager'],
+    ['teacher', 'teacher'],
+    ['system_admin', 'platform_admin'],
+  ];
+  for (const [role, canonical] of creators) {
+    const req = buildScopedInviteRequest(
+      {
+        id: `local-${role}`, name: 'منشئ وهمي', mobile: '0500000020',
+        nationalId: '1000000020', role,
+        complexId: 'local-c1', complexName: 'مجمع وهمي',
+        mosqueId: 'local-m1', mosqueName: 'مسجد وهمي',
+        circleId: 'local-h1', circleName: 'حلقة وهمية',
+      },
+      config,
+      { fixedRole: 'student', scopeComplexId: 'local-c1', scopeMosqueId: 'local-m1', scopeCircleId: 'local-h1', returnUrl },
+    );
+    assert.ok(req, role);
+    const creator = req.body.creator as Record<string, unknown>;
+    assert.equal(creator.name, 'منشئ وهمي', role);
+    assert.equal(creator.mobile, '0500000020', role);
+    assert.equal(creator.nationalId, '1000000020', role);
+    assert.equal(creator.role, canonical, role);
+    assert.deepEqual(creator.complex, { id: 'local-c1', name: 'مجمع وهمي' }, role);
+    assert.deepEqual(creator.mosque, { id: 'local-m1', name: 'مسجد وهمي' }, role);
+    assert.deepEqual(creator.circle, { id: 'local-h1', name: 'حلقة وهمية' }, role);
+    assert.equal(req.body.returnUrl, returnUrl, role);
+    assert.equal(req.body.fixed_role, 'student', role);
+  }
+});
+
+test('register url: mother /register directly, attribution stripped, exact return', () => {
+  const rt = 'https://aiyom.example.test/?tab=accounts&mosqueTab=teachers';
+  const url = scopedRegisterUrl(
+    'https://aiyom.example.test/intermediate?invite=fake-token-2&creator_name=%D9%88%D9%87%D9%85%D9%8A&invited_by=fake',
+    'https://mother.example.test',
+    rt,
+  );
+  assert.equal(
+    url,
+    `https://mother.example.test/register?invite=fake-token-2&platform=yawm&return=${encodeURIComponent(rt)}`,
+  );
+  assert.ok(!url.includes('creator') && !url.includes('invited_by'));
 });

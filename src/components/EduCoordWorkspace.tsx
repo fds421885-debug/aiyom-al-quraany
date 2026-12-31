@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useUrlTabState } from '../hooks/useUrlTabState';
 import { AnimatePresence, motion } from 'motion/react';
 import { useComplexRealtimeSync } from '../hooks/useComplexRealtimeSync';
 import { useLiveQuranDayClock } from '../hooks/useLiveQuranDayClock';
@@ -46,7 +47,7 @@ export const EduCoordWorkspace: React.FC<EduCoordWorkspaceProps> = ({
   currentUser,
   onLogout,
 }) => {
-  const [activeTab, setActiveTab] = useState<EduCoordTab>('home');
+  const [activeTab, setActiveTab] = useUrlTabState<EduCoordTab>('tab', 'home', ['home', 'halaqat', 'approvals', 'honor_roll', 'accounts', 'committee']);
   const [complex, setComplex] = useState<ComplexRecord | null>(null);
   const [mosques, setMosques] = useState<MosqueRecord[]>([]);
   const [halaqat, setHalaqat] = useState<HalqaRecord[]>([]);

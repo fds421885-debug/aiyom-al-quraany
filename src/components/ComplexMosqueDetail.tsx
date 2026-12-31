@@ -25,6 +25,7 @@ import { AppSelect } from './AppSelect';
 import { RoleContextBadges } from './ExistingAccountLinkModal';
 import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
+import { useUrlTabState } from '../hooks/useUrlTabState';
 import { NoTeacherBadge } from './NoTeacherBadge';
 import { PhoneInput } from './PhoneInput';
 import {
@@ -68,7 +69,9 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
   onShowToast,
 }) => {
   const allUsers = useMergedMotherPeople(localAllUsers, { complexId, complexName, mosqueId: mosque.id, mosqueName: mosque.name, mosques: [mosque] });
-  const [activeTab, setActiveTab] = useState<MosqueDetailTab>('halaqat');
+  const [activeTab, setActiveTab] = useUrlTabState<MosqueDetailTab>('mosqueTab', 'halaqat', [
+    'halaqat', 'supervisors', 'coord', 'admin', 'teachers', 'parents', 'students',
+  ]);
   const [selectedHalqaId, setSelectedHalqaId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
