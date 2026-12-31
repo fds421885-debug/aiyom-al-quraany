@@ -13,7 +13,8 @@ import { ConfirmModal } from './ConfirmModal';
 import { RoleContextBadges } from './ExistingAccountLinkModal';
 import { MultiMosqueSelector } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
-import { MotherLinkButtons, MotherRegistrationLinkButton } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherRegistrationLinkButton, MotherStatusBadge } from './MotherLinkButtons';
+import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import {
   formatUserMosquesLabel,
   getUserMosqueIds,
@@ -73,10 +74,11 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
   complexId,
   complexName,
   mosques,
-  users,
+  users: localUsers,
   onRefresh,
   onShowToast,
 }) => {
+  const users = useMergedMotherPeople(localUsers, { complexId, complexName, mosques });
   const mosqueObjById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
 
   // Add Form State
@@ -116,6 +118,10 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
   );
   const adminStaff = useMemo(() => users.filter((u) => userHasRole(u, 'admin_staff')), [users]);
   const displayScreens = useMemo(() => users.filter((u) => userHasRole(u, 'display')), [users]);
+  const judgesAndManagers = useMemo(
+    () => users.filter((u) => userHasRole(u, 'judge') || userHasRole(u, 'complex_manager')),
+    [users]
+  );
 
   const renderBadge = (status: UserProfile['attendanceStatus']) =>
     status === 'حاضر' ? (
@@ -142,6 +148,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <strong className="block font-medium text-light-on-surface truncate">{u.name}</strong>
+            <MotherStatusBadge motherStatus={u.motherStatus} fromMother={u.fromMother} />
             <span className="text-body-sm text-light-primary block truncate">{subText}</span>
             <RoleContextBadges user={u} excludeRole={sectionRole} className="mt-1" />
           </div>
@@ -190,8 +197,8 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-headline text-headline-sm text-light-on-surface">إضافة مشرف أو منسق أو إداري — عبر المنصة الأم</h2>
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <MotherRegistrationLinkButton label="رابط التسجيل" onCopied={() => onShowToast({ type: 'success', text: 'تم نسخ رابط التسجيل المفتوح في المنصة الأم.' })} onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل (تحقق من ضبط رابط المنصة الأم).' })} />
-            <MotherLinkButtons createLabel="إضافة حساب" />
+            <MotherRegistrationLinkButton label="رابط التسجيل" complexId={complexId} complexName={complexName} onCopied={(scoped) => onShowToast({ type: 'success', text: scoped ? 'تم نسخ رابط التسجيل المقيّد بحسابك.' : 'تعذر إنشاء رابط مقيّد، نُسخ رابط التسجيل العام من المنصة الأم.' })} onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل (تحقق من ضبط رابط المنصة الأم).' })} />
+            <MotherLinkButtons createLabel="إضافة حساب" complexId={complexId} complexName={complexName} />
           </div>
         </div>
         <p className="text-body-sm text-light-on-surface-variant">التسجيل وتعديل الهوية والتعطيل تتم في المنصة الأم فقط، وتصل الحسابات هنا بالمزامنة.</p>
@@ -289,6 +296,24 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                   'admin_staff'
                 )
               )
+            )}
+          </div>
+        </section>
+
+        <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
+            <h2 className="font-headline text-headline-sm text-light-on-surface">
+              رؤساء لجان التحكيم ومدراء المجمع ({judgesAndManagers.length})
+            </h2>
+            <span className="text-body-sm text-light-primary">جميع المساجد</span>
+          </div>
+          <div className="flex flex-col gap-2.5">
+            {judgesAndManagers.length === 0 ? (
+              <p className="text-body-sm text-light-on-surface-variant py-3">
+                لا يوجد رؤساء لجان تحكيم أو مدراء مجمع مسجلون بعد.
+              </p>
+            ) : (
+              judgesAndManagers.map((u) => renderMemberCard(u, u.role === 'judge' ? 'رئيس لجنة تحكيم' : 'مدير مجمع'))
             )}
           </div>
         </section>

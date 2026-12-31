@@ -18,8 +18,8 @@ import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
 import { ModalShell } from './ModalShell';
 import { PhoneInput } from './PhoneInput';
-import { MotherLinkButtons } from './MotherLinkButtons';
-import { useMotherSyncOnMount } from '../hooks/useMotherSync';
+import { MotherLinkButtons, MotherStatusBadge } from './MotherLinkButtons';
+import { useMergedMotherPeople } from '../hooks/useMotherSync';
 
 interface ComplexStudentsProps {
   complexId?: string;
@@ -46,17 +46,16 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
   mosques,
   halaqat,
   committees,
-  users,
+  users: localUsers,
   defaultMode = 'outside',
   onRefresh,
   onShowToast,
 }) => {
+  const users = useMergedMotherPeople(localUsers, { complexId, complexName, mosques });
   const [mode, setMode] = useState<QuranDayMode>(defaultMode);
   const [mosqueFilter, setMosqueFilter] = useState('');
   const [halqaFilter, setHalqaFilter] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  // Mother-platform sync catch-up on admin screen load (no-op when env unset).
-  useMotherSyncOnMount();
 
   useEffect(() => {
     setMode(defaultMode);
@@ -261,7 +260,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
               />
             </div>
             {/* Mother platform (قواعد عزم): تسجيل طالب — public mother /register, return=current page */}
-            <MotherLinkButtons />
+            <MotherLinkButtons complexId={complexId} complexName={complexName} />
           </div>
         </div>
       </section>
@@ -296,6 +295,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                     <strong className="font-headline text-title-md text-light-on-surface">
                       {s.name}
                     </strong>
+                    <MotherStatusBadge motherStatus={s.motherStatus} fromMother={s.fromMother} />
                     {s.attendanceStatus === 'حاضر' ? (
                       <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">
                         حاضر

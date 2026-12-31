@@ -18,7 +18,8 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
 import { RoleContextBadges } from './ExistingAccountLinkModal';
-import { MotherLinkButtons } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherStatusBadge } from './MotherLinkButtons';
+import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
 import {
@@ -53,11 +54,12 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
   mosques,
   halaqat,
   committees,
-  users,
+  users: localUsers,
   defaultMode = 'outside',
   onRefresh,
   onShowToast,
 }) => {
+  const users = useMergedMotherPeople(localUsers, { complexId, complexName, mosques });
   const [mode, setMode] = useState<QuranDayMode>(defaultMode);
   const [selectedTeacher, setSelectedTeacher] = useState<UserProfile | null>(null);
 
@@ -151,7 +153,7 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-headline text-headline-sm text-light-on-surface">إضافة معلم للمجمع — عبر المنصة الأم</h2>
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <MotherLinkButtons createLabel="إضافة حساب" />
+            <MotherLinkButtons createLabel="إضافة حساب" complexId={complexId} complexName={complexName} />
           </div>
         </div>
         <p className="text-body-sm text-light-on-surface-variant">التسجيل وتعديل الهوية والتعطيل تتم في المنصة الأم فقط، وتصل الحسابات هنا بالمزامنة.</p>
@@ -213,6 +215,7 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
                     <strong className="font-headline text-title-md text-light-on-surface truncate">
                       {t.name}
                     </strong>
+                    <MotherStatusBadge motherStatus={t.motherStatus} fromMother={t.fromMother} />
                     <span className="text-body-sm text-light-on-surface-variant truncate">{sub}</span>
                     <RoleContextBadges user={t} excludeRole="teacher" halaqat={halaqat} className="mt-0.5" />
                   </div>

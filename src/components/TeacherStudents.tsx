@@ -8,7 +8,8 @@ import { ConfirmModal } from './ConfirmModal';
 import { ModalShell } from './ModalShell';
 import { PhoneInput } from './PhoneInput';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
-import { MotherLinkButtons } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherStatusBadge } from './MotherLinkButtons';
+import { useMergedMotherPeople } from '../hooks/useMotherSync';
 
 interface TeacherStudentsProps {
   complexId: string;
@@ -25,12 +26,14 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
   complexId,
   mosque,
   originalHalqa,
-  students,
+  students: localStudents,
   addModalOpen,
   onCloseAddModal,
   onRefresh,
   onShowToast,
 }) => {
+  const merged = useMergedMotherPeople(localStudents, { complexId, mosqueId: mosque?.id, mosqueName: mosque?.name, mosques: mosque ? [mosque] : [] });
+  const students = merged.filter((u) => u.role === 'student');
   const [search, setSearch] = useState('');
   const [editingStudent, setEditingStudent] = useState<UserProfile | null>(null);
   const [statsStudent, setStatsStudent] = useState<UserProfile | null>(null);
@@ -117,6 +120,7 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
                 <div className="min-w-0">
                   <strong className="font-title text-title-md text-light-on-surface block truncate">
                     {stu.name}{' '}
+                    <MotherStatusBadge motherStatus={stu.motherStatus} fromMother={stu.fromMother} />{' '}
                     {stu.age ? (
                       <span className="text-body-sm font-normal text-light-on-surface-variant">
                         ({stu.age} سنة)

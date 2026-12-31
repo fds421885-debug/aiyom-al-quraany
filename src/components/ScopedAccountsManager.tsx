@@ -11,7 +11,8 @@ import { ConfirmModal } from './ConfirmModal';
 import { ModalShell } from './ModalShell';
 import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
-import { MotherLinkButtons, MotherRegistrationLinkButton } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherRegistrationLinkButton, MotherStatusBadge } from './MotherLinkButtons';
+import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import {
   formatUserMosquesLabel,
   getUserMosqueIds,
@@ -75,7 +76,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
   complexName,
   mosques,
   halaqat,
-  users,
+  users: localUsers,
   currentUserId,
   allowedRoles,
   lockedMosqueId,
@@ -83,6 +84,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
   onRefresh,
   onShowToast,
 }) => {
+  const users = useMergedMotherPeople(localUsers, { complexId, complexName, mosqueId: lockedMosqueId, mosqueName: lockedMosqueId ? mosques.find((m) => m.id === lockedMosqueId)?.name : null, mosques });
   const allowedSet = useMemo(() => new Set<UserRole>(allowedRoles), [allowedRoles]);
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
   const halqaById = useMemo(() => new Map(halaqat.map((h) => [h.id, h])), [halaqat]);
@@ -124,7 +126,8 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
 
   const scopedUsers = useMemo(() => {
     return users.filter((u) => {
-      if (!isRoleAllowed(u.role)) return false;
+      const roles = [u.role, ...(u.roleAssignments ?? []).map((a) => a.role)];
+      if (!roles.some((r) => isRoleAllowed(r))) return false;
       if (lockedMosqueId) {
         if (!userBelongsToMosque(u, lockedMosqueId, halaqat)) return false;
       }
@@ -271,10 +274,14 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <MotherRegistrationLinkButton
               label="رابط التسجيل"
-              onCopied={() => onShowToast({ type: 'success', text: 'تم نسخ رابط التسجيل المفتوح في المنصة الأم.' })}
+              complexId={complexId}
+              complexName={complexName}
+              mosqueId={lockedMosqueId}
+              mosqueName={lockedMosqueName}
+              onCopied={(scoped) => onShowToast({ type: 'success', text: scoped ? 'تم نسخ رابط التسجيل المقيّد بحسابك.' : 'تعذر إنشاء رابط مقيّد، نُسخ رابط التسجيل العام من المنصة الأم.' })}
               onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل (تحقق من ضبط رابط المنصة الأم).' })}
             />
-            <MotherLinkButtons createLabel="إضافة حساب" />
+            <MotherLinkButtons createLabel="إضافة حساب" complexId={complexId} complexName={complexName} mosqueId={lockedMosqueId} mosqueName={lockedMosqueName} />
           </div>
         </div>
 
@@ -381,7 +388,8 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
                           />
                           <div className="min-w-0">
                             <strong className="text-light-on-surface font-medium block truncate">
-                              {u.name}
+                              {u.name}{' '}
+                              <MotherStatusBadge motherStatus={u.motherStatus} fromMother={u.fromMother} />
                               {nr === 'student' && u.age ? (
                                 <span className="text-[12px] font-normal text-light-on-surface-variant mr-1.5">
                                   ({u.age} سنة)
