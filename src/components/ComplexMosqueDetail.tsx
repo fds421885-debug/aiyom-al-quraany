@@ -23,7 +23,8 @@ import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
 import { AppSelect } from './AppSelect';
 import { RoleContextBadges } from './ExistingAccountLinkModal';
-import { MotherLinkButtons } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherStatusBadge } from './MotherLinkButtons';
+import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import { NoTeacherBadge } from './NoTeacherBadge';
 import { PhoneInput } from './PhoneInput';
 import {
@@ -61,11 +62,12 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
   complexName,
   mosque,
   halaqat,
-  allUsers,
+  allUsers: localAllUsers,
   onBack,
   onRefresh,
   onShowToast,
 }) => {
+  const allUsers = useMergedMotherPeople(localAllUsers, { complexId, complexName, mosqueId: mosque.id, mosqueName: mosque.name, mosques: [mosque] });
   const [activeTab, setActiveTab] = useState<MosqueDetailTab>('halaqat');
   const [selectedHalqaId, setSelectedHalqaId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -162,7 +164,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
       );
     }
     if (activeTab === 'parents') {
-      const mStudents = mosqueUsers.filter((u) => u.role === 'student');
+      const mStudents = mosqueUsers.filter((u) => userHasRole(u, 'student'));
       const mParentPhones = new Set(
         mStudents.map((s) => normalizePhoneInput(s.parentPhone)).filter(Boolean)
       );
@@ -171,13 +173,13 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
       );
       return allUsers.filter(
         (u) =>
-          u.role === 'parent' &&
+          userHasRole(u, 'parent') &&
           (u.mosqueId === mosque.id ||
             (u.phone && mParentPhones.has(normalizePhoneInput(u.phone))) ||
             (u.nationalId && mParentNids.has(u.nationalId)))
       );
     }
-    return mosqueUsers.filter((u) => u.role === 'student');
+    return mosqueUsers.filter((u) => userHasRole(u, 'student'));
   }, [activeTab, allUsers, mosque.id, halaqat, mosqueUsers]);
 
   const attachableExistingMembers = useMemo(() => {
@@ -475,7 +477,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
               <span>{tabMeta[activeTab].addBtn}</span>
             </button>
           ) : (
-            <MotherLinkButtons createLabel={tabMeta[activeTab].addBtn} />
+            <MotherLinkButtons createLabel={tabMeta[activeTab].addBtn} complexId={complexId} complexName={complexName} mosqueId={mosque.id} mosqueName={mosque.name} />
           )}
         </div>
 
@@ -569,6 +571,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                         <strong className="font-headline text-title-sm text-light-on-surface">
                           {u.name}
                         </strong>
+                        <MotherStatusBadge motherStatus={u.motherStatus} fromMother={u.fromMother} />
                         {userMosqueCount > 1 && (
                           <span className="px-1.5 py-0.5 rounded bg-info-container/60 text-on-info-container text-[11px] font-label tabular-nums">
                             {userMosqueCount} مساجد
@@ -730,6 +733,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                       <td className="px-4 py-3 font-medium">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span>{u.name}</span>
+                          <MotherStatusBadge motherStatus={u.motherStatus} fromMother={u.fromMother} />
                           {userMosqueCount > 1 && (
                             <span className="px-1.5 py-0.5 rounded bg-info-container/60 text-on-info-container text-[11px] font-label tabular-nums">
                               {userMosqueCount} مساجد

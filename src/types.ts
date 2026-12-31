@@ -165,6 +165,10 @@ export interface UserProfile {
   id: string;
   /** Mother-platform (data-azm) person_id when this person is synced from the mother; enables edit/disable links. */
   motherPersonId?: string | null;
+  /** Mother-platform approval state when this row came from / matched the mother sync copy. */
+  motherStatus?: 'pending' | 'active' | 'disabled';
+  /** True for a synthetic row synthesized from the mother light copy (no local DB row yet). */
+  fromMother?: boolean;
   nationalId: string;
   name: string;
   age?: number | null;

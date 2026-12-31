@@ -1,38 +1,57 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   createMotherSyncState,
   getMotherSyncConfig,
+  mergeMotherViews,
+  MOTHER_SYNC_STATE_VERSION,
   MOTHER_SYNC_STORAGE_KEY,
+  motherPeopleViews,
   syncOnce,
+  type MotherMergeScope,
+  type MotherPersonView,
   type MotherSyncState,
 } from '../lib/motherSync';
+import { ROLE_TO_LABEL, type UserProfile } from '../types';
 
 /**
- * Live-activation trigger for mother-platform (data-azm / قواعد عزم) sync.
+ * Mother-platform (data-azm / قواعد عزم) sync runner + UI merge.
  *
- * On admin student-screen load, fetch mother events since the last applied
- * seq and apply them to the local read-only light copy (persisted in
- * localStorage so catch-up survives reloads). Guarded: when the sync-events
- * endpoint (VITE_MOTHER_SYNC_EVENTS_URL, or the legacy fallback derived from
- * VITE_MOTHER_PLATFORM_URL) or VITE_MOTHER_SYNC_KEY is unset this is a no-op,
- * and any fetch/apply error is swallowed (console warning only) so the app
- * and its existing login/flows are never broken by the mother being down.
+ * Runner: mounted globally in App after login (not only student screens),
+ * runs on mount, on window focus and when the tab becomes visible again —
+ * returning from the mother registration page must refresh the lists.
+ * It fetches events since the last applied seq and applies them to the
+ * local read-only light copy (localStorage mother_sync_state_v2), then
+ * broadcasts `mother-sync-updated` so every list re-merges. The v2 key is
+ * the repair for v1 copies whose cursor advanced while no UI list read
+ * the copy: v2 starts at seq 0 and replays (idempotent).
  *
- * Note: the Supabase light-copy tables (mother_people etc.) are writable
- * only by a server-side sync writer (service_role; see
- * supabase/migrations/20261231000000_mother_sync_light_copy.sql) — the
- * browser never writes them. This hook keeps the client-side copy current.
+ * Merge: useMergedMotherPeople(localRows, scope) unions the light copy
+ * into a list — mother-only people (every role: student, teacher,
+ * coordinator, supervisor, admin, complex/mosque manager, judge, parent,
+ * viewer…) appear as synthetic rows, pending marked motherStatus=
+ * 'pending', disabled hidden; matched local rows keep all operational
+ * fields and only gain motherPersonId/motherStatus/fromMother stamps.
+ *
+ * Guarded: unconfigured endpoint/key = no-op; fetch errors are swallowed
+ * (console warning) so login/flows are never broken by the mother.
  */
 
-const STORAGE_KEY = MOTHER_SYNC_STORAGE_KEY;
-let startedThisSession = false;
+export const MOTHER_SYNC_UPDATED_EVENT = 'mother-sync-updated';
+export const MOTHER_CREATOR_STORAGE_KEY = 'mother_invite_creator_v1';
 
 function loadState(): MotherSyncState {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(MOTHER_SYNC_STORAGE_KEY);
     if (!raw) return createMotherSyncState();
     const parsed = JSON.parse(raw) as Partial<MotherSyncState>;
+    // Repair: an old-version or empty copy must not trust its cursor —
+    // replay from 0 so nobody the cursor skipped stays invisible.
+    const peopleCount = parsed.people ? Object.keys(parsed.people).length : 0;
+    if (parsed.version !== MOTHER_SYNC_STATE_VERSION || (peopleCount === 0 && (parsed.lastAppliedSeq ?? 0) > 0)) {
+      return createMotherSyncState();
+    }
     return {
+      version: MOTHER_SYNC_STATE_VERSION,
       people: parsed.people ?? {},
       assignments: parsed.assignments ?? {},
       complexes: parsed.complexes ?? {},
@@ -45,29 +64,163 @@ function loadState(): MotherSyncState {
   }
 }
 
-export function useMotherSyncOnMount(): void {
-  useEffect(() => {
-    if (startedThisSession) return;
-    const config = getMotherSyncConfig();
-    if (!config.syncEventsUrl || !config.syncKey) return; // not configured: no-op
-    startedThisSession = true;
-    let cancelled = false;
-    (async () => {
-      try {
-        const next = await syncOnce(loadState(), { config });
-        if (cancelled) return;
-        try {
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-        } catch {
-          // Storage full/blocked: keep the in-memory result, never break UI.
-        }
-      } catch (error) {
-        // Mother unreachable/misconfigured: existing flows continue untouched.
-        console.warn('[mother-sync] catch-up skipped:', error);
+let inFlight: Promise<void> | null = null;
+let lastRunAt = 0;
+
+export function runMotherSync(force = false): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  const config = getMotherSyncConfig();
+  if (!config.syncEventsUrl || !config.syncKey) return Promise.resolve();
+  if (inFlight) return inFlight;
+  if (!force && Date.now() - lastRunAt < 3000) return Promise.resolve();
+  lastRunAt = Date.now();
+  inFlight = (async () => {
+    try {
+      // Drain pages: syncOnce fetches one page; repeat while it advances.
+      let state = loadState();
+      for (let page = 0; page < 20; page += 1) {
+        const next = await syncOnce(state, { config });
+        const advanced = next.lastAppliedSeq > state.lastAppliedSeq;
+        state = next;
+        if (!advanced) break;
       }
-    })();
+      try {
+        window.localStorage.setItem(MOTHER_SYNC_STORAGE_KEY, JSON.stringify(state));
+      } catch {
+        // Storage full/blocked: still broadcast so lists can re-read.
+      }
+      window.dispatchEvent(new CustomEvent(MOTHER_SYNC_UPDATED_EVENT));
+    } catch (error) {
+      console.warn('[mother-sync] catch-up skipped:', error);
+    } finally {
+      inFlight = null;
+    }
+  })();
+  return inFlight;
+}
+
+/** Global runner: mount once in App after login. Safe to mount again. */
+export function useMotherSyncOnMount(enabled = true): void {
+  useEffect(() => {
+    if (!enabled) return;
+    void runMotherSync(true);
+    const onFocus = () => void runMotherSync();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void runMotherSync();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
-      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [enabled]);
+}
+
+/** Reactive light-copy state: updates on sync broadcast / cross-tab storage. */
+export function useMotherSyncState(): MotherSyncState {
+  const [state, setState] = useState<MotherSyncState>(() =>
+    typeof window === 'undefined' ? createMotherSyncState() : loadState(),
+  );
+  useEffect(() => {
+    const reload = () => setState(loadState());
+    reload();
+    window.addEventListener(MOTHER_SYNC_UPDATED_EVENT, reload);
+    window.addEventListener('storage', reload);
+    window.addEventListener('focus', reload);
+    return () => {
+      window.removeEventListener(MOTHER_SYNC_UPDATED_EVENT, reload);
+      window.removeEventListener('storage', reload);
+      window.removeEventListener('focus', reload);
     };
   }, []);
+  return state;
+}
+
+function ageFromBirthDate(birthDate?: string | null): number | null {
+  if (!birthDate) return null;
+  const born = new Date(birthDate);
+  if (Number.isNaN(born.getTime())) return null;
+  const now = new Date();
+  let age = now.getFullYear() - born.getFullYear();
+  if (now < new Date(now.getFullYear(), born.getMonth(), born.getDate())) age -= 1;
+  return age >= 0 && age < 120 ? age : null;
+}
+
+function syntheticRow(
+  view: MotherPersonView,
+  scope: MotherMergeScope,
+  localComplexId?: string,
+  localMosqueId?: string,
+): UserProfile {
+  const complexId = localComplexId || scope.complexId || view.complexId || undefined;
+  const mosqueId = localMosqueId || scope.mosqueId || view.mosqueId || undefined;
+  return {
+    id: `mother:${view.motherId}`,
+    motherPersonId: view.motherId,
+    motherStatus: view.status,
+    fromMother: true,
+    nationalId: view.nationalId,
+    name: view.name,
+    age: ageFromBirthDate(view.birthDate),
+    phone: view.phone || undefined,
+    roleTitle: ROLE_TO_LABEL[view.primaryRole] || view.primaryRole,
+    role: view.primaryRole,
+    roleAssignments: view.roles.map((role) => ({ role, mosqueId: mosqueId ?? null })),
+    assignedComplex: view.complexName || scope.complexName || undefined,
+    complexId,
+    mosqueId,
+    mosqueIds: mosqueId ? [mosqueId] : undefined,
+    halqaId: view.halqaId || undefined,
+    attendanceStatus: 'غائب',
+    arrivalMethod: '',
+    recitationStatus: 'لم يبدأ',
+    hasTested: false,
+    examQuestions: [],
+    examEvaluations: [],
+    isOnline: false,
+    isActive: view.status === 'active',
+    redirectMessage: '',
+  };
+}
+
+/**
+ * Union mother-synced people into a local list (students/accounts/staff…).
+ * Scope narrows by complex/mosque (positive mismatch only; see
+ * mergeMotherViews). Every role is merged — the caller's own role filter
+ * decides which list each person lands in.
+ */
+export function useMergedMotherPeople(
+  localRows: UserProfile[],
+  scope: MotherMergeScope = {},
+): UserProfile[] {
+  const state = useMotherSyncState();
+  const scopeKey = JSON.stringify({
+    c: scope.complexId, cn: scope.complexName, m: scope.mosqueId, mn: scope.mosqueName,
+    cs: scope.complexes?.map((c) => c.id), ms: scope.mosques?.map((m) => m.id),
+  });
+  return useMemo(() => {
+    const views = motherPeopleViews(state);
+    if (!views.length) return localRows;
+    const parsedScope = JSON.parse(scopeKey) as Record<string, unknown>;
+    void parsedScope;
+    const result = mergeMotherViews(localRows, views, scope, (row, view) => ({
+      ...row,
+      motherPersonId: row.motherPersonId || view.motherId,
+      motherStatus: view.status,
+      fromMother: true,
+    }));
+    if (!result.motherOnly.length) return result.rows;
+    const synthetic = result.motherOnly.map((view) =>
+      syntheticRow(
+        view,
+        scope,
+        result.localComplexId.get(view.motherId),
+        result.localMosqueId.get(view.motherId),
+      ),
+    );
+    return [...result.rows, ...synthetic];
+    // scope object identity changes per render; scopeKey captures its content.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localRows, state, scopeKey]);
 }

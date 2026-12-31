@@ -31,7 +31,8 @@ import { AppSelect } from './AppSelect';
 import { ModalShell } from './ModalShell';
 import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
-import { MotherLinkButtons, MotherRegistrationLinkButton } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherRegistrationLinkButton, MotherStatusBadge } from './MotherLinkButtons';
+import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import { getUserMosqueIds, isMultiMosqueRole } from '../utils/mosqueHelpers';
 
 interface AdminAccountsProps {
@@ -65,8 +66,9 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   onPreviewGroupLink,
 }) => {
   const prefersReducedMotion = useReducedMotion();
-  const [accounts, setAccounts] = useState<UserProfile[]>([]);
+  const [localAccounts, setAccounts] = useState<UserProfile[]>([]);
   const [complexes, setComplexes] = useState<ComplexRecord[]>([]);
+  const accounts = useMergedMotherPeople(localAccounts, { complexes });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
@@ -357,22 +359,27 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
         scopeStr.includes(q) ||
         roleLabel.includes(q);
 
+      const roles = [a.role, ...(a.roleAssignments ?? []).map((x) => x.role)];
       let matchR = true;
-      if (roleFilter === 'مدير منصة') matchR = a.role === 'system_admin';
-      else if (roleFilter === 'مدير مجمع') matchR = a.role === 'complex_manager';
+      if (roleFilter === 'بانتظار الاعتماد') matchR = a.motherStatus === 'pending';
+      else if (roleFilter === 'مدير منصة') matchR = roles.includes('system_admin');
+      else if (roleFilter === 'مدير مجمع') matchR = roles.includes('complex_manager');
       else if (roleFilter === 'مشرف')
-        matchR = [
-          'edu_supervisor',
-          'admin_supervisor',
-          'edu_coordinator',
-          'admin_staff',
-          'supervisor',
-          'coordinator',
-        ].includes(a.role);
-      else if (roleFilter === 'معلم') matchR = a.role === 'teacher';
-      else if (roleFilter === 'ولي أمر') matchR = a.role === 'parent';
-      else if (roleFilter === 'طالب') matchR = a.role === 'student';
-      else if (roleFilter === 'العارض') matchR = a.role === 'display';
+        matchR = roles.some((r) =>
+          [
+            'edu_supervisor',
+            'admin_supervisor',
+            'edu_coordinator',
+            'admin_staff',
+            'supervisor',
+            'coordinator',
+            'judge',
+          ].includes(r)
+        );
+      else if (roleFilter === 'معلم') matchR = roles.includes('teacher');
+      else if (roleFilter === 'ولي أمر') matchR = roles.includes('parent');
+      else if (roleFilter === 'طالب') matchR = roles.includes('student');
+      else if (roleFilter === 'العارض') matchR = roles.includes('display');
 
       return matchQ && matchR;
     });
@@ -546,7 +553,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <MotherRegistrationLinkButton
               label="رابط التسجيل"
-              onCopied={() => onShowToast({ type: 'success', text: 'تم نسخ رابط التسجيل المفتوح في المنصة الأم.' })}
+              onCopied={(scoped) => onShowToast({ type: 'success', text: scoped ? 'تم نسخ رابط التسجيل المقيّد بحسابك.' : 'تعذر إنشاء رابط مقيّد، نُسخ رابط التسجيل العام من المنصة الأم.' })}
               onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل (تحقق من ضبط رابط المنصة الأم).' })}
             />
             <MotherLinkButtons createLabel="إضافة حساب" />
@@ -578,6 +585,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
               searchable={false}
               options={[
                 { value: 'الكل', label: 'جميع الفئات' },
+                { value: 'بانتظار الاعتماد', label: 'بانتظار الاعتماد (من المنصة الأم)' },
                 { value: 'مدير منصة', label: 'مدراء المنصة' },
                 { value: 'مدير مجمع', label: 'مدراء المجمعات' },
                 { value: 'مشرف', label: 'المشرفون والمنسقون' },
@@ -676,6 +684,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                     <td className="px-4 py-3 font-medium">
                       <div className="flex items-center gap-2">
                         <span>{a.name}</span>
+                        <MotherStatusBadge motherStatus={a.motherStatus} fromMother={a.fromMother} />
                         {a.isOnline && (
                           <span
                             className="w-2 h-2 rounded-full bg-success inline-block shrink-0"

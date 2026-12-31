@@ -76,6 +76,8 @@ export interface MotherNamedRecord {
 }
 
 export interface MotherSyncState {
+  /** Copy format version; older copies are replayed from seq 0 (see hook). */
+  version?: number;
   people: Record<string, MotherPerson>;
   assignments: Record<string, MotherAssignment>;
   complexes: Record<string, MotherNamedRecord>;
@@ -85,11 +87,20 @@ export interface MotherSyncState {
 }
 
 export function createMotherSyncState(): MotherSyncState {
-  return { people: {}, assignments: {}, complexes: {}, mosques: {}, lastAppliedSeq: 0 };
+  return { version: MOTHER_SYNC_STATE_VERSION, people: {}, assignments: {}, complexes: {}, mosques: {}, lastAppliedSeq: 0 };
 }
 
-/** localStorage key of the light sync copy (written by hooks/useMotherSync). */
-export const MOTHER_SYNC_STORAGE_KEY = 'mother_sync_state_v1';
+/**
+ * localStorage key of the light sync copy (written by hooks/useMotherSync).
+ * Bumped v1 -> v2 for the UI-merge repair: v1 copies advanced the cursor
+ * while no list ever read the copy, so a v1 cursor must not be trusted to
+ * mean "already shown". The v2 copy starts empty and replays from seq 0,
+ * which is safe because applyEvent is idempotent. v1 is only a read
+ * fallback for direct person links until the first v2 sync lands.
+ */
+export const MOTHER_SYNC_STORAGE_KEY = 'mother_sync_state_v2';
+export const MOTHER_SYNC_LEGACY_STORAGE_KEY = 'mother_sync_state_v1';
+export const MOTHER_SYNC_STATE_VERSION = 2;
 
 const INACTIVE_STATUSES = new Set(['disabled', 'inactive', 'archived', 'deleted', 'suspended']);
 
@@ -283,7 +294,8 @@ function peopleFromStorage(): MotherPerson[] {
   try {
     const raw =
       typeof localStorage !== 'undefined'
-        ? localStorage.getItem(MOTHER_SYNC_STORAGE_KEY)
+        ? localStorage.getItem(MOTHER_SYNC_STORAGE_KEY) ??
+          localStorage.getItem(MOTHER_SYNC_LEGACY_STORAGE_KEY)
         : null;
     if (raw === cachedRaw) return cachedPeople;
     cachedRaw = raw;
@@ -556,4 +568,400 @@ export function pollMotherSync(
     stopped = true;
     clearInterval(timer);
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Mother people -> UI views, role mapping, merge with local rows      */
+/* ------------------------------------------------------------------ */
+
+/** Yawm roles (mirrors UserRole in src/types.ts; kept local to stay standalone). */
+export type YawmRole =
+  | 'system_admin' | 'complex_manager' | 'edu_supervisor' | 'admin_supervisor'
+  | 'edu_coordinator' | 'admin_staff' | 'display' | 'teacher' | 'parent'
+  | 'student' | 'supervisor' | 'judge' | 'coordinator';
+
+const MOTHER_ROLE_MAP: Record<string, YawmRole> = {
+  student: 'student',
+  teacher: 'teacher',
+  coordinator: 'coordinator',
+  edu_coordinator: 'edu_coordinator',
+  educational_coordinator: 'edu_coordinator',
+  complex_coordinator: 'coordinator',
+  supervisor: 'supervisor',
+  edu_supervisor: 'edu_supervisor',
+  educational_supervisor: 'edu_supervisor',
+  admin_supervisor: 'admin_supervisor',
+  general_supervisor: 'supervisor',
+  admin: 'admin_staff',
+  admin_staff: 'admin_staff',
+  administrator: 'admin_staff',
+  mosque_admin: 'admin_staff',
+  mosque_manager: 'admin_staff',
+  system_admin: 'system_admin',
+  platform_admin: 'system_admin',
+  super_admin: 'system_admin',
+  complex_manager: 'complex_manager',
+  complex_admin: 'complex_manager',
+  judge: 'judge',
+  chief_judge: 'judge',
+  committee_head: 'judge',
+  parent: 'parent',
+  guardian: 'parent',
+  viewer: 'display',
+  display: 'display',
+  display_screen: 'display',
+};
+
+/** Map a mother canonical role to the Yawm role whose list shows the person. */
+export function mapMotherRole(role?: string | null): YawmRole | null {
+  if (!role) return null;
+  const key = String(role).trim().toLowerCase().replace(/[\s-]+/g, '_');
+  return MOTHER_ROLE_MAP[key] ?? null;
+}
+
+export type MotherPersonStatus = 'pending' | 'active' | 'disabled';
+
+export interface MotherPersonView {
+  motherId: string;
+  name: string;
+  nationalId: string;
+  phone: string;
+  birthDate?: string | null;
+  gender?: string | null;
+  status: MotherPersonStatus;
+  pending: boolean;
+  /** Every mapped Yawm role (person may hold several assignments). */
+  roles: YawmRole[];
+  primaryRole: YawmRole;
+  complexId?: string | null;
+  complexName?: string | null;
+  mosqueId?: string | null;
+  mosqueName?: string | null;
+  halqaId?: string | null;
+  assignments: MotherAssignment[];
+}
+
+const PENDING_STATUSES = new Set(['pending', 'awaiting_approval', 'under_review', 'new']);
+
+/**
+ * Join people + assignments from the light copy into UI-ready views.
+ * Status: disabled (person disabled/inactive) wins; otherwise pending when
+ * the person OR any live assignment is pending (public-register creates
+ * both as pending); otherwise active. Role comes from assignments first,
+ * then a role/roles field on the person payload; a person with no known
+ * role yet (assignment event not arrived) defaults to student so they are
+ * visible as «بانتظار الاعتماد» instead of invisible — the exact bug this
+ * fixes. Disabled people are returned with status 'disabled'; list merge
+ * excludes them from active lists.
+ */
+export function motherPeopleViews(state: MotherSyncState): MotherPersonView[] {
+  const byPerson = new Map<string, MotherAssignment[]>();
+  for (const a of Object.values(state.assignments)) {
+    const list = byPerson.get(a.person_id) ?? [];
+    list.push(a);
+    byPerson.set(a.person_id, list);
+  }
+  return Object.values(state.people).map((person) => {
+    const assignments = (byPerson.get(person.id) ?? []).filter(
+      (a) => String(a.status ?? 'active').toLowerCase() !== 'removed',
+    );
+    const roles: YawmRole[] = [];
+    const pushRole = (r?: string | null) => {
+      const mapped = mapMotherRole(r);
+      if (mapped && !roles.includes(mapped)) roles.push(mapped);
+    };
+    for (const a of assignments) pushRole(a.role);
+    pushRole(str(person.role));
+    if (Array.isArray(person.roles)) for (const r of person.roles) pushRole(str(r));
+
+    const personStatus = String(person.status ?? 'active').toLowerCase();
+    const disabled = person.disabled || INACTIVE_STATUSES.has(personStatus);
+    const pending =
+      !disabled &&
+      (PENDING_STATUSES.has(personStatus) ||
+        assignments.some((a) => PENDING_STATUSES.has(String(a.status ?? '').toLowerCase())));
+    const first = assignments[0];
+    const complexId = str(first?.complex_id) ?? str(person.complex_id);
+    const mosqueId = str(first?.mosque_id) ?? str(person.mosque_id);
+    return {
+      motherId: person.id,
+      name: str(person.full_name) ?? '',
+      nationalId: str(person.national_id) ?? '',
+      phone: str(person.phone) ?? '',
+      birthDate: str(person.birth_date),
+      gender: str(person.gender),
+      status: disabled ? 'disabled' : pending ? 'pending' : 'active',
+      pending,
+      roles,
+      primaryRole: roles[0] ?? 'student',
+      complexId,
+      complexName:
+        str(first?.complex_name) ?? str(person.complex_name) ??
+        (complexId ? str(state.complexes[complexId]?.name) : null),
+      mosqueId,
+      mosqueName:
+        str(first?.mosque_name) ?? str(person.mosque_name) ??
+        (mosqueId ? str(state.mosques[mosqueId]?.name) : null),
+      halqaId: str(first?.halaqa_id) ?? str(person.halaqa_id),
+      assignments,
+    };
+  });
+}
+
+export interface LocalPersonLike {
+  id: string;
+  motherPersonId?: string | null;
+  nationalId?: string | null;
+  phone?: string | null;
+  name?: string | null;
+  complexId?: string | null;
+  mosqueId?: string | null;
+}
+
+export interface MotherMergeScope {
+  complexId?: string | null;
+  complexName?: string | null;
+  mosqueId?: string | null;
+  mosqueName?: string | null;
+  /** Local complexes/mosques for mother-id -> local-id translation by name. */
+  complexes?: Array<{ id: string; name?: string | null }>;
+  mosques?: Array<{ id: string; name?: string | null; complexId?: string | null }>;
+}
+
+export interface MotherMergeResult<T> {
+  /** Local rows (annotated when matched) + synthetic mother-only rows. */
+  rows: T[];
+  /** Views with no local row, already scope-filtered, for row synthesis. */
+  motherOnly: MotherPersonView[];
+  /** motherId -> matched local row id. */
+  matchedLocalId: Map<string, string>;
+  /** Translated local complex/mosque id per motherId (when resolvable). */
+  localComplexId: Map<string, string>;
+  localMosqueId: Map<string, string>;
+}
+
+function scopeDecision(
+  view: MotherPersonView,
+  scope: MotherMergeScope,
+  translatedComplexId?: string,
+  translatedMosqueId?: string,
+): boolean {
+  // Exclude only on a POSITIVE mismatch (known name/id that is another
+  // complex/mosque). Untranslatable mother ids (complex/mosque upsert not
+  // emitted yet) stay visible in the scoped list rather than invisible —
+  // visibility of a pending person is the bug being fixed; the badge marks
+  // them as mother-sourced, and global accounts always show everyone.
+  if (scope.complexId || scope.complexName) {
+    if (translatedComplexId && scope.complexId && translatedComplexId !== scope.complexId) return false;
+    if (
+      view.complexName && scope.complexName &&
+      normalizePersonName(view.complexName) !== normalizePersonName(scope.complexName)
+    ) return false;
+  }
+  if (scope.mosqueId || scope.mosqueName) {
+    if (translatedMosqueId && scope.mosqueId && translatedMosqueId !== scope.mosqueId) return false;
+    if (
+      view.mosqueName && scope.mosqueName &&
+      normalizePersonName(view.mosqueName) !== normalizePersonName(scope.mosqueName)
+    ) return false;
+  }
+  return true;
+}
+
+/**
+ * Merge mother views into a local people list.
+ * Dedupe: mother id (row.motherPersonId / synthetic id), then national_id,
+ * then phone+name. Matched local rows keep every local operational field;
+ * `annotate` only stamps mother identity/status. Mother-only people are
+ * returned for the caller to synthesize rows (disabled excluded).
+ */
+export function mergeMotherViews<T extends LocalPersonLike>(
+  localRows: T[],
+  views: MotherPersonView[],
+  scope: MotherMergeScope = {},
+  annotate?: (row: T, view: MotherPersonView) => T,
+): MotherMergeResult<T> {
+  const byMotherId = new Map<string, T>();
+  const byNational = new Map<string, T>();
+  const byPhoneName = new Map<string, T>();
+  for (const row of localRows) {
+    if (row.motherPersonId) byMotherId.set(row.motherPersonId, row);
+    if (row.id.startsWith('mother:')) byMotherId.set(row.id.slice(7), row);
+    const nid = normalizeDigits(row.nationalId);
+    if (nid && !byNational.has(nid)) byNational.set(nid, row);
+    const phone = normalizePhone(row.phone);
+    const name = normalizePersonName(row.name);
+    if (phone && name && !byPhoneName.has(`${phone}|${name}`)) byPhoneName.set(`${phone}|${name}`, row);
+  }
+  const matchOf = (view: MotherPersonView): T | undefined =>
+    byMotherId.get(view.motherId) ??
+    (normalizeDigits(view.nationalId) ? byNational.get(normalizeDigits(view.nationalId)) : undefined) ??
+    (normalizePhone(view.phone) && normalizePersonName(view.name)
+      ? byPhoneName.get(`${normalizePhone(view.phone)}|${normalizePersonName(view.name)}`)
+      : undefined);
+
+  // Infer mother->local complex/mosque translation from matched peers and
+  // from name equality with local records.
+  const complexByMother = new Map<string, string>();
+  const mosqueByMother = new Map<string, string>();
+  for (const c of scope.complexes ?? []) {
+    if (c.name) complexByMother.set(`name:${normalizePersonName(c.name)}`, c.id);
+  }
+  for (const m of scope.mosques ?? []) {
+    if (m.name) mosqueByMother.set(`name:${normalizePersonName(m.name)}`, m.id);
+  }
+  const matchedLocalId = new Map<string, string>();
+  const annotation = new Map<string, MotherPersonView>();
+  for (const view of views) {
+    const local = matchOf(view);
+    if (!local) continue;
+    matchedLocalId.set(view.motherId, local.id);
+    annotation.set(local.id, view);
+    if (view.complexId && local.complexId) complexByMother.set(view.complexId, local.complexId);
+    if (view.mosqueId && local.mosqueId) mosqueByMother.set(view.mosqueId, local.mosqueId);
+  }
+  const translate = (
+    motherId: string | null | undefined,
+    name: string | null | undefined,
+    map: Map<string, string>,
+    locals?: Array<{ id: string }>,
+  ): string | undefined => {
+    if (motherId && locals?.some((l) => l.id === motherId)) return motherId;
+    if (motherId && map.has(motherId)) return map.get(motherId);
+    if (name) return map.get(`name:${normalizePersonName(name)}`);
+    return undefined;
+  };
+
+  const rows = localRows.map((row) => {
+    const view = annotation.get(row.id);
+    return view && annotate ? annotate(row, view) : row;
+  });
+  const motherOnly: MotherPersonView[] = [];
+  const localComplexId = new Map<string, string>();
+  const localMosqueId = new Map<string, string>();
+  for (const view of views) {
+    const cId = translate(view.complexId, view.complexName, complexByMother, scope.complexes);
+    const mId = translate(view.mosqueId, view.mosqueName, mosqueByMother, scope.mosques);
+    if (cId) localComplexId.set(view.motherId, cId);
+    if (mId) localMosqueId.set(view.motherId, mId);
+    if (matchedLocalId.has(view.motherId)) continue;
+    if (view.status === 'disabled') continue; // hidden from active lists
+    if (!scopeDecision(view, scope, cId, mId)) continue;
+    motherOnly.push(view);
+  }
+  return { rows, motherOnly, matchedLocalId, localComplexId, localMosqueId };
+}
+
+/* ------------------------------------------------------------------ */
+/* Scoped registration invite (رابط التسجيل المقيّد بالمستخدم)        */
+/* ------------------------------------------------------------------ */
+
+export interface MotherInviteCreator {
+  name?: string | null;
+  phone?: string | null;
+  /** Yawm role of the logged-in user. */
+  role?: string | null;
+  complexId?: string | null;
+  complexName?: string | null;
+  mosqueId?: string | null;
+  mosqueName?: string | null;
+}
+
+/** Canonical creator role the mother enforces scope by. */
+export function canonicalCreatorRole(creator: MotherInviteCreator): string {
+  const role = String(creator.role ?? '').trim();
+  // A Yawm admin_staff bound to one mosque is the mosque admin: the mother
+  // restricts his link to student+teacher in his mosque automatically.
+  if (role === 'admin_staff' && (creator.mosqueId || creator.mosqueName)) return 'mosque_admin';
+  if (role === 'display') return 'viewer';
+  if (role === 'edu_coordinator' || role === 'coordinator') return 'coordinator';
+  if (role === 'edu_supervisor' || role === 'admin_supervisor' || role === 'supervisor') return 'supervisor';
+  return role || 'viewer';
+}
+
+/**
+ * Derive the registration-invites Edge Function from the sync-events one:
+ * …/functions/v1/sync-events -> …/functions/v1/registration-invites.
+ * Legacy same-host fallback URLs yield '' (caller falls back to generic).
+ */
+export function registrationInvitesUrl(config: MotherSyncConfig = getMotherSyncConfig()): string {
+  const url = config.syncEventsUrl.trim().replace(/\/+$/, '');
+  if (!url.includes('/functions/v1/')) return '';
+  return url.replace(/\/[^/]+$/, '/registration-invites');
+}
+
+export interface ScopedInviteRequest {
+  url: string;
+  init: RequestInit;
+  body: Record<string, unknown>;
+}
+
+/** Build the POST to the mother registration-invites function (pure). */
+export function buildScopedInviteRequest(
+  creator: MotherInviteCreator,
+  config: MotherSyncConfig = getMotherSyncConfig(),
+): ScopedInviteRequest | null {
+  const url = registrationInvitesUrl(config);
+  if (!url || !config.syncKey) return null;
+  const body: Record<string, unknown> = {
+    platform: MOTHER_REGISTER_PLATFORM,
+    creator: {
+      name: creator.name ?? '',
+      phone: creator.phone ?? '',
+      role: canonicalCreatorRole(creator),
+      yawm_role: creator.role ?? '',
+    },
+  };
+  if (creator.complexId) body.complex_id = creator.complexId;
+  if (creator.complexName) body.complex_name = creator.complexName;
+  if (creator.mosqueId) body.mosque_id = creator.mosqueId;
+  if (creator.mosqueName) body.mosque_name = creator.mosqueName;
+  return {
+    url,
+    body,
+    init: {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'x-mother-sync-key': config.syncKey,
+      },
+      body: JSON.stringify(body),
+    },
+  };
+}
+
+/** Ask the mother for the logged-in user's scoped registration link. */
+export async function fetchScopedRegistrationUrl(
+  creator: MotherInviteCreator,
+  options: { config?: MotherSyncConfig; fetchFn?: FetchFn } = {},
+): Promise<string | null> {
+  const request = buildScopedInviteRequest(creator, options.config ?? getMotherSyncConfig());
+  if (!request) return null;
+  const fetchFn = options.fetchFn ?? fetch;
+  const response = await fetchFn(request.url, request.init);
+  if (!response.ok) throw new Error(`registration-invites failed: HTTP ${response.status}`);
+  const body: unknown = await response.json();
+  const url = (body as { url?: unknown })?.url;
+  return typeof url === 'string' && url ? url : null;
+}
+
+/**
+ * Turn a scoped invite URL into the register URL to open: preserve its
+ * invite token, force platform=yawm and return=<current page>.
+ */
+export function scopedRegisterUrl(inviteUrl: string, baseUrl: string, returnTo?: string): string {
+  const rt = returnTo ?? (typeof window !== 'undefined' ? window.location.href : YAWM_PUBLIC_URL);
+  try {
+    const parsed = new URL(inviteUrl);
+    const token = parsed.searchParams.get('invite') || parsed.searchParams.get('token');
+    if (token && baseUrl) {
+      return `${baseUrl.trim().replace(/\/+$/, '')}/register?invite=${encodeURIComponent(token)}&platform=${MOTHER_REGISTER_PLATFORM}&return=${encodeURIComponent(rt)}`;
+    }
+    parsed.searchParams.set('platform', MOTHER_REGISTER_PLATFORM);
+    parsed.searchParams.set('return', rt);
+    return parsed.toString();
+  } catch {
+    return inviteUrl;
+  }
 }

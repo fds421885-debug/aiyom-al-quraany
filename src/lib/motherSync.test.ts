@@ -302,3 +302,134 @@ test('resolver: default source is the localStorage sync copy', () => {
     else g.localStorage = previous;
   }
 });
+
+/* ------------- UI merge: pending, roles, dedupe, scoped invite ------------- */
+import {
+  buildScopedInviteRequest,
+  canonicalCreatorRole,
+  mapMotherRole,
+  mergeMotherViews,
+  motherPeopleViews,
+  registrationInvitesUrl,
+  scopedRegisterUrl,
+  fetchScopedRegistrationUrl,
+} from './motherSync.ts';
+
+function stateWithPeople(entries: Array<[string, Record<string, unknown>, Record<string, unknown>?]>) {
+  const state = createMotherSyncState();
+  for (const [id, person, assignment] of entries) {
+    state.people[id] = { id, disabled: false, updated_seq: 1, ...person };
+    if (assignment) {
+      state.assignments[`a-${id}`] = { id: `a-${id}`, person_id: id, updated_seq: 1, ...assignment };
+    }
+  }
+  return state;
+}
+
+test('pending public-register student appears in merge (not invisible)', () => {
+  const state = stateWithPeople([
+    ['fake-pending-1', { full_name: 'طالب معلق وهمي', national_id: '1000000011', phone: '0500000011', status: 'pending', complex_id: 'mc1', mosque_id: 'mm1' },
+      { role: 'student', status: 'pending', complex_id: 'mc1', mosque_id: 'mm1' }],
+  ]);
+  const views = motherPeopleViews(state);
+  assert.equal(views[0].status, 'pending');
+  assert.equal(views[0].primaryRole, 'student');
+  const merged = mergeMotherViews([], views, { complexId: 'local-c1', complexName: 'مجمع وهمي', mosqueId: 'local-m1', mosqueName: 'مسجد وهمي' });
+  assert.equal(merged.motherOnly.length, 1, 'untranslatable mother scope still visible');
+  assert.equal(merged.motherOnly[0].pending, true);
+});
+
+test('every non-student mother role maps to its Yawm list role', () => {
+  const cases: Array<[string, string]> = [
+    ['teacher', 'teacher'], ['coordinator', 'coordinator'],
+    ['edu_coordinator', 'edu_coordinator'], ['supervisor', 'supervisor'],
+    ['edu_supervisor', 'edu_supervisor'], ['admin_supervisor', 'admin_supervisor'],
+    ['admin', 'admin_staff'], ['mosque_admin', 'admin_staff'],
+    ['complex_manager', 'complex_manager'], ['system_admin', 'system_admin'],
+    ['judge', 'judge'], ['parent', 'parent'], ['viewer', 'display'],
+  ];
+  for (const [mother, yawm] of cases) assert.equal(mapMotherRole(mother), yawm, mother);
+  assert.equal(mapMotherRole('unknown_role'), null);
+
+  const state = stateWithPeople(cases.map(([role], i) => [
+    `fake-role-${i}`,
+    { full_name: `شخص وهمي ${i}`, national_id: `10000001${String(i).padStart(2, '0')}`, status: 'pending' },
+    { role, status: 'pending' },
+  ] as [string, Record<string, unknown>, Record<string, unknown>]));
+  const merged = mergeMotherViews([], motherPeopleViews(state), {});
+  assert.equal(merged.motherOnly.length, cases.length, 'all roles appear, pending included');
+  assert.deepEqual(
+    merged.motherOnly.map((v) => v.primaryRole).sort(),
+    cases.map(([, y]) => y).sort(),
+  );
+});
+
+test('merge dedupes by national_id/phone and preserves local operational fields', () => {
+  const local = [{
+    id: 'local-1', nationalId: '1000000021', phone: '0500000021', name: 'طالب وهمي محلي',
+    complexId: 'local-c1', mosqueId: 'local-m1', halqaId: 'halqa-9', track: 'مسار وهمي',
+  }];
+  const state = stateWithPeople([
+    ['fake-mother-21', { full_name: 'طالب وهمي محلي', national_id: '1000000021', phone: '0500000021', status: 'active', complex_id: 'mc1', mosque_id: 'mm1' },
+      { role: 'student', status: 'active', complex_id: 'mc1', mosque_id: 'mm1' }],
+    ['fake-mother-22', { full_name: 'معلم وهمي جديد', national_id: '1000000022', phone: '0500000022', status: 'active', complex_id: 'mc1' },
+      { role: 'teacher', status: 'active', complex_id: 'mc1' }],
+    ['fake-mother-23', { full_name: 'معطل وهمي', national_id: '1000000023', status: 'disabled' },
+      { role: 'supervisor', status: 'active' }],
+  ]);
+  const merged = mergeMotherViews(local, motherPeopleViews(state), { complexId: 'local-c1' },
+    (row, view) => ({ ...row, motherPersonId: view.motherId, motherStatus: view.status }));
+  assert.equal(merged.rows.length, 1);
+  assert.equal(merged.rows[0].halqaId, 'halqa-9', 'local operational field preserved');
+  assert.equal(merged.rows[0].motherPersonId, 'fake-mother-21');
+  assert.deepEqual(merged.motherOnly.map((v) => v.motherId), ['fake-mother-22'],
+    'new teacher appears; disabled supervisor hidden from active lists');
+  assert.equal(merged.localComplexId.get('fake-mother-22'), 'local-c1',
+    'complex translation inferred from matched peer');
+});
+
+test('positive complex-name mismatch excludes from scoped list only', () => {
+  const state = stateWithPeople([
+    ['fake-other-1', { full_name: 'طالب مجمع آخر وهمي', national_id: '1000000031', status: 'pending', complex_id: 'mc2' },
+      { role: 'student', status: 'pending', complex_id: 'mc2', complex_name: 'مجمع آخر وهمي' }],
+  ]);
+  const views = motherPeopleViews(state);
+  assert.equal(mergeMotherViews([], views, { complexName: 'مجمعنا الوهمي' }).motherOnly.length, 0);
+  assert.equal(mergeMotherViews([], views, {}).motherOnly.length, 1, 'global accounts still show');
+});
+
+test('scoped invite request: derived URL, header, mosque-admin canonical role', async () => {
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  assert.equal(registrationInvitesUrl(config), 'https://fn.example.test/functions/v1/registration-invites');
+  assert.equal(registrationInvitesUrl({ ...config, syncEventsUrl: 'https://mother.example.test/sync/events' }), '');
+
+  const creator = {
+    name: 'مدير مسجد وهمي', phone: '0500000041', role: 'admin_staff',
+    complexId: 'local-c1', complexName: 'مجمع وهمي', mosqueId: 'local-m1', mosqueName: 'مسجد وهمي',
+  };
+  assert.equal(canonicalCreatorRole(creator), 'mosque_admin');
+  const req = buildScopedInviteRequest(creator, config);
+  assert.ok(req);
+  assert.equal(req.url, 'https://fn.example.test/functions/v1/registration-invites');
+  assert.equal((req.init.headers as Record<string, string>)['x-mother-sync-key'], 'fake-test-key');
+  assert.deepEqual(req.body, {
+    platform: 'yawm',
+    creator: { name: 'مدير مسجد وهمي', phone: '0500000041', role: 'mosque_admin', yawm_role: 'admin_staff' },
+    complex_id: 'local-c1', complex_name: 'مجمع وهمي',
+    mosque_id: 'local-m1', mosque_name: 'مسجد وهمي',
+  });
+
+  const url = await fetchScopedRegistrationUrl(creator, {
+    config,
+    fetchFn: async () => ({ ok: true, status: 200, json: async () => ({ url: 'https://mother.example.test/register?invite=fake-token-1' }) }) as Response,
+  });
+  assert.equal(url, 'https://mother.example.test/register?invite=fake-token-1');
+  assert.equal(
+    scopedRegisterUrl(url!, 'https://mother.example.test', 'https://aiyom.example.test/students'),
+    'https://mother.example.test/register?invite=fake-token-1&platform=yawm&return=https%3A%2F%2Faiyom.example.test%2Fstudents',
+  );
+});

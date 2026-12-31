@@ -26,7 +26,8 @@ import { JsonImportReportModal, JsonSchemaGuideModal } from './JsonImportModals'
 import { AppSelect } from './AppSelect';
 import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
-import { MotherLinkButtons, MotherRegistrationLinkButton } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherRegistrationLinkButton, MotherStatusBadge } from './MotherLinkButtons';
+import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import { formatUserMosquesLabel, getUserMosqueIds, isMultiMosqueRole } from '../utils/mosqueHelpers';
 
 type PeopleSectionKind = 'supervisors' | 'teachers' | 'parents' | 'students';
@@ -55,10 +56,11 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
   complexName,
   mosques,
   halaqat,
-  members,
+  members: localMembers,
   onRefresh,
   onShowToast,
 }) => {
+  const members = useMergedMotherPeople(localMembers, { complexId, complexName, mosques });
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
   const halqaById = useMemo(() => new Map(halaqat.map((h) => [h.id, h])), [halaqat]);
   const userById = useMemo(() => new Map(members.map((u) => [u.id, u])), [members]);
@@ -147,16 +149,24 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
   }, [kind, mosques, halaqat, mosqueId, halqaId, selectedMosqueIds, mosqueById, halqaById]);
 
   const filteredList = useMemo(() => {
+    const hasRole = (m: UserProfile, r: UserRole) =>
+      m.role === r || (m.roleAssignments ?? []).some((a) => a.role === r);
     if (kind === 'supervisors') {
-      const supRoles = new Set<UserRole>(Object.values(SUPERVISOR_CATEGORY_TO_ROLE));
-      const allSups = members.filter((m) => supRoles.has(m.role));
+      // Every non-student staff role from the mother lands here (supervisor/
+      // coordinator/admin/judge/complex manager/viewer), not only the four
+      // supervisor categories.
+      const supRoles: UserRole[] = [
+        ...Object.values(SUPERVISOR_CATEGORY_TO_ROLE),
+        'supervisor', 'coordinator', 'judge', 'complex_manager', 'display',
+      ];
+      const allSups = members.filter((m) => supRoles.some((r) => hasRole(m, r)));
       if (supFilter === 'الكل') return allSups;
       const targetRole = SUPERVISOR_CATEGORY_TO_ROLE[supFilter];
-      return allSups.filter((m) => m.role === targetRole);
+      return allSups.filter((m) => hasRole(m, targetRole));
     }
-    if (kind === 'teachers') return members.filter((m) => m.role === 'teacher');
-    if (kind === 'parents') return members.filter((m) => m.role === 'parent');
-    return members.filter((m) => m.role === 'student');
+    if (kind === 'teachers') return members.filter((m) => hasRole(m, 'teacher'));
+    if (kind === 'parents') return members.filter((m) => hasRole(m, 'parent'));
+    return members.filter((m) => hasRole(m, 'student'));
   }, [kind, members, supFilter]);
 
   const supCounts = useMemo(() => {
@@ -312,8 +322,8 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                 عرض الكل
               </button>
             )}
-            <MotherRegistrationLinkButton label="رابط التسجيل" onCopied={() => onShowToast({ type: 'success', text: 'تم نسخ رابط التسجيل المفتوح في المنصة الأم.' })} onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل (تحقق من ضبط رابط المنصة الأم).' })} />
-            <MotherLinkButtons createLabel={kind === 'students' ? 'تسجيل طالب' : 'إضافة حساب'} />
+            <MotherRegistrationLinkButton label="رابط التسجيل" complexId={complexId} complexName={complexName} onCopied={(scoped) => onShowToast({ type: 'success', text: scoped ? 'تم نسخ رابط التسجيل المقيّد بحسابك.' : 'تعذر إنشاء رابط مقيّد، نُسخ رابط التسجيل العام من المنصة الأم.' })} onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل (تحقق من ضبط رابط المنصة الأم).' })} />
+            <MotherLinkButtons createLabel={kind === 'students' ? 'تسجيل طالب' : 'إضافة حساب'} complexId={complexId} complexName={complexName} />
             <button
               type="button"
               onClick={handleDownloadJson}
@@ -357,7 +367,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
               ) : (
                 filteredList.map((u) => (
                   <tr key={u.id}>
-                    <td className="px-4 py-3 font-medium">{u.name}</td>
+                    <td className="px-4 py-3 font-medium">{u.name} <MotherStatusBadge motherStatus={u.motherStatus} fromMother={u.fromMother} /></td>
                     {kind !== 'parents' && (
                       <td className="px-4 py-3 font-mono tabular-nums">{u.nationalId}</td>
                     )}

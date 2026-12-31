@@ -8,8 +8,8 @@ import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ModalShell } from './ModalShell';
 import { PhoneInput } from './PhoneInput';
-import { MotherLinkButtons } from './MotherLinkButtons';
-import { useMotherSyncOnMount } from '../hooks/useMotherSync';
+import { MotherLinkButtons, MotherStatusBadge } from './MotherLinkButtons';
+import { useMergedMotherPeople } from '../hooks/useMotherSync';
 
 interface AdminStaffStudentsProps {
   complexId: string;
@@ -43,16 +43,16 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
   complexName,
   mosque,
   mosqueHalaqat,
-  mosqueStudents,
+  mosqueStudents: localMosqueStudents,
   addModalOpen,
   onCloseAddModal,
   onJumpToTransportWithStudents,
   onRefresh,
   onShowToast,
 }) => {
+  const merged = useMergedMotherPeople(localMosqueStudents, { complexId, complexName, mosqueId: mosque.id, mosqueName: mosque.name, mosques: [mosque] });
+  const mosqueStudents = merged.filter((u) => u.role === 'student');
   const [subTab, setSubTab] = useState<'inside' | 'outside'>('inside');
-  // Mother-platform sync catch-up on admin screen load (no-op when env unset).
-  useMotherSyncOnMount();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
@@ -174,7 +174,7 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
         </div>
 
         {/* Mother platform (قواعد عزم): تسجيل طالب — opens mother person page */}
-        <MotherLinkButtons />
+        <MotherLinkButtons complexId={complexId} complexName={complexName} mosqueId={mosque.id} mosqueName={mosque.name} />
         <div className="relative w-full md:min-w-[220px] md:flex-1 xl:w-72 xl:flex-none">
           <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute right-3 top-1/2 -translate-y-1/2">
             search
@@ -274,7 +274,8 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
                         />
                       </td>
                       <td className="px-4 py-3 font-medium text-light-on-surface">
-                        {stu.name}
+                        {stu.name}{' '}
+                        <MotherStatusBadge motherStatus={stu.motherStatus} fromMother={stu.fromMother} />
                         <span className="mt-1 block" onClick={(e) => e.stopPropagation()}>
                           <MotherLinkButtons personId={stu.motherPersonId} nationalId={stu.nationalId} phone={stu.phone} personName={stu.name} hideCreate showPersonActions />
                         </span>

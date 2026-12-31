@@ -25,6 +25,7 @@ import { ParentWorkspace } from './components/ParentWorkspace';
 import { ProfileCompletionPortal } from './components/ProfileCompletionPortal';
 import { SpreadsheetSharePortal } from './components/SpreadsheetSharePortal';
 import { MotherLinkButtons } from './components/MotherLinkButtons';
+import { MOTHER_CREATOR_STORAGE_KEY, useMotherSyncOnMount } from './hooks/useMotherSync';
 import { StudentWorkspace } from './components/StudentWorkspace';
 import { TeacherWorkspace } from './components/TeacherWorkspace';
 import {
@@ -194,6 +195,34 @@ export default function App() {
   }, []);
 
   const [activeRole, setActiveRole] = useState<UserRole | null>(null);
+
+  // Mother sync runner: global after login (every workspace, not only
+  // student screens) + refresh on focus/return from the mother.
+  useMotherSyncOnMount(Boolean(currentUser));
+
+  // Creator snapshot for scoped registration invites (رابط التسجيل).
+  useEffect(() => {
+    try {
+      if (!currentUser) {
+        window.sessionStorage.removeItem(MOTHER_CREATOR_STORAGE_KEY);
+        return;
+      }
+      window.sessionStorage.setItem(
+        MOTHER_CREATOR_STORAGE_KEY,
+        JSON.stringify({
+          name: currentUser.name,
+          phone: currentUser.phone ?? '',
+          role: activeRole ?? currentUser.role,
+          complexId: currentUser.complexId ?? null,
+          complexName: currentUser.assignedComplex ?? null,
+          mosqueId: currentUser.mosqueId ?? currentUser.mosqueIds?.[0] ?? null,
+          mosqueName: null,
+        })
+      );
+    } catch {
+      // sessionStorage blocked: scoped invite falls back to generic link.
+    }
+  }, [currentUser, activeRole]);
 
   const resolveInitialRole = useCallback((user: UserProfile): UserRole => {
     const roles = getUserEffectiveRoles(user);
