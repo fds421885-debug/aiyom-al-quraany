@@ -152,7 +152,7 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
         mosqueId={mosque.id}
         mosqueName={mosque.name}
         circles={mosqueHalaqat}
-        onCopied={(scoped, linkLabel) => onShowToast({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
+        onCopied={(_scoped, linkLabel) => onShowToast({ type: 'success', text: `تم نسخ «${linkLabel}».` })}
         onNotice={(text) => onShowToast({ type: 'error', text })}
         onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
       />

@@ -31,10 +31,12 @@ import { ROLE_TO_LABEL, type UserProfile } from '../types';
  *
  * Merge: useMergedMotherPeople(localRows, scope) unions the light copy
  * into a list — mother-only people (every role: student, teacher,
- * coordinator, supervisor, admin, complex/mosque manager, judge, parent,
+ * coordinator, supervisor, admin, complex/mosque manager, parent,
  * viewer…) appear as synthetic rows, pending marked motherStatus=
  * 'pending', disabled hidden; matched local rows keep all operational
  * fields and only gain motherPersonId/motherStatus/fromMother stamps.
+ * person.deleted removes the merged copy AND the local row matched by
+ * mother id (tombstone), leaving no disabled ghost.
  *
  * Guarded: unconfigured endpoint/key = no-op; fetch errors are swallowed
  * (console warning) so login/flows are never broken by the mother.
@@ -60,6 +62,7 @@ function loadState(): MotherSyncState {
       assignments: parsed.assignments ?? {},
       complexes: parsed.complexes ?? {},
       mosques: parsed.mosques ?? {},
+      deletedPersonIds: parsed.deletedPersonIds ?? {},
       lastAppliedSeq:
         typeof parsed.lastAppliedSeq === 'number' ? parsed.lastAppliedSeq : 0,
     };
@@ -220,10 +223,11 @@ export function useMergedMotherPeople(
   });
   return useMemo(() => {
     const views = motherPeopleViews(state);
-    if (!views.length) return localRows;
+    const deletedMotherIds = Object.keys(state.deletedPersonIds ?? {});
+    if (!views.length && !deletedMotherIds.length) return localRows;
     const parsedScope = JSON.parse(scopeKey) as Record<string, unknown>;
     void parsedScope;
-    const result = mergeMotherViews(localRows, views, scope, (row, view) => ({
+    const result = mergeMotherViews(localRows, views, { ...scope, deletedMotherIds }, (row, view) => ({
       // Edit events reflect name/phone/national id; operational fields stay.
       ...applyMotherViewToLocalRow(row as UserProfile & Record<string, unknown>, view),
       // Existing rows track every transition (pending -> active removes the

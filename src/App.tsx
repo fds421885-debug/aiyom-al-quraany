@@ -210,9 +210,17 @@ export default function App() {
       window.sessionStorage.setItem(
         MOTHER_CREATOR_STORAGE_KEY,
         JSON.stringify({
+          // Full creator identity for registration-invites: local id +
+          // mother person_id + name + phone + active/primary role +
+          // Arabic title («مدير النظام» = system_admin = platform_admin
+          // in القاعدة الأساسية; canonicalised in motherSync).
+          id: currentUser.id,
+          motherPersonId: currentUser.motherPersonId ?? null,
           name: currentUser.name,
           phone: currentUser.phone ?? '',
           role: activeRole ?? currentUser.role,
+          primaryRole: currentUser.role,
+          roleTitle: currentUser.roleTitle ?? null,
           complexId: currentUser.complexId ?? null,
           complexName: currentUser.assignedComplex ?? null,
           mosqueId: currentUser.mosqueId ?? currentUser.mosqueIds?.[0] ?? null,
@@ -220,7 +228,8 @@ export default function App() {
         })
       );
     } catch {
-      // sessionStorage blocked: scoped invite falls back to generic link.
+      // sessionStorage blocked: invite creation will surface its real
+      // error in the UI (no generic-link fallback).
     }
   }, [currentUser, activeRole]);
 

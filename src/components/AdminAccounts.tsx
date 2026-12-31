@@ -55,7 +55,6 @@ const ACCOUNT_ROLE_OPTIONS: Array<{ value: UserRole; label: string }> = [
   { value: 'financial_officer', label: 'مالي' },
   { value: 'equipment_officer', label: 'تجهيزات' },
   { value: 'media_officer', label: 'إعلام' },
-  { value: 'judge', label: 'محكّم' },
   { value: 'teacher', label: 'معلم' },
   { value: 'parent', label: 'ولي أمر' },
   { value: 'student', label: 'طالب' },
@@ -378,7 +377,6 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
             'admin_staff',
             'supervisor',
             'coordinator',
-            'judge',
             'mosque_admin',
             'financial_officer',
             'equipment_officer',
@@ -558,7 +556,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
         mosques={Object.values(complexDetailsMap).flatMap((d) => d.mosques)}
         circles={Object.values(complexDetailsMap).flatMap((d) => d.halaqat)}
         onComplexChange={(id) => setSelectedComplexId(id)}
-        onCopied={(scoped, linkLabel) => onShowToast({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
+        onCopied={(_scoped, linkLabel) => onShowToast({ type: 'success', text: `تم نسخ «${linkLabel}».` })}
         onNotice={(text) => onShowToast({ type: 'error', text })}
         onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
       />

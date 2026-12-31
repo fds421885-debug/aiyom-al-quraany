@@ -194,7 +194,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
       r === 'admin_supervisor' ? 'edu_admin'
       : r === 'coordinator' ? 'edu_coordinator'
       : r === 'supervisor' ? 'edu_supervisor'
-      : (['student', 'teacher', 'admin_staff', 'mosque_admin', 'edu_coordinator', 'edu_supervisor', 'complex_manager', 'financial_officer', 'equipment_officer', 'media_officer', 'judge', 'parent', 'system_admin'] as string[]).includes(r)
+      : (['student', 'teacher', 'admin_staff', 'mosque_admin', 'edu_coordinator', 'edu_supervisor', 'complex_manager', 'financial_officer', 'equipment_officer', 'media_officer', 'parent', 'system_admin'] as string[]).includes(r)
         ? (r as RegistrationFixedRole)
         : null,
     )
@@ -258,7 +258,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
         mosques={lockedMosqueId ? undefined : mosques}
         circles={halaqat}
         roles={panelRoles}
-        onCopied={(scoped, linkLabel) => onShowToast({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
+        onCopied={(_scoped, linkLabel) => onShowToast({ type: 'success', text: `تم نسخ «${linkLabel}».` })}
         onNotice={(text) => onShowToast({ type: 'error', text })}
         onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
       />

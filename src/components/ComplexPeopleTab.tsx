@@ -152,12 +152,13 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
     const hasRole = (m: UserProfile, r: UserRole) =>
       m.role === r || (m.roleAssignments ?? []).some((a) => a.role === r);
     if (kind === 'supervisors') {
-      // Every non-student staff role from the mother lands here (supervisor/
-      // coordinator/admin/judge/complex manager/viewer), not only the four
-      // supervisor categories.
+      // Every non-student staff role from القاعدة الأساسية lands here
+      // (supervisor/coordinator/admin/complex manager/viewer), not only
+      // the four supervisor categories. Legacy judges arrive normalized
+      // as teacher/supervisor, so they land in those lists instead.
       const supRoles: UserRole[] = [
         ...Object.values(SUPERVISOR_CATEGORY_TO_ROLE),
-        'supervisor', 'coordinator', 'judge', 'complex_manager', 'display',
+        'supervisor', 'coordinator', 'complex_manager', 'display',
         'mosque_admin', 'system_admin', 'financial_officer', 'equipment_officer', 'media_officer',
       ];
       const allSups = members.filter((m) => supRoles.some((r) => hasRole(m, r)));
@@ -345,7 +346,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
           mosques={mosques}
           circles={halaqat}
           roles={kind === 'parents' ? ['parent'] : undefined}
-          onCopied={(scoped, linkLabel) => onShowToast({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
+          onCopied={(_scoped, linkLabel) => onShowToast({ type: 'success', text: `تم نسخ «${linkLabel}».` })}
         onNotice={(text) => onShowToast({ type: 'error', text })}
         onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
         />

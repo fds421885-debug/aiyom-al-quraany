@@ -83,7 +83,8 @@ export const EduSupApprovedResults: React.FC<EduSupApprovedResultsProps> = ({
       resolveExaminerNames(s).forEach((n) => names.add(n));
     }
     for (const u of users) {
-      if (['edu_coordinator', 'teacher', 'coordinator', 'judge'].includes(u.role)) {
+      // Committee evaluators are teachers/supervisors/coordinators.
+      if (['edu_coordinator', 'teacher', 'coordinator', 'edu_supervisor', 'supervisor'].includes(u.role)) {
         names.add(u.name);
       }
     }
