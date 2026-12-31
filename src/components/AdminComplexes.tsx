@@ -21,9 +21,9 @@ import {
 import { LiveAnimatedNumber } from './LiveAnimatedNumber';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
-import { AppSelect } from './AppSelect';
 import { PhoneInput } from './PhoneInput';
 import { MotherLinkButtons } from './MotherLinkButtons';
+import { useMergedMotherPeople } from '../hooks/useMotherSync';
 
 interface AdminComplexesProps {
   createModalOpen: boolean;
@@ -40,6 +40,37 @@ interface AdminComplexesProps {
   onSchemaMissing: (missing: boolean) => void;
 }
 
+/** Multi-manager picker: a complex may have more than one manager. */
+const ManagerCheckboxes: React.FC<{
+  managers: UserProfile[];
+  selected: string[];
+  onChange: (ids: string[]) => void;
+}> = ({ managers, selected, onChange }) => (
+  <div className="flex max-h-48 flex-col gap-1 overflow-y-auto rounded-sm border border-light-outline-variant p-2">
+    {managers.length === 0 && (
+      <span className="px-2 py-1 text-body-sm text-light-on-surface-variant">
+        لا يوجد مدراء مجمعات بعد — أضف مديرًا من رابط التسجيل.
+      </span>
+    )}
+    {managers.map((m) => (
+      <label key={m.id} className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 hover:bg-light-surface-container-low">
+        <input
+          type="checkbox"
+          checked={selected.includes(m.id)}
+          onChange={(e) =>
+            onChange(e.target.checked ? [...selected, m.id] : selected.filter((id) => id !== m.id))
+          }
+          className="rounded-sm accent-[#004352]"
+        />
+        <span className="min-w-0 flex-1 truncate text-body-md">{m.name}</span>
+        {m.assignedComplex && (
+          <span className="shrink-0 text-body-sm text-light-on-surface-variant">{m.assignedComplex}</span>
+        )}
+      </label>
+    ))}
+  </div>
+);
+
 export const AdminComplexes: React.FC<AdminComplexesProps> = ({
   createModalOpen,
   onCloseCreateModal,
@@ -55,13 +86,19 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
   onSchemaMissing,
 }) => {
   const [complexes, setComplexes] = useState<ComplexRecord[]>([]);
-  const [managers, setManagers] = useState<UserProfile[]>([]);
+  const [localAccounts, setLocalAccounts] = useState<UserProfile[]>([]);
+  // Merged with القاعدة الأساسية: synced complex managers appear too,
+  // and a complex may have more than one manager.
+  const mergedAccounts = useMergedMotherPeople(localAccounts, { complexes });
+  const managers = mergedAccounts.filter(
+    (u) => u.role === 'complex_manager' || (u.roleAssignments ?? []).some((a) => a.role === 'complex_manager'),
+  );
   const [loading, setLoading] = useState(true);
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
   // Create modal state
   const [newName, setNewName] = useState('');
-  const [selectedMgrId, setSelectedMgrId] = useState('');
+  const [selectedMgrIds, setSelectedMgrIds] = useState<string[]>([]);
   const [showInlineMgr, setShowInlineMgr] = useState(false);
   const [inlineMgrName, setInlineMgrName] = useState('');
   const [inlineMgrNid, setInlineMgrNid] = useState('');
@@ -71,7 +108,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
   // Edit modal state
   const [editingComplex, setEditingComplex] = useState<ComplexRecord | null>(null);
   const [editName, setEditName] = useState('');
-  const [editMgrId, setEditMgrId] = useState('');
+  const [editMgrIds, setEditMgrIds] = useState<string[]>([]);
 
   // Delete modal state
   const [deletingComplex, setDeletingComplex] = useState<ComplexRecord | null>(null);
@@ -90,13 +127,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
       if (cRes.error && !silent) onShowToast({ type: 'error', text: cRes.error });
       if (cRes.data) setComplexes(cRes.data);
 
-      if (aRes.data) {
-        const mgrs = aRes.data.filter((u) => u.role === 'complex_manager');
-        setManagers(mgrs);
-        if (mgrs.length > 0) {
-          setSelectedMgrId((prev) => prev || mgrs[0].id);
-        }
-      }
+      if (aRes.data) setLocalAccounts(aRes.data);
     },
     [onSchemaMissing, onShowToast]
   );
@@ -163,7 +194,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
       return;
     }
     setSubmitting(true);
-    const res = await createComplex(newName.trim(), selectedMgrId || null);
+    const res = await createComplex(newName.trim(), selectedMgrIds);
     setSubmitting(false);
 
     if (res.error) {
@@ -181,7 +212,11 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
   const openEditModal = (c: ComplexRecord) => {
     setEditingComplex(c);
     setEditName(c.name);
-    setEditMgrId(c.managerId || '');
+    // All current managers (local + synced), not just the legacy pointer.
+    const current = managers
+      .filter((m) => m.complexId === c.id || m.assignedComplex === c.name || (c.managerIds ?? []).includes(m.id))
+      .map((m) => m.id);
+    setEditMgrIds(current.length ? current : c.managerId ? [c.managerId] : []);
   };
 
   const handleSaveEdit = async () => {
@@ -191,7 +226,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
       return;
     }
     setSubmitting(true);
-    const res = await updateComplex(editingComplex.id, editName.trim(), editMgrId || null);
+    const res = await updateComplex(editingComplex.id, editName.trim(), editMgrIds);
     setSubmitting(false);
     if (res.error) {
       onShowToast({ type: 'error', text: res.error });
@@ -314,8 +349,15 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
                     {c.name}
                   </h2>
                   <span className="text-body-sm text-light-on-surface-variant block mt-1">
-                    مدير المجمع:{' '}
-                    <strong className="text-light-primary">{c.managerName || 'غير محدد'}</strong>
+                    مدراء المجمع:{' '}
+                    <strong className="text-light-primary">
+                      {Array.from(new Set([
+                        ...(c.managerNames ?? []),
+                        ...managers
+                          .filter((m) => m.complexId === c.id || m.assignedComplex === c.name)
+                          .map((m) => m.name),
+                      ])).join('، ') || c.managerName || 'غير محدد'}
+                    </strong>
                   </span>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
@@ -408,22 +450,14 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
               <div className="flex flex-col gap-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="min-w-0 flex-1 basis-[160px] font-label text-label-md text-light-on-surface">
-                    اختر مدير المجمع (من قسم الحسابات)
+                    اختر مدراء المجمع (يمكن اختيار أكثر من مدير)
                   </span>
                   <MotherLinkButtons createLabel="إضافة مدير مجمع" fixedRole="complex_manager" />
                 </div>
-                <AppSelect
-                  value={selectedMgrId}
-                  onChange={setSelectedMgrId}
-                  placeholder="— بدون مدير محدد حاليًا —"
-                  options={[
-                    { value: '', label: '— بدون مدير محدد حاليًا —' },
-                    ...managers.map((m) => ({
-                      value: m.id,
-                      label: m.name,
-                      subLabel: m.nationalId,
-                    })),
-                  ]}
+                <ManagerCheckboxes
+                  managers={managers}
+                  selected={selectedMgrIds}
+                  onChange={setSelectedMgrIds}
                 />
               </div>
 
@@ -482,19 +516,11 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
               />
             </label>
             <div className="flex flex-col gap-1">
-              <span className="font-label text-label-md">مدير المجمع</span>
-              <AppSelect
-                value={editMgrId}
-                onChange={setEditMgrId}
-                placeholder="— بدون مدير محدد —"
-                options={[
-                  { value: '', label: '— بدون مدير محدد —' },
-                  ...managers.map((m) => ({
-                    value: m.id,
-                    label: m.name,
-                    subLabel: m.nationalId,
-                  })),
-                ]}
+              <span className="font-label text-label-md">مدراء المجمع (يمكن اختيار أكثر من مدير)</span>
+              <ManagerCheckboxes
+                managers={managers}
+                selected={editMgrIds}
+                onChange={setEditMgrIds}
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">

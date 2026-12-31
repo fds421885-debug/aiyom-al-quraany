@@ -6,7 +6,8 @@ import {
   buildDirectLoginUrl,
   createDirectLinkGroup,
   createHalqaWithMembers,
-  ensureDirectTokensForUsers,
+  ensureDirectLoginLinksForUsers,
+  type DirectLoginLinkInfo,
   fetchAllAccounts,
   fetchComplexes,
   fetchComplexHalaqatOnly,
@@ -100,7 +101,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('الكل');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [resolvedTokens, setResolvedTokens] = useState<Map<string, string>>(new Map());
+  const [resolvedTokens, setResolvedTokens] = useState<Map<string, DirectLoginLinkInfo>>(new Map());
   const [copyOptionsOpen, setCopyOptionsOpen] = useState(false);
   const [creatingGroupLink, setCreatingGroupLink] = useState(false);
   const [generatedGroupLink, setGeneratedGroupLink] = useState<{
@@ -440,7 +441,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
       onCloseLinksModal();
       return;
     }
-    ensureDirectTokensForUsers(selectedUsers).then((map) => {
+    ensureDirectLoginLinksForUsers(selectedUsers).then((map) => {
       setResolvedTokens(map);
     });
   }, [linksModalOpen, selectedUsers, onCloseLinksModal, onShowToast]);
@@ -451,19 +452,21 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   }, [selectedIds]);
 
   const handleCopySingleLink = async (user: UserProfile) => {
-    let token = user.directToken || resolvedTokens.get(user.id);
-    if (!token) {
-      const map = await ensureDirectTokensForUsers([user]);
-      token = map.get(user.id);
-      if (token) {
-        setResolvedTokens((prev) => new Map(prev).set(user.id, token!));
+    // Always resolve through the repair path: a synced مدير منصة may
+    // have no local row/token yet, and a stale token must not be copied.
+    let info = resolvedTokens.get(user.id);
+    if (!info) {
+      const map = await ensureDirectLoginLinksForUsers([user]);
+      info = map.get(user.id);
+      if (info) {
+        setResolvedTokens((prev) => new Map(prev).set(user.id, info!));
       }
     }
-    if (!token) {
+    if (!info?.token || !info.loginId) {
       onShowToast({ type: 'error', text: 'تعذر توليد رابط الدخول لهذا الحساب.' });
       return;
     }
-    const url = buildDirectLoginUrl(user.nationalId, token);
+    const url = buildDirectLoginUrl(info.loginId, info.token);
     try {
       await navigator.clipboard?.writeText(url);
       onShowToast({ type: 'success', text: `تم نسخ رابط الدخول المباشر لـ «${user.name}».` });
@@ -473,14 +476,14 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   };
 
   const handleCopyAllLinks = async () => {
-    const tokenMap = await ensureDirectTokensForUsers(selectedUsers);
+    const tokenMap = await ensureDirectLoginLinksForUsers(selectedUsers);
     setResolvedTokens(tokenMap);
 
     const lines = selectedUsers
       .map((u) => {
-        const token = u.directToken || tokenMap.get(u.id) || resolvedTokens.get(u.id) || '';
-        if (!token || !u.nationalId) return null;
-        return `${u.name} (${ROLE_TO_LABEL[u.role] || u.roleTitle}): ${buildDirectLoginUrl(u.nationalId, token)}`;
+        const info = tokenMap.get(u.id) || resolvedTokens.get(u.id);
+        if (!info?.token || !info.loginId) return null;
+        return `${u.name} (${ROLE_TO_LABEL[u.role] || u.roleTitle}): ${buildDirectLoginUrl(info.loginId, info.token)}`;
       })
       .filter(Boolean);
 
@@ -779,8 +782,8 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
         <div className="flex flex-col gap-3.5">
           <div className="flex flex-col gap-2.5 max-h-64 overflow-y-auto pr-0.5">
             {selectedUsers.map((u) => {
-              const token = u.directToken || resolvedTokens.get(u.id);
-              const url = token ? buildDirectLoginUrl(u.nationalId, token) : 'جاري توليد الرابط...';
+              const info = resolvedTokens.get(u.id);
+              const url = info?.token && info.loginId ? buildDirectLoginUrl(info.loginId, info.token) : 'جاري توليد الرابط...';
               return (
                 <div
                   key={u.id}

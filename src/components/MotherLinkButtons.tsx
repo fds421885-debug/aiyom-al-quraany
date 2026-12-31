@@ -7,6 +7,7 @@ import {
   getMotherSyncConfig,
   registrationScopeFields,
   scopedRegisterUrl,
+  validateRegistrationScope,
   type FixedRoleInviteScope,
   type MotherInviteCreator,
   type RegistrationFixedRole,
@@ -545,6 +546,9 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
 
   const copyLink = async (fixedRole: RegistrationFixedRole, linkLabel: string) => {
     if (busyKey) return;
+    // منسق تعليمي / إداري: المجمع والمسجد إلزاميان معًا — لا توليد بدونهما.
+    const scopeError = validateRegistrationScope(fixedRole, scope);
+    if (scopeError) { setTargetRole(fixedRole); reportError(linkLabel, new Error(scopeError)); return; }
     if (!base) {
       reportError(linkLabel, new Error('لم يُضبط رابط القاعدة الأساسية بعد.'));
       return;
@@ -566,6 +570,8 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
 
   const openLink = async (fixedRole: RegistrationFixedRole, linkLabel: string) => {
     if (busyKey) return;
+    const scopeError = validateRegistrationScope(fixedRole, scope);
+    if (scopeError) { setTargetRole(fixedRole); reportError(linkLabel, new Error(scopeError)); return; }
     if (!base) {
       reportError(linkLabel, new Error('لم يُضبط رابط القاعدة الأساسية بعد.'));
       return;
@@ -590,8 +596,11 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
     }
   };
 
+  const mandatoryComplexMosque =
+    target.fixedRole === 'edu_coordinator' || target.fixedRole === 'admin_staff';
   const fieldLabel = (field: 'complex' | 'mosque' | 'circle') => {
     const baseLabel = field === 'complex' ? 'المجمع' : field === 'mosque' ? 'المسجد' : 'الحلقة';
+    if (mandatoryComplexMosque && field !== 'circle') return `${baseLabel} (إلزامي)`;
     return target.optionalScopeFields?.includes(field) ? `${baseLabel} (اختياري)` : baseLabel;
   };
   const scopeSummary = (fixedRole: RegistrationFixedRole) => {
@@ -651,7 +660,7 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
                   onComplexChange?.(e.target.value);
                 }}
               >
-                <option value="">بدون مجمع محدد</option>
+                <option value="">{mandatoryComplexMosque ? 'اختر المجمع (إلزامي)' : 'بدون مجمع محدد'}</option>
                 {complexes.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
@@ -675,7 +684,7 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
                   setPickedCircleId('');
                 }}
               >
-                <option value="">بدون مسجد محدد</option>
+                <option value="">{mandatoryComplexMosque ? 'اختر المسجد (إلزامي)' : 'بدون مسجد محدد'}</option>
                 {mosqueOptions.map((m) => (
                   <option key={m.id} value={m.id}>{m.name}</option>
                 ))}
@@ -711,6 +720,7 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
       </div>
       <p className="text-body-sm text-light-on-surface-variant">
         نطاق «{target.linkLabel}»: {scopeSummary(target.fixedRole)}
+        {mandatoryComplexMosque && ' — اختيار المجمع والمسجد معًا إلزامي قبل توليد الرابط.'}
       </p>
 
       <ul className="grid grid-cols-1 gap-2 md:grid-cols-2">
