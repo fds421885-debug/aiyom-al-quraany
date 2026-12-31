@@ -106,18 +106,24 @@ test('out-of-order input is sorted by seq before applying', () => {
   assert.deepEqual(activePeople(state), []);
 });
 
-test('mother person URLs point at the mother platform', () => {
-  const urls = motherPersonUrls('https://mother.example.test/', 'fake-person-1');
-  assert.equal(urls.create, 'https://mother.example.test/people/new');
-  assert.equal(urls.edit, 'https://mother.example.test/people/fake-person-1/edit');
-  assert.equal(urls.disable, 'https://mother.example.test/people/fake-person-1/disable');
-  assert.equal(motherPersonUrls('https://mother.example.test').edit, null);
+test('mother person URLs use the /?mother=person contract route', () => {
+  const rt = 'https://aiyom.example.test/students?x=1';
+  const enc = encodeURIComponent(rt);
+  const urls = motherPersonUrls('https://mother.example.test/', 'fake-person-1', rt);
+  assert.equal(urls.create, `https://mother.example.test/?mother=person&return_to=${enc}&action=new`);
+  assert.equal(urls.edit, `https://mother.example.test/?mother=person&return_to=${enc}&person_id=fake-person-1&action=edit`);
+  assert.equal(urls.disable, `https://mother.example.test/?mother=person&return_to=${enc}&person_id=fake-person-1&action=disable`);
+  const noPerson = motherPersonUrls('https://mother.example.test', null, rt);
+  assert.equal(noPerson.edit, null);
+  assert.equal(noPerson.disable, null);
 });
 
 test('fetch adapter + syncOnce catch up from lastAppliedSeq (fake fetch)', async () => {
   const seenUrls: string[] = [];
-  const fakeFetch = async (input: string) => {
+  const seenInits: (RequestInit | undefined)[] = [];
+  const fakeFetch = async (input: string, init?: RequestInit) => {
     seenUrls.push(input);
+    seenInits.push(init);
     return {
       ok: true,
       status: 200,
@@ -133,6 +139,10 @@ test('fetch adapter + syncOnce catch up from lastAppliedSeq (fake fetch)', async
   const events = await fetchMotherEvents({ sinceSeq: 0, config, fetchFn: fakeFetch });
   assert.equal(events.length, 2);
   assert.match(seenUrls[0], /\/sync\/events\?since=0&platform=aiyom-al-quraany/);
+  assert.equal(
+    (seenInits[0]?.headers as Record<string, string>)['x-mother-sync-key'],
+    'fake-test-key',
+  );
 
   const state = await syncOnce(createMotherSyncState(), { config, fetchFn: fakeFetch });
   assert.equal(state.lastAppliedSeq, 2);

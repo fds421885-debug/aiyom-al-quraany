@@ -258,13 +258,27 @@ export interface MotherPersonUrls {
   disable: string | null;
 }
 
-export function motherPersonUrls(baseUrl: string, personId?: string | null): MotherPersonUrls {
+/**
+ * Mother person-page URLs (contract: docs/mother-sync.md).
+ * The mother serves ONE person page at `/?mother=person`, not /people/*:
+ *   create:  {base}/?mother=person&return_to=<current url>&action=new
+ *   edit:    ...&person_id=<id>&action=edit
+ *   disable: ...&person_id=<id>&action=disable
+ * returnTo defaults to the current page so the mother can send the user back.
+ */
+export function motherPersonUrls(
+  baseUrl: string,
+  personId?: string | null,
+  returnTo?: string,
+): MotherPersonUrls {
   const base = baseUrl.trim().replace(/\/+$/, '');
+  const rt = returnTo ?? (typeof window !== 'undefined' ? window.location.href : '');
+  const page = `${base}/?mother=person&return_to=${encodeURIComponent(rt)}`;
   const id = personId ? encodeURIComponent(personId) : null;
   return {
-    create: `${base}/people/new`,
-    edit: id ? `${base}/people/${id}/edit` : null,
-    disable: id ? `${base}/people/${id}/disable` : null,
+    create: `${page}&action=new`,
+    edit: id ? `${page}&person_id=${id}&action=edit` : null,
+    disable: id ? `${page}&person_id=${id}&action=disable` : null,
   };
 }
 
@@ -284,7 +298,10 @@ export interface FetchMotherEventsOptions {
 
 /**
  * GET {VITE_MOTHER_PLATFORM_URL}/sync/events?since=<seq>&platform=aiyom-al-quraany
- * Accepts either a bare array or { events: [...] } from the mother.
+ * with header x-mother-sync-key. The mother must serve this endpoint
+ * (backed by mother_events_for_platform + platform key check; see
+ * docs/mother-sync.md). Response: { events: [...] } (a bare array is
+ * also accepted defensively).
  */
 export async function fetchMotherEvents(options: FetchMotherEventsOptions): Promise<MotherSyncEvent[]> {
   const config = options.config ?? getMotherSyncConfig();

@@ -16,6 +16,9 @@ import { getMotherSyncConfig, motherPersonUrls } from '../lib/motherSync';
  *      <MotherLinkButtons personId={student.mother_person_id} />
  *      // تعديل بيانات طالب + تعطيل طالب (+ تسجيل طالب unless hideCreate)
  *
+ * Buttons link to the mother's single person page:
+ *   {VITE_MOTHER_PLATFORM_URL}/?mother=person&return_to=<current url>
+ *     &action=new | &person_id=<id>&action=edit|disable
  * Base URL comes from VITE_MOTHER_PLATFORM_URL (name only; value is set at
  * deployment). When it is unset the buttons render disabled with a hint,
  * so mounting this component is safe before the mother URL is configured.
@@ -44,7 +47,7 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
   className = '',
 }) => {
   const base = (baseUrl ?? getMotherSyncConfig().baseUrl).trim();
-  const urls = motherPersonUrls(base, personId);
+  const urls = motherPersonUrls(base, personId, window.location.href);
   const configured = Boolean(base);
 
   const link = (href: string | null, label: string, cls: string) =>
