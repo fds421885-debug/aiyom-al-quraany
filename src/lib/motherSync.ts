@@ -1309,6 +1309,172 @@ export function allowedRegistrationRoles(
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Section-only registration links (روابط حسب القسم فقط)               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Which screen section a registration-links panel sits in. Mohammed's
+ * rule: a section shows ONLY its own links — students section the
+ * student link, teachers section the teacher link, staff/supervisors
+ * section the staff links (edu/admin supervisors + coordinators +
+ * admins). The full all-links panel exists ONLY on the accounts/links
+ * management page and ONLY for the platform manager.
+ */
+export type RegistrationLinkSection = 'students' | 'teachers' | 'staff' | 'accounts';
+
+export const SECTION_REGISTRATION_ROLES: Record<RegistrationLinkSection, RegistrationFixedRole[]> = {
+  students: ['student'],
+  teachers: ['teacher'],
+  staff: ['edu_supervisor', 'edu_admin', 'edu_coordinator', 'admin_staff'],
+  accounts: REGISTRATION_ROLE_OPTIONS.map((o) => o.fixedRole),
+};
+
+/** True only for the platform manager (مدير المنصة), every alias. */
+export function isPlatformManagerCreatorRole(creatorRole?: string | null): boolean {
+  return allowedRegistrationRoles(creatorRole).length === REGISTRATION_ROLE_OPTIONS.length;
+}
+
+/**
+ * Links visible in a section: the section's roles intersected with the
+ * creator's caps (teacher: student only; coordinator/admin:
+ * student+teacher in their sections; supervisors: +coordinator in the
+ * staff section; complex manager: all his allowed per section;
+ * platform manager: all). The accounts section (full panel) is
+ * platform-manager-only — everyone else gets no panel there.
+ */
+export function registrationRolesForSection(
+  creatorRole: string | null | undefined,
+  section: RegistrationLinkSection,
+  restrict?: RegistrationFixedRole[] | null,
+): RegistrationRoleOption[] {
+  if (section === 'accounts' && !isPlatformManagerCreatorRole(creatorRole)) return [];
+  const sectionRoles = SECTION_REGISTRATION_ROLES[section];
+  // Section order (staff: supervisors, then coordinators, then admins).
+  return sectionRoles
+    .map((role) => allowedRegistrationRoles(creatorRole).find((o) => o.fixedRole === role))
+    .filter(
+      (o): o is RegistrationRoleOption =>
+        Boolean(o) && (!restrict || restrict.includes(o!.fixedRole)),
+    );
+}
+
+/**
+ * Scope fields that MUST be specified before a link is generated
+ * (pressing فتح/نسخ asks for them in a themed dialog when missing):
+ * student/teacher/admin/coordinator need complex+mosque, supervisors
+ * and complex manager need the complex (supervisor mosque optional),
+ * parent needs the mosque, platform manager needs nothing.
+ */
+export function requiredRegistrationScopeFields(
+  fixedRole?: string | null,
+): RegistrationScopeField[] {
+  const normalized = isLegacyMosqueAdminFixedRole(fixedRole) ? 'admin_staff' : fixedRole;
+  switch (normalized) {
+    case 'student':
+    case 'teacher':
+    case 'admin_staff':
+    case 'edu_coordinator':
+      return ['complex', 'mosque'];
+    case 'edu_supervisor':
+    case 'edu_admin':
+    case 'complex_manager':
+      return ['complex'];
+    case 'parent':
+      return ['mosque'];
+    case 'system_admin':
+    case 'platform_admin':
+      return [];
+    default:
+      return normalized ? ['complex', 'mosque'] : [];
+  }
+}
+
+export interface RegistrationScopeValues {
+  complexId?: string | null;
+  complexName?: string | null;
+  mosqueId?: string | null;
+  mosqueName?: string | null;
+  circleId?: string | null;
+  circleName?: string | null;
+}
+
+const scopeFieldSpecified = (
+  field: RegistrationScopeField,
+  scope: RegistrationScopeValues,
+): boolean =>
+  Boolean(
+    (field === 'complex'
+      ? scope.complexId?.trim() || scope.complexName?.trim()
+      : field === 'mosque'
+        ? scope.mosqueId?.trim() || scope.mosqueName?.trim()
+        : scope.circleId?.trim() || scope.circleName?.trim()),
+  );
+
+/**
+ * Fields the scope dialog must ask for before generating this link:
+ * every required field not yet specified, plus optional fields of the
+ * role (student/teacher circle, supervisor mosque) when a dialog is
+ * already needed — so one dialog settles the whole scope. Empty array
+ * = generate immediately, no dialog.
+ */
+export function registrationScopeDialogFields(
+  fixedRole: string | null | undefined,
+  scope: RegistrationScopeValues,
+): RegistrationScopeField[] {
+  const required = requiredRegistrationScopeFields(fixedRole);
+  const missingRequired = required.filter((f) => !scopeFieldSpecified(f, scope));
+  if (!missingRequired.length) return [];
+  const fields = registrationScopeFields(fixedRole);
+  return fields.filter(
+    (f) => missingRequired.includes(f) || !scopeFieldSpecified(f, scope),
+  );
+}
+
+/**
+ * Merge the screen/dialog scope into the creator snapshot so the
+ * creator payload always sends complex/mosque/circle NAMES + IDS
+ * together (server auto-resolution): a complete creator pair wins
+ * (his own identity); an incomplete pair (id without name, or name
+ * without id) is replaced by the screen pair when that pair is
+ * complete, and a missing half is filled from a matching screen pair.
+ */
+export function mergeCreatorScope(
+  creator: MotherInviteCreator,
+  scope: RegistrationScopeValues,
+): MotherInviteCreator {
+  const pair = (
+    creatorId: string | null | undefined,
+    creatorName: string | null | undefined,
+    scopeId: string | null | undefined,
+    scopeName: string | null | undefined,
+  ): { id: string | null; name: string | null } => {
+    if (creatorId && creatorName) return { id: creatorId, name: creatorName };
+    if (scopeId && scopeName) {
+      // Same place: keep the creator id, take the known name.
+      if (creatorId && creatorId === scopeId) return { id: creatorId, name: scopeName };
+      if (creatorName && creatorName === scopeName) return { id: scopeId, name: creatorName };
+      if (!creatorId && !creatorName) return { id: scopeId, name: scopeName };
+      // Creator pair is half-known and points elsewhere: the explicit
+      // screen/dialog choice is the resolvable one.
+      return { id: scopeId, name: scopeName };
+    }
+    return { id: creatorId ?? scopeId ?? null, name: creatorName ?? scopeName ?? null };
+  };
+  const complex = pair(creator.complexId, creator.complexName, scope.complexId, scope.complexName);
+  const mosque = pair(creator.mosqueId, creator.mosqueName, scope.mosqueId, scope.mosqueName);
+  const circle = pair(creator.circleId, creator.circleName, scope.circleId, scope.circleName);
+  return {
+    ...creator,
+    complexId: complex.id,
+    complexName: complex.name,
+    mosqueId: mosque.id,
+    mosqueName: mosque.name,
+    circleId: circle.id,
+    circleName: circle.name,
+  };
+}
+
 /** Fixed role + scope sent to registration-invites (all optional). */
 export interface FixedRoleInviteScope {
   fixedRole?: RegistrationFixedRole | string | null;
@@ -1391,6 +1557,17 @@ export function buildScopedInviteRequest(
     return null;
   }
   const creatorRole = canonicalCreatorRole(creator);
+  // Creator payload always carries complex/mosque/circle name+id pairs:
+  // an incomplete creator pair is completed from the chosen invite
+  // scope so القاعدة الأساسية can auto-resolve the creator's place.
+  const effectiveCreator = mergeCreatorScope(creator, {
+    complexId: invite.scopeComplexId,
+    complexName: invite.scopeComplexName,
+    mosqueId: invite.scopeMosqueId,
+    mosqueName: invite.scopeMosqueName,
+    circleId: invite.scopeCircleId,
+    circleName: invite.scopeCircleName,
+  });
   const body: Record<string, unknown> = {
     platform: MOTHER_REGISTER_PLATFORM,
     creator: {
@@ -1413,15 +1590,15 @@ export function buildScopedInviteRequest(
       primary_role: creator.primaryRole ?? creator.role ?? '',
       role_title: creator.roleTitle ?? '',
       is_platform_manager: creatorRole === 'platform_admin',
-      complex: { id: creator.complexId ?? '', name: creator.complexName ?? '' },
-      mosque: { id: creator.mosqueId ?? '', name: creator.mosqueName ?? '' },
-      circle: { id: creator.circleId ?? '', name: creator.circleName ?? '' },
-      complex_id: creator.complexId ?? '',
-      complex_name: creator.complexName ?? '',
-      mosque_id: creator.mosqueId ?? '',
-      mosque_name: creator.mosqueName ?? '',
-      circle_id: creator.circleId ?? '',
-      circle_name: creator.circleName ?? '',
+      complex: { id: effectiveCreator.complexId ?? '', name: effectiveCreator.complexName ?? '' },
+      mosque: { id: effectiveCreator.mosqueId ?? '', name: effectiveCreator.mosqueName ?? '' },
+      circle: { id: effectiveCreator.circleId ?? '', name: effectiveCreator.circleName ?? '' },
+      complex_id: effectiveCreator.complexId ?? '',
+      complex_name: effectiveCreator.complexName ?? '',
+      mosque_id: effectiveCreator.mosqueId ?? '',
+      mosque_name: effectiveCreator.mosqueName ?? '',
+      circle_id: effectiveCreator.circleId ?? '',
+      circle_name: effectiveCreator.circleName ?? '',
     },
   };
   // Fixed-role direct link: single role, no choice on the register page.
@@ -1432,10 +1609,10 @@ export function buildScopedInviteRequest(
   // A platform-manager link carries NO scope at all — not even the
   // creator's own complex/mosque as fallback fields.
   if (fixedRole !== 'platform_admin') {
-    if (creator.complexId) body.complex_id = creator.complexId;
-    if (creator.complexName) body.complex_name = creator.complexName;
-    if (creator.mosqueId) body.mosque_id = creator.mosqueId;
-    if (creator.mosqueName) body.mosque_name = creator.mosqueName;
+    if (effectiveCreator.complexId) body.complex_id = effectiveCreator.complexId;
+    if (effectiveCreator.complexName) body.complex_name = effectiveCreator.complexName;
+    if (effectiveCreator.mosqueId) body.mosque_id = effectiveCreator.mosqueId;
+    if (effectiveCreator.mosqueName) body.mosque_name = effectiveCreator.mosqueName;
   }
   const scopeComplexId = invite.scopeComplexId ?? creator.complexId;
   const scopeComplexName = invite.scopeComplexName ?? creator.complexName;

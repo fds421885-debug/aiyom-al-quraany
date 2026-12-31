@@ -484,14 +484,29 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
           ) : null}
         </div>
 
-        {activeTab !== 'halaqat' && (
+        {activeTab !== 'halaqat' && activeTab !== 'parents' && (
           <RegistrationLinksPanel
+            section={
+              activeTab === 'students'
+                ? 'students'
+                : activeTab === 'teachers'
+                  ? 'teachers'
+                  : 'staff'
+            }
             complexId={complexId}
             complexName={complexName}
             mosqueId={mosque.id}
             mosqueName={mosque.name}
             circles={halaqat}
-            roles={activeTab === 'parents' ? ['parent'] : undefined}
+            roles={
+              activeTab === 'supervisors'
+                ? ['edu_supervisor', 'edu_admin']
+                : activeTab === 'coord'
+                  ? ['edu_coordinator']
+                  : activeTab === 'admin'
+                    ? ['admin_staff']
+                    : undefined
+            }
             onCopied={(_scoped, linkLabel) => onShowToast({ type: 'success', text: `تم نسخ «${linkLabel}».` })}
         onNotice={(text) => onShowToast({ type: 'error', text })}
         onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}

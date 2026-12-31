@@ -339,13 +339,13 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
         </div>
       </section>
 
-      {(
+      {kind !== 'parents' && (
         <RegistrationLinksPanel
+          section={kind === 'supervisors' ? 'staff' : kind}
           complexId={complexId}
           complexName={complexName}
           mosques={mosques}
           circles={halaqat}
-          roles={kind === 'parents' ? ['parent'] : undefined}
           onCopied={(_scoped, linkLabel) => onShowToast({ type: 'success', text: `تم نسخ «${linkLabel}».` })}
         onNotice={(text) => onShowToast({ type: 'error', text })}
         onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}

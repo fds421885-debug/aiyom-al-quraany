@@ -78,6 +78,7 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
   return (
     <div className="flex flex-col gap-4">
       <RegistrationLinksPanel
+        section="students"
         complexId={complexId}
         mosqueId={mosque?.id}
         mosqueName={mosque?.name}

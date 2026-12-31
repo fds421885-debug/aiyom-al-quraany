@@ -1,16 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  allowedRegistrationRoles,
   fetchPersonActionUrl,
   fetchScopedRegistrationUrl,
   findMotherPersonId,
   getMotherSyncConfig,
+  mergeCreatorScope,
+  registrationRolesForSection,
+  registrationScopeDialogFields,
   registrationScopeFields,
+  requiredRegistrationScopeFields,
   scopedRegisterUrl,
   validateRegistrationScope,
   type FixedRoleInviteScope,
   type MotherInviteCreator,
   type RegistrationFixedRole,
+  type RegistrationLinkSection,
+  type RegistrationScopeField,
 } from '../lib/motherSync';
 import { MOTHER_CREATOR_STORAGE_KEY } from '../hooks/useMotherSync';
 
@@ -18,11 +23,15 @@ import { MOTHER_CREATOR_STORAGE_KEY } from '../hooks/useMotherSync';
  * «القاعدة الأساسية» person buttons — the ONLY way people are registered /
  * identity-edited / disabled from Yawm.
  *
- *  - RegistrationLinksPanel («روابط التسجيل»): direct per-role links
- *    (رابط الطلاب/المعلمين/… — exactly eight roles) limited to the roles
- *    the logged-in user may add; each requests a fixed-role invite
- *    (fixed_role + complex/mosque/circle scope, capped server-side) and
- *    copies/opens it.
+ *  - RegistrationLinksPanel: SECTION-ONLY direct links — students
+ *    section only the student link, teachers only the teacher link,
+ *    staff/supervisors only staff links; the full all-links panel only
+ *    on the accounts page for the platform manager. Always intersected
+ *    with the creator's caps. Pressing فتح/نسخ when the mosque (or
+ *    complex/circle) must be specified opens a themed in-platform
+ *    dialog («حدد المسجد للذين سيسجلون من هذا الرابط») with themed
+ *    custom dropdowns — never a native browser select — then
+ *    copies/opens the link scoped to the chosen place.
  *  - Create («تسجيل طالب»/«إضافة حساب»): same scoped invite, optionally
  *    fixed to one role; opens the register page (no role choice there
  *    when fixed).
@@ -98,19 +107,14 @@ function readCreator(scope: MotherScopeProps): MotherInviteCreator {
   } catch {
     stored = {};
   }
-  // The creator's OWN identity wins; the screen scope only fills gaps
-  // (e.g. an admin whose snapshot has no mosque name / circle yet), so
-  // القاعدة الأساسية can auto-link the creator for every account type.
-  return {
-    ...stored,
-    mobile: stored.mobile ?? stored.phone ?? null,
-    complexId: stored.complexId ?? scope.complexId ?? null,
-    complexName: stored.complexName ?? scope.complexName ?? null,
-    mosqueId: stored.mosqueId ?? scope.mosqueId ?? null,
-    mosqueName: stored.mosqueName ?? scope.mosqueName ?? null,
-    circleId: stored.circleId ?? scope.circleId ?? null,
-    circleName: stored.circleName ?? scope.circleName ?? null,
-  };
+  // Creator payload sends complex/mosque/circle name+id pairs together
+  // for server auto-resolution: the screen/dialog scope completes an
+  // incomplete creator pair (e.g. mosque id without its name) without
+  // ever pairing one place's id with another place's name.
+  return mergeCreatorScope(
+    { ...stored, mobile: stored.mobile ?? stored.phone ?? null },
+    scope,
+  );
 }
 
 function inviteScopeOf(
@@ -409,7 +413,7 @@ export const MotherRegistrationLinkButton: React.FC<
 };
 
 /* ------------------------------------------------------------------ */
-/* «روابط التسجيل» — direct per-role links panel                       */
+/* روابط التسجيل حسب القسم — section-only links + scope dialog        */
 /* ------------------------------------------------------------------ */
 
 export interface RegistrationScopeOption {
@@ -421,11 +425,20 @@ export interface RegistrationScopeOption {
 
 export interface RegistrationLinksPanelProps extends MotherScopeProps {
   baseUrl?: string;
-  /** Local lists for scope picking (platform/complex manager). */
+  /**
+   * Screen section this panel belongs to — decides WHICH links show:
+   * students only the student link, teachers only the teacher link,
+   * staff only staff links (supervisors edu/admin + coordinators +
+   * admins), accounts the full panel (platform manager only).
+   * Defaults to 'accounts' so an unsectioned panel never leaks the
+   * all-links list to a non-platform-manager.
+   */
+  section?: RegistrationLinkSection;
+  /** Local lists for the scope dialog (platform/complex manager). */
   complexes?: RegistrationScopeOption[];
   mosques?: RegistrationScopeOption[];
   circles?: RegistrationScopeOption[];
-  /** Restrict to these roles (still intersected with the creator's caps). */
+  /** Further restrict to these roles (still intersected with section + caps). */
   roles?: RegistrationFixedRole[];
   /** Called with the picked complex (e.g. to lazy-load its mosques). */
   onComplexChange?: (complexId: string) => void;
@@ -435,19 +448,139 @@ export interface RegistrationLinksPanelProps extends MotherScopeProps {
   className?: string;
 }
 
-const selectCls =
-  'min-h-[40px] w-full min-w-0 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-label text-label-md text-light-on-surface focus:border-light-primary focus:outline-none';
+const SECTION_TITLES: Record<RegistrationLinkSection, string> = {
+  students: 'رابط تسجيل الطلاب',
+  teachers: 'رابط تسجيل المعلمين',
+  staff: 'روابط تسجيل المشرفين والمنسقين والإداريين',
+  accounts: 'روابط التسجيل',
+};
+
+const FIELD_LABELS: Record<RegistrationScopeField, string> = {
+  complex: 'المجمع',
+  mosque: 'المسجد',
+  circle: 'الحلقة',
+};
 
 /**
- * Direct registration links, one per role the current user may add.
- * Scope selectors (complex/mosque/circle) appear only when a list is
- * given and the scope is not locked by props; the picked scope applies
- * to every link. Copy/open request a fixed-role invite from
- * القاعدة الأساسية; failure shows the REAL error in the panel (and via
- * onNotice/onError) and copies/opens nothing — no generic fallback.
+ * Themed custom dropdown (قائمة بثيم المنصة) — a button + listbox in
+ * the platform colours, NEVER a native browser <select>.
+ */
+const ThemedScopeSelect: React.FC<{
+  label: string;
+  value: string;
+  options: RegistrationScopeOption[];
+  placeholder: string;
+  optionalLabel?: string;
+  disabled?: boolean;
+  onChange: (id: string) => void;
+}> = ({ label, value, options, placeholder, optionalLabel, disabled, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const selected = options.find((o) => o.id === value) ?? null;
+  const choose = (id: string) => {
+    onChange(id);
+    setOpen(false);
+  };
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span className="font-label text-label-md text-light-on-surface-variant">{label}</span>
+      <div className="relative min-w-0">
+        <button
+          type="button"
+          disabled={disabled}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-label={label}
+          onClick={() => setOpen((v) => !v)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setOpen(false);
+          }}
+          className={`flex min-h-[48px] w-full min-w-0 items-center justify-between gap-2 rounded-sm border px-3 py-2 text-right font-label text-label-md transition-colors touch-manipulation ${
+            open
+              ? 'border-light-primary bg-light-primary/10 text-light-on-surface'
+              : 'border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:border-light-primary'
+          } ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}
+        >
+          <span className={`min-w-0 truncate ${selected ? '' : 'text-light-on-surface-variant'}`}>
+            {selected ? selected.name : value === '' && optionalLabel ? optionalLabel : placeholder}
+          </span>
+          <span className="material-symbols-outlined shrink-0 text-[20px] text-light-primary">
+            {open ? 'expand_less' : 'expand_more'}
+          </span>
+        </button>
+        {open && !disabled && (
+          <ul
+            role="listbox"
+            aria-label={label}
+            className="absolute inset-x-0 top-full z-20 mt-1 max-h-60 overflow-y-auto rounded-sm border border-light-outline-variant bg-light-surface-container-lowest py-1 shadow-lg"
+          >
+            {optionalLabel && (
+              <li>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={value === ''}
+                  onClick={() => choose('')}
+                  className={`flex min-h-[44px] w-full items-center px-3 py-2 text-right font-label text-label-md touch-manipulation ${
+                    value === ''
+                      ? 'bg-light-primary text-light-on-primary'
+                      : 'text-light-on-surface-variant hover:bg-light-primary/10'
+                  }`}
+                >
+                  {optionalLabel}
+                </button>
+              </li>
+            )}
+            {options.map((option) => (
+              <li key={option.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={value === option.id}
+                  onClick={() => choose(option.id)}
+                  className={`flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-2 text-right font-label text-label-md touch-manipulation ${
+                    value === option.id
+                      ? 'bg-light-primary text-light-on-primary'
+                      : 'text-light-on-surface hover:bg-light-primary/10'
+                  }`}
+                >
+                  <span className="min-w-0 truncate">{option.name}</span>
+                  {value === option.id && (
+                    <span className="material-symbols-outlined shrink-0 text-[18px]">check</span>
+                  )}
+                </button>
+              </li>
+            ))}
+            {!options.length && !optionalLabel && (
+              <li className="px-3 py-3 text-body-sm text-light-on-surface-variant">
+                لا توجد خيارات متاحة بعد
+              </li>
+            )}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+};
+
+interface ScopeDialogState {
+  action: 'copy' | 'open';
+  fixedRole: RegistrationFixedRole;
+  linkLabel: string;
+  fields: RegistrationScopeField[];
+  draft: MotherScopeProps;
+}
+
+/**
+ * Section-only registration links. Copy/open request a fixed-role
+ * invite from القاعدة الأساسية (return = full current URL incl. the
+ * exact tab); when the mosque/complex/circle must be specified and is
+ * not yet, a themed dialog asks first and the link is then
+ * copied/opened scoped to the chosen place (name+id). Failure shows
+ * the REAL error and copies/opens nothing — no generic fallback.
  */
 export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
   baseUrl,
+  section = 'accounts',
   complexes,
   mosques,
   circles,
@@ -465,98 +598,52 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
   circleName: lockedCircleName,
 }) => {
   const base = (baseUrl ?? getMotherSyncConfig().baseUrl).trim();
-  const creatorRole = useMemo(() => {
-    try {
-      const raw = window.sessionStorage.getItem(MOTHER_CREATOR_STORAGE_KEY);
-      if (!raw) return null;
-      const creator = JSON.parse(raw) as MotherInviteCreator;
-      return creator.role ?? creator.primaryRole ?? null;
-    } catch {
-      return null;
-    }
-  }, []);
-  const options = useMemo(() => {
-    const allowed = allowedRegistrationRoles(creatorRole);
-    return roles ? allowed.filter((o) => roles.includes(o.fixedRole)) : allowed;
-  }, [creatorRole, roles]);
+  const creator = useMemo(() => readCreator({}), []);
+  const options = useMemo(
+    () => registrationRolesForSection(creator.role ?? creator.primaryRole, section, roles),
+    [creator, section, roles],
+  );
 
-  const [pickedComplexId, setPickedComplexId] = useState('');
-  const [pickedMosqueId, setPickedMosqueId] = useState('');
-  const [pickedCircleId, setPickedCircleId] = useState('');
+  // Scope chosen in the dialog (remembered for the next press) or
+  // locked by the screen. Locked screen scope always wins.
+  const [picked, setPicked] = useState<MotherScopeProps>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [copiedRole, setCopiedRole] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
-  // Target role whose smart scope fields are shown; defaults to first link.
-  const [targetRole, setTargetRole] = useState<RegistrationFixedRole | ''>('');
-  const target =
-    options.find((o) => o.fixedRole === targetRole) ?? options[0] ?? null;
-  const targetFields = target ? registrationScopeFields(target.fixedRole) : [];
+  const [dialog, setDialog] = useState<ScopeDialogState | null>(null);
 
-  const complexId = lockedComplexId ?? (pickedComplexId || null);
-  const complexName =
-    lockedComplexName ?? complexes?.find((c) => c.id === pickedComplexId)?.name ?? null;
-  const mosqueOptions = useMemo(
-    () =>
-      (mosques ?? []).filter(
-        (m) =>
-          // Never filter mosques by a complex the target role does not carry.
-          !targetFields.includes('complex') ||
-          !complexId ||
-          !m.complexId ||
-          m.complexId === complexId,
-      ),
-    // targetFields is derived from target each render; its join is the key.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mosques, complexId, targetFields.join(',')],
-  );
-  const mosqueId = lockedMosqueId ?? (pickedMosqueId || null);
-  const mosqueName =
-    lockedMosqueName ?? mosqueOptions.find((m) => m.id === pickedMosqueId)?.name ?? null;
-  const circleOptions = useMemo(
-    () =>
-      (circles ?? []).filter(
-        (c) =>
-          (!mosqueId || !c.mosqueId || c.mosqueId === mosqueId) &&
-          (!complexId || !c.complexId || c.complexId === complexId),
-      ),
-    [circles, mosqueId, complexId],
-  );
-  const circleId = lockedCircleId ?? (pickedCircleId || null);
-  const circleName =
-    lockedCircleName ?? circleOptions.find((c) => c.id === pickedCircleId)?.name ?? null;
+  const effectiveScope = (): MotherScopeProps => ({
+    // The creator's own complex counts as specified (he is bound to
+    // it); his mosque does NOT silently count — a multi-mosque
+    // supervisor/complex manager is asked which mosque the link is
+    // for. Locked/picked screen scope always wins.
+    complexId: lockedComplexId ?? picked.complexId ?? creator.complexId ?? null,
+    complexName: lockedComplexName ?? picked.complexName ?? creator.complexName ?? null,
+    mosqueId: lockedMosqueId ?? picked.mosqueId ?? null,
+    mosqueName: lockedMosqueName ?? picked.mosqueName ?? null,
+    circleId: lockedCircleId ?? picked.circleId ?? null,
+    circleName: lockedCircleName ?? picked.circleName ?? null,
+  });
 
-  if (!options.length || !target) return null;
-
-  const scope: MotherScopeProps = {
-    complexId,
-    complexName,
-    mosqueId,
-    mosqueName,
-    circleId,
-    circleName,
-  };
+  if (!options.length) return null;
+  const scope = effectiveScope();
 
   const reportError = (linkLabel: string, e: unknown) => {
     const message = `تعذّر إنشاء «${linkLabel}»: ${errorText(e)}`;
     setInviteError(message);
-    // One external report only (callers wire both to the same toast).
     if (onNotice) onNotice(message);
     else onError?.(message);
   };
 
-  const copyLink = async (fixedRole: RegistrationFixedRole, linkLabel: string) => {
-    if (busyKey) return;
-    // منسق تعليمي / إداري: المجمع والمسجد إلزاميان معًا — لا توليد بدونهما.
-    const scopeError = validateRegistrationScope(fixedRole, scope);
-    if (scopeError) { setTargetRole(fixedRole); reportError(linkLabel, new Error(scopeError)); return; }
-    if (!base) {
-      reportError(linkLabel, new Error('لم يُضبط رابط القاعدة الأساسية بعد.'));
-      return;
-    }
+  const executeCopy = async (
+    fixedRole: RegistrationFixedRole,
+    linkLabel: string,
+    linkScope: MotherScopeProps,
+  ) => {
     setBusyKey(`copy:${fixedRole}`);
     setInviteError(null);
     try {
-      const url = await getScopedInviteUrl(scope, fixedRole);
+      const url = await getScopedInviteUrl(linkScope, fixedRole);
       await navigator.clipboard.writeText(url);
       setCopiedRole(fixedRole);
       onCopied?.(true, linkLabel);
@@ -568,19 +655,18 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
     }
   };
 
-  const openLink = async (fixedRole: RegistrationFixedRole, linkLabel: string) => {
-    if (busyKey) return;
-    const scopeError = validateRegistrationScope(fixedRole, scope);
-    if (scopeError) { setTargetRole(fixedRole); reportError(linkLabel, new Error(scopeError)); return; }
-    if (!base) {
-      reportError(linkLabel, new Error('لم يُضبط رابط القاعدة الأساسية بعد.'));
-      return;
-    }
+  const executeOpen = async (
+    fixedRole: RegistrationFixedRole,
+    linkLabel: string,
+    linkScope: MotherScopeProps,
+  ) => {
+    // Synchronous blank tab inside the click gesture (popup blockers),
+    // navigated ONLY to the scoped invite; closed on failure.
     const win = window.open('', '_blank');
     setBusyKey(`open:${fixedRole}`);
     setInviteError(null);
     try {
-      const url = await getScopedInviteUrl(scope, fixedRole);
+      const url = await getScopedInviteUrl(linkScope, fixedRole);
       const targetUrl = scopedRegisterUrl(url, base, window.location.href);
       if (win) {
         win.opener = null;
@@ -596,132 +682,126 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
     }
   };
 
-  const mandatoryComplexMosque =
-    target.fixedRole === 'edu_coordinator' || target.fixedRole === 'admin_staff';
-  const fieldLabel = (field: 'complex' | 'mosque' | 'circle') => {
-    const baseLabel = field === 'complex' ? 'المجمع' : field === 'mosque' ? 'المسجد' : 'الحلقة';
-    if (mandatoryComplexMosque && field !== 'circle') return `${baseLabel} (إلزامي)`;
-    return target.optionalScopeFields?.includes(field) ? `${baseLabel} (اختياري)` : baseLabel;
+  const press = (
+    action: 'copy' | 'open',
+    fixedRole: RegistrationFixedRole,
+    linkLabel: string,
+  ) => {
+    if (busyKey) return;
+    if (!base) {
+      reportError(linkLabel, new Error('لم يُضبط رابط القاعدة الأساسية بعد.'));
+      return;
+    }
+    const fields = registrationScopeDialogFields(fixedRole, scope);
+    if (fields.length) {
+      // Mosque/complex/circle must be specified first: themed dialog.
+      if (scope.complexId) onComplexChange?.(scope.complexId);
+      setDialog({
+        action,
+        fixedRole,
+        linkLabel,
+        fields,
+        draft: {
+          complexId: scope.complexId ?? null,
+          complexName: scope.complexName ?? null,
+          mosqueId: scope.mosqueId ?? null,
+          mosqueName: scope.mosqueName ?? null,
+          circleId: scope.circleId ?? null,
+          circleName: scope.circleName ?? null,
+        },
+      });
+      return;
+    }
+    const scopeError = validateRegistrationScope(fixedRole, scope);
+    if (scopeError) {
+      reportError(linkLabel, new Error(scopeError));
+      return;
+    }
+    if (action === 'copy') void executeCopy(fixedRole, linkLabel, scope);
+    else void executeOpen(fixedRole, linkLabel, scope);
   };
+
+  const confirmDialog = () => {
+    if (!dialog) return;
+    const { action, fixedRole, linkLabel, draft } = dialog;
+    const scopeError = validateRegistrationScope(fixedRole, draft);
+    if (scopeError) {
+      reportError(linkLabel, new Error(scopeError));
+      return;
+    }
+    setPicked(draft);
+    setDialog(null);
+    if (action === 'copy') void executeCopy(fixedRole, linkLabel, draft);
+    else void executeOpen(fixedRole, linkLabel, draft);
+  };
+
   const scopeSummary = (fixedRole: RegistrationFixedRole) => {
     const fields = registrationScopeFields(fixedRole);
-    const parts: string[] = [];
-    if (fields.includes('complex')) parts.push(complexName ? `المجمع: ${complexName}` : 'المجمع');
-    if (fields.includes('mosque')) parts.push(mosqueName ? `المسجد: ${mosqueName}` : 'المسجد');
-    if (fields.includes('circle')) parts.push(circleName ? `الحلقة: ${circleName}` : 'الحلقة');
+    const required = requiredRegistrationScopeFields(fixedRole);
+    const valueOf = (field: RegistrationScopeField) =>
+      field === 'complex' ? scope.complexName : field === 'mosque' ? scope.mosqueName : scope.circleName;
+    const parts = fields.map((field) => {
+      const value = valueOf(field);
+      if (value) return `${FIELD_LABELS[field]}: ${value}`;
+      return required.includes(field)
+        ? `${FIELD_LABELS[field]} يُحدد عند الضغط`
+        : `بدون ${FIELD_LABELS[field]} محدد`;
+    });
     return parts.length ? parts.join(' — ') : 'بدون نطاق (عام)';
   };
-  const lockedValue = (field: 'complex' | 'mosque' | 'circle') =>
-    field === 'complex'
-      ? lockedComplexId
-        ? complexName || 'مجمعك'
-        : null
-      : field === 'mosque'
-        ? lockedMosqueId
-          ? mosqueName || 'مسجدك'
-          : null
-        : lockedCircleId
-          ? circleName || 'حلقتك'
-          : null;
+
+  const dialogMosques = dialog
+    ? (mosques ?? []).filter(
+        (m) => !dialog.draft.complexId || !m.complexId || m.complexId === dialog.draft.complexId,
+      )
+    : [];
+  const dialogCircles = dialog
+    ? (circles ?? []).filter(
+        (c) =>
+          (!dialog.draft.mosqueId || !c.mosqueId || c.mosqueId === dialog.draft.mosqueId) &&
+          (!dialog.draft.complexId || !c.complexId || c.complexId === dialog.draft.complexId),
+      )
+    : [];
+  const dialogRequired = dialog ? requiredRegistrationScopeFields(dialog.fixedRole) : [];
+  const dialogReady =
+    dialog != null &&
+    dialogRequired.every((field) =>
+      field === 'complex'
+        ? Boolean(dialog.draft.complexId || dialog.draft.complexName)
+        : field === 'mosque'
+          ? Boolean(dialog.draft.mosqueId || dialog.draft.mosqueName)
+          : Boolean(dialog.draft.circleId || dialog.draft.circleName),
+    );
+  const dialogTitle = dialog?.fields.includes('mosque')
+    ? 'حدد المسجد للذين سيسجلون من هذا الرابط'
+    : dialog?.fields.includes('complex')
+      ? 'حدد المجمع للذين سيسجلون من هذا الرابط'
+      : 'حدد الحلقة للذين سيسجلون من هذا الرابط';
+
+  const setDraft = (patch: Partial<MotherScopeProps>) =>
+    setDialog((d) => (d ? { ...d, draft: { ...d.draft, ...patch } } : d));
 
   return (
     <section
       dir="rtl"
       className={`flex flex-col gap-3 rounded-md border border-light-outline-variant bg-light-surface-container-lowest/95 p-4 sm:p-5 ${className}`}
     >
-      <h2 className="font-headline text-headline-sm text-light-on-surface">روابط التسجيل</h2>
-      <ErrorAlert text={inviteError} />
-
-      {/* Smart scope: fields adapt to the target role. */}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="flex min-w-0 flex-col gap-1">
-          <span className="font-label text-label-md text-light-on-surface-variant">الدور المستهدف</span>
-          <select
-            className={selectCls}
-            value={target.fixedRole}
-            onChange={(e) => setTargetRole(e.target.value as RegistrationFixedRole)}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-headline text-headline-sm text-light-on-surface">
+          {SECTION_TITLES[section]}
+        </h2>
+        {(picked.mosqueId && !lockedMosqueId) || (picked.complexId && !lockedComplexId) ? (
+          <button
+            type="button"
+            onClick={() => setPicked({})}
+            className="inline-flex min-h-[40px] items-center gap-1 px-2 font-label text-label-md text-light-primary hover:underline touch-manipulation"
           >
-            {options.map((o) => (
-              <option key={o.fixedRole} value={o.fixedRole}>{o.label}</option>
-            ))}
-          </select>
-        </label>
-        {targetFields.includes('complex') &&
-          (complexes?.length && !lockedComplexId ? (
-            <label className="flex min-w-0 flex-col gap-1">
-              <span className="font-label text-label-md text-light-on-surface-variant">{fieldLabel('complex')}</span>
-              <select
-                className={selectCls}
-                value={pickedComplexId}
-                onChange={(e) => {
-                  setPickedComplexId(e.target.value);
-                  setPickedMosqueId('');
-                  setPickedCircleId('');
-                  onComplexChange?.(e.target.value);
-                }}
-              >
-                <option value="">{mandatoryComplexMosque ? 'اختر المجمع (إلزامي)' : 'بدون مجمع محدد'}</option>
-                {complexes.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </label>
-          ) : lockedValue('complex') ? (
-            <div className="flex min-w-0 flex-col gap-1">
-              <span className="font-label text-label-md text-light-on-surface-variant">{fieldLabel('complex')}</span>
-              <span className={`${selectCls} flex items-center`}>{lockedValue('complex')}</span>
-            </div>
-          ) : null)}
-        {targetFields.includes('mosque') &&
-          (mosqueOptions.length && !lockedMosqueId ? (
-            <label className="flex min-w-0 flex-col gap-1">
-              <span className="font-label text-label-md text-light-on-surface-variant">{fieldLabel('mosque')}</span>
-              <select
-                className={selectCls}
-                value={pickedMosqueId}
-                onChange={(e) => {
-                  setPickedMosqueId(e.target.value);
-                  setPickedCircleId('');
-                }}
-              >
-                <option value="">{mandatoryComplexMosque ? 'اختر المسجد (إلزامي)' : 'بدون مسجد محدد'}</option>
-                {mosqueOptions.map((m) => (
-                  <option key={m.id} value={m.id}>{m.name}</option>
-                ))}
-              </select>
-            </label>
-          ) : lockedValue('mosque') ? (
-            <div className="flex min-w-0 flex-col gap-1">
-              <span className="font-label text-label-md text-light-on-surface-variant">{fieldLabel('mosque')}</span>
-              <span className={`${selectCls} flex items-center`}>{lockedValue('mosque')}</span>
-            </div>
-          ) : null)}
-        {targetFields.includes('circle') &&
-          (circleOptions.length && !lockedCircleId ? (
-            <label className="flex min-w-0 flex-col gap-1">
-              <span className="font-label text-label-md text-light-on-surface-variant">{fieldLabel('circle')}</span>
-              <select
-                className={selectCls}
-                value={pickedCircleId}
-                onChange={(e) => setPickedCircleId(e.target.value)}
-              >
-                <option value="">بدون حلقة محددة</option>
-                {circleOptions.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </label>
-          ) : lockedValue('circle') ? (
-            <div className="flex min-w-0 flex-col gap-1">
-              <span className="font-label text-label-md text-light-on-surface-variant">{fieldLabel('circle')}</span>
-              <span className={`${selectCls} flex items-center`}>{lockedValue('circle')}</span>
-            </div>
-          ) : null)}
+            <span className="material-symbols-outlined text-[18px]">swap_horiz</span>
+            <span>{picked.mosqueId && !lockedMosqueId ? 'تغيير المسجد' : 'تغيير المجمع'}</span>
+          </button>
+        ) : null}
       </div>
-      <p className="text-body-sm text-light-on-surface-variant">
-        نطاق «{target.linkLabel}»: {scopeSummary(target.fixedRole)}
-        {mandatoryComplexMosque && ' — اختيار المجمع والمسجد معًا إلزامي قبل توليد الرابط.'}
-      </p>
+      <ErrorAlert text={inviteError} />
 
       <ul className="grid grid-cols-1 gap-2 md:grid-cols-2">
         {options.map((option) => (
@@ -736,10 +816,7 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
             <button
               type="button"
               disabled={!base || Boolean(busyKey)}
-              onClick={() => {
-                setTargetRole(option.fixedRole);
-                void copyLink(option.fixedRole, option.linkLabel);
-              }}
+              onClick={() => press('copy', option.fixedRole, option.linkLabel)}
               className={`${ghostBtn} max-sm:flex-none ${!base || busyKey ? 'opacity-60 cursor-not-allowed' : ''}`}
               title={base ? `نسخ ${option.linkLabel}` : 'لم يُضبط رابط القاعدة الأساسية بعد'}
             >
@@ -751,10 +828,7 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
             <button
               type="button"
               disabled={!base || Boolean(busyKey)}
-              onClick={() => {
-                setTargetRole(option.fixedRole);
-                void openLink(option.fixedRole, option.linkLabel);
-              }}
+              onClick={() => press('open', option.fixedRole, option.linkLabel)}
               className={`${primaryBtn} max-sm:flex-none ${!base || busyKey ? 'opacity-60 cursor-not-allowed' : ''}`}
               title={base ? `فتح ${option.linkLabel}` : 'لم يُضبط رابط القاعدة الأساسية بعد'}
             >
@@ -764,6 +838,119 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
           </li>
         ))}
       </ul>
+
+      {dialog && (
+        <div
+          className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 p-3 sm:items-center"
+          dir="rtl"
+          onClick={() => setDialog(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={dialogTitle}
+            className="flex max-h-[90vh] w-full max-w-md flex-col gap-4 overflow-y-auto rounded-md border border-light-outline-variant bg-light-surface-container-lowest p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setDialog(null);
+            }}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="font-headline text-headline-sm text-light-on-surface">{dialogTitle}</h3>
+                <p className="mt-1 text-body-sm text-light-on-surface-variant">
+                  {dialog.linkLabel} — سيُربط الرابط بالمكان الذي تختاره هنا.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="إغلاق"
+                onClick={() => setDialog(null)}
+                className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-sm text-light-on-surface-variant hover:bg-light-surface-container-low touch-manipulation"
+              >
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+
+            {dialog.fields.includes('complex') && (
+              <ThemedScopeSelect
+                label={dialogRequired.includes('complex') ? 'المجمع (إلزامي)' : 'المجمع (اختياري)'}
+                value={dialog.draft.complexId ?? ''}
+                options={complexes ?? []}
+                placeholder="اختر المجمع"
+                optionalLabel={dialogRequired.includes('complex') ? undefined : 'بدون مجمع محدد'}
+                onChange={(id) => {
+                  const found = (complexes ?? []).find((c) => c.id === id);
+                  setDraft({
+                    complexId: id || null,
+                    complexName: found?.name ?? null,
+                    mosqueId: null,
+                    mosqueName: null,
+                    circleId: null,
+                    circleName: null,
+                  });
+                  if (id) onComplexChange?.(id);
+                }}
+              />
+            )}
+            {dialog.fields.includes('mosque') && (
+              <ThemedScopeSelect
+                label={dialogRequired.includes('mosque') ? 'المسجد (إلزامي)' : 'المسجد (اختياري)'}
+                value={dialog.draft.mosqueId ?? ''}
+                options={dialogMosques}
+                placeholder={
+                  dialog.fields.includes('complex') && !dialog.draft.complexId
+                    ? 'اختر المجمع أولًا'
+                    : dialogMosques.length
+                      ? 'اختر المسجد'
+                      : 'جارٍ تحميل المساجد…'
+                }
+                optionalLabel={dialogRequired.includes('mosque') ? undefined : 'بدون مسجد محدد'}
+                disabled={dialog.fields.includes('complex') && !dialog.draft.complexId}
+                onChange={(id) => {
+                  const found = dialogMosques.find((m) => m.id === id);
+                  setDraft({
+                    mosqueId: id || null,
+                    mosqueName: found?.name ?? null,
+                    circleId: null,
+                    circleName: null,
+                  });
+                }}
+              />
+            )}
+            {dialog.fields.includes('circle') && (
+              <ThemedScopeSelect
+                label={dialogRequired.includes('circle') ? 'الحلقة (إلزامي)' : 'الحلقة (اختياري)'}
+                value={dialog.draft.circleId ?? ''}
+                options={dialogCircles}
+                placeholder="اختر الحلقة"
+                optionalLabel={dialogRequired.includes('circle') ? undefined : 'بدون حلقة محددة'}
+                onChange={(id) => {
+                  const found = dialogCircles.find((c) => c.id === id);
+                  setDraft({ circleId: id || null, circleName: found?.name ?? null });
+                }}
+              />
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={!dialogReady || Boolean(busyKey)}
+                onClick={confirmDialog}
+                className={`${primaryBtn} flex-1 ${!dialogReady || busyKey ? 'opacity-60 cursor-not-allowed' : ''}`}
+              >
+                <span className="material-symbols-outlined text-[18px] shrink-0">
+                  {dialog.action === 'copy' ? 'link' : 'open_in_new'}
+                </span>
+                <span>{dialog.action === 'copy' ? 'نسخ الرابط' : 'فتح الرابط'}</span>
+              </button>
+              <button type="button" onClick={() => setDialog(null)} className={`${ghostBtn} flex-1`}>
+                <span>إلغاء</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 };

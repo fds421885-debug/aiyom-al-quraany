@@ -250,7 +250,18 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
         })}
       </section>
 
+      {(roleFilter === 'student' ||
+        roleFilter === 'teacher' ||
+        roleFilter === 'admin_staff' ||
+        roleFilter === 'edu_coordinator') && (
       <RegistrationLinksPanel
+        section={
+          roleFilter === 'student'
+            ? 'students'
+            : roleFilter === 'teacher'
+              ? 'teachers'
+              : 'staff'
+        }
         complexId={complexId}
         complexName={complexName}
         mosqueId={lockedMosqueId}
@@ -262,6 +273,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
         onNotice={(text) => onShowToast({ type: 'error', text })}
         onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
       />
+      )}
 
       {/* Toolbar: Search, Filters & Add Button */}
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-col gap-3">
@@ -347,7 +359,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
               لا توجد حسابات مطابقة للتصفية الحالية
             </p>
             <p className="text-body-sm">
-              يمكنك إضافة حساب عبر «روابط التسجيل» في الأعلى.
+              اختر قسم الحسابات من البطاقات في الأعلى ليظهر رابط تسجيل ذلك القسم وحده.
             </p>
           </div>
         ) : (
