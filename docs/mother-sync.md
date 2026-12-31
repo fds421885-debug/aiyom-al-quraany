@@ -75,3 +75,22 @@ import { MotherLinkButtons } from './MotherLinkButtons'; // أو المسار ا
 
 إن لم يُضبط `VITE_MOTHER_PLATFORM_URL` تظهر الأزرار معطّلة مع تلميح، فالتركيب
 آمن قبل ضبط الرابط. لا توجد أي إضافة/تعديل محلي للأشخاص، ولم تُحذف أي ميزة قائمة.
+
+## التفعيل المباشر (2026-12-31)
+
+- رُكّب `MotherLinkButtons` فعليًا: زر «تسجيل طالب» في ترويسة شاشتي
+  `ComplexStudents` و`AdminStaffStudents` (بجانب أزرار الإضافة القائمة،
+  دون حذفها)، وأزرار «تعديل بيانات طالب / تعطيل طالب» لكل طالب عنده
+  `motherPersonId` (حقل اختياري جديد في `UserProfile`؛ لا يظهر شيء بدونه).
+- مشغّل المزامنة `src/hooks/useMotherSync.ts`: عند فتح أيٍّ من شاشتي
+  الطلاب يجلب الأحداث من آخر `seq` مطبَّق ويطبّقها على النسخة الخفيفة
+  المحلية (localStorage). غياب `VITE_MOTHER_PLATFORM_URL` أو
+  `VITE_MOTHER_SYNC_KEY` = لا عملية إطلاقًا، وأي خطأ جلب يُبتلع بتحذير
+  في وحدة التحكم فقط — الدخول والتدفقات القائمة لا تتأثر.
+- متغيرا البيئة أُضيفا بالاسم فقط إلى `.env.example` و`render.yaml`
+  (`sync: false`)؛ القيم تُضبط في لوحة Render عند النشر.
+- **تنبيه CSP:** ترويسة Content-Security-Policy في `render.yaml` تقيّد
+  `connect-src`؛ قبل التفعيل الحي يجب إضافة أصل (origin) المنصة الأم
+  إلى `connect-src` وإلا حظر المتصفح جلب `/sync/events`.
+- جداول Supabase الخفيفة (`mother_people` إلخ) يكتبها كاتب مزامنة
+  خادمي فقط (service_role)؛ المتصفح لا يكتبها.

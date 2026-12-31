@@ -163,6 +163,8 @@ export interface UserRoleAssignment {
 
 export interface UserProfile {
   id: string;
+  /** Mother-platform (data-azm) person_id when this person is synced from the mother; enables edit/disable links. */
+  motherPersonId?: string | null;
   nationalId: string;
   name: string;
   age?: number | null;

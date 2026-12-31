@@ -20,6 +20,8 @@ import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
 import { ModalShell } from './ModalShell';
 import { PhoneInput } from './PhoneInput';
+import { MotherLinkButtons } from './MotherLinkButtons';
+import { useMotherSyncOnMount } from '../hooks/useMotherSync';
 
 interface ComplexStudentsProps {
   complexId?: string;
@@ -55,6 +57,8 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
   const [mosqueFilter, setMosqueFilter] = useState('');
   const [halqaFilter, setHalqaFilter] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // Mother-platform sync catch-up on admin screen load (no-op when env unset).
+  useMotherSyncOnMount();
 
   useEffect(() => {
     setMode(defaultMode);
@@ -417,6 +421,8 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
               <span className="material-symbols-outlined text-[18px]">person_add</span>
               <span>إضافة طالب</span>
             </button>
+            {/* Mother platform (قواعد عزم): تسجيل طالب — opens mother person page */}
+            <MotherLinkButtons />
           </div>
         </div>
       </section>
@@ -494,7 +500,12 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                       <span className="text-light-on-surface-variant">لم يختبر بعد</span>
                     )}
                   </div>
-                  <div className="flex gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {s.motherPersonId && (
+                      <span onClick={(e) => e.stopPropagation()}>
+                        <MotherLinkButtons personId={s.motherPersonId} hideCreate />
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={(e) => {
