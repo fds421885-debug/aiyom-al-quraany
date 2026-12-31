@@ -153,7 +153,8 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
     }
     if (activeTab === 'admin') {
       return allUsers.filter((u) =>
-        userBelongsToMosqueInRole(u, mosque.id, 'admin_staff', halaqat)
+        userBelongsToMosqueInRole(u, mosque.id, 'admin_staff', halaqat) ||
+        userBelongsToMosqueInRole(u, mosque.id, 'mosque_admin', halaqat)
       );
     }
     if (activeTab === 'teachers') {
@@ -477,17 +478,18 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
               <span>{tabMeta[activeTab].addBtn}</span>
             </button>
           ) : activeTab === 'parents' ? (
-            <MotherLinkButtons createLabel={tabMeta[activeTab].addBtn} complexId={complexId} complexName={complexName} mosqueId={mosque.id} mosqueName={mosque.name} />
+            <MotherLinkButtons createLabel="إضافة ولي أمر" fixedRole="parent" complexId={complexId} complexName={complexName} mosqueId={mosque.id} mosqueName={mosque.name} />
           ) : null}
         </div>
 
-        {activeTab !== 'halaqat' && activeTab !== 'parents' && (
+        {activeTab !== 'halaqat' && (
           <RegistrationLinksPanel
             complexId={complexId}
             complexName={complexName}
             mosqueId={mosque.id}
             mosqueName={mosque.name}
             circles={halaqat}
+            roles={activeTab === 'parents' ? ['parent'] : undefined}
             onCopied={(scoped, linkLabel) => onShowToast({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
         onNotice={(text) => onShowToast({ type: 'error', text })}
         onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}

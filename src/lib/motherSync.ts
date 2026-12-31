@@ -164,6 +164,33 @@ export function applyEvent(state: MotherSyncState, event: MotherSyncEvent): Moth
 
   const next: MotherSyncState = { ...state, lastAppliedSeq: event.seq };
   const payload = event.payload ?? {};
+  // Live person payloads carry their assignments inline (mother contract);
+  // upsert them too so role/scope/status are right even if the separate
+  // assignment.changed event is in another page or was filtered.
+  if (Array.isArray(payload.assignments)) {
+    let assignments = state.assignments;
+    for (const raw of payload.assignments) {
+      if (!raw || typeof raw !== 'object') continue;
+      const a = raw as Record<string, unknown>;
+      const personId = str(a.person_id) ?? event.person_id ?? str(payload.id);
+      if (!personId) continue;
+      const assignmentId =
+        str(a.id) ??
+        [personId, str(a.role) ?? '', str(a.complex_id) ?? '', str(a.mosque_id) ?? '', str(a.halaqa_id) ?? str(a.circle_id) ?? ''].join(':');
+      assignments = {
+        ...assignments,
+        [assignmentId]: {
+          ...assignments[assignmentId],
+          ...definedFields(a),
+          halaqa_id: str(a.halaqa_id) ?? str(a.circle_id) ?? assignments[assignmentId]?.halaqa_id ?? null,
+          id: assignmentId,
+          person_id: personId,
+          updated_seq: event.seq,
+        },
+      };
+    }
+    next.assignments = assignments;
+  }
 
   switch (event.type) {
     case 'person.created':
@@ -195,6 +222,7 @@ export function applyEvent(state: MotherSyncState, event: MotherSyncEvent): Moth
         [assignmentId]: {
           ...existing,
           ...definedFields(payload),
+          halaqa_id: str(payload.halaqa_id) ?? str(payload.circle_id) ?? existing?.halaqa_id ?? null,
           id: assignmentId,
           person_id: personId,
           updated_seq: event.seq,
@@ -588,7 +616,8 @@ export function pollMotherSync(
 export type YawmRole =
   | 'system_admin' | 'complex_manager' | 'edu_supervisor' | 'admin_supervisor'
   | 'edu_coordinator' | 'admin_staff' | 'display' | 'teacher' | 'parent'
-  | 'student' | 'supervisor' | 'judge' | 'coordinator';
+  | 'student' | 'supervisor' | 'judge' | 'coordinator'
+  | 'mosque_admin' | 'financial_officer' | 'equipment_officer' | 'media_officer';
 
 const MOTHER_ROLE_MAP: Record<string, YawmRole> = {
   student: 'student',
@@ -606,8 +635,16 @@ const MOTHER_ROLE_MAP: Record<string, YawmRole> = {
   admin: 'admin_staff',
   admin_staff: 'admin_staff',
   administrator: 'admin_staff',
-  mosque_admin: 'admin_staff',
-  mosque_manager: 'admin_staff',
+  mosque_admin: 'mosque_admin',
+  mosque_manager: 'mosque_admin',
+  financial_officer: 'financial_officer',
+  finance: 'financial_officer',
+  financial: 'financial_officer',
+  equipment_officer: 'equipment_officer',
+  equipment: 'equipment_officer',
+  supplies_officer: 'equipment_officer',
+  media_officer: 'media_officer',
+  media: 'media_officer',
   system_admin: 'system_admin',
   platform_admin: 'system_admin',
   super_admin: 'system_admin',
@@ -649,6 +686,7 @@ export interface MotherPersonView {
   mosqueId?: string | null;
   mosqueName?: string | null;
   halqaId?: string | null;
+  halqaName?: string | null;
   assignments: MotherAssignment[];
 }
 
@@ -673,8 +711,11 @@ export function motherPeopleViews(state: MotherSyncState): MotherPersonView[] {
     byPerson.set(a.person_id, list);
   }
   return Object.values(state.people).map((person) => {
-    const assignments = (byPerson.get(person.id) ?? []).filter(
-      (a) => String(a.status ?? 'active').toLowerCase() !== 'removed',
+    const allAssignments = byPerson.get(person.id) ?? [];
+    const assignments = allAssignments.filter(
+      (a) =>
+        String(a.status ?? 'active').toLowerCase() !== 'removed' &&
+        !INACTIVE_STATUSES.has(String(a.status ?? 'active').toLowerCase()),
     );
     const roles: YawmRole[] = [];
     const pushRole = (r?: string | null) => {
@@ -687,7 +728,12 @@ export function motherPeopleViews(state: MotherSyncState): MotherPersonView[] {
 
     const personStatusRaw = String(person.status ?? '').toLowerCase();
     const personStatus = personStatusRaw || 'active';
-    const disabled = person.disabled || INACTIVE_STATUSES.has(personStatus);
+    // Disabled when the person is disabled OR every assignment is
+    // disabled/removed (assignment-only disable must hide them too).
+    const disabled =
+      person.disabled ||
+      INACTIVE_STATUSES.has(personStatus) ||
+      (allAssignments.length > 0 && assignments.length === 0);
     // Approval is authoritative on the PERSON record: once the mother marks
     // the person active, a still-pending assignment copy must not keep the
     // «بانتظار الاعتماد» badge alive (stale-badge bug). Assignment-pending
@@ -719,7 +765,10 @@ export function motherPeopleViews(state: MotherSyncState): MotherPersonView[] {
       mosqueName:
         str(first?.mosque_name) ?? str(person.mosque_name) ??
         (mosqueId ? str(state.mosques[mosqueId]?.name) : null),
-      halqaId: str(first?.halaqa_id) ?? str(person.halaqa_id),
+      halqaId: str(first?.halaqa_id) ?? str(first?.circle_id) ?? str(person.halaqa_id) ?? str(person.circle_id),
+      halqaName:
+        str(first?.halaqa_name) ?? str(first?.circle_name) ??
+        str(person.halaqa_name) ?? str(person.circle_name),
       assignments,
     };
   });
@@ -740,6 +789,9 @@ export interface MotherMergeScope {
   complexName?: string | null;
   mosqueId?: string | null;
   mosqueName?: string | null;
+  circleId?: string | null;
+  circleName?: string | null;
+  circles?: Array<{ id: string; name?: string | null }>;
   /** Local complexes/mosques for mother-id -> local-id translation by name. */
   complexes?: Array<{ id: string; name?: string | null }>;
   mosques?: Array<{ id: string; name?: string | null; complexId?: string | null }>;
@@ -762,6 +814,7 @@ function scopeDecision(
   scope: MotherMergeScope,
   translatedComplexId?: string,
   translatedMosqueId?: string,
+  translatedCircleId?: string,
 ): boolean {
   // Exclude only on a POSITIVE mismatch (known name/id that is another
   // complex/mosque). Untranslatable mother ids (complex/mosque upsert not
@@ -781,6 +834,18 @@ function scopeDecision(
       view.mosqueName && scope.mosqueName &&
       normalizePersonName(view.mosqueName) !== normalizePersonName(scope.mosqueName)
     ) return false;
+  }
+  if (scope.circleId || scope.circleName) {
+    if (translatedCircleId && scope.circleId && translatedCircleId !== scope.circleId) return false;
+    if (
+      view.halqaName && scope.circleName &&
+      normalizePersonName(view.halqaName) !== normalizePersonName(scope.circleName)
+    ) return false;
+    // Known mother circle id that is not the scoped local circle and could
+    // not be translated by name: only exclude when circles list proves the
+    // scoped circle exists locally under a different id AND view has a name
+    // mismatch (handled above); untranslatable ids stay visible (pending
+    // visibility rule), matching complex/mosque behaviour.
   }
   return true;
 }
@@ -849,10 +914,18 @@ export function mergeMotherViews<T extends LocalPersonLike>(
     return undefined;
   };
 
-  const rows = localRows.map((row) => {
-    const view = annotation.get(row.id);
-    return view && annotate ? annotate(row, view) : row;
-  });
+  // Disable hides the person even when a local row exists; reactivation
+  // (status active again) brings the same local row back.
+  const rows = localRows
+    .filter((row) => annotation.get(row.id)?.status !== 'disabled')
+    .map((row) => {
+      const view = annotation.get(row.id);
+      return view && annotate ? annotate(row, view) : row;
+    });
+  const circleByMother = new Map<string, string>();
+  for (const c of scope.circles ?? []) {
+    if (c.name) circleByMother.set(`name:${normalizePersonName(c.name)}`, c.id);
+  }
   const motherOnly: MotherPersonView[] = [];
   const localComplexId = new Map<string, string>();
   const localMosqueId = new Map<string, string>();
@@ -863,10 +936,31 @@ export function mergeMotherViews<T extends LocalPersonLike>(
     if (mId) localMosqueId.set(view.motherId, mId);
     if (matchedLocalId.has(view.motherId)) continue;
     if (view.status === 'disabled') continue; // hidden from active lists
-    if (!scopeDecision(view, scope, cId, mId)) continue;
+    const circleId = translate(view.halqaId, view.halqaName, circleByMother, scope.circles);
+    if (!scopeDecision(view, scope, cId, mId, circleId)) continue;
     motherOnly.push(view);
   }
   return { rows, motherOnly, matchedLocalId, localComplexId, localMosqueId };
+}
+
+/**
+ * Stamp a matched local row with the mother's identity fields so an edit
+ * event (name/phone/national id) is reflected in the list immediately,
+ * while local operational fields (track, halqa, grades…) are preserved.
+ */
+export function applyMotherViewToLocalRow<T extends LocalPersonLike & Record<string, unknown>>(
+  row: T,
+  view: MotherPersonView,
+): T {
+  return {
+    ...row,
+    motherPersonId: row.motherPersonId || view.motherId,
+    motherStatus: view.status,
+    fromMother: true,
+    ...(view.name ? { name: view.name } : {}),
+    ...(view.phone ? { phone: view.phone } : {}),
+    ...(view.nationalId ? { nationalId: view.nationalId } : {}),
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -893,10 +987,18 @@ export type RegistrationFixedRole =
   | 'student'
   | 'teacher'
   | 'admin_staff'
+  | 'mosque_admin'
   | 'edu_coordinator'
   | 'edu_supervisor'
   | 'edu_admin'
-  | 'complex_manager';
+  | 'complex_manager'
+  | 'financial_officer'
+  | 'equipment_officer'
+  | 'media_officer'
+  | 'judge'
+  | 'parent';
+
+export type RegistrationScopeField = 'complex' | 'mosque' | 'circle';
 
 export interface RegistrationRoleOption {
   fixedRole: RegistrationFixedRole;
@@ -904,24 +1006,51 @@ export interface RegistrationRoleOption {
   label: string;
   /** Direct-link label (رابط الطلاب/رابط المعلمين/…). */
   linkLabel: string;
+  /**
+   * Smart scope fields for this target role — the link-generation UI shows
+   * exactly these, and the invite request strips everything else:
+   * student complex+mosque+circle; teacher complex+mosque(+circle);
+   * admin/mosque-admin complex+mosque, NO circle; coordinator/supervisor
+   * complex(+mosque), no circle; complex manager / financial / equipment /
+   * media / judge complex only; parent mosque only.
+   */
+  scopeFields: RegistrationScopeField[];
+  /** Fields shown but optional (teacher circle, coordinator mosque…). */
+  optionalScopeFields?: RegistrationScopeField[];
 }
 
 export const REGISTRATION_ROLE_OPTIONS: RegistrationRoleOption[] = [
-  { fixedRole: 'student', label: 'طالب', linkLabel: 'رابط الطلاب' },
-  { fixedRole: 'teacher', label: 'معلم', linkLabel: 'رابط المعلمين' },
-  { fixedRole: 'admin_staff', label: 'إداري', linkLabel: 'رابط الإداريين' },
-  { fixedRole: 'edu_coordinator', label: 'منسق تعليمي', linkLabel: 'رابط المنسقين' },
-  { fixedRole: 'edu_supervisor', label: 'مشرف تعليمي', linkLabel: 'رابط المشرفين التعليميين' },
-  { fixedRole: 'edu_admin', label: 'مشرف إداري', linkLabel: 'رابط المشرفين الإداريين' },
-  { fixedRole: 'complex_manager', label: 'مدير مجمع', linkLabel: 'رابط مدراء المجمعات' },
+  { fixedRole: 'student', label: 'طالب', linkLabel: 'رابط الطلاب', scopeFields: ['complex', 'mosque', 'circle'] },
+  { fixedRole: 'teacher', label: 'معلم', linkLabel: 'رابط المعلمين', scopeFields: ['complex', 'mosque', 'circle'], optionalScopeFields: ['circle'] },
+  { fixedRole: 'admin_staff', label: 'إداري', linkLabel: 'رابط الإداريين', scopeFields: ['complex', 'mosque'] },
+  { fixedRole: 'mosque_admin', label: 'إداري مسجد', linkLabel: 'رابط إداريي المساجد', scopeFields: ['complex', 'mosque'] },
+  { fixedRole: 'edu_coordinator', label: 'منسق تعليمي', linkLabel: 'رابط المنسقين', scopeFields: ['complex', 'mosque'], optionalScopeFields: ['mosque'] },
+  { fixedRole: 'edu_supervisor', label: 'مشرف تعليمي', linkLabel: 'رابط المشرفين التعليميين', scopeFields: ['complex', 'mosque'], optionalScopeFields: ['mosque'] },
+  { fixedRole: 'edu_admin', label: 'مشرف إداري', linkLabel: 'رابط المشرفين الإداريين', scopeFields: ['complex', 'mosque'], optionalScopeFields: ['mosque'] },
+  { fixedRole: 'complex_manager', label: 'مدير مجمع', linkLabel: 'رابط مدراء المجمعات', scopeFields: ['complex'] },
+  { fixedRole: 'financial_officer', label: 'مالي', linkLabel: 'رابط الماليين', scopeFields: ['complex'] },
+  { fixedRole: 'equipment_officer', label: 'تجهيزات', linkLabel: 'رابط التجهيزات', scopeFields: ['complex'] },
+  { fixedRole: 'media_officer', label: 'إعلام', linkLabel: 'رابط الإعلاميين', scopeFields: ['complex'] },
+  { fixedRole: 'judge', label: 'محكّم', linkLabel: 'رابط المحكّمين', scopeFields: ['complex'] },
+  { fixedRole: 'parent', label: 'ولي أمر', linkLabel: 'رابط أولياء الأمور', scopeFields: ['mosque'] },
 ];
+
+/** Smart scope fields for a target role (unknown role: complex+mosque). */
+export function registrationScopeFields(
+  fixedRole?: string | null,
+): RegistrationScopeField[] {
+  const option = REGISTRATION_ROLE_OPTIONS.find((o) => o.fixedRole === fixedRole);
+  return option ? [...option.scopeFields] : ['complex', 'mosque'];
+}
 
 /**
  * Roles the logged-in user may hand out direct links for (client mirror of
  * the server caps in القاعدة الأساسية, which stay authoritative):
- * platform manager all; complex manager his complex's staff (not another
+ * platform manager all; complex manager his complex's people (not another
  * complex manager); supervisor +coordinator over student/teacher;
- * coordinator / admin / mosque admin student+teacher; teacher students.
+ * coordinator / admin / mosque admin student+teacher; teacher students;
+ * everyone else (student/parent/judge/financial/equipment/media/display)
+ * creates no links.
  */
 export function allowedRegistrationRoles(
   creatorRole?: string | null,
@@ -935,7 +1064,7 @@ export function allowedRegistrationRoles(
     case 'super_admin':
       return [...REGISTRATION_ROLE_OPTIONS];
     case 'complex_manager':
-      return pick(['student', 'teacher', 'admin_staff', 'edu_coordinator', 'edu_supervisor', 'edu_admin']);
+      return REGISTRATION_ROLE_OPTIONS.filter((o) => o.fixedRole !== 'complex_manager');
     case 'edu_supervisor':
     case 'admin_supervisor':
     case 'edu_admin':
@@ -1022,12 +1151,17 @@ export function buildScopedInviteRequest(
   const scopeComplexName = invite.scopeComplexName ?? creator.complexName;
   const scopeMosqueId = invite.scopeMosqueId ?? creator.mosqueId;
   const scopeMosqueName = invite.scopeMosqueName ?? creator.mosqueName;
-  if (scopeComplexId) body.scope_complex_id = scopeComplexId;
-  if (scopeComplexName) body.scope_complex_name = scopeComplexName;
-  if (scopeMosqueId) body.scope_mosque_id = scopeMosqueId;
-  if (scopeMosqueName) body.scope_mosque_name = scopeMosqueName;
-  if (invite.scopeCircleId) body.scope_circle_id = invite.scopeCircleId;
-  if (invite.scopeCircleName) body.scope_circle_name = invite.scopeCircleName;
+  // Smart scope: a fixed-role link carries ONLY that role's fields
+  // (e.g. an admin link never carries a circle, a parent link carries the
+  // mosque only, a complex-manager link the complex only) even when the
+  // panel/creator scope has more. No fixed role = creator's full scope.
+  const fields = invite.fixedRole ? registrationScopeFields(invite.fixedRole) : null;
+  if ((!fields || fields.includes('complex')) && scopeComplexId) body.scope_complex_id = scopeComplexId;
+  if ((!fields || fields.includes('complex')) && scopeComplexName) body.scope_complex_name = scopeComplexName;
+  if ((!fields || fields.includes('mosque')) && scopeMosqueId) body.scope_mosque_id = scopeMosqueId;
+  if ((!fields || fields.includes('mosque')) && scopeMosqueName) body.scope_mosque_name = scopeMosqueName;
+  if ((!fields || fields.includes('circle')) && invite.scopeCircleId) body.scope_circle_id = invite.scopeCircleId;
+  if ((!fields || fields.includes('circle')) && invite.scopeCircleName) body.scope_circle_name = invite.scopeCircleName;
   return {
     url,
     body,

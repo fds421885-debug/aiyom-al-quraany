@@ -51,6 +51,11 @@ const ACCOUNT_ROLE_OPTIONS: Array<{ value: UserRole; label: string }> = [
   { value: 'admin_supervisor', label: 'مشرف إداري' },
   { value: 'edu_coordinator', label: 'منسق تعليمي' },
   { value: 'admin_staff', label: 'إداري' },
+  { value: 'mosque_admin', label: 'إداري مسجد' },
+  { value: 'financial_officer', label: 'مالي' },
+  { value: 'equipment_officer', label: 'تجهيزات' },
+  { value: 'media_officer', label: 'إعلام' },
+  { value: 'judge', label: 'محكّم' },
   { value: 'teacher', label: 'معلم' },
   { value: 'parent', label: 'ولي أمر' },
   { value: 'student', label: 'طالب' },
@@ -374,6 +379,10 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
             'supervisor',
             'coordinator',
             'judge',
+            'mosque_admin',
+            'financial_officer',
+            'equipment_officer',
+            'media_officer',
           ].includes(r)
         );
       else if (roleFilter === 'معلم') matchR = roles.includes('teacher');

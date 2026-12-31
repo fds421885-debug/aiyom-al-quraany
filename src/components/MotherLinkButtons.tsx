@@ -7,6 +7,7 @@ import {
   motherOpenRegisterUrl,
   motherPersonUrls,
   motherRegisterUrl,
+  registrationScopeFields,
   scopedRegisterUrl,
   type FixedRoleInviteScope,
   type MotherInviteCreator,
@@ -100,17 +101,30 @@ function inviteScopeOf(
 ): FixedRoleInviteScope {
   return {
     fixedRole: fixedRole ?? null,
-    scopeComplexId: scope.complexId ?? null,
-    scopeComplexName: scope.complexName ?? null,
-    scopeMosqueId: scope.mosqueId ?? null,
-    scopeMosqueName: scope.mosqueName ?? null,
-    // Circle scope applies to students/teachers.
+    scopeComplexId:
+      !fixedRole || registrationScopeFields(fixedRole).includes('complex')
+        ? scope.complexId ?? null
+        : null,
+    scopeComplexName:
+      !fixedRole || registrationScopeFields(fixedRole).includes('complex')
+        ? scope.complexName ?? null
+        : null,
+    scopeMosqueId:
+      !fixedRole || registrationScopeFields(fixedRole).includes('mosque')
+        ? scope.mosqueId ?? null
+        : null,
+    scopeMosqueName:
+      !fixedRole || registrationScopeFields(fixedRole).includes('mosque')
+        ? scope.mosqueName ?? null
+        : null,
+    // Smart scope per target role (admin: no circle; parent: mosque only;
+    // complex manager/financial/equipment/media/judge: complex only…).
     scopeCircleId:
-      !fixedRole || fixedRole === 'student' || fixedRole === 'teacher'
+      !fixedRole || registrationScopeFields(fixedRole).includes('circle')
         ? scope.circleId ?? null
         : null,
     scopeCircleName:
-      !fixedRole || fixedRole === 'student' || fixedRole === 'teacher'
+      !fixedRole || registrationScopeFields(fixedRole).includes('circle')
         ? scope.circleName ?? null
         : null,
   };
@@ -373,6 +387,11 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
   const [pickedCircleId, setPickedCircleId] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [copiedRole, setCopiedRole] = useState<string | null>(null);
+  // Target role whose smart scope fields are shown; defaults to first link.
+  const [targetRole, setTargetRole] = useState<RegistrationFixedRole | ''>('');
+  const target =
+    options.find((o) => o.fixedRole === targetRole) ?? options[0] ?? null;
+  const targetFields = target ? registrationScopeFields(target.fixedRole) : [];
 
   const complexId = lockedComplexId ?? (pickedComplexId || null);
   const complexName =
@@ -380,9 +399,17 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
   const mosqueOptions = useMemo(
     () =>
       (mosques ?? []).filter(
-        (m) => !complexId || !m.complexId || m.complexId === complexId,
+        (m) =>
+          // Parent links are mosque-only: never filter mosques by a complex
+          // the target role does not carry.
+          !targetFields.includes('complex') ||
+          !complexId ||
+          !m.complexId ||
+          m.complexId === complexId,
       ),
-    [mosques, complexId],
+    // targetFields is derived from target each render; its join is the key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mosques, complexId, targetFields.join(',')],
   );
   const mosqueId = lockedMosqueId ?? (pickedMosqueId || null);
   const mosqueName =
@@ -399,11 +426,8 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
   const circleId = lockedCircleId ?? (pickedCircleId || null);
   const circleName =
     lockedCircleName ?? circleOptions.find((c) => c.id === pickedCircleId)?.name ?? null;
-  const showCircle = options.some(
-    (o) => o.fixedRole === 'student' || o.fixedRole === 'teacher',
-  );
 
-  if (!options.length) return null;
+  if (!options.length || !target) return null;
 
   const scope: MotherScopeProps = {
     complexId,
@@ -457,17 +481,42 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
     setBusyKey(`open:${fixedRole}`);
     try {
       const { url } = await resolveUrl(fixedRole, linkLabel);
-      const target = scopedRegisterUrl(url, base, window.location.href);
+      const targetUrl = scopedRegisterUrl(url, base, window.location.href);
       if (win) {
         win.opener = null;
-        win.location.href = target;
+        win.location.href = targetUrl;
       } else {
-        window.open(target, '_blank', 'noopener,noreferrer');
+        window.open(targetUrl, '_blank', 'noopener,noreferrer');
       }
     } finally {
       setBusyKey(null);
     }
   };
+
+  const fieldLabel = (field: 'complex' | 'mosque' | 'circle') => {
+    const baseLabel = field === 'complex' ? 'المجمع' : field === 'mosque' ? 'المسجد' : 'الحلقة';
+    return target.optionalScopeFields?.includes(field) ? `${baseLabel} (اختياري)` : baseLabel;
+  };
+  const scopeSummary = (fixedRole: RegistrationFixedRole) => {
+    const fields = registrationScopeFields(fixedRole);
+    const parts: string[] = [];
+    if (fields.includes('complex')) parts.push(complexName ? `المجمع: ${complexName}` : 'المجمع');
+    if (fields.includes('mosque')) parts.push(mosqueName ? `المسجد: ${mosqueName}` : 'المسجد');
+    if (fields.includes('circle')) parts.push(circleName ? `الحلقة: ${circleName}` : 'الحلقة');
+    return parts.join(' — ');
+  };
+  const lockedValue = (field: 'complex' | 'mosque' | 'circle') =>
+    field === 'complex'
+      ? lockedComplexId
+        ? complexName || 'مجمعك'
+        : null
+      : field === 'mosque'
+        ? lockedMosqueId
+          ? mosqueName || 'مسجدك'
+          : null
+        : lockedCircleId
+          ? circleName || 'حلقتك'
+          : null;
 
   return (
     <section
@@ -476,13 +525,24 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
     >
       <h2 className="font-headline text-headline-sm text-light-on-surface">روابط التسجيل</h2>
 
-      {((complexes?.length && !lockedComplexId) ||
-        (mosqueOptions.length && !lockedMosqueId) ||
-        (showCircle && circleOptions.length && !lockedCircleId)) && (
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {complexes?.length && !lockedComplexId ? (
+      {/* Smart scope: fields adapt to the target role. */}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <label className="flex min-w-0 flex-col gap-1">
+          <span className="font-label text-label-md text-light-on-surface-variant">الدور المستهدف</span>
+          <select
+            className={selectCls}
+            value={target.fixedRole}
+            onChange={(e) => setTargetRole(e.target.value as RegistrationFixedRole)}
+          >
+            {options.map((o) => (
+              <option key={o.fixedRole} value={o.fixedRole}>{o.label}</option>
+            ))}
+          </select>
+        </label>
+        {targetFields.includes('complex') &&
+          (complexes?.length && !lockedComplexId ? (
             <label className="flex min-w-0 flex-col gap-1">
-              <span className="font-label text-label-md text-light-on-surface-variant">المجمع</span>
+              <span className="font-label text-label-md text-light-on-surface-variant">{fieldLabel('complex')}</span>
               <select
                 className={selectCls}
                 value={pickedComplexId}
@@ -499,10 +559,16 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
                 ))}
               </select>
             </label>
-          ) : null}
-          {mosqueOptions.length && !lockedMosqueId ? (
+          ) : lockedValue('complex') ? (
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="font-label text-label-md text-light-on-surface-variant">{fieldLabel('complex')}</span>
+              <span className={`${selectCls} flex items-center`}>{lockedValue('complex')}</span>
+            </div>
+          ) : null)}
+        {targetFields.includes('mosque') &&
+          (mosqueOptions.length && !lockedMosqueId ? (
             <label className="flex min-w-0 flex-col gap-1">
-              <span className="font-label text-label-md text-light-on-surface-variant">المسجد</span>
+              <span className="font-label text-label-md text-light-on-surface-variant">{fieldLabel('mosque')}</span>
               <select
                 className={selectCls}
                 value={pickedMosqueId}
@@ -517,10 +583,16 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
                 ))}
               </select>
             </label>
-          ) : null}
-          {showCircle && circleOptions.length && !lockedCircleId ? (
+          ) : lockedValue('mosque') ? (
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="font-label text-label-md text-light-on-surface-variant">{fieldLabel('mosque')}</span>
+              <span className={`${selectCls} flex items-center`}>{lockedValue('mosque')}</span>
+            </div>
+          ) : null)}
+        {targetFields.includes('circle') &&
+          (circleOptions.length && !lockedCircleId ? (
             <label className="flex min-w-0 flex-col gap-1">
-              <span className="font-label text-label-md text-light-on-surface-variant">الحلقة (للطالب/المعلم)</span>
+              <span className="font-label text-label-md text-light-on-surface-variant">{fieldLabel('circle')}</span>
               <select
                 className={selectCls}
                 value={pickedCircleId}
@@ -532,9 +604,16 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
                 ))}
               </select>
             </label>
-          ) : null}
-        </div>
-      )}
+          ) : lockedValue('circle') ? (
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="font-label text-label-md text-light-on-surface-variant">{fieldLabel('circle')}</span>
+              <span className={`${selectCls} flex items-center`}>{lockedValue('circle')}</span>
+            </div>
+          ) : null)}
+      </div>
+      <p className="text-body-sm text-light-on-surface-variant">
+        نطاق «{target.linkLabel}»: {scopeSummary(target.fixedRole)}
+      </p>
 
       <ul className="grid grid-cols-1 gap-2 md:grid-cols-2">
         {options.map((option) => (
@@ -542,13 +621,17 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
             key={option.fixedRole}
             className="flex min-w-0 flex-wrap items-center gap-2 rounded-sm border border-light-outline-variant/70 px-3 py-2"
           >
-            <span className="min-w-0 flex-1 basis-[140px] font-label text-label-md text-light-on-surface">
-              {option.linkLabel}
+            <span className="min-w-0 flex-1 basis-[160px]">
+              <span className="block font-label text-label-md text-light-on-surface">{option.linkLabel}</span>
+              <span className="block text-body-sm text-light-on-surface-variant">{scopeSummary(option.fixedRole)}</span>
             </span>
             <button
               type="button"
               disabled={!base || Boolean(busyKey)}
-              onClick={() => void copyLink(option.fixedRole, option.linkLabel)}
+              onClick={() => {
+                setTargetRole(option.fixedRole);
+                void copyLink(option.fixedRole, option.linkLabel);
+              }}
               className={`${ghostBtn} max-sm:flex-none ${!base || busyKey ? 'opacity-60 cursor-not-allowed' : ''}`}
               title={base ? `نسخ ${option.linkLabel}` : 'لم يُضبط رابط القاعدة الأساسية بعد'}
             >
@@ -560,7 +643,10 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
             <button
               type="button"
               disabled={!base || Boolean(busyKey)}
-              onClick={() => void openLink(option.fixedRole, option.linkLabel)}
+              onClick={() => {
+                setTargetRole(option.fixedRole);
+                void openLink(option.fixedRole, option.linkLabel);
+              }}
               className={`${primaryBtn} max-sm:flex-none ${!base || busyKey ? 'opacity-60 cursor-not-allowed' : ''}`}
               title={base ? `فتح ${option.linkLabel}` : 'لم يُضبط رابط القاعدة الأساسية بعد'}
             >

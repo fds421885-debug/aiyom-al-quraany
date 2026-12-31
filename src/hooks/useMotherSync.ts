@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  applyMotherViewToLocalRow,
   createMotherSyncState,
   getMotherSyncConfig,
   mergeMotherViews,
@@ -186,11 +187,13 @@ function syntheticRow(
     mosqueId,
     mosqueIds: mosqueId ? [mosqueId] : undefined,
     halqaId: view.halqaId || undefined,
+    halqaName: view.halqaName || undefined,
     attendanceStatus: 'غائب',
     arrivalMethod: '',
     recitationStatus: 'لم يبدأ',
     hasTested: false,
     examQuestions: [],
+    examMistakes: [],
     examEvaluations: [],
     isOnline: false,
     isActive: view.status === 'active',
@@ -211,7 +214,9 @@ export function useMergedMotherPeople(
   const state = useMotherSyncState();
   const scopeKey = JSON.stringify({
     c: scope.complexId, cn: scope.complexName, m: scope.mosqueId, mn: scope.mosqueName,
+    h: scope.circleId, hn: scope.circleName,
     cs: scope.complexes?.map((c) => c.id), ms: scope.mosques?.map((m) => m.id),
+    hs: scope.circles?.map((c) => c.id),
   });
   return useMemo(() => {
     const views = motherPeopleViews(state);
@@ -219,13 +224,26 @@ export function useMergedMotherPeople(
     const parsedScope = JSON.parse(scopeKey) as Record<string, unknown>;
     void parsedScope;
     const result = mergeMotherViews(localRows, views, scope, (row, view) => ({
-      ...row,
-      motherPersonId: row.motherPersonId || view.motherId,
+      // Edit events reflect name/phone/national id; operational fields stay.
+      ...applyMotherViewToLocalRow(row as UserProfile & Record<string, unknown>, view),
       // Existing rows track every transition (pending -> active removes the
-      // badge, -> disabled deactivates) on each sync, never a stale stamp.
+      // badge, -> disabled hides the row in mergeMotherViews) on each sync.
       motherStatus: view.status,
       isActive: view.status === 'active' ? true : view.status === 'disabled' ? false : row.isActive,
       fromMother: true,
+      ...(view.roles.length
+        ? {
+            role: view.primaryRole,
+            roleTitle: ROLE_TO_LABEL[view.primaryRole] || view.primaryRole,
+            roleAssignments: view.roles.map((role) => ({
+              role,
+              mosqueId: view.mosqueId ?? row.mosqueId ?? null,
+              halqaId: view.halqaId ?? null,
+            })),
+          }
+        : {}),
+      ...(view.halqaId ? { halqaId: view.halqaId } : {}),
+      ...(view.halqaName ? { halqaName: view.halqaName } : {}),
     }));
     if (!result.motherOnly.length) return result.rows;
     const synthetic = result.motherOnly.map((view) =>

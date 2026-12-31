@@ -116,7 +116,20 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
     () => users.filter((u) => userHasRole(u, 'edu_coordinator') || userHasRole(u, 'coordinator')),
     [users]
   );
-  const adminStaff = useMemo(() => users.filter((u) => userHasRole(u, 'admin_staff')), [users]);
+  const adminStaff = useMemo(
+    () => users.filter((u) => userHasRole(u, 'admin_staff') || userHasRole(u, 'mosque_admin')),
+    [users]
+  );
+  const officers = useMemo(
+    () =>
+      users.filter(
+        (u) =>
+          userHasRole(u, 'financial_officer') ||
+          userHasRole(u, 'equipment_officer') ||
+          userHasRole(u, 'media_officer')
+      ),
+    [users]
+  );
   const displayScreens = useMemo(() => users.filter((u) => userHasRole(u, 'display')), [users]);
   const judgesAndManagers = useMemo(
     () => users.filter((u) => userHasRole(u, 'judge') || userHasRole(u, 'complex_manager')),
@@ -310,7 +323,34 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                 لا يوجد رؤساء لجان تحكيم أو مدراء مجمع مسجلون بعد.
               </p>
             ) : (
-              judgesAndManagers.map((u) => renderMemberCard(u, u.role === 'judge' ? 'رئيس لجنة تحكيم' : 'مدير مجمع'))
+              judgesAndManagers.map((u) => renderMemberCard(u, u.role === 'judge' ? 'محكّم' : 'مدير مجمع'))
+            )}
+          </div>
+        </section>
+
+        <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
+            <h2 className="font-headline text-headline-sm text-light-on-surface">
+              الماليون والتجهيزات والإعلاميون ({officers.length})
+            </h2>
+            <span className="text-body-sm text-light-primary">نطاق المجمع</span>
+          </div>
+          <div className="flex flex-col gap-2.5">
+            {officers.length === 0 ? (
+              <p className="text-body-sm text-light-on-surface-variant py-3">
+                لا يوجد ماليون أو تجهيزات أو إعلاميون مسجلون بعد.
+              </p>
+            ) : (
+              officers.map((u) =>
+                renderMemberCard(
+                  u,
+                  u.role === 'financial_officer'
+                    ? 'مالي — نطاق المجمع'
+                    : u.role === 'equipment_officer'
+                      ? 'تجهيزات — نطاق المجمع'
+                      : 'إعلام — نطاق المجمع'
+                )
+              )
             )}
           </div>
         </section>
