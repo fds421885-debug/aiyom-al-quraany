@@ -158,7 +158,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
       const supRoles: UserRole[] = [
         ...Object.values(SUPERVISOR_CATEGORY_TO_ROLE),
         'supervisor', 'coordinator', 'judge', 'complex_manager', 'display',
-        'mosque_admin', 'financial_officer', 'equipment_officer', 'media_officer',
+        'mosque_admin', 'system_admin', 'financial_officer', 'equipment_officer', 'media_officer',
       ];
       const allSups = members.filter((m) => supRoles.some((r) => hasRole(m, r)));
       if (supFilter === 'الكل') return allSups;

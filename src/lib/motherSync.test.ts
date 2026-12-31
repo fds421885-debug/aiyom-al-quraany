@@ -489,7 +489,7 @@ test('live polling cadence is 20 seconds', () => {
 
 test('registration link roles are capped by creator role', () => {
   const roles = (r: string) => allowedRegistrationRoles(r).map((o) => o.fixedRole);
-  assert.equal(roles('system_admin').length, 13);
+  assert.equal(roles('system_admin').length, 14);
   assert.ok(!roles('complex_manager').includes('complex_manager'));
   assert.equal(roles('complex_manager').length, 12);
   assert.deepEqual(roles('edu_supervisor'), ['student', 'teacher', 'edu_coordinator']);
@@ -567,6 +567,7 @@ const QA_ROLES: Array<[string, string, string]> = [
   ['media_officer', 'media_officer', 'إعلام'],
   ['judge', 'judge', 'محكّم'],
   ['parent', 'parent', 'ولي أمر'],
+  ['system_admin', 'system_admin', 'مدير منصة'],
 ];
 
 test('QA: every role pending->approve->edit->disable(hidden w/ local)->reactivate', () => {
@@ -693,8 +694,9 @@ test('QA: smart scope fields per target role', () => {
     media_officer: ['complex'],
     judge: ['complex'],
     parent: ['mosque'],
+    system_admin: [],
   };
-  assert.equal(REGISTRATION_ROLE_OPTIONS.length, 13);
+  assert.equal(REGISTRATION_ROLE_OPTIONS.length, 14);
   for (const [role, fields] of Object.entries(expected)) {
     assert.deepEqual(registrationScopeFields(role), fields, role);
   }
@@ -750,7 +752,7 @@ test('QA: invite request strips scope fields the target role does not carry', ()
 
 test('QA: creator caps for every creator role', () => {
   const roles = (r: string) => allowedRegistrationRoles(r).map((o) => o.fixedRole);
-  assert.equal(roles('system_admin').length, 13, 'platform manager: all');
+  assert.equal(roles('system_admin').length, 14, 'platform manager: all');
   assert.deepEqual(roles('complex_manager'), [
     'student', 'teacher', 'admin_staff', 'mosque_admin', 'edu_coordinator',
     'edu_supervisor', 'edu_admin', 'financial_officer', 'equipment_officer',
@@ -766,4 +768,98 @@ test('QA: creator caps for every creator role', () => {
   for (const r of ['student', 'parent', 'judge', 'financial_officer', 'equipment_officer', 'media_officer', 'display']) {
     assert.deepEqual(roles(r), [], `${r} creates no links`);
   }
+});
+
+test('QA phase2: fake creator accounts offer targets only within ceiling', () => {
+  // Fake creator accounts only (unit state, discarded with the test —
+  // no live accounts are created and nothing persists to delete).
+  const fakeCreators: Array<[string, string, string[]]> = [
+    ['مدير منصة وهمي', 'system_admin',
+      ['student', 'teacher', 'admin_staff', 'mosque_admin', 'edu_coordinator',
+       'edu_supervisor', 'edu_admin', 'complex_manager', 'financial_officer',
+       'equipment_officer', 'media_officer', 'judge', 'parent', 'system_admin']],
+    ['إداري وهمي', 'admin_staff', ['student', 'teacher']],
+    ['منسق وهمي', 'edu_coordinator', ['student', 'teacher']],
+    ['مشرف تعليمي وهمي', 'edu_supervisor', ['student', 'teacher', 'edu_coordinator']],
+    ['مشرف إداري وهمي', 'admin_supervisor', ['student', 'teacher', 'edu_coordinator']],
+    ['مدير مجمع وهمي', 'complex_manager',
+      ['student', 'teacher', 'admin_staff', 'mosque_admin', 'edu_coordinator',
+       'edu_supervisor', 'edu_admin', 'financial_officer', 'equipment_officer',
+       'media_officer', 'judge', 'parent']],
+  ];
+  for (const [name, creatorRole, expected] of fakeCreators) {
+    const offered = allowedRegistrationRoles(creatorRole).map((o) => o.fixedRole);
+    assert.deepEqual(offered, expected, `${name} (${creatorRole}) ceiling`);
+    // Platform-manager target ONLY by a platform manager.
+    assert.equal(
+      offered.includes('system_admin'),
+      creatorRole === 'system_admin',
+      `${name}: system_admin target gating`,
+    );
+    // Complex-manager target only by platform manager.
+    assert.equal(
+      offered.includes('complex_manager'),
+      creatorRole === 'system_admin',
+      `${name}: complex_manager target gating`,
+    );
+  }
+});
+
+test('QA phase2: platform-manager link has NO complex/mosque/circle fields', () => {
+  assert.deepEqual(registrationScopeFields('system_admin'), []);
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  const creator = {
+    name: 'مدير منصة وهمي', phone: '0500000203', role: 'system_admin',
+    complexId: 'local-c1', complexName: 'مجمع وهمي',
+    mosqueId: 'local-m1', mosqueName: 'مسجد وهمي',
+  };
+  const req = buildScopedInviteRequest(creator, config, {
+    fixedRole: 'system_admin',
+    scopeComplexId: 'local-c1', scopeComplexName: 'مجمع وهمي',
+    scopeMosqueId: 'local-m1', scopeMosqueName: 'مسجد وهمي',
+    scopeCircleId: 'local-h1', scopeCircleName: 'حلقة وهمية',
+  });
+  assert.ok(req);
+  assert.equal(req.body.fixed_role, 'system_admin');
+  assert.equal(req.body.scope_complex_id, undefined);
+  assert.equal(req.body.scope_complex_name, undefined);
+  assert.equal(req.body.scope_mosque_id, undefined);
+  assert.equal(req.body.scope_mosque_name, undefined);
+  assert.equal(req.body.scope_circle_id, undefined);
+  assert.equal(req.body.scope_circle_name, undefined);
+});
+
+test('QA phase2: synced platform manager pending->approve->disable->reactivate', () => {
+  // Fake person only; state is local to this test and discarded.
+  const id = 'fake-qa-platform-manager';
+  let state = applyEvents(createMotherSyncState(), [
+    ev(1, 'person.created', {
+      id, full_name: 'مدير منصة وهمي', national_id: '1000000204',
+      phone: '0500000204', status: 'pending',
+      assignments: [{ id: 'a-pm', person_id: id, role: 'system_admin', status: 'pending' }],
+    }, id),
+  ]);
+  let views = motherPeopleViews(state);
+  assert.equal(views[0].primaryRole, 'system_admin', 'lands in admin/accounts list role');
+  assert.equal(views[0].status, 'pending');
+  assert.equal(mergeMotherViews([], views, {}).motherOnly.length, 1, 'global accounts list');
+  state = applyEvents(state, [
+    ev(2, 'assignment.changed', { id: 'a-pm', person_id: id, role: 'system_admin', status: 'active' }, id),
+    ev(3, 'person.updated', { id, status: 'active' }, id),
+  ]);
+  views = motherPeopleViews(state);
+  assert.equal(views[0].status, 'active');
+  assert.equal(views[0].pending, false, 'badge gone after approval');
+  state = applyEvent(state, ev(4, 'person.disabled', { id, status: 'disabled' }, id));
+  views = motherPeopleViews(state);
+  assert.equal(views[0].status, 'disabled');
+  assert.equal(mergeMotherViews([], views, {}).motherOnly.length, 0, 'hidden after disable');
+  state = applyEvent(state, ev(5, 'person.reactivated', { id, status: 'active' }, id));
+  assert.equal(motherPeopleViews(state)[0].status, 'active');
+  assert.equal(mapMotherRole('platform_admin'), 'system_admin');
+  assert.equal(mapMotherRole('super_admin'), 'system_admin');
 });
