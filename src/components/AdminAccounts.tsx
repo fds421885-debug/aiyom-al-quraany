@@ -538,12 +538,12 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   return (
     <div className="flex flex-col gap-6">
       {/* Mother platform: people are registered ONLY on قواعد عزم (public /register) */}
-      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-headline text-headline-sm text-light-on-surface">
+          <h2 className="font-headline text-headline-sm text-light-on-surface min-w-0">
             إضافة حساب (بما في ذلك مدراء المنصة) — عبر المنصة الأم
           </h2>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <MotherRegistrationLinkButton
               label="رابط التسجيل"
               onCopied={() => onShowToast({ type: 'success', text: 'تم نسخ رابط التسجيل المفتوح في المنصة الأم.' })}
@@ -628,7 +628,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
         )}
 
         <div className="overflow-x-auto border border-light-outline-variant rounded">
-          <table className="w-full text-right">
+          <table className="w-full min-w-[780px] text-right">
             <thead className="bg-light-surface-container-low border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
               <tr>
                 <th className="px-4 py-3 w-10">
@@ -712,11 +712,11 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                       {formatUserScope(a)}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-3 whitespace-nowrap">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => handleCopySingleLink(a)}
-                          className="text-light-primary font-label text-label-md hover:underline"
+                          className="inline-flex min-h-[40px] items-center px-1 text-light-primary font-label text-label-md hover:underline"
                         >
                           نسخ الرابط
                         </button>

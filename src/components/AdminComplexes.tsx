@@ -406,8 +406,8 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
               </label>
 
               <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-label text-label-md text-light-on-surface">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="min-w-0 flex-1 basis-[160px] font-label text-label-md text-light-on-surface">
                     اختر مدير المجمع (من قسم الحسابات)
                   </span>
                   <MotherLinkButtons createLabel="إضافة حساب" />

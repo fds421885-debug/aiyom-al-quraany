@@ -217,7 +217,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
             <button
               type="button"
               onClick={() => setMode('outside')}
-              className={`px-3.5 py-2 rounded-sm font-label text-label-md transition-colors duration-state-change ${
+              className={`max-sm:flex-1 min-h-[40px] px-3.5 py-2 rounded-sm font-label text-label-md leading-snug text-center transition-colors duration-state-change ${
                 mode === 'outside'
                   ? 'bg-light-primary text-light-on-primary'
                   : 'bg-light-surface-container-low border border-light-outline-variant text-light-on-surface'
@@ -228,7 +228,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
             <button
               type="button"
               onClick={() => setMode('inside')}
-              className={`px-3.5 py-2 rounded-sm font-label text-label-md transition-colors duration-state-change ${
+              className={`max-sm:flex-1 min-h-[40px] px-3.5 py-2 rounded-sm font-label text-label-md leading-snug text-center transition-colors duration-state-change ${
                 mode === 'inside'
                   ? 'bg-light-primary text-light-on-primary'
                   : 'bg-light-surface-container-low border border-light-outline-variant text-light-on-surface'
@@ -237,8 +237,8 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
               داخل اليوم القرآني (التوزيع المباشر)
             </button>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <div className="min-w-[170px]">
+          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+            <div className="min-w-[150px] flex-1 sm:flex-none sm:min-w-[170px]">
               <AppSelect
                 value={mosqueFilter}
                 onChange={setMosqueFilter}
@@ -249,7 +249,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                 ]}
               />
             </div>
-            <div className="min-w-[170px]">
+            <div className="min-w-[150px] flex-1 sm:flex-none sm:min-w-[170px]">
               <AppSelect
                 value={halqaFilter}
                 onChange={setHalqaFilter}
@@ -329,7 +329,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center justify-end gap-3 sm:gap-4 max-sm:w-full">
                   <div>
                     {s.hasTested && s.examScore !== null && s.examScore !== undefined ? (
                       <span className="font-mono tabular-nums font-semibold text-success">
@@ -349,7 +349,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                         e.stopPropagation();
                         openEdit(s);
                       }}
-                      className="text-light-primary font-label text-label-md hover:underline"
+                      className="inline-flex min-h-[40px] items-center px-1 text-light-primary font-label text-label-md hover:underline"
                     >
                       نقل / حلقة
                     </button>

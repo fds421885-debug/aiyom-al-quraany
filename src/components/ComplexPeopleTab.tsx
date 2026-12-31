@@ -298,12 +298,12 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-headline text-headline-sm text-light-on-surface">{sectionTitle}</h2>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             {kind === 'supervisors' && (
               <button
                 type="button"
                 onClick={() => setSupFilter('الكل')}
-                className={`px-3 py-1.5 rounded-sm font-label text-label-md ${
+                className={`inline-flex min-h-[40px] items-center px-3 py-1.5 rounded-sm font-label text-label-md ${
                   supFilter === 'الكل'
                     ? 'bg-light-primary text-light-on-primary'
                     : 'bg-light-surface-container text-light-on-surface'
@@ -317,7 +317,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
             <button
               type="button"
               onClick={handleDownloadJson}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm bg-light-surface-container font-label text-label-md hover:bg-light-surface-container-high"
+              className="inline-flex min-h-[40px] max-sm:flex-1 items-center justify-center gap-1 px-3 py-1.5 rounded-sm bg-light-surface-container font-label text-label-md hover:bg-light-surface-container-high"
             >
               <span className="material-symbols-outlined text-[16px]">download</span>
               <span>تنزيل JSON</span>
@@ -330,7 +330,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
 
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-right">
+          <table className="w-full min-w-[720px] text-right">
             <thead className="bg-light-surface-container-low border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
               <tr>
                 <th className="px-4 py-3 font-medium">الاسم</th>
@@ -409,7 +409,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                       </td>
                     )}
                     <td className="px-4 py-3">
-                      <div className="flex items-center gap-3 whitespace-nowrap">
+                      <div className="flex flex-wrap items-center gap-2">
                         <MotherLinkButtons personId={u.motherPersonId} hideCreate showPersonActions editLabel="تعديل" disableLabel="تعطيل" />
                       </div>
                     </td>

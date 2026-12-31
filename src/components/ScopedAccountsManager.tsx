@@ -240,7 +240,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[220px]">
-            <div className="relative flex-1 min-w-[200px] max-w-sm">
+            <div className="relative min-w-0 flex-1 basis-[200px] max-w-sm">
               <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute right-3 top-1/2 -translate-y-1/2">
                 search
               </span>
@@ -254,7 +254,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
             </div>
 
             {!lockedMosqueId && mosques.length > 1 && (
-              <div className="min-w-[180px]">
+              <div className="w-full sm:w-auto sm:min-w-[180px]">
                 <AppSelect
                   value={mosqueFilter}
                   onChange={setMosqueFilter}
@@ -422,7 +422,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
                         {u.phone || u.parentPhone || '—'}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="flex items-center justify-end gap-1.5">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
                         <MotherLinkButtons
                           personId={u.motherPersonId}
                           hideCreate

@@ -510,12 +510,12 @@ export default function App() {
     // mother platform's public page (قواعد عزم /register?platform=yawm).
     return (
       <div dir="rtl" className="min-h-dvh flex items-center justify-center p-4 bg-light-surface">
-        <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-6 flex flex-col items-center gap-4 text-center">
+        <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-5 sm:p-6 flex flex-col items-center gap-4 text-center">
           <h1 className="font-headline text-headline-sm text-light-on-surface">التسجيل في المنصة الأم</h1>
           <p className="text-body-md text-light-on-surface-variant">
             انتقل التسجيل إلى منصة قواعد عزم. سجّل هناك وستصل بياناتك إلى اليوم القرآني بالمزامنة.
           </p>
-          <MotherLinkButtons createLabel="تسجيل طالب" />
+          <MotherLinkButtons createLabel="تسجيل طالب" className="w-full" />
           <button
             type="button"
             onClick={() => {

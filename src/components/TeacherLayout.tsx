@@ -235,7 +235,7 @@ export const TeacherLayout: React.FC<TeacherLayoutProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
+          <div className="flex w-full flex-wrap items-center gap-2 max-w-full sm:w-auto sm:shrink-0">
             {mosqueSwitcher}
             {headerAction}
             <span

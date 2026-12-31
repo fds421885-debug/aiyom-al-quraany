@@ -157,13 +157,13 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             {wa && (
               <a
                 href={wa}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-success font-label text-label-sm hover:underline"
+                className="inline-flex min-h-[40px] items-center px-1 text-success font-label text-label-sm hover:underline"
               >
                 واتساب
               </a>
@@ -171,7 +171,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
             {buildTelLink(u.phone) && (
               <a
                 href={buildTelLink(u.phone)}
-                className="text-light-primary font-label text-label-sm hover:underline"
+                className="inline-flex min-h-[40px] items-center px-1 text-light-primary font-label text-label-sm hover:underline"
               >
                 اتصال
               </a>
@@ -186,10 +186,10 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
   return (
     <div className="flex flex-col gap-6">
       {/* Mother platform: registration only on قواعد عزم (public /register) */}
-      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
+      <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-headline text-headline-sm text-light-on-surface">إضافة مشرف أو منسق أو إداري — عبر المنصة الأم</h2>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <MotherRegistrationLinkButton label="رابط التسجيل" onCopied={() => onShowToast({ type: 'success', text: 'تم نسخ رابط التسجيل المفتوح في المنصة الأم.' })} onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل (تحقق من ضبط رابط المنصة الأم).' })} />
             <MotherLinkButtons createLabel="إضافة حساب" />
           </div>
@@ -199,7 +199,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
 
       {/* 4 Role Groups */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
+        <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
             <h2 className="font-headline text-headline-sm text-light-on-surface">
               المشرفون التعليميون ({eduSupervisors.length})
@@ -217,7 +217,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
           </div>
         </section>
 
-        <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
+        <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
             <h2 className="font-headline text-headline-sm text-light-on-surface">
               المشرفون الإداريون ({adminSupervisors.length})
@@ -235,7 +235,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
           </div>
         </section>
 
-        <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
+        <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
             <h2 className="font-headline text-headline-sm text-light-on-surface">
               المنسقون التعليميون ({eduCoordinators.length})
@@ -264,7 +264,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
           </div>
         </section>
 
-        <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
+        <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-4 sm:p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
             <h2 className="font-headline text-headline-sm text-light-on-surface">
               الإداريون ({adminStaff.length})
