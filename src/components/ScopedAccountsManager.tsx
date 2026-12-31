@@ -194,7 +194,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
       r === 'admin_supervisor' ? 'edu_admin'
       : r === 'coordinator' ? 'edu_coordinator'
       : r === 'supervisor' ? 'edu_supervisor'
-      : (['student', 'teacher', 'admin_staff', 'edu_coordinator', 'edu_supervisor', 'complex_manager'] as string[]).includes(r)
+      : (['student', 'teacher', 'admin_staff', 'mosque_admin', 'edu_coordinator', 'edu_supervisor', 'complex_manager', 'financial_officer', 'equipment_officer', 'media_officer', 'judge', 'parent'] as string[]).includes(r)
         ? (r as RegistrationFixedRole)
         : null,
     )

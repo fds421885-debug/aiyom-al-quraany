@@ -11,7 +11,11 @@ export type UserRole =
   | 'student'
   | 'supervisor'
   | 'judge'
-  | 'coordinator';
+  | 'coordinator'
+  | 'mosque_admin'
+  | 'financial_officer'
+  | 'equipment_officer'
+  | 'media_officer';
 
 export type SupervisorCategory = 'مشرف تعليمي' | 'مشرف إداري' | 'منسق تعليمي' | 'إداري';
 
@@ -36,6 +40,10 @@ export const ROLE_TO_LABEL: Record<UserRole, string> = {
   supervisor: 'مشرف عام',
   judge: 'رئيس لجنة تحكيم',
   coordinator: 'منسق مجمع',
+  mosque_admin: 'إداري مسجد',
+  financial_officer: 'مالي',
+  equipment_officer: 'تجهيزات',
+  media_officer: 'إعلام',
 };
 
 export const STAFF_PHONE_LOGIN_ROLES: readonly UserRole[] = [

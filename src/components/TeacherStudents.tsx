@@ -32,7 +32,7 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
   onRefresh,
   onShowToast,
 }) => {
-  const merged = useMergedMotherPeople(localStudents, { complexId, mosqueId: mosque?.id, mosqueName: mosque?.name, mosques: mosque ? [mosque] : [] });
+  const merged = useMergedMotherPeople(localStudents, { complexId, mosqueId: mosque?.id, mosqueName: mosque?.name, mosques: mosque ? [mosque] : [], circleId: originalHalqa?.id, circleName: originalHalqa?.name, circles: originalHalqa ? [originalHalqa] : [] });
   const students = merged.filter((u) => u.role === 'student');
   const [search, setSearch] = useState('');
   const [editingStudent, setEditingStudent] = useState<UserProfile | null>(null);

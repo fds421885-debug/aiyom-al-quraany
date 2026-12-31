@@ -158,6 +158,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
       const supRoles: UserRole[] = [
         ...Object.values(SUPERVISOR_CATEGORY_TO_ROLE),
         'supervisor', 'coordinator', 'judge', 'complex_manager', 'display',
+        'mosque_admin', 'financial_officer', 'equipment_officer', 'media_officer',
       ];
       const allSups = members.filter((m) => supRoles.some((r) => hasRole(m, r)));
       if (supFilter === 'الكل') return allSups;
@@ -323,7 +324,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
               </button>
             )}
             {kind === 'parents' && (
-              <MotherLinkButtons createLabel="إضافة حساب" complexId={complexId} complexName={complexName} />
+              <MotherLinkButtons createLabel="إضافة ولي أمر" fixedRole="parent" complexId={complexId} complexName={complexName} />
             )}
             <button
               type="button"
@@ -337,12 +338,13 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
         </div>
       </section>
 
-      {kind !== 'parents' && (
+      {(
         <RegistrationLinksPanel
           complexId={complexId}
           complexName={complexName}
           mosques={mosques}
           circles={halaqat}
+          roles={kind === 'parents' ? ['parent'] : undefined}
           onCopied={(scoped, linkLabel) => onShowToast({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
         onNotice={(text) => onShowToast({ type: 'error', text })}
         onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
