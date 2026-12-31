@@ -503,7 +503,7 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
     if (fields.includes('complex')) parts.push(complexName ? `المجمع: ${complexName}` : 'المجمع');
     if (fields.includes('mosque')) parts.push(mosqueName ? `المسجد: ${mosqueName}` : 'المسجد');
     if (fields.includes('circle')) parts.push(circleName ? `الحلقة: ${circleName}` : 'الحلقة');
-    return parts.join(' — ');
+    return parts.length ? parts.join(' — ') : 'بدون نطاق (عام)';
   };
   const lockedValue = (field: 'complex' | 'mosque' | 'circle') =>
     field === 'complex'

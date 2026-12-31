@@ -132,7 +132,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
   );
   const displayScreens = useMemo(() => users.filter((u) => userHasRole(u, 'display')), [users]);
   const judgesAndManagers = useMemo(
-    () => users.filter((u) => userHasRole(u, 'judge') || userHasRole(u, 'complex_manager')),
+    () => users.filter((u) => userHasRole(u, 'judge') || userHasRole(u, 'complex_manager') || userHasRole(u, 'system_admin')),
     [users]
   );
 
@@ -323,7 +323,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                 لا يوجد رؤساء لجان تحكيم أو مدراء مجمع مسجلون بعد.
               </p>
             ) : (
-              judgesAndManagers.map((u) => renderMemberCard(u, u.role === 'judge' ? 'محكّم' : 'مدير مجمع'))
+              judgesAndManagers.map((u) => renderMemberCard(u, u.role === 'judge' ? 'محكّم' : u.role === 'system_admin' ? 'مدير منصة' : 'مدير مجمع'))
             )}
           </div>
         </section>

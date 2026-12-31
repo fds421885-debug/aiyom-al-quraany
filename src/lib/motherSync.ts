@@ -996,7 +996,8 @@ export type RegistrationFixedRole =
   | 'equipment_officer'
   | 'media_officer'
   | 'judge'
-  | 'parent';
+  | 'parent'
+  | 'system_admin';
 
 export type RegistrationScopeField = 'complex' | 'mosque' | 'circle';
 
@@ -1012,7 +1013,8 @@ export interface RegistrationRoleOption {
    * student complex+mosque+circle; teacher complex+mosque(+circle);
    * admin/mosque-admin complex+mosque, NO circle; coordinator/supervisor
    * complex(+mosque), no circle; complex manager / financial / equipment /
-   * media / judge complex only; parent mosque only.
+   * media / judge complex only; parent mosque only; platform manager
+   * (system_admin) NO complex/mosque/circle fields at all.
    */
   scopeFields: RegistrationScopeField[];
   /** Fields shown but optional (teacher circle, coordinator mosque…). */
@@ -1033,6 +1035,7 @@ export const REGISTRATION_ROLE_OPTIONS: RegistrationRoleOption[] = [
   { fixedRole: 'media_officer', label: 'إعلام', linkLabel: 'رابط الإعلاميين', scopeFields: ['complex'] },
   { fixedRole: 'judge', label: 'محكّم', linkLabel: 'رابط المحكّمين', scopeFields: ['complex'] },
   { fixedRole: 'parent', label: 'ولي أمر', linkLabel: 'رابط أولياء الأمور', scopeFields: ['mosque'] },
+  { fixedRole: 'system_admin', label: 'مدير منصة', linkLabel: 'رابط مدراء المنصة', scopeFields: [] },
 ];
 
 /** Smart scope fields for a target role (unknown role: complex+mosque). */
@@ -1064,7 +1067,11 @@ export function allowedRegistrationRoles(
     case 'super_admin':
       return [...REGISTRATION_ROLE_OPTIONS];
     case 'complex_manager':
-      return REGISTRATION_ROLE_OPTIONS.filter((o) => o.fixedRole !== 'complex_manager');
+      // His complex's people only: never another complex manager and
+      // never a platform manager (system_admin is platform-manager-only).
+      return REGISTRATION_ROLE_OPTIONS.filter(
+        (o) => o.fixedRole !== 'complex_manager' && o.fixedRole !== 'system_admin',
+      );
     case 'edu_supervisor':
     case 'admin_supervisor':
     case 'edu_admin':
