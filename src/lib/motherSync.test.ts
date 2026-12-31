@@ -344,7 +344,7 @@ test('every non-student mother role maps to its Yawm list role', () => {
     ['teacher', 'teacher'], ['coordinator', 'coordinator'],
     ['edu_coordinator', 'edu_coordinator'], ['supervisor', 'supervisor'],
     ['edu_supervisor', 'edu_supervisor'], ['admin_supervisor', 'admin_supervisor'],
-    ['admin', 'admin_staff'], ['mosque_admin', 'mosque_admin'],
+    ['admin', 'admin_staff'], ['mosque_admin', 'admin_staff'], ['mosque_manager', 'admin_staff'],
     ['financial_officer', 'financial_officer'], ['equipment_officer', 'equipment_officer'],
     ['media_officer', 'media_officer'], ['finance', 'financial_officer'],
     ['equipment', 'equipment_officer'], ['media', 'media_officer'],
@@ -385,7 +385,7 @@ test('merge dedupes by national_id/phone and preserves local operational fields'
     (row, view) => ({ ...row, motherPersonId: view.motherId, motherStatus: view.status }));
   assert.equal(merged.rows.length, 1);
   assert.equal(merged.rows[0].halqaId, 'halqa-9', 'local operational field preserved');
-  assert.equal(merged.rows[0].motherPersonId, 'fake-mother-21');
+  assert.equal((merged.rows[0] as { motherPersonId?: string }).motherPersonId, 'fake-mother-21');
   assert.deepEqual(merged.motherOnly.map((v) => v.motherId), ['fake-mother-22'],
     'new teacher appears; disabled supervisor hidden from active lists');
   assert.equal(merged.localComplexId.get('fake-mother-22'), 'local-c1',
@@ -402,7 +402,7 @@ test('positive complex-name mismatch excludes from scoped list only', () => {
   assert.equal(mergeMotherViews([], views, {}).motherOnly.length, 1, 'global accounts still show');
 });
 
-test('scoped invite request: derived URL, header, mosque-admin canonical role', async () => {
+test('scoped invite request: derived URL, header, admin canonical role', async () => {
   const config = {
     baseUrl: 'https://mother.example.test',
     syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
@@ -412,10 +412,11 @@ test('scoped invite request: derived URL, header, mosque-admin canonical role', 
   assert.equal(registrationInvitesUrl({ ...config, syncEventsUrl: 'https://mother.example.test/sync/events' }), '');
 
   const creator = {
-    name: 'مدير مسجد وهمي', phone: '0500000041', role: 'admin_staff',
+    name: 'إداري وهمي', phone: '0500000041', role: 'admin_staff',
     complexId: 'local-c1', complexName: 'مجمع وهمي', mosqueId: 'local-m1', mosqueName: 'مسجد وهمي',
   };
-  assert.equal(canonicalCreatorRole(creator), 'mosque_admin');
+  assert.equal(canonicalCreatorRole(creator), 'admin_staff');
+  assert.equal(canonicalCreatorRole({ ...creator, role: 'mosque_admin' }), 'admin_staff');
   const req = buildScopedInviteRequest(creator, config);
   assert.ok(req);
   assert.equal(req.url, 'https://fn.example.test/functions/v1/registration-invites');
@@ -423,8 +424,8 @@ test('scoped invite request: derived URL, header, mosque-admin canonical role', 
   assert.deepEqual(req.body, {
     platform: 'yawm',
     creator: {
-      id: '', mother_person_id: '', name: 'مدير مسجد وهمي', phone: '0500000041',
-      role: 'mosque_admin', yawm_role: 'admin_staff',
+      id: '', mother_person_id: '', name: 'إداري وهمي', phone: '0500000041',
+      role: 'admin_staff', yawm_role: 'admin_staff',
       primary_role: 'admin_staff', role_title: '', is_platform_manager: false,
     },
     complex_id: 'local-c1', complex_name: 'مجمع وهمي',
@@ -494,9 +495,9 @@ test('live polling cadence is 20 seconds', () => {
 
 test('registration link roles are capped by creator role', () => {
   const roles = (r: string) => allowedRegistrationRoles(r).map((o) => o.fixedRole);
-  assert.equal(roles('system_admin').length, 9);
+  assert.equal(roles('system_admin').length, 8);
   assert.ok(!roles('complex_manager').includes('complex_manager'));
-  assert.equal(roles('complex_manager').length, 7);
+  assert.equal(roles('complex_manager').length, 6);
   assert.deepEqual(roles('edu_supervisor'), ['student', 'teacher', 'edu_coordinator']);
   assert.deepEqual(roles('admin_supervisor'), ['student', 'teacher', 'edu_coordinator']);
   assert.deepEqual(roles('edu_coordinator'), ['student', 'teacher']);
@@ -562,7 +563,7 @@ const QA_ROLES: Array<[string, string, string]> = [
   ['student', 'student', 'طالب'],
   ['teacher', 'teacher', 'معلم'],
   ['admin_staff', 'admin_staff', 'إداري'],
-  ['mosque_admin', 'mosque_admin', 'إداري مسجد'],
+  ['mosque_admin', 'admin_staff', 'إداري'],
   ['edu_coordinator', 'edu_coordinator', 'منسق تعليمي'],
   ['edu_supervisor', 'edu_supervisor', 'مشرف تعليمي'],
   ['edu_admin', 'admin_supervisor', 'مشرف إداري'],
@@ -688,7 +689,6 @@ test('QA: smart scope fields per target role', () => {
     student: ['complex', 'mosque', 'circle'],
     teacher: ['complex', 'mosque', 'circle'],
     admin_staff: ['complex', 'mosque'],
-    mosque_admin: ['complex', 'mosque'],
     edu_coordinator: ['complex', 'mosque'],
     edu_supervisor: ['complex', 'mosque'],
     edu_admin: ['complex', 'mosque'],
@@ -696,7 +696,7 @@ test('QA: smart scope fields per target role', () => {
     parent: ['mosque'],
     system_admin: [],
   };
-  assert.equal(REGISTRATION_ROLE_OPTIONS.length, 9);
+  assert.equal(REGISTRATION_ROLE_OPTIONS.length, 8);
   for (const [role, fields] of Object.entries(expected)) {
     assert.deepEqual(registrationScopeFields(role), fields, role);
   }
@@ -752,9 +752,9 @@ test('QA: invite request strips scope fields the target role does not carry', ()
 
 test('QA: creator caps for every creator role', () => {
   const roles = (r: string) => allowedRegistrationRoles(r).map((o) => o.fixedRole);
-  assert.equal(roles('system_admin').length, 9, 'platform manager: the nine panel links');
+  assert.equal(roles('system_admin').length, 8, 'platform manager: the eight panel links');
   assert.deepEqual(roles('complex_manager'), [
-    'student', 'teacher', 'admin_staff', 'mosque_admin', 'edu_coordinator',
+    'student', 'teacher', 'admin_staff', 'edu_coordinator',
     'edu_supervisor', 'edu_admin',
   ], 'complex manager: his complex, no other complex manager');
   for (const r of ['edu_supervisor', 'admin_supervisor', 'supervisor']) {
@@ -776,14 +776,14 @@ test('QA phase2: fake creator accounts offer targets only within ceiling', () =>
   // no live accounts are created and nothing persists to delete).
   const fakeCreators: Array<[string, string, string[]]> = [
     ['مدير منصة وهمي', 'system_admin',
-      ['student', 'teacher', 'admin_staff', 'mosque_admin', 'edu_coordinator',
+      ['student', 'teacher', 'admin_staff', 'edu_coordinator',
        'edu_supervisor', 'edu_admin', 'complex_manager', 'system_admin']],
     ['إداري وهمي', 'admin_staff', ['student', 'teacher']],
     ['منسق وهمي', 'edu_coordinator', ['student', 'teacher']],
     ['مشرف تعليمي وهمي', 'edu_supervisor', ['student', 'teacher', 'edu_coordinator']],
     ['مشرف إداري وهمي', 'admin_supervisor', ['student', 'teacher', 'edu_coordinator']],
     ['مدير مجمع وهمي', 'complex_manager',
-      ['student', 'teacher', 'admin_staff', 'mosque_admin', 'edu_coordinator',
+      ['student', 'teacher', 'admin_staff', 'edu_coordinator',
        'edu_supervisor', 'edu_admin']],
   ];
   for (const [name, creatorRole, expected] of fakeCreators) {
@@ -914,16 +914,16 @@ test('legacy judge is teacher/supervisor, never a separate category', () => {
   assert.equal(body.fixed_role, 'teacher');
 });
 
-test('panel offers exactly the nine kept links; deleted five are gone', () => {
+test('panel offers exactly the eight kept links; mosque-admin and deleted five are gone', () => {
   assert.deepEqual(
     REGISTRATION_ROLE_OPTIONS.map((o) => o.linkLabel),
     [
-      'رابط الطلاب', 'رابط المعلمين', 'رابط الإداريين', 'رابط إداريي المساجد',
+      'رابط الطلاب', 'رابط المعلمين', 'رابط الإداريين',
       'رابط المنسقين', 'رابط المشرفين التعليميين', 'رابط المشرفين الإداريين',
       'رابط مدراء المجمعات', 'رابط مدراء المنصة',
     ],
   );
-  for (const gone of ['financial_officer', 'equipment_officer', 'media_officer', 'parent', 'judge']) {
+  for (const gone of ['mosque_admin', 'financial_officer', 'equipment_officer', 'media_officer', 'parent', 'judge']) {
     assert.equal(REGISTRATION_ROLE_OPTIONS.some((o) => (o.fixedRole as string) === gone), false, gone);
     assert.equal(allowedRegistrationRoles('system_admin').some((o) => (o.fixedRole as string) === gone), false, gone);
   }
@@ -1046,4 +1046,70 @@ test('person.deleted removes merged copy AND local row by mother id, no ghost', 
   }, id));
   assert.equal(recreated.deletedPersonIds?.[id], undefined);
   assert.equal(motherPeopleViews(recreated).some((v) => v.motherId === id), true);
+});
+
+/* ------- «إداري» only: legacy mosque-admin normalizes to admin ------- */
+import { canonicalFixedRole } from './motherSync.ts';
+import { normalizeLegacyAdminRole, ROLE_TO_LABEL } from '../types.ts';
+
+test('legacy mosque-admin is «إداري» in sync merge/display, never a separate role', () => {
+  // Synced person + assignment carrying the legacy values (both aliases).
+  for (const legacy of ['mosque_admin', 'mosque_manager']) {
+    const state = stateWithPeople([
+      [`fake-legacy-${legacy}`, {
+        full_name: 'إداري وهمي قديم', national_id: '1000000501', phone: '0500000501',
+        status: 'active', role: legacy, complex_id: 'mc1', mosque_id: 'mm1',
+      }, { role: legacy, status: 'active', complex_id: 'mc1', mosque_id: 'mm1' }],
+    ]);
+    const view = motherPeopleViews(state)[0];
+    assert.equal(view.primaryRole, 'admin_staff', legacy);
+    assert.deepEqual(view.roles, ['admin_staff'], legacy);
+    // Merges onto the matching local row as admin; no duplicate synthetic.
+    const local = [{
+      id: 'local-legacy-admin', nationalId: '1000000501', phone: '0500000501',
+      name: 'إداري وهمي قديم', complexId: 'local-c1', mosqueId: 'local-m1',
+      role: legacy,
+    }];
+    const merged = mergeMotherViews(local, [view], {}, (row, v) => ({
+      ...row, role: v.primaryRole, motherPersonId: v.motherId,
+    }));
+    assert.equal(merged.rows.length, 1);
+    assert.equal(merged.rows[0].role, 'admin_staff');
+    assert.equal(merged.motherOnly.length, 0);
+    // Mother-only legacy admin also lands in the admin list role.
+    assert.equal(mergeMotherViews([], [view], {}).motherOnly[0].primaryRole, 'admin_staff');
+  }
+  // Local record display normalization + label: «إداري», no separate label.
+  assert.equal(normalizeLegacyAdminRole('mosque_admin'), 'admin_staff');
+  assert.equal(normalizeLegacyAdminRole('mosque_manager'), 'admin_staff');
+  assert.equal(normalizeLegacyAdminRole('إداري مسجد'), 'admin_staff');
+  assert.equal(ROLE_TO_LABEL.admin_staff, 'إداري');
+  assert.equal((ROLE_TO_LABEL as Record<string, string>).mosque_admin, undefined);
+  // Panel: 8 links, no mosque-admin; admin scope complex+mosque, no circle.
+  assert.equal(REGISTRATION_ROLE_OPTIONS.length, 8);
+  assert.equal(REGISTRATION_ROLE_OPTIONS.some((o) => (o.fixedRole as string) === 'mosque_admin'), false);
+  assert.deepEqual(registrationScopeFields('admin_staff'), ['complex', 'mosque']);
+  assert.deepEqual(registrationScopeFields('mosque_admin'), ['complex', 'mosque']);
+  // Stale fixed role / legacy creator both become the admin link/creator,
+  // and the admin ceiling stays student+teacher.
+  assert.equal(canonicalFixedRole('mosque_admin'), 'admin_staff');
+  assert.equal(canonicalCreatorRole({ role: 'mosque_manager', mosqueId: 'local-m1' }), 'admin_staff');
+  assert.deepEqual(allowedRegistrationRoles('mosque_admin').map((o) => o.fixedRole), ['student', 'teacher']);
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  const body = buildScopedInviteRequest(
+    { name: 'مدير منصة وهمي', phone: '0500000502', role: 'system_admin' },
+    config,
+    {
+      fixedRole: 'mosque_admin', scopeComplexId: 'local-c1', scopeMosqueId: 'local-m1',
+      scopeCircleId: 'local-h1',
+    },
+  )!.body;
+  assert.equal(body.fixed_role, 'admin_staff');
+  assert.equal(body.scope_complex_id, 'local-c1');
+  assert.equal(body.scope_mosque_id, 'local-m1');
+  assert.equal(body.scope_circle_id, undefined, 'admin link carries no circle');
 });

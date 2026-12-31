@@ -153,8 +153,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
     }
     if (activeTab === 'admin') {
       return allUsers.filter((u) =>
-        userBelongsToMosqueInRole(u, mosque.id, 'admin_staff', halaqat) ||
-        userBelongsToMosqueInRole(u, mosque.id, 'mosque_admin', halaqat)
+        userBelongsToMosqueInRole(u, mosque.id, 'admin_staff', halaqat)
       );
     }
     if (activeTab === 'teachers') {

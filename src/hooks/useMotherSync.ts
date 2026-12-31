@@ -13,7 +13,7 @@ import {
   type MotherPersonView,
   type MotherSyncState,
 } from '../lib/motherSync';
-import { ROLE_TO_LABEL, type UserProfile } from '../types';
+import { normalizeLegacyAdminRole, ROLE_TO_LABEL, type UserProfile } from '../types';
 
 /**
  * Mother-platform (data-azm / قواعد عزم) sync runner + UI merge.
@@ -31,7 +31,7 @@ import { ROLE_TO_LABEL, type UserProfile } from '../types';
  *
  * Merge: useMergedMotherPeople(localRows, scope) unions the light copy
  * into a list — mother-only people (every role: student, teacher,
- * coordinator, supervisor, admin, complex/mosque manager, parent,
+ * coordinator, supervisor, admin, complex manager, parent,
  * viewer…) appear as synthetic rows, pending marked motherStatus=
  * 'pending', disabled hidden; matched local rows keep all operational
  * fields and only gain motherPersonId/motherStatus/fromMother stamps.
@@ -222,6 +222,23 @@ export function useMergedMotherPeople(
     hs: scope.circles?.map((c) => c.id),
   });
   return useMemo(() => {
+    // Local legacy mosque-admin rows display/filter as «إداري» even when
+    // no synced view exists yet (display normalization only).
+    localRows = localRows.map((row) =>
+      normalizeLegacyAdminRole(row.role) === row.role &&
+      !(row.roleAssignments ?? []).some((a) => normalizeLegacyAdminRole(a.role) !== a.role)
+        ? row
+        : {
+            ...row,
+            role: normalizeLegacyAdminRole(row.role),
+            roleTitle:
+              normalizeLegacyAdminRole(row.role) === 'admin_staff' ? ROLE_TO_LABEL.admin_staff : row.roleTitle,
+            roleAssignments: (row.roleAssignments ?? []).map((a) => ({
+              ...a,
+              role: normalizeLegacyAdminRole(a.role),
+            })),
+          },
+    );
     const views = motherPeopleViews(state);
     const deletedMotherIds = Object.keys(state.deletedPersonIds ?? {});
     if (!views.length && !deletedMotherIds.length) return localRows;
