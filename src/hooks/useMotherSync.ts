@@ -11,8 +11,9 @@ import {
  *
  * On admin student-screen load, fetch mother events since the last applied
  * seq and apply them to the local read-only light copy (persisted in
- * localStorage so catch-up survives reloads). Guarded: when
- * VITE_MOTHER_PLATFORM_URL or VITE_MOTHER_SYNC_KEY is unset this is a no-op,
+ * localStorage so catch-up survives reloads). Guarded: when the sync-events
+ * endpoint (VITE_MOTHER_SYNC_EVENTS_URL, or the legacy fallback derived from
+ * VITE_MOTHER_PLATFORM_URL) or VITE_MOTHER_SYNC_KEY is unset this is a no-op,
  * and any fetch/apply error is swallowed (console warning only) so the app
  * and its existing login/flows are never broken by the mother being down.
  *
@@ -47,7 +48,7 @@ export function useMotherSyncOnMount(): void {
   useEffect(() => {
     if (startedThisSession) return;
     const config = getMotherSyncConfig();
-    if (!config.baseUrl || !config.syncKey) return; // not configured: no-op
+    if (!config.syncEventsUrl || !config.syncKey) return; // not configured: no-op
     startedThisSession = true;
     let cancelled = false;
     (async () => {
