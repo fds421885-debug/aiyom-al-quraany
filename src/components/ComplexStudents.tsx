@@ -18,7 +18,7 @@ import { AppSelect } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
 import { ModalShell } from './ModalShell';
 import { PhoneInput } from './PhoneInput';
-import { MotherLinkButtons, MotherStatusBadge } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 
 interface ComplexStudentsProps {
@@ -259,11 +259,19 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                 ]}
               />
             </div>
-            {/* Mother platform (قواعد عزم): تسجيل طالب — public mother /register, return=current page */}
-            <MotherLinkButtons complexId={complexId} complexName={complexName} />
           </div>
         </div>
       </section>
+
+      <RegistrationLinksPanel
+        complexId={complexId}
+        complexName={complexName}
+        mosques={mosques}
+        circles={halaqat}
+        onCopied={(scoped, linkLabel) => onShowToast({ type: 'success', text: scoped ? `تم نسخ «${linkLabel}».` : 'تعذر إنشاء رابط مباشر، نُسخ رابط التسجيل العام.' })}
+        onNotice={(text) => onShowToast({ type: 'error', text })}
+        onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
+      />
 
       {/* Students List Grouped/Colored by Halqa */}
       <section className="flex flex-col gap-3">
@@ -455,7 +463,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
           <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-lg w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
               <h2 className="font-headline text-headline-sm text-light-on-surface">
-                نقل الطالب (تشغيلي فقط — الهوية في المنصة الأم)
+                نقل الطالب
               </h2>
               <button
                 type="button"

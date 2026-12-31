@@ -530,6 +530,9 @@ export async function syncOnce(
   return applyEvents(state, events);
 }
 
+/** Live-sync polling cadence while logged in and the tab is visible. */
+export const MOTHER_SYNC_POLL_MS = 20_000;
+
 export interface PollMotherSyncOptions extends Omit<FetchMotherEventsOptions, 'sinceSeq'> {
   intervalMs?: number;
   onState: (state: MotherSyncState) => void;
@@ -547,10 +550,15 @@ export function pollMotherSync(
 ): () => void {
   let state = initialState;
   let stopped = false;
-  const intervalMs = options.intervalMs ?? 30_000;
+  let inFlight = false;
+  const intervalMs = options.intervalMs ?? MOTHER_SYNC_POLL_MS;
 
   const tick = async () => {
-    if (stopped) return;
+    if (stopped || inFlight) return;
+    // Pause while the tab is hidden; the visibility/focus runner catches up
+    // immediately on return.
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    inFlight = true;
     try {
       const next = await syncOnce(state, options);
       if (!stopped && next !== state) {
@@ -559,6 +567,8 @@ export function pollMotherSync(
       }
     } catch (error) {
       options.onError?.(error);
+    } finally {
+      inFlight = false;
     }
   };
 
@@ -591,6 +601,7 @@ const MOTHER_ROLE_MAP: Record<string, YawmRole> = {
   edu_supervisor: 'edu_supervisor',
   educational_supervisor: 'edu_supervisor',
   admin_supervisor: 'admin_supervisor',
+  edu_admin: 'admin_supervisor',
   general_supervisor: 'supervisor',
   admin: 'admin_staff',
   admin_staff: 'admin_staff',
@@ -674,10 +685,16 @@ export function motherPeopleViews(state: MotherSyncState): MotherPersonView[] {
     pushRole(str(person.role));
     if (Array.isArray(person.roles)) for (const r of person.roles) pushRole(str(r));
 
-    const personStatus = String(person.status ?? 'active').toLowerCase();
+    const personStatusRaw = String(person.status ?? '').toLowerCase();
+    const personStatus = personStatusRaw || 'active';
     const disabled = person.disabled || INACTIVE_STATUSES.has(personStatus);
+    // Approval is authoritative on the PERSON record: once the mother marks
+    // the person active, a still-pending assignment copy must not keep the
+    // «بانتظار الاعتماد» badge alive (stale-badge bug). Assignment-pending
+    // only counts while the person status itself is pending or not yet known.
     const pending =
       !disabled &&
+      personStatusRaw !== 'active' &&
       (PENDING_STATUSES.has(personStatus) ||
         assignments.some((a) => PENDING_STATUSES.has(String(a.status ?? '').toLowerCase())));
     const first = assignments[0];
@@ -867,6 +884,88 @@ export interface MotherInviteCreator {
   mosqueName?: string | null;
 }
 
+/**
+ * Fixed-role registration invite (رابط مباشر لدور واحد): the register page
+ * offers NO role choice — fixed_role + scope are enforced server-side by
+ * القاعدة الأساسية, capped by the creator's role there.
+ */
+export type RegistrationFixedRole =
+  | 'student'
+  | 'teacher'
+  | 'admin_staff'
+  | 'edu_coordinator'
+  | 'edu_supervisor'
+  | 'edu_admin'
+  | 'complex_manager';
+
+export interface RegistrationRoleOption {
+  fixedRole: RegistrationFixedRole;
+  /** Short role label (طالب/معلم/…). */
+  label: string;
+  /** Direct-link label (رابط الطلاب/رابط المعلمين/…). */
+  linkLabel: string;
+}
+
+export const REGISTRATION_ROLE_OPTIONS: RegistrationRoleOption[] = [
+  { fixedRole: 'student', label: 'طالب', linkLabel: 'رابط الطلاب' },
+  { fixedRole: 'teacher', label: 'معلم', linkLabel: 'رابط المعلمين' },
+  { fixedRole: 'admin_staff', label: 'إداري', linkLabel: 'رابط الإداريين' },
+  { fixedRole: 'edu_coordinator', label: 'منسق تعليمي', linkLabel: 'رابط المنسقين' },
+  { fixedRole: 'edu_supervisor', label: 'مشرف تعليمي', linkLabel: 'رابط المشرفين التعليميين' },
+  { fixedRole: 'edu_admin', label: 'مشرف إداري', linkLabel: 'رابط المشرفين الإداريين' },
+  { fixedRole: 'complex_manager', label: 'مدير مجمع', linkLabel: 'رابط مدراء المجمعات' },
+];
+
+/**
+ * Roles the logged-in user may hand out direct links for (client mirror of
+ * the server caps in القاعدة الأساسية, which stay authoritative):
+ * platform manager all; complex manager his complex's staff (not another
+ * complex manager); supervisor +coordinator over student/teacher;
+ * coordinator / admin / mosque admin student+teacher; teacher students.
+ */
+export function allowedRegistrationRoles(
+  creatorRole?: string | null,
+): RegistrationRoleOption[] {
+  const role = String(creatorRole ?? '').trim().toLowerCase();
+  const pick = (roles: RegistrationFixedRole[]) =>
+    REGISTRATION_ROLE_OPTIONS.filter((o) => roles.includes(o.fixedRole));
+  switch (role) {
+    case 'system_admin':
+    case 'platform_admin':
+    case 'super_admin':
+      return [...REGISTRATION_ROLE_OPTIONS];
+    case 'complex_manager':
+      return pick(['student', 'teacher', 'admin_staff', 'edu_coordinator', 'edu_supervisor', 'edu_admin']);
+    case 'edu_supervisor':
+    case 'admin_supervisor':
+    case 'edu_admin':
+    case 'supervisor':
+      return pick(['student', 'teacher', 'edu_coordinator']);
+    case 'edu_coordinator':
+    case 'coordinator':
+    case 'admin_staff':
+    case 'mosque_admin':
+    case 'admin':
+      return pick(['student', 'teacher']);
+    case 'teacher':
+      return pick(['student']);
+    default:
+      return [];
+  }
+}
+
+/** Fixed role + scope sent to registration-invites (all optional). */
+export interface FixedRoleInviteScope {
+  fixedRole?: RegistrationFixedRole | string | null;
+  scopeComplexId?: string | null;
+  scopeComplexName?: string | null;
+  scopeMosqueId?: string | null;
+  scopeMosqueName?: string | null;
+  /** Circle (حلقة) scope — students/teachers. */
+  scopeCircleId?: string | null;
+  scopeCircleName?: string | null;
+}
+
 /** Canonical creator role the mother enforces scope by. */
 export function canonicalCreatorRole(creator: MotherInviteCreator): string {
   const role = String(creator.role ?? '').trim();
@@ -900,6 +999,7 @@ export interface ScopedInviteRequest {
 export function buildScopedInviteRequest(
   creator: MotherInviteCreator,
   config: MotherSyncConfig = getMotherSyncConfig(),
+  invite: FixedRoleInviteScope = {},
 ): ScopedInviteRequest | null {
   const url = registrationInvitesUrl(config);
   if (!url || !config.syncKey) return null;
@@ -916,6 +1016,18 @@ export function buildScopedInviteRequest(
   if (creator.complexName) body.complex_name = creator.complexName;
   if (creator.mosqueId) body.mosque_id = creator.mosqueId;
   if (creator.mosqueName) body.mosque_name = creator.mosqueName;
+  // Fixed-role direct link: single role, no choice on the register page.
+  if (invite.fixedRole) body.fixed_role = invite.fixedRole;
+  const scopeComplexId = invite.scopeComplexId ?? creator.complexId;
+  const scopeComplexName = invite.scopeComplexName ?? creator.complexName;
+  const scopeMosqueId = invite.scopeMosqueId ?? creator.mosqueId;
+  const scopeMosqueName = invite.scopeMosqueName ?? creator.mosqueName;
+  if (scopeComplexId) body.scope_complex_id = scopeComplexId;
+  if (scopeComplexName) body.scope_complex_name = scopeComplexName;
+  if (scopeMosqueId) body.scope_mosque_id = scopeMosqueId;
+  if (scopeMosqueName) body.scope_mosque_name = scopeMosqueName;
+  if (invite.scopeCircleId) body.scope_circle_id = invite.scopeCircleId;
+  if (invite.scopeCircleName) body.scope_circle_name = invite.scopeCircleName;
   return {
     url,
     body,
@@ -932,18 +1044,53 @@ export function buildScopedInviteRequest(
 }
 
 /** Ask the mother for the logged-in user's scoped registration link. */
-export async function fetchScopedRegistrationUrl(
+export interface RegistrationInviteResult {
+  url: string;
+  token?: string | null;
+  fixedRole?: string | null;
+  scope?: Record<string, unknown> | null;
+}
+
+/** Ask القاعدة الأساسية for a (fixed-role) scoped registration invite. */
+export async function fetchRegistrationInvite(
   creator: MotherInviteCreator,
-  options: { config?: MotherSyncConfig; fetchFn?: FetchFn } = {},
-): Promise<string | null> {
-  const request = buildScopedInviteRequest(creator, options.config ?? getMotherSyncConfig());
+  options: { config?: MotherSyncConfig; fetchFn?: FetchFn; invite?: FixedRoleInviteScope } = {},
+): Promise<RegistrationInviteResult | null> {
+  const request = buildScopedInviteRequest(
+    creator,
+    options.config ?? getMotherSyncConfig(),
+    options.invite ?? {},
+  );
   if (!request) return null;
   const fetchFn = options.fetchFn ?? fetch;
   const response = await fetchFn(request.url, request.init);
   if (!response.ok) throw new Error(`registration-invites failed: HTTP ${response.status}`);
-  const body: unknown = await response.json();
-  const url = (body as { url?: unknown })?.url;
-  return typeof url === 'string' && url ? url : null;
+  const body = (await response.json()) as {
+    url?: unknown;
+    token?: unknown;
+    fixed_role?: unknown;
+    scope?: unknown;
+  };
+  const url = typeof body?.url === 'string' && body.url ? body.url : null;
+  if (!url) return null;
+  return {
+    url,
+    token: typeof body.token === 'string' ? body.token : null,
+    fixedRole: typeof body.fixed_role === 'string' ? body.fixed_role : null,
+    scope:
+      body.scope && typeof body.scope === 'object'
+        ? (body.scope as Record<string, unknown>)
+        : null,
+  };
+}
+
+/** Ask the mother for the logged-in user's scoped registration link. */
+export async function fetchScopedRegistrationUrl(
+  creator: MotherInviteCreator,
+  options: { config?: MotherSyncConfig; fetchFn?: FetchFn; invite?: FixedRoleInviteScope } = {},
+): Promise<string | null> {
+  const result = await fetchRegistrationInvite(creator, options);
+  return result?.url ?? null;
 }
 
 /**

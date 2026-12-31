@@ -288,7 +288,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
             لا توجد مجمعات مضافة حتى الآن
           </h2>
           <p className="text-body-md text-light-on-surface-variant max-w-md">
-            ابدأ بإنشاء أول مجمع قرآني يدوياً. الأشخاص (الكادر والطلاب) يُسجَّلون في المنصة الأم ويصلون بالمزامنة.
+            ابدأ بإنشاء أول مجمع قرآني يدوياً.
           </p>
           <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
             <button
@@ -410,7 +410,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
                   <span className="min-w-0 flex-1 basis-[160px] font-label text-label-md text-light-on-surface">
                     اختر مدير المجمع (من قسم الحسابات)
                   </span>
-                  <MotherLinkButtons createLabel="إضافة حساب" />
+                  <MotherLinkButtons createLabel="إضافة مدير مجمع" fixedRole="complex_manager" />
                 </div>
                 <AppSelect
                   value={selectedMgrId}
