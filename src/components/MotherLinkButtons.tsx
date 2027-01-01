@@ -18,6 +18,7 @@ import {
   type RegistrationScopeField,
 } from '../lib/motherSync';
 import { MOTHER_CREATOR_STORAGE_KEY } from '../hooks/useMotherSync';
+import { useRobustCopy } from './ManualCopyDialog';
 
 /**
  * «القاعدة الأساسية» person buttons — the ONLY way people are registered /
@@ -233,6 +234,9 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
   }, [personId, nationalId, phone, personName]);
   const resolvedId =
     personId || findMotherPersonId({ nationalId, phone, name: personName });
+  // No role gate on edit/disable: a legacy/cancelled-role account
+  // (viewer/display/judge/mosque_admin) keeps its «تعطيل» button and is
+  // disabled in القاعدة الأساسية like everyone else.
   const showActions =
     showPersonActions || Boolean(resolvedId) || Boolean(nationalId || phone || personName);
   const who = personName ? `«${personName}»` : 'هذا الشخص';
@@ -373,6 +377,7 @@ export const MotherRegistrationLinkButton: React.FC<
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const { copy: copyRobust, manualCopyDialog } = useRobustCopy();
   const copy = async () => {
     if (busy) return;
     if (!base) {
@@ -388,10 +393,13 @@ export const MotherRegistrationLinkButton: React.FC<
         { complexId, complexName, mosqueId, mosqueName, circleId, circleName },
         fixedRole,
       );
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      onCopied?.(true);
-      setTimeout(() => setCopied(false), 2000);
+      // Clipboard -> execCommand -> themed «انسخ يدويًا» dialog; the
+      // manual dialog is the feedback, not an error.
+      if (await copyRobust(url, label)) {
+        setCopied(true);
+        onCopied?.(true);
+        setTimeout(() => setCopied(false), 2000);
+      }
     } catch (e) {
       const message = errorText(e);
       setInviteError(message);
@@ -413,6 +421,7 @@ export const MotherRegistrationLinkButton: React.FC<
         <span className="min-w-0">{copied ? 'تم النسخ' : label}</span>
       </button>
       <ErrorAlert text={inviteError} />
+      {manualCopyDialog}
     </span>
   );
 };
@@ -616,6 +625,7 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
   const [copiedRole, setCopiedRole] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<ScopeDialogState | null>(null);
+  const { copy: copyRobust, manualCopyDialog } = useRobustCopy();
 
   const effectiveScope = (): MotherScopeProps => ({
     // The creator's own complex counts as specified (he is bound to
@@ -649,10 +659,13 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
     setInviteError(null);
     try {
       const url = await getScopedInviteUrl(linkScope, fixedRole);
-      await navigator.clipboard.writeText(url);
-      setCopiedRole(fixedRole);
-      onCopied?.(true, linkLabel);
-      setTimeout(() => setCopiedRole(null), 2000);
+      // Clipboard -> execCommand -> themed «انسخ يدويًا» dialog; only a
+      // real copy reports success, the manual dialog is not an error.
+      if (await copyRobust(url, linkLabel)) {
+        setCopiedRole(fixedRole);
+        onCopied?.(true, linkLabel);
+        setTimeout(() => setCopiedRole(null), 2000);
+      }
     } catch (e) {
       reportError(linkLabel, e);
     } finally {
@@ -807,6 +820,7 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
         ) : null}
       </div>
       <ErrorAlert text={inviteError} />
+      {manualCopyDialog}
 
       <ul className="grid grid-cols-1 gap-2 md:grid-cols-2">
         {options.map((option) => (

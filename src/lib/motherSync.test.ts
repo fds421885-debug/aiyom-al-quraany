@@ -1560,6 +1560,7 @@ import {
   canBulkDisableAccount,
   fetchBulkDisable,
   formatBulkDisableResult,
+  isCancelledBulkRole,
   selectAllVisibleBulk,
   toggleBulkSelection,
 } from './motherSync.ts';
@@ -1588,7 +1589,9 @@ test('bulk-disable eligibility: ceilings, scope, never self/disabled', () => {
   assert.equal(canBulkDisableAccount({ id: 'b', role: 'admin_supervisor', complexId: 'fake-c1' }, cm), true);
   assert.equal(canBulkDisableAccount({ id: 'c', role: 'complex_manager', complexId: 'fake-c1' }, cm), false);
   assert.equal(canBulkDisableAccount({ id: 'd', role: 'system_admin', complexId: 'fake-c1' }, cm), false);
-  assert.equal(canBulkDisableAccount({ id: 'e', role: 'display', complexId: 'fake-c1' }, cm), false);
+  // Cancelled-role cleanup: «العارض» in his complex is selectable for
+  // the complex manager (sent to bulk-disable like everyone else).
+  assert.equal(canBulkDisableAccount({ id: 'e', role: 'display', complexId: 'fake-c1' }, cm), true);
   assert.equal(canBulkDisableAccount({ id: 'f', role: 'financial_officer', complexId: 'fake-c1' }, cm), false);
   assert.equal(canBulkDisableAccount({ id: 'g', role: 'teacher', complexId: 'fake-c2' }, cm), false, 'other complex');
   assert.equal(
@@ -1615,7 +1618,7 @@ test('bulk-disable eligibility: ceilings, scope, never self/disabled', () => {
   };
   assert.equal(canBulkDisableAccount({ id: 'v', role: 'edu_coordinator', complexId: 'fake-c1' }, sup), true);
   assert.equal(canBulkDisableAccount({ id: 'w', role: 'admin_staff', complexId: 'fake-c1' }, sup), false, 'screen role above ceiling');
-  assert.equal(canBulkDisableAccount({ id: 'x', role: 'display', complexId: 'fake-c1' }, sup), false);
+  assert.equal(canBulkDisableAccount({ id: 'x', role: 'display', complexId: 'fake-c1' }, sup), true, 'display shown on supervisor screen is disableable');
   assert.deepEqual(
     bulkDisableEligibleIds(
       [
@@ -1760,4 +1763,92 @@ test('bulk-disable result: honest partial failure, confirm text names ≤5', asy
   const six = Array.from({ length: 6 }, (_, i) => ({ id: `fake-${i}`, name: `وهمي ${i}` }));
   assert.match(bulkDisableConfirmText(six), /تعطيل 6 حساب في القاعدة الأساسية/);
   assert.doesNotMatch(bulkDisableConfirmText(six), /وهمي 0/);
+});
+
+test('bulk-disable cancelled roles: selectable for authorized managers, safeguards kept', () => {
+  for (const r of ['viewer', 'display', 'display_screen', 'judge', 'chief_judge', 'mosque_admin', 'mosque_manager']) {
+    assert.equal(isCancelledBulkRole(r), true, r);
+  }
+  for (const r of ['teacher', 'student', 'admin_staff', 'complex_manager', 'system_admin', 'parent']) {
+    assert.equal(isCancelledBulkRole(r), false, r);
+  }
+
+  const pm = { creatorRole: 'system_admin', currentUserId: 'fake-pm' };
+  // Platform manager: every cancelled role is sent like everyone else.
+  for (const role of ['viewer', 'display', 'judge', 'mosque_admin']) {
+    assert.equal(
+      canBulkDisableAccount({ id: `fake-${role}`, role, complexId: 'fake-c9' }, pm),
+      true,
+      `platform manager can bulk-disable ${role}`,
+    );
+  }
+  // …but never himself, even with a cancelled role.
+  assert.equal(canBulkDisableAccount({ id: 'fake-pm', role: 'display' }, pm), false);
+
+  const cm = { creatorRole: 'complex_manager', currentUserId: 'fake-cm', complexId: 'fake-c1' };
+  assert.equal(canBulkDisableAccount({ id: 'v1', role: 'viewer', complexId: 'fake-c1' }, cm), true);
+  assert.equal(canBulkDisableAccount({ id: 'v2', role: 'display', complexId: 'fake-c2' }, cm), false, 'other complex still blocked');
+  assert.equal(canBulkDisableAccount({ id: 'v3', role: 'judge', complexId: 'fake-c1' }, cm), true, 'judge = teacher, in ceiling');
+  assert.equal(canBulkDisableAccount({ id: 'v4', role: 'mosque_admin', complexId: 'fake-c1' }, cm), true, 'mosque_admin = إداري, in ceiling');
+  // Mixed cancelled + real role above ceiling still blocks (disable hits every role).
+  assert.equal(
+    canBulkDisableAccount(
+      { id: 'v5', role: 'display', complexId: 'fake-c1', roleAssignments: [{ role: 'complex_manager' }] },
+      cm,
+    ),
+    false,
+  );
+  // Mixed cancelled + in-ceiling real role is fine.
+  assert.equal(
+    canBulkDisableAccount(
+      { id: 'v6', role: 'display', complexId: 'fake-c1', roleAssignments: [{ role: 'teacher' }] },
+      cm,
+    ),
+    true,
+  );
+
+  const sup = {
+    creatorRole: 'edu_supervisor', currentUserId: 'fake-sup',
+    allowedRoles: ['student', 'teacher', 'admin_staff', 'edu_coordinator', 'display'],
+    complexId: 'fake-c1',
+  };
+  assert.equal(canBulkDisableAccount({ id: 's1', role: 'judge', complexId: 'fake-c1' }, sup), true, 'judge=teacher in supervisor ceiling');
+  assert.equal(canBulkDisableAccount({ id: 's2', role: 'mosque_admin', complexId: 'fake-c1' }, sup), false, 'إداري above supervisor ceiling still blocks');
+  assert.equal(canBulkDisableAccount({ id: 's3', role: 'viewer', complexId: 'fake-c1' }, sup), false, 'viewer not shown on this screen');
+
+  const admin = {
+    creatorRole: 'admin_staff', currentUserId: 'fake-admin',
+    allowedRoles: ['student', 'teacher'], complexId: 'fake-c1', mosqueId: 'fake-m1',
+  };
+  assert.equal(
+    canBulkDisableAccount({ id: 'a1', role: 'display', complexId: 'fake-c1', mosqueId: 'fake-m1' }, admin),
+    false,
+    'students/teachers screen does not offer display cleanup',
+  );
+
+  // A teacher (students-only ceiling) cannot clean up cancelled accounts.
+  assert.equal(
+    canBulkDisableAccount(
+      { id: 't1', role: 'display', complexId: 'fake-c1' },
+      { creatorRole: 'teacher', currentUserId: 'fake-teacher', complexId: 'fake-c1' },
+    ),
+    false,
+  );
+  // Already-disabled cancelled account stays unselectable.
+  assert.equal(
+    canBulkDisableAccount({ id: 'd1', role: 'display', complexId: 'fake-c1', motherStatus: 'disabled' }, cm),
+    false,
+  );
+
+  // If a stale mother still skips with «دور ملغى», the message says
+  // plainly that updating القاعدة الأساسية + retrying is the fix.
+  const skipped = formatBulkDisableResult({
+    ok: true,
+    results: [{ status: 'skipped', reason: 'هذا الدور ملغى ولا يُعطَّل من هنا.' }],
+    disabled: 0, alreadyDisabled: 0, skipped: 1, failed: 0,
+  });
+  assert.equal(skipped.type, 'error');
+  assert.match(skipped.text, /تم تخطي 1/);
+  assert.match(skipped.text, /دور قديم ملغى/);
+  assert.match(skipped.text, /بعد تحديثها ثم إعادة المحاولة/);
 });

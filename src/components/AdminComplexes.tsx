@@ -23,6 +23,7 @@ import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
 import { PhoneInput } from './PhoneInput';
 import { MotherLinkButtons } from './MotherLinkButtons';
+import { useRobustCopy } from './ManualCopyDialog';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 
 interface AdminComplexesProps {
@@ -290,16 +291,18 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
     }
   };
 
+  const { copy: copyRobust, manualCopyDialog } = useRobustCopy();
   const handleQuickCopyComplexGuide = () => {
-    void navigator.clipboard
-      ?.writeText(getCopyableJsonGuide('full_complex'))
-      .then(() => {
-        onShowToast({
-          type: 'success',
-          text: 'تم نسخ دليل إنشاء المجمع من الصفر وصيغة JSON المطلوبة.',
-        });
-      })
-      .catch(() => undefined);
+    void copyRobust(getCopyableJsonGuide('full_complex'), 'دليل إنشاء المجمع').then(
+      (copied) => {
+        if (copied) {
+          onShowToast({
+            type: 'success',
+            text: 'تم نسخ دليل إنشاء المجمع من الصفر وصيغة JSON المطلوبة.',
+          });
+        }
+      },
+    );
     onOpenJsonGuideModal();
   };
 
@@ -314,6 +317,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
 
   return (
     <div className="flex flex-col gap-6">
+      {manualCopyDialog}
       {complexes.length === 0 ? (
         <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-10 text-center flex flex-col items-center gap-3">
           <div className="w-12 h-12 rounded-full bg-info-container text-on-info-container flex items-center justify-center">
