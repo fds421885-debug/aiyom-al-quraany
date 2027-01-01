@@ -1647,6 +1647,17 @@ test('bulk-disable selection: toggle + select-all visible/filtered only', () => 
   // Unchecking select-all removes only the visible ones.
   selected = selectAllVisibleBulk(selected, ['fake-3', 'fake-4'], false);
   assert.deepEqual([...selected], ['fake-2']);
+  // A multi-role person appearing in several lists is ONE bulk entry.
+  assert.deepEqual(
+    bulkDisableEligibleIds(
+      [
+        { id: 'fake-multi', role: 'teacher', roleAssignments: [{ role: 'admin_staff' }] },
+        { id: 'fake-multi', role: 'admin_staff', roleAssignments: [{ role: 'teacher' }] },
+      ],
+      { creatorRole: 'system_admin', currentUserId: 'fake-pm' },
+    ),
+    ['fake-multi'],
+  );
 });
 
 test('bulk-disable-link payload: contract, creator, person_ids, exact return', async () => {

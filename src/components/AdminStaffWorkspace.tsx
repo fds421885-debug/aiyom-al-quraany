@@ -23,6 +23,7 @@ import {
 } from '../utils/committeeIdleTracker';
 import {
   getStoredActiveMosqueId,
+  peopleInRole,
   resolveUserMosques,
   setStoredActiveMosqueId,
   userBelongsToMosque,
@@ -620,18 +621,18 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   const mosqueUsers = useMemo(
     () =>
       adminMosque
-        ? displayUsers.filter((u) =>
-            u.role === 'student'
-              ? u.mosqueId === adminMosque.id
-              : userBelongsToMosque(u, adminMosque.id, displayHalaqat)
+        ? displayUsers.filter(
+            (u) =>
+              u.mosqueId === adminMosque.id ||
+              userBelongsToMosque(u, adminMosque.id, displayHalaqat),
           )
         : [],
     [displayUsers, adminMosque, displayHalaqat]
   );
 
   const mosqueStudents = useMemo(
-    () => mosqueUsers.filter((u) => u.role === 'student'),
-    [mosqueUsers]
+    () => peopleInRole(mosqueUsers, 'student', displayHalaqat),
+    [mosqueUsers, displayHalaqat]
   );
 
   const mosqueHalaqat = useMemo(
@@ -664,24 +665,18 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   }, [displayBuses, adminMosque]);
 
   const complexTeachers = useMemo(
-    () => displayUsers.filter((u) => u.role === 'teacher'),
-    [displayUsers]
+    () => peopleInRole(displayUsers, 'teacher', displayHalaqat),
+    [displayUsers, displayHalaqat]
   );
 
   const complexCoordinators = useMemo(
-    () =>
-      displayUsers.filter(
-        (u) => u.role === 'edu_coordinator' || u.role === 'coordinator'
-      ),
-    [displayUsers]
+    () => peopleInRole(displayUsers, ['edu_coordinator', 'coordinator'], displayHalaqat),
+    [displayUsers, displayHalaqat]
   );
 
   const complexAdminStaff = useMemo(
-    () =>
-      displayUsers.filter(
-        (u) => u.role === 'admin_staff' || u.role === 'admin_supervisor'
-      ),
-    [displayUsers]
+    () => peopleInRole(displayUsers, ['admin_staff', 'admin_supervisor'], displayHalaqat),
+    [displayUsers, displayHalaqat]
   );
 
   const activeTransfersCount = useMemo(

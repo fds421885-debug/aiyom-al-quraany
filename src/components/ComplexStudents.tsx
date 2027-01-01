@@ -20,6 +20,8 @@ import { ModalShell } from './ModalShell';
 import { PhoneInput } from './PhoneInput';
 import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
+import { peopleInRole } from '../utils/mosqueHelpers';
+import { AlsoRolesNote } from './AlsoRolesNote';
 
 interface ComplexStudentsProps {
   complexId?: string;
@@ -106,16 +108,23 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
   }, [halaqat]);
 
   const students = useMemo(() => {
-    const base = users.filter((u) => u.role === 'student');
+    // A multi-role person who is also a student appears here too;
+    // his student mosque/halqa may live on the student assignment.
+    const base = peopleInRole(users, 'student', halaqat);
     return base
       .filter((s) => {
-        const sMosqueId = s.mosqueId || (s.halqaId ? halqaById.get(s.halqaId)?.mosqueId : undefined);
+        const stuAssign = (s.roleAssignments ?? []).find((a) => a.role === 'student');
+        const sHalqaId = s.halqaId || stuAssign?.halqaId || undefined;
+        const sMosqueId =
+          (s.role === 'student' ? s.mosqueId : stuAssign?.mosqueId) ||
+          s.mosqueId ||
+          (sHalqaId ? halqaById.get(sHalqaId)?.mosqueId : undefined);
         const matchM = !mosqueFilter || sMosqueId === mosqueFilter;
-        const matchH = !halqaFilter || s.halqaId === halqaFilter;
+        const matchH = !halqaFilter || sHalqaId === halqaFilter;
         return matchM && matchH;
       })
       .sort((a, b) => (a.halqaId || '').localeCompare(b.halqaId || ''));
-  }, [users, mosqueFilter, halqaFilter, halqaById]);
+  }, [users, mosqueFilter, halqaFilter, halqaById, halaqat]);
 
   const resolvedComplexId = complexId || mosques[0]?.complexId || '';
 
@@ -305,6 +314,7 @@ export const ComplexStudents: React.FC<ComplexStudentsProps> = ({
                       {s.name}
                     </strong>
                     <MotherStatusBadge motherStatus={s.motherStatus} fromMother={s.fromMother} />
+                    <AlsoRolesNote user={s} currentRole="student" halaqat={halaqat} />
                     {s.attendanceStatus === 'حاضر' ? (
                       <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">
                         حاضر

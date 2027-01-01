@@ -55,7 +55,16 @@ export const BulkDisableToolbar: React.FC<BulkDisableToolbarProps> = ({
 }) => {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const count = selectedAccounts.length;
+  // A multi-role person selected from several lists is ONE entry.
+  const uniqueSelectedAccounts = [
+    ...new Map(
+      selectedAccounts.map((a) => [
+        String(a.motherPersonId ?? '').trim() || String(a.id ?? '').trim(),
+        a,
+      ]),
+    ).values(),
+  ];
+  const count = uniqueSelectedAccounts.length;
 
   // Back on this tab after the mother disable page: re-sync + reload
   // so accounts disabled there disappear from Yawm right away.
@@ -80,7 +89,7 @@ export const BulkDisableToolbar: React.FC<BulkDisableToolbarProps> = ({
         !stored.role && creatorRoleFallback
           ? { ...stored, role: creatorRoleFallback }
           : stored;
-      const url = await fetchBulkDisableLinkUrl(creator, selectedAccounts, {
+      const url = await fetchBulkDisableLinkUrl(creator, uniqueSelectedAccounts, {
         returnUrl: window.location.href,
       });
       if (win) {
@@ -156,7 +165,7 @@ export const BulkDisableToolbar: React.FC<BulkDisableToolbarProps> = ({
       <ConfirmModal
         open={confirmOpen}
         title="تأكيد تعطيل الحسابات المحددة"
-        description={bulkDisableConfirmText(selectedAccounts)}
+        description={bulkDisableConfirmText(uniqueSelectedAccounts)}
         confirmLabel="تعطيل"
         isBusy={busy}
         onCancel={() => setConfirmOpen(false)}

@@ -17,7 +17,7 @@ import {
 } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
-import { RoleContextBadges } from './ExistingAccountLinkModal';
+import { AlsoRolesNote } from './AlsoRolesNote';
 import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
@@ -26,7 +26,7 @@ import {
   formatUserMosquesLabel,
   getUserMosqueIds,
   getUserMosqueIdsForRole,
-  userHasRole,
+  peopleInRole,
 } from '../utils/mosqueHelpers';
 
 interface ComplexTeachersProps {
@@ -102,8 +102,8 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
   const halqaById = useMemo(() => new Map(halaqat.map((h) => [h.id, h])), [halaqat]);
   const committeeById = useMemo(() => new Map(committees.map((c) => [c.id, c])), [committees]);
 
-  const teachers = useMemo(() => users.filter((u) => userHasRole(u, 'teacher', halaqat)), [users, halaqat]);
-  const students = useMemo(() => users.filter((u) => u.role === 'student'), [users]);
+  const teachers = useMemo(() => peopleInRole(users, 'teacher', halaqat), [users, halaqat]);
+  const students = useMemo(() => peopleInRole(users, 'student', halaqat), [users, halaqat]);
 
   const resolveTeacherInfo = (t: UserProfile) => {
     const teacherHalaqat = halaqat.filter(
@@ -216,8 +216,8 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
                       {t.name}
                     </strong>
                     <MotherStatusBadge motherStatus={t.motherStatus} fromMother={t.fromMother} />
+                    <AlsoRolesNote user={t} currentRole="teacher" halaqat={halaqat} />
                     <span className="text-body-sm text-light-on-surface-variant truncate">{sub}</span>
-                    <RoleContextBadges user={t} excludeRole="teacher" halaqat={halaqat} className="mt-0.5" />
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {t.attendanceStatus === 'حاضر' ? (
@@ -344,7 +344,10 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
                         key={s.id}
                         className="p-3 rounded bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-2"
                       >
-                        <span className="font-medium">{s.name}</span>
+                        <span className="font-medium">
+                          {s.name}
+                          <AlsoRolesNote user={s} currentRole="student" halaqat={halaqat} />
+                        </span>
                         <span className={`px-2.5 py-0.5 rounded-full ${badgeClass} text-label-md`}>
                           {sMosqueName}
                         </span>
@@ -362,7 +365,10 @@ export const ComplexTeachers: React.FC<ComplexTeachersProps> = ({
                     key={s.id}
                     className="p-3 rounded bg-light-surface-container-low border border-light-outline-variant font-medium flex items-center justify-between gap-2"
                   >
-                    <span>{s.name}</span>
+                    <span>
+                      {s.name}
+                      <AlsoRolesNote user={s} currentRole="student" halaqat={halaqat} />
+                    </span>
                     <span className="text-body-sm text-light-on-surface-variant">
                       {s.attendanceStatus}
                     </span>

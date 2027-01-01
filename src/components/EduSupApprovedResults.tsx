@@ -10,6 +10,8 @@ import { ToastMessage } from './AdminLayout';
 import { AppSelect } from './AppSelect';
 import { ModalShell } from './ModalShell';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
+import { peopleInRole } from '../utils/mosqueHelpers';
+import { AlsoRolesNote } from './AlsoRolesNote';
 
 interface EduSupApprovedResultsProps {
   mosques: MosqueRecord[];
@@ -43,7 +45,7 @@ export const EduSupApprovedResults: React.FC<EduSupApprovedResultsProps> = ({
   const committeeById = useMemo(() => new Map(committees.map((c) => [c.id, c])), [committees]);
   const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
 
-  const students = useMemo(() => users.filter((u) => u.role === 'student'), [users]);
+  const students = useMemo(() => peopleInRole(users, 'student', halaqat), [users, halaqat]);
 
   const resolveStudentMosqueId = (s: UserProfile): string => {
     if (s.mosqueId) return s.mosqueId;
@@ -260,7 +262,10 @@ export const EduSupApprovedResults: React.FC<EduSupApprovedResultsProps> = ({
                         onClick={() => openStudentModal(s)}
                         className="cursor-pointer hover:bg-light-surface-container-low/70 transition-colors"
                       >
-                        <td className="px-4 py-3 font-medium text-light-on-surface">{s.name}</td>
+                        <td className="px-4 py-3 font-medium text-light-on-surface">
+                          {s.name}
+                          <AlsoRolesNote user={s} currentRole="student" halaqat={halaqat} />
+                        </td>
                         <td className="px-4 py-3 font-mono tabular-nums text-light-on-surface-variant">
                           {s.nationalId}
                         </td>
@@ -297,6 +302,7 @@ export const EduSupApprovedResults: React.FC<EduSupApprovedResultsProps> = ({
                   >
                     <div className="min-w-0 flex flex-col gap-0.5">
                       <strong className="font-medium text-light-on-surface truncate">{s.name}</strong>
+                      <AlsoRolesNote user={s} currentRole="student" halaqat={halaqat} />
                       <span className="text-body-sm text-light-on-surface-variant font-mono tabular-nums">
                         {s.nationalId} {s.phone ? `• ${s.phone}` : ''}
                       </span>

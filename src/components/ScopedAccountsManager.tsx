@@ -22,11 +22,16 @@ import {
 } from '../lib/motherSync';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import {
+  currentListRole,
+  dedupePeopleByPerson,
   formatUserMosquesLabel,
+  getPersonRoles,
   getUserMosqueIds,
   isMultiMosqueRole,
+  personHasAnyRole,
   userBelongsToMosque,
 } from '../utils/mosqueHelpers';
+import { AlsoRolesNote } from './AlsoRolesNote';
 
 interface ScopedAccountsManagerProps {
   complexId: string;
@@ -134,9 +139,8 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
   const isRoleAllowed = (r: UserRole): boolean => allowedSet.has(normalizeRole(r));
 
   const scopedUsers = useMemo(() => {
-    return users.filter((u) => {
-      const roles = [u.role, ...(u.roleAssignments ?? []).map((a) => a.role)];
-      if (!roles.some((r) => isRoleAllowed(r))) return false;
+    return dedupePeopleByPerson(users).filter((u) => {
+      if (!getPersonRoles(u, halaqat).some((r) => isRoleAllowed(r))) return false;
       if (lockedMosqueId) {
         if (!userBelongsToMosque(u, lockedMosqueId, halaqat)) return false;
       }
@@ -148,14 +152,18 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
     const q = search.trim().toLowerCase();
     return scopedUsers.filter((u) => {
       const nr = normalizeRole(u.role);
-      if (roleFilter !== 'all' && nr !== roleFilter) return false;
+      if (
+        roleFilter !== 'all' &&
+        !getPersonRoles(u, halaqat).some((r) => normalizeRole(r) === roleFilter)
+      )
+        return false;
       if (!lockedMosqueId && mosqueFilter) {
         if (!userBelongsToMosque(u, mosqueFilter, halaqat)) return false;
       }
       if (!q) return true;
       const mName = formatUserMosquesLabel(u, mosqueById, halaqat, '');
       const tHalaqatNames =
-        nr === 'teacher'
+        personHasAnyRole(u, 'teacher', halaqat)
           ? halaqat
               .filter((h) => h.teacherId === u.id || h.id === u.halqaId)
               .map((h) => h.name)
@@ -210,15 +218,16 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
       map.set(r, { total: 0, online: 0 });
     }
     for (const u of scopedUsers) {
-      const nr = normalizeRole(u.role);
-      const entry = map.get(nr);
-      if (entry) {
-        entry.total += 1;
-        if (isUserOnlineAt(u, nowMs)) entry.online += 1;
+      for (const r of getPersonRoles(u, halaqat)) {
+        const entry = map.get(normalizeRole(r));
+        if (entry) {
+          entry.total += 1;
+          if (isUserOnlineAt(u, nowMs)) entry.online += 1;
+        }
       }
     }
     return map;
-  }, [scopedUsers, allowedRoles, nowMs]);
+  }, [scopedUsers, allowedRoles, nowMs, halaqat]);
 
   const availableHalaqatForForm = useMemo(() => {
     const targetM = lockedMosqueId || formMosqueId;
@@ -444,13 +453,16 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
               </thead>
               <tbody className="divide-y divide-light-outline-variant/60 text-body-sm">
                 {filteredUsers.map((u) => {
-                  const nr = normalizeRole(u.role);
+                  const nr =
+                    roleFilter !== 'all'
+                      ? roleFilter
+                      : (currentListRole(u, allowedRoles, halaqat) ?? normalizeRole(u.role));
                   const meta = ROLE_META[nr];
                   const mName = lockedMosqueId
                     ? mosqueById.get(lockedMosqueId)?.name || '—'
                     : formatUserMosquesLabel(u, mosqueById, halaqat, '—');
                   const teacherHalaqat =
-                    nr === 'teacher'
+                    personHasAnyRole(u, 'teacher', halaqat)
                       ? halaqat.filter(
                           (h) =>
                             (h.teacherId === u.id || h.id === u.halqaId) &&
@@ -500,15 +512,16 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
                             <strong className="text-light-on-surface font-medium block truncate">
                               {u.name}{' '}
                               <MotherStatusBadge motherStatus={u.motherStatus} fromMother={u.fromMother} />
-                              {nr === 'student' && u.age ? (
+                              {personHasAnyRole(u, 'student', halaqat) && u.age ? (
                                 <span className="text-[12px] font-normal text-light-on-surface-variant mr-1.5">
                                   ({u.age} سنة)
                                 </span>
                               ) : null}
                             </strong>
+                            <AlsoRolesNote user={u} currentRole={nr} halaqat={halaqat} />
                             <span className="text-[11px] text-light-on-surface-variant">
                               {isOnline ? 'متصل الآن' : 'غير متصل'}
-                              {nr === 'student' && u.track ? ` • ${u.track}` : ''}
+                              {personHasAnyRole(u, 'student', halaqat) && u.track ? ` • ${u.track}` : ''}
                             </span>
                           </div>
                         </div>

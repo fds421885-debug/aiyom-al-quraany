@@ -1,4 +1,14 @@
-import { HalqaRecord, MosqueRecord, normalizeLegacyAdminRole, ROLE_TO_LABEL, UserProfile, UserRole, UserRoleAssignment } from '../types';
+import {
+  HalqaRecord,
+  MosqueRecord,
+  normalizeComplexManagerRole,
+  normalizeLegacyAdminRole,
+  normalizePlatformManagerRole,
+  ROLE_TO_LABEL,
+  UserProfile,
+  UserRole,
+  UserRoleAssignment,
+} from '../types';
 
 export const MULTI_MOSQUE_ROLES = new Set<string>([
   'teacher',
@@ -204,9 +214,10 @@ export function userHasRole(
   halaqat?: Array<Pick<HalqaRecord, 'id' | 'mosqueId' | 'teacherId'>>
 ): boolean {
   if (!user || !role) return false;
-  const wanted = normalizeLegacyAdminRole(role);
-  if (normalizeLegacyAdminRole(user.role) === wanted) return true;
-  if (Array.isArray(user.roleAssignments) && user.roleAssignments.some((a) => normalizeLegacyAdminRole(a.role) === wanted)) {
+  const wanted = normalizePersonRole(role);
+  if (!wanted) return false;
+  if (normalizePersonRole(user.role) === wanted) return true;
+  if (Array.isArray(user.roleAssignments) && user.roleAssignments.some((a) => normalizePersonRole(a.role) === wanted)) {
     return true;
   }
   if (
@@ -361,6 +372,199 @@ export function formatUserRolesLabel(
   if (!user) return '';
   const roles = getUserEffectiveRoles(user, halaqat);
   return roles.map((r) => ROLE_TO_LABEL[r] || r).join(' • ');
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Multi-role people in role lists/sections/filters                   */
+/*                                                                    */
+/* One person may hold several roles (e.g. معلم + إداري). He appears   */
+/* in EACH role's list/section/filter, once per list (deduped by      */
+/* person), with his OTHER roles noted under his name:                */
+/* «وأيضًا: معلم، منسق تعليمي» — the current list's role excluded.     */
+/* Counts/badges use the same helpers so they match the lists, and    */
+/* bulk selection stays one entry per person.                         */
+/* ------------------------------------------------------------------ */
+
+/** Display order for a person's roles (note text, role badges). */
+export const PERSON_ROLE_ORDER: readonly UserRole[] = [
+  'system_admin',
+  'complex_manager',
+  'edu_supervisor',
+  'admin_supervisor',
+  'supervisor',
+  'edu_coordinator',
+  'coordinator',
+  'admin_staff',
+  'financial_officer',
+  'equipment_officer',
+  'media_officer',
+  'teacher',
+  'student',
+  'parent',
+  'display',
+];
+
+/**
+ * Canonical display role for any stored/synced spelling: legacy
+ * mosque-admin = «إداري», platform/complex manager variants collapse,
+ * a legacy judge is a teacher (المحكّمون معلمون/مشرفون, no own role).
+ * Unknown values return null so they never render as a role.
+ */
+export function normalizePersonRole(role?: string | null): UserRole | null {
+  const raw = String(role ?? '').trim();
+  if (!raw) return null;
+  if (raw === 'judge' || raw === 'محكّم' || raw === 'محكم') return 'teacher';
+  const normalized = normalizeComplexManagerRole(
+    normalizePlatformManagerRole(normalizeLegacyAdminRole(raw as UserRole)),
+  ) as string;
+  return normalized in ROLE_TO_LABEL ? (normalized as UserRole) : null;
+}
+
+export type PersonRoleCarrier = Pick<
+  UserProfile,
+  'id' | 'role' | 'mosqueId' | 'mosqueIds' | 'halqaId' | 'roleAssignments'
+> & { motherPersonId?: string | null };
+
+/** Every role this person holds, deduped, in display order. */
+export function getPersonRoles(
+  user?: PersonRoleCarrier | null,
+  halaqat?: Array<Pick<HalqaRecord, 'id' | 'mosqueId' | 'teacherId'>>,
+): UserRole[] {
+  if (!user) return [];
+  const found = new Set<UserRole>();
+  const primary = normalizePersonRole(user.role);
+  if (primary) found.add(primary);
+  for (const a of user.roleAssignments ?? []) {
+    const r = normalizePersonRole(a?.role);
+    if (r) found.add(r);
+  }
+  // Teaching a halqa is the teacher role even when the primary role
+  // is supervisory/admin and no assignment row was stored.
+  if (
+    Array.isArray(halaqat) &&
+    halaqat.some((h) => h.teacherId && h.teacherId === user.id)
+  ) {
+    found.add('teacher');
+  }
+  return PERSON_ROLE_ORDER.filter((r) => found.has(r));
+}
+
+export function personHasAnyRole(
+  user: PersonRoleCarrier | null | undefined,
+  roles: UserRole | readonly UserRole[],
+  halaqat?: Array<Pick<HalqaRecord, 'id' | 'mosqueId' | 'teacherId'>>,
+): boolean {
+  const wanted = new Set(
+    (Array.isArray(roles) ? roles : [roles])
+      .map((r) => normalizePersonRole(r))
+      .filter((r): r is UserRole => Boolean(r)),
+  );
+  if (wanted.size === 0) return false;
+  return getPersonRoles(user, halaqat).some((r) => wanted.has(r));
+}
+
+/**
+ * The role a list/section/filter is "about" for this person: the
+ * specific filtered role when given, else his primary role when it
+ * belongs to the list, else the first of his roles that does.
+ */
+export function currentListRole(
+  user: PersonRoleCarrier,
+  listRoles: readonly UserRole[],
+  halaqat?: Array<Pick<HalqaRecord, 'id' | 'mosqueId' | 'teacherId'>>,
+): UserRole | null {
+  const mine = getPersonRoles(user, halaqat);
+  const primary = normalizePersonRole(user.role);
+  if (primary && listRoles.includes(primary)) return primary;
+  return mine.find((r) => listRoles.includes(r)) ?? primary ?? mine[0] ?? null;
+}
+
+/**
+ * «وأيضًا: معلم، منسق تعليمي» — his other roles under his name in a
+ * list, excluding the current list role(s). Empty for single-role.
+ */
+export function otherRolesNote(
+  user?: PersonRoleCarrier | null,
+  currentRole?: UserRole | readonly UserRole[] | null,
+  halaqat?: Array<Pick<HalqaRecord, 'id' | 'mosqueId' | 'teacherId'>>,
+): string {
+  if (!user) return '';
+  const excluded = new Set(
+    (currentRole == null
+      ? []
+      : Array.isArray(currentRole)
+        ? currentRole
+        : [currentRole]
+    )
+      .map((r) => normalizePersonRole(r))
+      .filter((r): r is UserRole => Boolean(r)),
+  );
+  const others = getPersonRoles(user, halaqat).filter((r) => !excluded.has(r));
+  if (others.length === 0) return '';
+  return `وأيضًا: ${others.map((r) => ROLE_TO_LABEL[r]).join('، ')}`;
+}
+
+/** Stable person key: mother person id when known, else local id. */
+export function personKey(user: PersonRoleCarrier): string {
+  return String(user.motherPersonId ?? '').trim() || String(user.id ?? '').trim();
+}
+
+/**
+ * One entry per person. Duplicate rows of the same person (same
+ * mother id / local id) merge: the first row wins for display and
+ * gains the other rows' roles as assignments, so no role is lost
+ * and bulk selection can never take the person twice.
+ */
+export function dedupePeopleByPerson<T extends PersonRoleCarrier>(users: readonly T[]): T[] {
+  const byKey = new Map<string, T>();
+  const order: T[] = [];
+  for (const u of users) {
+    const key = personKey(u);
+    if (!key) {
+      order.push(u);
+      continue;
+    }
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, u);
+      order.push(u);
+      continue;
+    }
+    const extraRoles = getPersonRoles(u).filter(
+      (r) => !getPersonRoles(existing).includes(r),
+    );
+    if (extraRoles.length > 0) {
+      const merged = {
+        ...existing,
+        roleAssignments: [
+          ...(existing.roleAssignments ?? []),
+          ...extraRoles.map((role) => ({ role })),
+        ],
+      } as T;
+      byKey.set(key, merged);
+      order[order.indexOf(existing)] = merged;
+    }
+  }
+  return order;
+}
+
+/** People holding any of `roles`, once each — a role list/section. */
+export function peopleInRole<T extends PersonRoleCarrier>(
+  users: readonly T[],
+  roles: UserRole | readonly UserRole[],
+  halaqat?: Array<Pick<HalqaRecord, 'id' | 'mosqueId' | 'teacherId'>>,
+): T[] {
+  return dedupePeopleByPerson(users).filter((u) => personHasAnyRole(u, roles, halaqat));
+}
+
+/** Count matching peopleInRole, for badges/KPI cards. */
+export function countPeopleInRole<T extends PersonRoleCarrier>(
+  users: readonly T[],
+  roles: UserRole | readonly UserRole[],
+  halaqat?: Array<Pick<HalqaRecord, 'id' | 'mosqueId' | 'teacherId'>>,
+): number {
+  return peopleInRole(users, roles, halaqat).length;
 }
 
 const ACTIVE_MOSQUE_STORAGE_PREFIX = 'qd_active_mosque_';
