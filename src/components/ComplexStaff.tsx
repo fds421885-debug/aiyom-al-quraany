@@ -62,13 +62,13 @@ const STAFF_ROLE_OPTIONS: AppSelectOption[] = [
   },
   {
     value: 'display',
-    label: 'العارض (شاشة العرض)',
-    subLabel: 'عرض مباشر للحلقات واللجان ولوحة الشرف',
+    label: 'عارض',
+    subLabel: 'قراءة فقط لمجمعه ومسجده — بلا حلقة',
   },
 ];
 
 const needsMosque = (role: string): boolean =>
-  role === 'edu_coordinator' || role === 'admin_staff';
+  role === 'edu_coordinator' || role === 'admin_staff' || role === 'display';
 
 export const ComplexStaff: React.FC<ComplexStaffProps> = ({
   complexId,
@@ -130,7 +130,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
       ),
     [users]
   );
-  const displayScreens = useMemo(() => users.filter((u) => userHasRole(u, 'display')), [users]);
+  const viewers = useMemo(() => users.filter((u) => userHasRole(u, 'display')), [users]);
   // Committee heads are teachers/supervisors (shown in their own
   // sections/lists), not a separate judge category here.
   const complexManagers = useMemo(
@@ -163,6 +163,11 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <strong className="block font-medium text-light-on-surface truncate">{u.name}</strong>
+            {sectionRole === 'display' && (
+              <span className="inline-flex shrink-0 items-center rounded-full bg-info-container px-2 py-0.5 text-label-sm font-label text-on-info-container">
+                عارض
+              </span>
+            )}
             <MotherStatusBadge motherStatus={u.motherStatus} fromMother={u.fromMother} />
             <span className="text-body-sm text-light-primary block truncate">{subText}</span>
             <RoleContextBadges user={u} excludeRole={sectionRole} className="mt-1" />
@@ -209,6 +214,18 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
     <div className="flex flex-col gap-6">
       <RegistrationLinksPanel
         section="staff"
+        complexId={complexId}
+        complexName={complexName}
+        mosques={mosques}
+        onCopied={(_scoped, linkLabel) => onShowToast({ type: 'success', text: `تم نسخ «${linkLabel}».` })}
+        onNotice={(text) => onShowToast({ type: 'error', text })}
+        onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
+      />
+      {/* «رابط العارضين» — accounts section only (complex manager's
+          accounts/staff area); mosque chosen in the themed dialog. */}
+      <RegistrationLinksPanel
+        section="accounts"
+        roles={['viewer']}
         complexId={complexId}
         complexName={complexName}
         mosques={mosques}
@@ -361,17 +378,23 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
         <section className="md:col-span-2 bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
             <h2 className="font-headline text-headline-sm text-light-on-surface">
-              شاشات العرض — العارض ({displayScreens.length})
+              العارضون ({viewers.length})
             </h2>
-            <span className="text-body-sm text-light-primary">عرض مباشر على مستوى المجمع</span>
+            <span className="text-body-sm text-light-primary">عارض — قراءة فقط، مجمع + مسجد، بلا حلقة</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            {displayScreens.length === 0 ? (
+            {viewers.length === 0 ? (
               <p className="md:col-span-2 text-body-sm text-light-on-surface-variant py-3">
                 لا توجد حسابات عارض بعد.
               </p>
             ) : (
-              displayScreens.map((u) => renderMemberCard(u, 'نطاق: شاشة عرض مباشرة للمجمع', 'display'))
+              viewers.map((u) =>
+                renderMemberCard(
+                  u,
+                  `عارض — ${formatUserMosquesLabel(u, mosqueObjById, undefined, 'مسجد غير محدد')}`,
+                  'display'
+                )
+              )
             )}
           </div>
         </section>

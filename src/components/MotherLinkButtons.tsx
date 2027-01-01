@@ -4,6 +4,7 @@ import {
   fetchScopedRegistrationUrl,
   findMotherPersonId,
   getMotherSyncConfig,
+  isViewerCreatorRole,
   mergeCreatorScope,
   registrationRolesForSection,
   registrationScopeDialogFields,
@@ -25,8 +26,12 @@ import { MOTHER_CREATOR_STORAGE_KEY } from '../hooks/useMotherSync';
  *
  *  - RegistrationLinksPanel: SECTION-ONLY direct links — students
  *    section only the student link, teachers only the teacher link,
- *    staff/supervisors only staff links; the full all-links panel only
- *    on the accounts page for the platform manager. Always intersected
+ *    staff/supervisors only staff links; «رابط العارضين» in the
+ *    accounts section only (full panel for the platform manager,
+ *    viewer-only there for complex manager/supervisors/coordinator/
+ *    admin; never students/teachers, never teacher/viewer creators).
+ *  - A «عارض» (viewer) creator is READ-ONLY: no create/edit/disable
+ *    buttons render for him anywhere. Always intersected
  *    with the creator's caps. Pressing فتح/نسخ when the mosque (or
  *    complex/circle) must be specified opens a themed in-platform
  *    dialog («حدد المسجد للذين سيسجلون من هذا الرابط») with themed
@@ -210,6 +215,8 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
   circleId,
   circleName,
 }) => {
+  // «عارض» read-only: hide every create/edit/disable control from him.
+  const creatorRole = readCreator({}).role;
   const base = (baseUrl ?? getMotherSyncConfig().baseUrl).trim();
   const configured = Boolean(base);
   const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
@@ -308,6 +315,7 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
       </span>
     );
 
+  if (isViewerCreatorRole(creatorRole)) return null;
   return (
     <span
       className={`flex max-w-full min-w-0 flex-wrap items-center gap-2 max-sm:flex-1 ${className}`}

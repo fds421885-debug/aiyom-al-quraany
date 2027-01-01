@@ -31,7 +31,7 @@ export const ROLE_TO_LABEL: Record<UserRole, string> = {
   admin_supervisor: 'مشرف إداري',
   edu_coordinator: 'منسق تعليمي',
   admin_staff: 'إداري',
-  display: 'العارض',
+  display: 'عارض',
   teacher: 'معلم',
   parent: 'ولي أمر',
   student: 'طالب',
@@ -104,6 +104,32 @@ export function normalizeComplexManagerRole<T extends string>(role: T): UserRole
     : role;
 }
 
+/**
+ * «عارض» (viewer) is READ-ONLY, bound to ONE complex + ONE mosque, no
+ * circle. Yawm's internal role value stays 'display' (existing display
+ * accounts are the same role); القاعدة الأساسية calls it 'viewer'.
+ * Every variant normalizes to 'display' / «عارض».
+ */
+export const VIEWER_ROLE_VALUES: ReadonlySet<string> = new Set([
+  'display', 'viewer', 'display_screen', 'عارض', 'العارض',
+]);
+
+export function isViewerRole(
+  role?: string | null,
+  roleTitle?: string | null,
+): boolean {
+  const r = String(role ?? '').trim();
+  if (VIEWER_ROLE_VALUES.has(r) || VIEWER_ROLE_VALUES.has(r.toLowerCase())) return true;
+  return VIEWER_ROLE_VALUES.has(String(roleTitle ?? '').trim());
+}
+
+export function normalizeViewerRole<T extends string>(
+  role: T,
+  roleTitle?: string | null,
+): UserRole | T {
+  return isViewerRole(role, roleTitle) ? 'display' : role;
+}
+
 export const STAFF_PHONE_LOGIN_ROLES: readonly UserRole[] = [
   'system_admin',
   'complex_manager',
@@ -118,6 +144,8 @@ export const STAFF_PHONE_LOGIN_ROLES: readonly UserRole[] = [
 export const PHONE_LOGIN_ELIGIBLE_ROLES: readonly UserRole[] = [
   ...STAFF_PHONE_LOGIN_ROLES,
   'parent',
+  // «عارض» signs in by phone/national id like other staff (read-only UI).
+  'display',
 ];
 
 export type AttendanceStatus = 'حاضر' | 'متأخر' | 'غائب';
@@ -246,6 +274,8 @@ export interface UserProfile {
   assignedComplex?: string;
   assignedCommittee?: string;
   complexId?: string;
+  /** Mosque display name when known (synced viewer scope resolution). */
+  mosqueName?: string;
   mosqueId?: string;
   mosqueIds?: string[];
   halqaId?: string;

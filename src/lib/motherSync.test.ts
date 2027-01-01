@@ -459,7 +459,6 @@ test('scoped invite request: derived URL, header, admin canonical role', async (
 /* ------- live transitions, fixed-role links, role caps (fake data) ------- */
 import {
   allowedRegistrationRoles,
-  fetchRegistrationInvite,
   MOTHER_SYNC_POLL_MS,
 } from './motherSync.ts';
 
@@ -506,14 +505,14 @@ test('live polling cadence is 20 seconds', () => {
 
 test('registration link roles are capped by creator role', () => {
   const roles = (r: string) => allowedRegistrationRoles(r).map((o) => o.fixedRole);
-  assert.equal(roles('system_admin').length, 8);
+  assert.equal(roles('system_admin').length, 9);
   assert.ok(!roles('complex_manager').includes('complex_manager'));
-  assert.equal(roles('complex_manager').length, 6);
-  assert.deepEqual(roles('edu_supervisor'), ['student', 'teacher', 'edu_coordinator']);
-  assert.deepEqual(roles('admin_supervisor'), ['student', 'teacher', 'edu_coordinator']);
-  assert.deepEqual(roles('edu_coordinator'), ['student', 'teacher']);
-  assert.deepEqual(roles('admin_staff'), ['student', 'teacher']);
-  assert.deepEqual(roles('mosque_admin'), ['student', 'teacher']);
+  assert.equal(roles('complex_manager').length, 7);
+  assert.deepEqual(roles('edu_supervisor'), ['student', 'teacher', 'edu_coordinator', 'viewer']);
+  assert.deepEqual(roles('admin_supervisor'), ['student', 'teacher', 'edu_coordinator', 'viewer']);
+  assert.deepEqual(roles('edu_coordinator'), ['student', 'teacher', 'viewer']);
+  assert.deepEqual(roles('admin_staff'), ['student', 'teacher', 'viewer']);
+  assert.deepEqual(roles('mosque_admin'), ['student', 'teacher', 'viewer']);
   assert.deepEqual(roles('teacher'), ['student']);
   assert.deepEqual(roles('student'), []);
   assert.deepEqual(roles('display'), []);
@@ -706,10 +705,12 @@ test('QA: smart scope fields per target role', () => {
     edu_supervisor: ['complex', 'mosque'],
     edu_admin: ['complex', 'mosque'],
     complex_manager: ['complex'],
+    viewer: ['complex', 'mosque'],
+    display: ['complex', 'mosque'],
     parent: ['mosque'],
     system_admin: [],
   };
-  assert.equal(REGISTRATION_ROLE_OPTIONS.length, 8);
+  assert.equal(REGISTRATION_ROLE_OPTIONS.length, 9);
   for (const [role, fields] of Object.entries(expected)) {
     assert.deepEqual(registrationScopeFields(role), fields, role);
   }
@@ -765,19 +766,19 @@ test('QA: invite request strips scope fields the target role does not carry', ()
 
 test('QA: creator caps for every creator role', () => {
   const roles = (r: string) => allowedRegistrationRoles(r).map((o) => o.fixedRole);
-  assert.equal(roles('system_admin').length, 8, 'platform manager: the eight panel links');
+  assert.equal(roles('system_admin').length, 9, 'platform manager: the nine panel links');
   assert.deepEqual(roles('complex_manager'), [
     'student', 'teacher', 'admin_staff', 'edu_coordinator',
-    'edu_supervisor', 'edu_admin',
+    'edu_supervisor', 'edu_admin', 'viewer',
   ], 'complex manager: his complex, no other complex manager');
   for (const r of ['edu_supervisor', 'admin_supervisor', 'supervisor']) {
-    assert.deepEqual(roles(r), ['student', 'teacher', 'edu_coordinator'], r);
+    assert.deepEqual(roles(r), ['student', 'teacher', 'edu_coordinator', 'viewer'], r);
   }
   for (const r of ['edu_coordinator', 'coordinator', 'admin_staff', 'mosque_admin']) {
-    assert.deepEqual(roles(r), ['student', 'teacher'], r);
+    assert.deepEqual(roles(r), ['student', 'teacher', 'viewer'], r);
   }
   assert.deepEqual(roles('teacher'), ['student']);
-  for (const r of ['student', 'parent', 'financial_officer', 'equipment_officer', 'media_officer', 'display']) {
+  for (const r of ['student', 'parent', 'financial_officer', 'equipment_officer', 'media_officer', 'display', 'viewer']) {
     assert.deepEqual(roles(r), [], `${r} creates no links`);
   }
   // Legacy judge creator is a teacher: student links only.
@@ -790,14 +791,14 @@ test('QA phase2: fake creator accounts offer targets only within ceiling', () =>
   const fakeCreators: Array<[string, string, string[]]> = [
     ['مدير منصة وهمي', 'system_admin',
       ['student', 'teacher', 'admin_staff', 'edu_coordinator',
-       'edu_supervisor', 'edu_admin', 'complex_manager', 'system_admin']],
-    ['إداري وهمي', 'admin_staff', ['student', 'teacher']],
-    ['منسق وهمي', 'edu_coordinator', ['student', 'teacher']],
-    ['مشرف تعليمي وهمي', 'edu_supervisor', ['student', 'teacher', 'edu_coordinator']],
-    ['مشرف إداري وهمي', 'admin_supervisor', ['student', 'teacher', 'edu_coordinator']],
+       'edu_supervisor', 'edu_admin', 'viewer', 'complex_manager', 'system_admin']],
+    ['إداري وهمي', 'admin_staff', ['student', 'teacher', 'viewer']],
+    ['منسق وهمي', 'edu_coordinator', ['student', 'teacher', 'viewer']],
+    ['مشرف تعليمي وهمي', 'edu_supervisor', ['student', 'teacher', 'edu_coordinator', 'viewer']],
+    ['مشرف إداري وهمي', 'admin_supervisor', ['student', 'teacher', 'edu_coordinator', 'viewer']],
     ['مدير مجمع وهمي', 'complex_manager',
       ['student', 'teacher', 'admin_staff', 'edu_coordinator',
-       'edu_supervisor', 'edu_admin']],
+       'edu_supervisor', 'edu_admin', 'viewer']],
   ];
   for (const [name, creatorRole, expected] of fakeCreators) {
     const offered = allowedRegistrationRoles(creatorRole).map((o) => o.fixedRole);
@@ -928,13 +929,13 @@ test('legacy judge is teacher/supervisor, never a separate category', () => {
   assert.equal(body.fixed_role, 'teacher');
 });
 
-test('panel offers exactly the eight kept links; mosque-admin and deleted five are gone', () => {
+test('panel offers exactly the nine kept links incl. رابط العارضين; mosque-admin and deleted five are gone', () => {
   assert.deepEqual(
     REGISTRATION_ROLE_OPTIONS.map((o) => o.linkLabel),
     [
       'رابط الطلاب', 'رابط المعلمين', 'رابط الإداريين',
       'رابط المنسقين', 'رابط المشرفين التعليميين', 'رابط المشرفين الإداريين',
-      'رابط مدراء المجمعات', 'رابط مدراء المنصة',
+      'رابط العارضين', 'رابط مدراء المجمعات', 'رابط مدراء المنصة',
     ],
   );
   for (const gone of ['mosque_admin', 'financial_officer', 'equipment_officer', 'media_officer', 'parent', 'judge']) {
@@ -1105,8 +1106,8 @@ test('legacy mosque-admin is «إداري» in sync merge/display, never a separ
   assert.equal(normalizeLegacyAdminRole('إداري مسجد'), 'admin_staff');
   assert.equal(ROLE_TO_LABEL.admin_staff, 'إداري');
   assert.equal((ROLE_TO_LABEL as Record<string, string>).mosque_admin, undefined);
-  // Panel: 8 links, no mosque-admin; admin scope complex+mosque, no circle.
-  assert.equal(REGISTRATION_ROLE_OPTIONS.length, 8);
+  // Panel: 9 links, no mosque-admin; admin scope complex+mosque, no circle.
+  assert.equal(REGISTRATION_ROLE_OPTIONS.length, 9);
   assert.equal(REGISTRATION_ROLE_OPTIONS.some((o) => (o.fixedRole as string) === 'mosque_admin'), false);
   assert.deepEqual(registrationScopeFields('admin_staff'), ['complex', 'mosque']);
   assert.deepEqual(registrationScopeFields('mosque_admin'), ['complex', 'mosque']);
@@ -1114,7 +1115,7 @@ test('legacy mosque-admin is «إداري» in sync merge/display, never a separ
   // and the admin ceiling stays student+teacher.
   assert.equal(canonicalFixedRole('mosque_admin'), 'admin_staff');
   assert.equal(canonicalCreatorRole({ role: 'mosque_manager', mosqueId: 'local-m1' }), 'admin_staff');
-  assert.deepEqual(allowedRegistrationRoles('mosque_admin').map((o) => o.fixedRole), ['student', 'teacher']);
+  assert.deepEqual(allowedRegistrationRoles('mosque_admin').map((o) => o.fixedRole), ['student', 'teacher', 'viewer']);
   const config = {
     baseUrl: 'https://mother.example.test',
     syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
@@ -1372,19 +1373,25 @@ test('section-only links: each section shows only its own links, capped by creat
   assert.deepEqual(roles('teacher', 'teachers'), []);
   assert.deepEqual(roles('teacher', 'staff'), []);
   assert.deepEqual(roles('teacher', 'accounts'), []);
-  // Coordinator / admin: student+teacher in their respective sections.
+  // Coordinator / admin: student+teacher in their sections, viewer
+  // link ONLY in accounts (الحسابات) — never students/teachers/staff.
   for (const creator of ['edu_coordinator', 'coordinator', 'admin_staff', 'mosque_admin']) {
     assert.deepEqual(roles(creator, 'students'), ['student'], creator);
     assert.deepEqual(roles(creator, 'teachers'), ['teacher'], creator);
     assert.deepEqual(roles(creator, 'staff'), [], creator);
-    assert.deepEqual(roles(creator, 'accounts'), [], creator);
+    assert.deepEqual(roles(creator, 'accounts'), ['viewer'], creator);
   }
-  // Supervisors: student/teacher + coordinator in the staff section.
+  // Supervisors: student/teacher + coordinator in staff, viewer in accounts.
   for (const creator of ['edu_supervisor', 'admin_supervisor', 'supervisor']) {
     assert.deepEqual(roles(creator, 'students'), ['student'], creator);
     assert.deepEqual(roles(creator, 'teachers'), ['teacher'], creator);
     assert.deepEqual(roles(creator, 'staff'), ['edu_coordinator'], creator);
-    assert.deepEqual(roles(creator, 'accounts'), [], creator);
+    assert.deepEqual(roles(creator, 'accounts'), ['viewer'], creator);
+  }
+  // Viewer creator: read-only, no links in any section.
+  for (const section of ['students', 'teachers', 'staff', 'accounts'] as const) {
+    assert.deepEqual(roles('display', section), [], section);
+    assert.deepEqual(roles('viewer', section), [], section);
   }
   // Complex manager: all his allowed, split by section (no other
   // complex manager / platform manager link anywhere).
@@ -1393,14 +1400,15 @@ test('section-only links: each section shows only its own links, capped by creat
   assert.deepEqual(roles('complex_manager', 'staff'), [
     'edu_supervisor', 'edu_admin', 'edu_coordinator', 'admin_staff',
   ]);
-  assert.deepEqual(roles('complex_manager', 'accounts'), []);
+  assert.deepEqual(roles('complex_manager', 'accounts'), ['viewer']);
   // Platform manager: section links everywhere + full panel on accounts.
   assert.deepEqual(roles('system_admin', 'students'), ['student']);
   assert.deepEqual(roles('system_admin', 'teachers'), ['teacher']);
   assert.deepEqual(roles('system_admin', 'staff'), [
     'edu_supervisor', 'edu_admin', 'edu_coordinator', 'admin_staff',
   ]);
-  assert.equal(roles('system_admin', 'accounts').length, 8);
+  assert.equal(roles('system_admin', 'accounts').length, 9);
+  assert.ok(roles('system_admin', 'accounts').includes('viewer'));
   // Restrict still applies inside a section (mosque coord/admin tabs).
   assert.deepEqual(
     registrationRolesForSection('complex_manager', 'staff', ['edu_coordinator']).map((o) => o.fixedRole),
@@ -1436,6 +1444,19 @@ test('mosque dialog fields: asked only when the mosque/complex must be specified
   assert.deepEqual(registrationScopeDialogFields('edu_supervisor', {}), ['complex', 'mosque']);
   assert.deepEqual(
     registrationScopeDialogFields('edu_supervisor', { complexId: 'c1', complexName: 'مجمع وهمي' }),
+    [],
+  );
+  // Viewer link: complex+mosque mandatory dialog, no circle ever.
+  assert.deepEqual(requiredRegistrationScopeFields('viewer'), ['complex', 'mosque']);
+  assert.deepEqual(registrationScopeDialogFields('viewer', {}), ['complex', 'mosque']);
+  assert.deepEqual(
+    registrationScopeDialogFields('viewer', { complexId: 'c1', complexName: 'مجمع وهمي' }),
+    ['mosque'],
+  );
+  assert.deepEqual(
+    registrationScopeDialogFields('viewer', {
+      complexId: 'c1', complexName: 'مجمع وهمي', mosqueId: 'm1', mosqueName: 'مسجد وهمي',
+    }),
     [],
   );
   // Complex-manager link: complex dialog; platform-manager link: none.
@@ -1482,4 +1503,121 @@ test('creator payload sends complex/mosque names+ids together', () => {
   assert.equal(req.body.scope_mosque_id, 'm1');
   assert.equal(req.body.scope_mosque_name, 'مسجد وهمي');
   assert.equal(req.body.return, 'https://aiyom.example.test/?tab=staff');
+});
+
+
+/* ------- «عارض» viewer: read-only, accounts-only link, synced merge ------- */
+import {
+  canCreatorHandOutViewerLink,
+  canRolePerformAction,
+  isViewerCreatorRole,
+} from './motherSync.ts';
+
+test('viewer link: creators, mandatory complex+mosque, no circle, canonical fixed_role', () => {
+  for (const r of ['system_admin', 'complex_manager', 'edu_supervisor', 'admin_supervisor', 'supervisor', 'edu_coordinator', 'coordinator', 'admin_staff']) {
+    assert.equal(canCreatorHandOutViewerLink(r), true, r);
+  }
+  for (const r of ['teacher', 'display', 'viewer', 'student', 'parent']) {
+    assert.equal(canCreatorHandOutViewerLink(r), false, r);
+  }
+  assert.ok(validateRegistrationScope('viewer', { complexId: 'c1' }));
+  assert.ok(validateRegistrationScope('viewer', { mosqueId: 'm1' }));
+  assert.equal(validateRegistrationScope('viewer', { complexId: 'c1', mosqueId: 'm1' }), null);
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  const body = buildScopedInviteRequest(
+    { name: 'إداري وهمي', phone: '0500000601', role: 'admin_staff', complexId: 'c1', complexName: 'مجمع وهمي', mosqueId: 'm1', mosqueName: 'مسجد وهمي' },
+    config,
+    {
+      fixedRole: 'viewer',
+      scopeComplexId: 'c1', scopeComplexName: 'مجمع وهمي',
+      scopeMosqueId: 'm1', scopeMosqueName: 'مسجد وهمي',
+      scopeCircleId: 'h1', scopeCircleName: 'حلقة وهمية',
+      returnUrl: 'https://aiyom.example.test/?tab=accounts',
+    },
+  )!.body;
+  assert.equal(body.fixed_role, 'viewer');
+  assert.equal(body.scope_complex_id, 'c1');
+  assert.equal(body.scope_mosque_id, 'm1');
+  assert.equal(body.scope_circle_id, undefined, 'viewer carries no circle');
+  assert.equal(body.return, 'https://aiyom.example.test/?tab=accounts');
+  assert.equal(canonicalFixedRole('display'), 'viewer');
+  const creator = body.creator as Record<string, unknown>;
+  assert.equal(JSON.stringify(creator).includes('creator_name'), false, 'no creator-name attribution field');
+});
+
+test('viewer read-only enforcement: service layer throws before any request', async () => {
+  assert.equal(isViewerCreatorRole('display'), true);
+  assert.equal(isViewerCreatorRole('viewer'), true);
+  assert.equal(isViewerCreatorRole('teacher'), false);
+  for (const action of ['add', 'edit', 'disable', 'delete', 'create_link'] as const) {
+    assert.equal(canRolePerformAction('display', action), false, action);
+    assert.equal(canRolePerformAction('admin_staff', action), true, action);
+  }
+  assert.equal(canRolePerformAction('display', 'view'), true);
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  let called = false;
+  const fetchFn = async () => {
+    called = true;
+    return { ok: true, status: 200, json: async () => ({ url: 'https://mother.example.test/register?invite=x' }) } as Response;
+  };
+  // Viewer creator: no link creation at all.
+  await assert.rejects(
+    fetchRegistrationInvite(
+      { name: 'عارض وهمي', role: 'display', complexId: 'c1', mosqueId: 'm1' },
+      { config, fetchFn, invite: { fixedRole: 'student', scopeComplexId: 'c1', scopeMosqueId: 'm1' } },
+    ),
+    /للقراءة فقط/,
+  );
+  // Teacher creator: never a viewer link.
+  await assert.rejects(
+    fetchRegistrationInvite(
+      { name: 'معلم وهمي', role: 'teacher', complexId: 'c1', mosqueId: 'm1' },
+      { config, fetchFn, invite: { fixedRole: 'viewer', scopeComplexId: 'c1', scopeMosqueId: 'm1' } },
+    ),
+    /رابط العارضين/,
+  );
+  assert.equal(called, false, 'no request was sent');
+});
+
+test('synced viewer merges into accounts, disabled hidden, complete=active, no circle', () => {
+  let state = createMotherSyncState();
+  state = applyEvent(state, ev(1, 'person.created', {
+    id: 'mother-viewer-1', full_name: 'عارض وهمي', national_id: '1000000601',
+    phone: '0500000601', status: 'pending',
+    complex_id: 'mc1', complex_name: 'مجمع وهمي',
+    mosque_id: 'mm1', mosque_name: 'مسجد وهمي',
+    halaqa_id: 'mh1', halaqa_name: 'حلقة وهمية',
+  }, 'mother-viewer-1'));
+  state = applyEvent(state, ev(2, 'assignment.changed', {
+    id: 'ma1', person_id: 'mother-viewer-1', role: 'viewer', status: 'pending',
+    complex_id: 'mc1', complex_name: 'مجمع وهمي',
+    mosque_id: 'mm1', mosque_name: 'مسجد وهمي', halaqa_id: 'mh1',
+  }, 'mother-viewer-1'));
+  const views = motherPeopleViews(state);
+  assert.equal(views.length, 1);
+  assert.equal(views[0].primaryRole, 'display');
+  assert.equal(views[0].status, 'active', 'complete viewer (complex+mosque) is active directly');
+  assert.equal(views[0].halqaId, null, 'viewer has no circle');
+  assert.equal(views[0].mosqueName, 'مسجد وهمي');
+  const merged = mergeMotherViews([], views, {
+    complexId: 'c1', complexName: 'مجمع وهمي',
+    mosques: [{ id: 'm1', name: 'مسجد وهمي', complexId: 'c1' }],
+  });
+  assert.equal(merged.motherOnly.length, 1);
+  assert.equal(merged.localMosqueId.get('mother-viewer-1'), 'm1');
+  // Disabled viewer is hidden from active lists.
+  state = applyEvent(state, ev(3, 'person.disabled', {
+    id: 'mother-viewer-1', full_name: 'عارض وهمي', status: 'disabled',
+  }, 'mother-viewer-1'));
+  const disabledViews = motherPeopleViews(state);
+  assert.equal(disabledViews[0].status, 'disabled');
+  assert.equal(mergeMotherViews([], disabledViews, {}).motherOnly.length, 0);
 });

@@ -65,9 +65,9 @@ const ROLE_META: Record<
     badgeClass: 'bg-light-primary/15 text-light-primary',
   },
   display: {
-    label: 'العارض',
-    plural: 'شاشات العرض',
-    icon: 'cast',
+    label: 'عارض',
+    plural: 'العارضون',
+    icon: 'visibility',
     badgeClass: 'bg-info-container text-on-info-container',
   },
 };
@@ -194,9 +194,11 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
       r === 'admin_supervisor' ? 'edu_admin'
       : r === 'coordinator' ? 'edu_coordinator'
       : r === 'supervisor' ? 'edu_supervisor'
-      : (['student', 'teacher', 'admin_staff', 'edu_coordinator', 'edu_supervisor', 'complex_manager', 'financial_officer', 'equipment_officer', 'media_officer', 'parent', 'system_admin'] as string[]).includes(r)
-        ? (r as RegistrationFixedRole)
-        : null,
+      : r === 'display'
+        ? 'viewer'
+        : (['student', 'teacher', 'admin_staff', 'edu_coordinator', 'edu_supervisor', 'complex_manager', 'financial_officer', 'equipment_officer', 'media_officer', 'parent', 'system_admin'] as string[]).includes(r)
+          ? (r as RegistrationFixedRole)
+          : null,
     )
     .filter((r): r is RegistrationFixedRole => Boolean(r));
 
@@ -250,7 +252,9 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
         })}
       </section>
 
-      {(roleFilter === 'student' ||
+      {(roleFilter === 'all' ||
+        roleFilter === 'display' ||
+        roleFilter === 'student' ||
         roleFilter === 'teacher' ||
         roleFilter === 'admin_staff' ||
         roleFilter === 'edu_coordinator') && (
@@ -260,7 +264,9 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
             ? 'students'
             : roleFilter === 'teacher'
               ? 'teachers'
-              : 'staff'
+              : roleFilter === 'all' || roleFilter === 'display'
+                ? 'accounts'
+                : 'staff'
         }
         complexId={complexId}
         complexName={complexName}
@@ -268,7 +274,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
         mosqueName={lockedMosqueName}
         mosques={lockedMosqueId ? undefined : mosques}
         circles={halaqat}
-        roles={panelRoles}
+        roles={roleFilter === 'all' || roleFilter === 'display' ? ['viewer'] : panelRoles}
         onCopied={(_scoped, linkLabel) => onShowToast({ type: 'success', text: `تم نسخ «${linkLabel}».` })}
         onNotice={(text) => onShowToast({ type: 'error', text })}
         onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
