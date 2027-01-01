@@ -1269,6 +1269,8 @@ export interface MotherInviteCreator {
   complexName?: string | null;
   mosqueId?: string | null;
   mosqueName?: string | null;
+  /** Every mosque the creator is assigned to (>1 = mosque NOT known). */
+  mosqueIds?: string[] | null;
   circleId?: string | null;
   circleName?: string | null;
 }
@@ -1366,16 +1368,40 @@ export function validateRegistrationScope(
   scope: {
     complexId?: string | null; complexName?: string | null;
     mosqueId?: string | null; mosqueName?: string | null;
+    circleId?: string | null; circleName?: string | null;
   },
+  options: { circlesAvailable?: boolean } = {},
 ): string | null {
   const normalized = isLegacyMosqueAdminFixedRole(fixedRole) ? 'admin_staff' : fixedRole;
-  if (!normalized || !MANDATORY_COMPLEX_MOSQUE_ROLES.has(normalized)) return null;
-  const label = normalized === 'admin_staff' || normalized === 'admin' ? 'الإداري' : 'المنسق التعليمي';
-  const hasComplex = Boolean(scope.complexId?.trim() || scope.complexName?.trim());
-  const hasMosque = Boolean(scope.mosqueId?.trim() || scope.mosqueName?.trim());
-  if (!hasComplex && !hasMosque) return `اختيار المجمع والمسجد إلزامي لإنشاء رابط ${label} — لا يمكن توليد الرابط بدونهما.`;
-  if (!hasComplex) return `اختيار المجمع إلزامي لإنشاء رابط ${label} — لا يمكن توليد الرابط بدونه.`;
-  if (!hasMosque) return `اختيار المسجد إلزامي لإنشاء رابط ${label} — لا يمكن توليد الرابط بدونه.`;
+  if (!normalized) return null;
+  const has = (f: RegistrationScopeField) =>
+    Boolean(f === 'complex' ? scope.complexId?.trim() || scope.complexName?.trim()
+      : f === 'mosque' ? scope.mosqueId?.trim() || scope.mosqueName?.trim()
+      : scope.circleId?.trim() || scope.circleName?.trim());
+  const label =
+    normalized === 'student' ? 'الطالب'
+    : normalized === 'teacher' ? 'المعلم'
+    : normalized === 'admin_staff' || normalized === 'admin' ? 'الإداري'
+    : normalized === 'edu_coordinator' || normalized === 'coordinator' ? 'المنسق التعليمي'
+    : normalized === 'edu_supervisor' || normalized === 'edu_admin' ? 'المشرف'
+    : normalized === 'complex_manager' ? 'مدير المجمع'
+    : null;
+  if (!label) return null;
+  if (normalized === 'complex_manager') {
+    return has('complex') ? null : 'اختيار المجمع إلزامي لإنشاء رابط مدير المجمع — لا يمكن توليد الرابط بدونه.';
+  }
+  if (normalized === 'edu_supervisor' || normalized === 'edu_admin') {
+    return has('complex') ? null : `اختيار المجمع إلزامي لإنشاء رابط ${label} — لا يمكن توليد الرابط بدونه.`;
+  }
+  if (!has('complex') && !has('mosque')) return `اختيار المجمع والمسجد إلزامي لإنشاء رابط ${label} — لا يمكن توليد الرابط بدونهما.`;
+  if (!has('complex')) return `اختيار المجمع إلزامي لإنشاء رابط ${label} — لا يمكن توليد الرابط بدونه.`;
+  if (!has('mosque')) return `اختيار المسجد إلزامي لإنشاء رابط ${label} — لا يمكن توليد الرابط بدونه.`;
+  // Student/teacher: circle is part of the scope whenever the chosen
+  // mosque HAS circles; a mosque with no circles skips the step.
+  if ((normalized === 'student' || normalized === 'teacher') &&
+      options.circlesAvailable === true && !has('circle')) {
+    return `اختيار الحلقة إلزامي لإنشاء رابط ${label} — حدد الحلقة للذين سيسجلون من هذا الرابط.`;
+  }
   return null;
 }
 
@@ -1570,6 +1596,137 @@ export function registrationScopeDialogFields(
 }
 
 /**
+ * Scope already KNOWN from the creator's own account — auto-filled and
+ * locked, never asked: his complex, his mosque ONLY when it is unique
+ * (a multi-mosque supervisor/coordinator/admin must choose which of
+ * HIS mosques the link is for; his first mosque is never silently
+ * used), and his circle (teacher). Unknown fields stay null.
+ */
+export function knownCreatorScope(creator: MotherInviteCreator): RegistrationScopeValues {
+  const mosqueIds = [...new Set((creator.mosqueIds ?? []).filter(Boolean))];
+  const uniqueMosqueId =
+    mosqueIds.length > 1 ? null : creator.mosqueId ?? mosqueIds[0] ?? null;
+  return {
+    complexId: creator.complexId ?? null,
+    complexName: creator.complexName ?? null,
+    mosqueId: uniqueMosqueId,
+    mosqueName: uniqueMosqueId ? creator.mosqueName ?? null : null,
+    circleId: creator.circleId ?? null,
+    circleName: creator.circleName ?? null,
+  };
+}
+
+export interface RegistrationScopeOptionLike {
+  id: string;
+  name: string;
+  complexId?: string | null;
+  mosqueId?: string | null;
+}
+
+const dedupeOptions = <T extends RegistrationScopeOptionLike>(options: T[]): T[] => {
+  const seen = new Set<string>();
+  return options.filter((o) => o?.id && o?.name && !seen.has(o.id) && seen.add(o.id));
+};
+
+/** Cascading lists: mosques of the chosen complex only. */
+export function mosquesForComplex<T extends RegistrationScopeOptionLike>(
+  mosques: T[] | undefined,
+  complexId?: string | null,
+): T[] {
+  return dedupeOptions(mosques ?? []).filter(
+    (m) => !complexId || !m.complexId || m.complexId === complexId,
+  );
+}
+
+/** Cascading lists: circles of the chosen mosque (and complex) only. */
+export function circlesForMosque<T extends RegistrationScopeOptionLike>(
+  circles: T[] | undefined,
+  mosqueId?: string | null,
+  complexId?: string | null,
+): T[] {
+  return dedupeOptions(circles ?? []).filter(
+    (c) =>
+      (!mosqueId || !c.mosqueId || c.mosqueId === mosqueId) &&
+      (!complexId || !c.complexId || c.complexId === complexId),
+  );
+}
+
+/**
+ * Does the chosen mosque have circles? true/false when the mosque is
+ * chosen; undefined while it is not (the circle step then rides along
+ * and is skipped if the picked mosque turns out to have none). No
+ * circle list passed at all = false (never ask an empty step).
+ */
+export function circlesAvailableForScope(
+  fixedRole: string | null | undefined,
+  scope: RegistrationScopeValues,
+  circles: RegistrationScopeOptionLike[] | undefined,
+): boolean | undefined {
+  if (!registrationScopeFields(fixedRole).includes('circle')) return undefined;
+  if (!circles?.length) return false;
+  if (!scope.mosqueId) return undefined;
+  return circlesForMosque(circles, scope.mosqueId, scope.complexId).length > 0;
+}
+
+/**
+ * Single-option preselection, cascading: when a dialog field has
+ * exactly ONE possible option it is preselected (and still shown in
+ * the dialog) — complex first, then that complex's only mosque, then
+ * that mosque's only circle. Already-chosen values are never replaced.
+ */
+export function preselectSingleScopeOptions(
+  scope: RegistrationScopeValues,
+  fields: RegistrationScopeField[],
+  lists: {
+    complexes?: RegistrationScopeOptionLike[];
+    mosques?: RegistrationScopeOptionLike[];
+    circles?: RegistrationScopeOptionLike[];
+  },
+): RegistrationScopeValues {
+  const next: RegistrationScopeValues = { ...scope };
+  if (fields.includes('complex') && !next.complexId) {
+    const complexes = dedupeOptions(lists.complexes ?? []);
+    if (complexes.length === 1) {
+      next.complexId = complexes[0].id;
+      next.complexName = complexes[0].name;
+    }
+  }
+  if (fields.includes('mosque') && !next.mosqueId && next.complexId) {
+    const mosques = mosquesForComplex(lists.mosques, next.complexId);
+    if (mosques.length === 1) {
+      next.mosqueId = mosques[0].id;
+      next.mosqueName = mosques[0].name;
+    }
+  }
+  if (fields.includes('circle') && !next.circleId && next.mosqueId) {
+    const circles = circlesForMosque(lists.circles, next.mosqueId, next.complexId);
+    if (circles.length === 1) {
+      next.circleId = circles[0].id;
+      next.circleName = circles[0].name;
+    }
+  }
+  return next;
+}
+
+/**
+ * May the scope dialog confirm? Every required field shown is filled,
+ * and the student/teacher circle is filled whenever the chosen
+ * mosque has circles (skipped entirely when it has none).
+ */
+export function registrationScopeDialogReady(
+  fixedRole: string | null | undefined,
+  draft: RegistrationScopeValues,
+  fields: RegistrationScopeField[],
+  circles: RegistrationScopeOptionLike[] | undefined,
+): boolean {
+  const circlesAvailable = circlesAvailableForScope(fixedRole, draft, circles);
+  if (validateRegistrationScope(fixedRole, draft, { circlesAvailable })) return false;
+  return fields.every(
+    (f) => f !== 'circle' || circlesAvailable !== true || scopeFieldSpecified('circle', draft),
+  );
+}
+
+/**
  * Merge the screen/dialog scope into the creator snapshot so the
  * creator payload always sends complex/mosque/circle NAMES + IDS
  * together (server auto-resolution): a complete creator pair wins
@@ -1703,12 +1860,20 @@ export function buildScopedInviteRequest(
   // for a circle must not look circle-bound himself — the chosen
   // circle travels ONLY in the invite scope below (scope_circle_* /
   // circle_*), with the circle's own name, never the mosque's.
-  const effectiveCreator = mergeCreatorScope(creator, {
+  const mergedCreator = mergeCreatorScope(creator, {
     complexId: invite.scopeComplexId,
     complexName: invite.scopeComplexName,
     mosqueId: invite.scopeMosqueId,
     mosqueName: invite.scopeMosqueName,
   });
+  // A multi-mosque creator with no chosen link mosque has NO single
+  // mosque to claim — never send his first mosque as if it were the
+  // scope; his full mosque list travels as mosque_ids instead.
+  const creatorMosqueIds = [...new Set((creator.mosqueIds ?? []).filter(Boolean))];
+  const effectiveCreator =
+    creatorMosqueIds.length > 1 && !invite.scopeMosqueId && !invite.scopeMosqueName
+      ? { ...mergedCreator, mosqueId: null, mosqueName: null }
+      : mergedCreator;
   const body: Record<string, unknown> = {
     platform: MOTHER_REGISTER_PLATFORM,
     creator: {
@@ -1740,6 +1905,7 @@ export function buildScopedInviteRequest(
       mosque_name: effectiveCreator.mosqueName ?? '',
       circle_id: effectiveCreator.circleId ?? '',
       circle_name: effectiveCreator.circleName ?? '',
+      ...(creatorMosqueIds.length ? { mosque_ids: creatorMosqueIds } : {}),
     },
   };
   // Fixed-role direct link: single role, no choice on the register page.
@@ -1747,24 +1913,40 @@ export function buildScopedInviteRequest(
   // a stale judge fixed role registers a teacher instead.
   const fixedRole = canonicalFixedRole(invite.fixedRole);
   if (fixedRole) body.fixed_role = fixedRole;
-  const scopeComplexId = invite.scopeComplexId ?? creator.complexId;
-  const scopeComplexName = invite.scopeComplexName ?? creator.complexName;
-  const scopeMosqueId = invite.scopeMosqueId ?? creator.mosqueId;
-  const scopeMosqueName = invite.scopeMosqueName ?? creator.mosqueName;
+  // Fallback is the creator's KNOWN scope only: his complex, his
+  // mosque when unique, his circle (teacher) — a multi-mosque
+  // creator's first mosque is never silently the link scope.
+  const known = knownCreatorScope(creator);
+  const scopeComplexId = invite.scopeComplexId ?? known.complexId;
+  const scopeComplexName = invite.scopeComplexName ?? known.complexName;
+  const scopeMosqueId = invite.scopeMosqueId ?? known.mosqueId;
+  const scopeMosqueName = invite.scopeMosqueName ?? known.mosqueName;
+  // Circle fallback only for a teacher creator (his own circle is the
+  // known scope); an admin/supervisor's stale circle never leaks in.
+  const creatorIsTeacher = ['teacher', 'judge'].includes(
+    String(creator.role ?? '').trim().toLowerCase(),
+  );
+  const scopeCircleId = invite.scopeCircleId ?? (creatorIsTeacher ? known.circleId : null);
+  const scopeCircleName = invite.scopeCircleName ?? (creatorIsTeacher ? known.circleName : null);
   // A platform-manager link carries NO scope at all — not even the
   // creator's own complex/mosque as fallback fields. Otherwise the
   // top-level complex/mosque are the CHOSEN link scope (falling back
   // to the creator's place), never the creator's place when a
   // different mosque was picked for the link.
+  const topFields = fixedRole
+    ? registrationScopeFields(fixedRole === 'platform_admin' ? 'system_admin' : fixedRole)
+    : null;
   if (fixedRole !== 'platform_admin') {
     const topComplexId = scopeComplexId ?? effectiveCreator.complexId;
     const topComplexName = scopeComplexName ?? effectiveCreator.complexName;
     const topMosqueId = scopeMosqueId ?? effectiveCreator.mosqueId;
     const topMosqueName = scopeMosqueName ?? effectiveCreator.mosqueName;
-    if (topComplexId) body.complex_id = topComplexId;
-    if (topComplexName) body.complex_name = topComplexName;
-    if (topMosqueId) body.mosque_id = topMosqueId;
-    if (topMosqueName) body.mosque_name = topMosqueName;
+    if ((!topFields || topFields.includes('complex')) && topComplexId) body.complex_id = topComplexId;
+    if ((!topFields || topFields.includes('complex')) && topComplexName) body.complex_name = topComplexName;
+    // A complex-manager link carries the complex ONLY — no mosque at
+    // the top level either, even when the creator has one.
+    if ((!topFields || topFields.includes('mosque')) && topMosqueId) body.mosque_id = topMosqueId;
+    if ((!topFields || topFields.includes('mosque')) && topMosqueName) body.mosque_name = topMosqueName;
   }
   // Smart scope: a fixed-role link carries ONLY that role's fields
   // (e.g. an admin link never carries a circle, a parent link carries the
@@ -1777,21 +1959,21 @@ export function buildScopedInviteRequest(
   if ((!fields || fields.includes('complex')) && scopeComplexName) body.scope_complex_name = scopeComplexName;
   if ((!fields || fields.includes('mosque')) && scopeMosqueId) body.scope_mosque_id = scopeMosqueId;
   if ((!fields || fields.includes('mosque')) && scopeMosqueName) body.scope_mosque_name = scopeMosqueName;
-  if ((!fields || fields.includes('circle')) && invite.scopeCircleId) body.scope_circle_id = invite.scopeCircleId;
-  if ((!fields || fields.includes('circle')) && invite.scopeCircleName) body.scope_circle_name = invite.scopeCircleName;
+  if ((!fields || fields.includes('circle')) && scopeCircleId) body.scope_circle_id = scopeCircleId;
+  if ((!fields || fields.includes('circle')) && scopeCircleName) body.scope_circle_name = scopeCircleName;
   // Same chosen scope under the plain circle_id/circle_name names and
   // as one nested scope object — the circle's OWN id+name pair (never
   // the mosque name), stripped for roles that carry no circle.
   if (fixedRole !== 'platform_admin') {
-    if ((!fields || fields.includes('circle')) && invite.scopeCircleId) body.circle_id = invite.scopeCircleId;
-    if ((!fields || fields.includes('circle')) && invite.scopeCircleName) body.circle_name = invite.scopeCircleName;
+    if ((!fields || fields.includes('circle')) && scopeCircleId) body.circle_id = scopeCircleId;
+    if ((!fields || fields.includes('circle')) && scopeCircleName) body.circle_name = scopeCircleName;
     const scope: Record<string, unknown> = {};
     if ((!fields || fields.includes('complex')) && scopeComplexId) scope.complex_id = scopeComplexId;
     if ((!fields || fields.includes('complex')) && scopeComplexName) scope.complex_name = scopeComplexName;
     if ((!fields || fields.includes('mosque')) && scopeMosqueId) scope.mosque_id = scopeMosqueId;
     if ((!fields || fields.includes('mosque')) && scopeMosqueName) scope.mosque_name = scopeMosqueName;
-    if ((!fields || fields.includes('circle')) && invite.scopeCircleId) scope.circle_id = invite.scopeCircleId;
-    if ((!fields || fields.includes('circle')) && invite.scopeCircleName) scope.circle_name = invite.scopeCircleName;
+    if ((!fields || fields.includes('circle')) && scopeCircleId) scope.circle_id = scopeCircleId;
+    if ((!fields || fields.includes('circle')) && scopeCircleName) scope.circle_name = scopeCircleName;
     if (Object.keys(scope).length) body.scope = scope;
   }
   // Exact return screen: full current URL incl. tab/state query params.
@@ -1831,12 +2013,17 @@ export async function fetchRegistrationInvite(
   // Coordinator/admin links require BOTH complex and mosque (chosen in
   // the panel or locked by the creator's own scope) — never optional.
   const inviteScope = options.invite ?? {};
-  const scopeError = validateRegistrationScope(inviteScope.fixedRole, {
-    complexId: inviteScope.scopeComplexId ?? creator.complexId,
-    complexName: inviteScope.scopeComplexName ?? creator.complexName,
-    mosqueId: inviteScope.scopeMosqueId ?? creator.mosqueId,
-    mosqueName: inviteScope.scopeMosqueName ?? creator.mosqueName,
-  });
+  const knownScope = knownCreatorScope(creator);
+  const scopeError = MANDATORY_COMPLEX_MOSQUE_ROLES.has(
+    String(isLegacyMosqueAdminFixedRole(inviteScope.fixedRole) ? 'admin_staff' : inviteScope.fixedRole ?? ''),
+  )
+    ? validateRegistrationScope(inviteScope.fixedRole, {
+        complexId: inviteScope.scopeComplexId ?? knownScope.complexId,
+        complexName: inviteScope.scopeComplexName ?? knownScope.complexName,
+        mosqueId: inviteScope.scopeMosqueId ?? knownScope.mosqueId,
+        mosqueName: inviteScope.scopeMosqueName ?? knownScope.mosqueName,
+      })
+    : null;
   if (scopeError) throw new Error(scopeError);
   const request = buildScopedInviteRequest(
     creator,

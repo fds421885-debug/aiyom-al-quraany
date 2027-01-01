@@ -240,8 +240,16 @@ export default function App() {
           roleTitle: currentUser.roleTitle ?? null,
           complexId: currentUser.complexId ?? null,
           complexName: currentUser.assignedComplex ?? null,
-          mosqueId: currentUser.mosqueId ?? currentUser.mosqueIds?.[0] ?? null,
+          // Mosque scope is KNOWN only when unique: a multi-mosque
+          // account must choose which of his mosques a link is for,
+          // so no single mosqueId is claimed here (mosqueIds carries
+          // the full list for restriction + server caps).
+          mosqueId:
+            (currentUser.mosqueIds?.length ?? 0) > 1
+              ? null
+              : currentUser.mosqueId ?? currentUser.mosqueIds?.[0] ?? null,
           mosqueName: null,
+          mosqueIds: currentUser.mosqueIds ?? (currentUser.mosqueId ? [currentUser.mosqueId] : []),
           circleId: currentUser.halqaId ?? null,
           circleName: currentUser.halqaName ?? null,
         })
