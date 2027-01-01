@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   bulkDisableConfirmText,
-  fetchBulkDisable,
-  formatBulkDisableResult,
+  fetchBulkDisableLinkUrl,
   type BulkDisableAccount,
 } from '../lib/motherSync';
 import { runMotherSync } from '../hooks/useMotherSync';
@@ -17,12 +16,15 @@ import { readMotherCreator, type MotherScopeProps } from './MotherLinkButtons';
  * The caller owns the selection and passes ONLY the accounts the
  * logged-in user may manage (role ceiling/scope, never himself — see
  * canBulkDisableAccount); ineligible rows render a disabled checkbox.
- * Disabling happens in القاعدة الأساسية only (mother is the source of
- * truth, nothing is disabled locally): one bulk-disable call with the
- * logged-in creator payload, an honest partial-failure message, then
- * the selection clears and the lists refresh (immediate mother sync
- * poll + the screen's own reload) so disabled accounts disappear per
- * the existing rules. No navigation — the exact tab/URL state stays.
+ * Yawm disables NOTHING in-platform: confirming requests a
+ * bulk-disable-link from القاعدة الأساسية and opens its themed
+ * disable page listing the selected individuals; pressing «تعطيل»
+ * there disables in the mother, sync removes the accounts from Yawm
+ * for good (they remain only in the mother), and return_url returns
+ * to this exact tab. On link failure the REAL error shows, the blank
+ * tab closes, the selection stays for retry — no silent local
+ * fallback. Returning to this tab re-syncs so disabled accounts
+ * disappear promptly.
  */
 interface BulkDisableToolbarProps {
   /** Eligible selected accounts only. */
@@ -55,15 +57,22 @@ export const BulkDisableToolbar: React.FC<BulkDisableToolbarProps> = ({
   const [busy, setBusy] = useState(false);
   const count = selectedAccounts.length;
 
-  const refreshLists = async () => {
-    // Immediate mother sync (the 20s poll also runs) + screen reload:
-    // disabled people drop out of the merged active lists.
-    await runMotherSync(true).catch(() => undefined);
-    await onRefresh?.();
-  };
+  // Back on this tab after the mother disable page: re-sync + reload
+  // so accounts disabled there disappear from Yawm right away.
+  useEffect(() => {
+    const onFocus = () => {
+      void runMotherSync(true).catch(() => undefined);
+      void onRefresh?.();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [onRefresh]);
 
   const handleConfirm = async () => {
     if (busy || count === 0) return;
+    // Open synchronously inside the click gesture so popup blockers
+    // allow it, then navigate ONLY to the mother bulk-disable page.
+    const win = window.open('', '_blank');
     setBusy(true);
     try {
       const stored = readMotherCreator(creatorScope);
@@ -71,24 +80,32 @@ export const BulkDisableToolbar: React.FC<BulkDisableToolbarProps> = ({
         !stored.role && creatorRoleFallback
           ? { ...stored, role: creatorRoleFallback }
           : stored;
-      const result = await fetchBulkDisable(creator, selectedAccounts);
-      const message = formatBulkDisableResult(result);
-      onShowToast({ type: message.type, text: message.text });
+      const url = await fetchBulkDisableLinkUrl(creator, selectedAccounts, {
+        returnUrl: window.location.href,
+      });
+      if (win) {
+        win.opener = null;
+        win.location.href = url;
+      } else {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
       setConfirmOpen(false);
-      onClearSelection();
-      await refreshLists();
+      onShowToast({
+        type: 'success',
+        text: 'فُتحت صفحة تعطيل الحسابات المحددة في القاعدة الأساسية — اضغط «تعطيل» هناك لإتمام التعطيل.',
+      });
     } catch (e) {
-      // Total failure: nothing was disabled locally either; keep the
-      // selection so the user can retry, and show the real error.
+      // Link failure: nothing was disabled anywhere; close the blank
+      // tab, keep the selection for retry, show the real error.
+      win?.close();
       onShowToast({
         type: 'error',
         text:
           e instanceof Error && e.message
             ? e.message
-            : 'تعذّر تعطيل الحسابات المحددة في القاعدة الأساسية.',
+            : 'تعذّر إنشاء رابط تعطيل الحسابات المحددة من القاعدة الأساسية.',
       });
       setConfirmOpen(false);
-      await refreshLists();
     } finally {
       setBusy(false);
     }
@@ -131,7 +148,7 @@ export const BulkDisableToolbar: React.FC<BulkDisableToolbarProps> = ({
             className="inline-flex min-h-[40px] items-center gap-1.5 px-4 py-1.5 rounded-sm bg-light-error text-white hover:opacity-90 font-label text-label-md disabled:opacity-50"
           >
             <span className="material-symbols-outlined text-[18px]">block</span>
-            <span>{busy ? 'جارٍ التعطيل…' : `تعطيل المحدد${count ? ` (${count})` : ''}`}</span>
+            <span>{busy ? 'جارٍ فتح صفحة التعطيل…' : `تعطيل المحدد${count ? ` (${count})` : ''}`}</span>
           </button>
         </div>
       </div>

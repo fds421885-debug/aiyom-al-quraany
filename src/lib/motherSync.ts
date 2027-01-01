@@ -1535,15 +1535,35 @@ const scopeFieldSpecified = (
  * role (student/teacher circle, supervisor mosque) when a dialog is
  * already needed — so one dialog settles the whole scope. Empty array
  * = generate immediately, no dialog.
+ *
+ * Circle rule (student/teacher links, ANY creator — admin included):
+ * when the chosen mosque HAS circles (`circlesAvailable: true`) and no
+ * circle is specified yet, the dialog opens for the circle alone
+ * («حدد الحلقة للذين سيسجلون من هذا الرابط») even when complex+mosque
+ * are already locked by the screen/creator — previously that case
+ * generated immediately and the circle was never asked. When the
+ * mosque has NO circles (`circlesAvailable: false`) the circle is
+ * never asked/shown. `undefined` = mosque not chosen yet, availability
+ * unknown: the circle rides along with the mosque dialog and the UI
+ * hides it if the picked mosque turns out to have no circles.
  */
 export function registrationScopeDialogFields(
   fixedRole: string | null | undefined,
   scope: RegistrationScopeValues,
+  options: { circlesAvailable?: boolean } = {},
 ): RegistrationScopeField[] {
+  const fields = registrationScopeFields(fixedRole).filter(
+    (f) => f !== 'circle' || options.circlesAvailable !== false,
+  );
   const required = requiredRegistrationScopeFields(fixedRole);
   const missingRequired = required.filter((f) => !scopeFieldSpecified(f, scope));
-  if (!missingRequired.length) return [];
-  const fields = registrationScopeFields(fixedRole);
+  if (!missingRequired.length) {
+    return options.circlesAvailable === true &&
+      fields.includes('circle') &&
+      !scopeFieldSpecified('circle', scope)
+      ? ['circle']
+      : [];
+  }
   return fields.filter(
     (f) => missingRequired.includes(f) || !scopeFieldSpecified(f, scope),
   );
@@ -1675,16 +1695,19 @@ export function buildScopedInviteRequest(
     return null;
   }
   const creatorRole = canonicalCreatorRole(creator);
-  // Creator payload always carries complex/mosque/circle name+id pairs:
-  // an incomplete creator pair is completed from the chosen invite
-  // scope so القاعدة الأساسية can auto-resolve the creator's place.
+  // Creator payload always carries complex/mosque name+id pairs: an
+  // incomplete creator pair is completed from the chosen invite scope
+  // so القاعدة الأساسية can auto-resolve the creator's place. The
+  // creator's CIRCLE is never overwritten by the chosen link circle:
+  // an admin (no circle of his own) creating a student/teacher link
+  // for a circle must not look circle-bound himself — the chosen
+  // circle travels ONLY in the invite scope below (scope_circle_* /
+  // circle_*), with the circle's own name, never the mosque's.
   const effectiveCreator = mergeCreatorScope(creator, {
     complexId: invite.scopeComplexId,
     complexName: invite.scopeComplexName,
     mosqueId: invite.scopeMosqueId,
     mosqueName: invite.scopeMosqueName,
-    circleId: invite.scopeCircleId,
-    circleName: invite.scopeCircleName,
   });
   const body: Record<string, unknown> = {
     platform: MOTHER_REGISTER_PLATFORM,
@@ -1724,18 +1747,25 @@ export function buildScopedInviteRequest(
   // a stale judge fixed role registers a teacher instead.
   const fixedRole = canonicalFixedRole(invite.fixedRole);
   if (fixedRole) body.fixed_role = fixedRole;
-  // A platform-manager link carries NO scope at all — not even the
-  // creator's own complex/mosque as fallback fields.
-  if (fixedRole !== 'platform_admin') {
-    if (effectiveCreator.complexId) body.complex_id = effectiveCreator.complexId;
-    if (effectiveCreator.complexName) body.complex_name = effectiveCreator.complexName;
-    if (effectiveCreator.mosqueId) body.mosque_id = effectiveCreator.mosqueId;
-    if (effectiveCreator.mosqueName) body.mosque_name = effectiveCreator.mosqueName;
-  }
   const scopeComplexId = invite.scopeComplexId ?? creator.complexId;
   const scopeComplexName = invite.scopeComplexName ?? creator.complexName;
   const scopeMosqueId = invite.scopeMosqueId ?? creator.mosqueId;
   const scopeMosqueName = invite.scopeMosqueName ?? creator.mosqueName;
+  // A platform-manager link carries NO scope at all — not even the
+  // creator's own complex/mosque as fallback fields. Otherwise the
+  // top-level complex/mosque are the CHOSEN link scope (falling back
+  // to the creator's place), never the creator's place when a
+  // different mosque was picked for the link.
+  if (fixedRole !== 'platform_admin') {
+    const topComplexId = scopeComplexId ?? effectiveCreator.complexId;
+    const topComplexName = scopeComplexName ?? effectiveCreator.complexName;
+    const topMosqueId = scopeMosqueId ?? effectiveCreator.mosqueId;
+    const topMosqueName = scopeMosqueName ?? effectiveCreator.mosqueName;
+    if (topComplexId) body.complex_id = topComplexId;
+    if (topComplexName) body.complex_name = topComplexName;
+    if (topMosqueId) body.mosque_id = topMosqueId;
+    if (topMosqueName) body.mosque_name = topMosqueName;
+  }
   // Smart scope: a fixed-role link carries ONLY that role's fields
   // (e.g. an admin link never carries a circle, a parent link carries the
   // mosque only, a complex-manager link the complex only) even when the
@@ -1749,6 +1779,21 @@ export function buildScopedInviteRequest(
   if ((!fields || fields.includes('mosque')) && scopeMosqueName) body.scope_mosque_name = scopeMosqueName;
   if ((!fields || fields.includes('circle')) && invite.scopeCircleId) body.scope_circle_id = invite.scopeCircleId;
   if ((!fields || fields.includes('circle')) && invite.scopeCircleName) body.scope_circle_name = invite.scopeCircleName;
+  // Same chosen scope under the plain circle_id/circle_name names and
+  // as one nested scope object — the circle's OWN id+name pair (never
+  // the mosque name), stripped for roles that carry no circle.
+  if (fixedRole !== 'platform_admin') {
+    if ((!fields || fields.includes('circle')) && invite.scopeCircleId) body.circle_id = invite.scopeCircleId;
+    if ((!fields || fields.includes('circle')) && invite.scopeCircleName) body.circle_name = invite.scopeCircleName;
+    const scope: Record<string, unknown> = {};
+    if ((!fields || fields.includes('complex')) && scopeComplexId) scope.complex_id = scopeComplexId;
+    if ((!fields || fields.includes('complex')) && scopeComplexName) scope.complex_name = scopeComplexName;
+    if ((!fields || fields.includes('mosque')) && scopeMosqueId) scope.mosque_id = scopeMosqueId;
+    if ((!fields || fields.includes('mosque')) && scopeMosqueName) scope.mosque_name = scopeMosqueName;
+    if ((!fields || fields.includes('circle')) && invite.scopeCircleId) scope.circle_id = invite.scopeCircleId;
+    if ((!fields || fields.includes('circle')) && invite.scopeCircleName) scope.circle_name = invite.scopeCircleName;
+    if (Object.keys(scope).length) body.scope = scope;
+  }
   // Exact return screen: full current URL incl. tab/state query params.
   if (invite.returnUrl) {
     body.returnUrl = invite.returnUrl;
@@ -2031,18 +2076,18 @@ export async function fetchPersonActionUrl(
 /* ------------------------------------------------------------------ */
 
 /**
- * Bulk-disable contract with القاعدة الأساسية:
+ * Bulk-disable contract with القاعدة الأساسية: Yawm does NOT disable
+ * in-platform any more. «تعطيل المحدد» requests a link and opens the
+ * mother's themed disable page listing the selected individuals:
  *   POST {mother}/functions/v1/person-action  (x-mother-sync-key header,
  *   same as the signed person-action create calls above)
- *   body { action:'bulk-disable', platform:'yawm', creator:{…},
- *          targets:[{personId?|nationalId?|mobile?|name?}] }
- *   -> { ok, results:[{status:'disabled'|'already_disabled'|'skipped'|
- *        'failed', reason?}], disabled, skipped, failed }
- * Nothing is disabled locally only: the mother disables, the sync poll
- * then hides the accounts from the active lists per the existing rules.
- * A local-only account (no mother id) is sent by nationalId/mobile/name;
- * if the mother cannot resolve it, that target comes back 'failed' and
- * the UI surfaces it honestly instead of pretending it was disabled.
+ *   body { action:'bulk-disable-link', creator:{…}, person_ids:[…],
+ *          platform:'yawm', return_url }
+ *   -> { url }
+ * Pressing «تعطيل» on that page disables in القاعدة الأساسية; sync
+ * then removes the accounts from Yawm for good (they remain only in
+ * the mother) and return_url returns to the exact tab. On link
+ * failure the REAL error shows and nothing is disabled locally.
  */
 export interface BulkDisableAccount {
   id?: string | null;
@@ -2091,7 +2136,7 @@ export function canonicalBulkRole(role?: string | null): string {
  * mosque_admin = «إداري» admin_staff — canonicalBulkRole already maps
  * them onto the real role whose ceiling applies). A cancelled role
  * must never make an account un-disableable for an authorized manager:
- * it is sent to القاعدة الأساسية bulk-disable like everyone else
+ * it is sent to القاعدة الأساسية bulk-disable-link like everyone else
  * (the mother disables the PERSON, whatever legacy role row remains),
  * and single-disable (MotherLinkButtons) likewise shows «تعطيل» for
  * such accounts with no role gate. What still blocks selection is a
@@ -2260,23 +2305,48 @@ export function buildBulkDisableTarget(account: BulkDisableAccount): BulkDisable
   return target;
 }
 
-export interface BulkDisableRequest {
+export interface BulkDisableLinkRequest {
   url: string;
   init: RequestInit;
   body: Record<string, unknown>;
 }
 
-/** Build the POST {action:'bulk-disable',…} to person-action (pure). */
-export function buildBulkDisableRequest(
+/** Mother person ids for the selected accounts (local id as fallback). */
+export function bulkDisablePersonIds(accounts: BulkDisableAccount[]): string[] {
+  const ids = accounts
+    .map((a) => String(a.motherPersonId ?? '').trim() || String(a.id ?? '').trim())
+    .filter(Boolean);
+  return [...new Set(ids)];
+}
+
+/**
+ * Build the POST {action:'bulk-disable-link',…} to person-action
+ * (pure). Contract with القاعدة الأساسية:
+ *   { action:'bulk-disable-link', creator:{…full creator shape, same
+ *     as the other person-action/invite requests from Yawm},
+ *     person_ids:[…], platform:'yawm', return_url }
+ *   -> { url }
+ * `targets` rides along only as identity detail (nationalId/mobile/
+ * name) so a local-only account in person_ids can still be resolved
+ * and listed by name on the mother page; `returnUrl` mirrors
+ * `return_url` like the other Yawm payloads.
+ */
+export function buildBulkDisableLinkRequest(
   creator: MotherInviteCreator,
   accounts: BulkDisableAccount[],
   config: MotherSyncConfig = getMotherSyncConfig(),
-): BulkDisableRequest | null {
+  returnUrl?: string | null,
+): BulkDisableLinkRequest | null {
   const url = personActionUrl(config);
   if (!url || !config.syncKey || accounts.length === 0) return null;
+  const personIds = bulkDisablePersonIds(accounts);
+  if (personIds.length === 0) return null;
   const creatorRole = canonicalCreatorRole(creator);
+  const rt =
+    returnUrl ??
+    (typeof window !== 'undefined' ? window.location.href : YAWM_PUBLIC_URL);
   const body: Record<string, unknown> = {
-    action: 'bulk-disable',
+    action: 'bulk-disable-link',
     platform: MOTHER_REGISTER_PLATFORM,
     creator: {
       // Logged-in user in full, same creator shape the mother already
@@ -2304,7 +2374,10 @@ export function buildBulkDisableRequest(
       circle_id: creator.circleId ?? '',
       circle_name: creator.circleName ?? '',
     },
+    person_ids: personIds,
     targets: accounts.map((a) => buildBulkDisableTarget(a)),
+    return_url: rt,
+    returnUrl: rt,
   };
   return {
     url,
@@ -2322,54 +2395,43 @@ export function buildBulkDisableRequest(
   };
 }
 
-export type BulkDisableStatus = 'disabled' | 'already_disabled' | 'skipped' | 'failed';
-
-export interface BulkDisableResultItem {
-  status: BulkDisableStatus;
-  reason?: string;
-}
-
-export interface BulkDisableResult {
-  ok: boolean;
-  results: BulkDisableResultItem[];
-  disabled: number;
-  alreadyDisabled: number;
-  skipped: number;
-  failed: number;
-}
-
 /**
- * Ask القاعدة الأساسية to disable the selected accounts. Throws the
- * REAL error on transport/config/HTTP failure (nothing is disabled
- * locally as a fallback); per-target outcomes come back in the result
- * for an honest partial-failure message.
+ * Ask القاعدة الأساسية for the themed bulk-disable page URL listing
+ * the selected people; pressing «تعطيل» THERE disables them in
+ * القاعدة الأساسية, sync then removes them from Yawm for good (they
+ * remain only in the mother), and return_url brings the user back to
+ * the exact tab. Yawm itself disables NOTHING here. On ANY failure
+ * this throws the REAL error — no silent in-platform fallback.
  */
-export async function fetchBulkDisable(
+export async function fetchBulkDisableLinkUrl(
   creator: MotherInviteCreator,
   accounts: BulkDisableAccount[],
-  options: { config?: MotherSyncConfig; fetchFn?: FetchFn } = {},
-): Promise<BulkDisableResult> {
+  options: {
+    config?: MotherSyncConfig;
+    fetchFn?: FetchFn;
+    returnUrl?: string | null;
+  } = {},
+): Promise<string> {
   if (accounts.length === 0) {
     throw new Error('لم يتم تحديد أي حساب للتعطيل.');
   }
-  const request = buildBulkDisableRequest(
+  const request = buildBulkDisableLinkRequest(
     creator,
     accounts,
     options.config ?? getMotherSyncConfig(),
+    options.returnUrl,
   );
   if (!request) {
     throw new Error(
-      'لم تُضبط إعدادات الربط مع القاعدة الأساسية (رابط الأحداث أو مفتاح المزامنة) فلا يمكن تعطيل الحسابات منها.',
+      'لم تُضبط إعدادات الربط مع القاعدة الأساسية (رابط الأحداث أو مفتاح المزامنة) فلا يمكن فتح صفحة التعطيل منها.',
     );
   }
   const fetchFn = options.fetchFn ?? fetch;
   const response = await fetchFn(request.url, request.init);
   const body = (await response.json().catch(() => null)) as {
-    ok?: unknown;
-    results?: unknown;
-    disabled?: unknown;
-    skipped?: unknown;
-    failed?: unknown;
+    url?: unknown;
+    actionUrl?: unknown;
+    link?: unknown;
     error?: unknown;
   } | null;
   if (!response.ok) {
@@ -2377,34 +2439,21 @@ export async function fetchBulkDisable(
     throw new Error(
       serverError
         ? `${serverError} (HTTP ${response.status})`
-        : `تعذّر تعطيل الحسابات المحددة في القاعدة الأساسية (HTTP ${response.status}).`,
+        : `تعذّر إنشاء رابط تعطيل الحسابات المحددة من القاعدة الأساسية (HTTP ${response.status}).`,
     );
   }
-  const results: BulkDisableResultItem[] = Array.isArray(body?.results)
-    ? body.results.map((item) => {
-        const row = (item ?? {}) as { status?: unknown; reason?: unknown };
-        const status = (
-          ['disabled', 'already_disabled', 'skipped', 'failed'].includes(String(row.status))
-            ? String(row.status)
-            : 'failed'
-        ) as BulkDisableStatus;
-        return {
-          status,
-          ...(typeof row.reason === 'string' && row.reason ? { reason: row.reason } : {}),
-        };
-      })
-    : [];
-  const count = (status: BulkDisableStatus) => results.filter((r) => r.status === status).length;
-  const num = (value: unknown) =>
-    typeof value === 'number' && Number.isFinite(value) ? value : null;
-  return {
-    ok: body?.ok !== false,
-    results,
-    disabled: results.length ? count('disabled') : num(body?.disabled) ?? 0,
-    alreadyDisabled: count('already_disabled'),
-    skipped: results.length ? count('skipped') : num(body?.skipped) ?? 0,
-    failed: results.length ? count('failed') : num(body?.failed) ?? 0,
-  };
+  const url =
+    typeof body?.url === 'string' && body.url
+      ? body.url
+      : typeof body?.actionUrl === 'string' && body.actionUrl
+        ? body.actionUrl
+        : typeof body?.link === 'string' && body.link
+          ? body.link
+          : null;
+  if (!url) {
+    throw new Error('ردّت القاعدة الأساسية دون رابط تعطيل، فلم يُعطَّل أي حساب هنا.');
+  }
+  return url;
 }
 
 /** Confirm-dialog text: the count, plus the names when there are ≤5. */
@@ -2414,48 +2463,5 @@ export function bulkDisableConfirmText(accounts: BulkDisableAccount[]): string {
     accounts.length <= 5 && names.length === accounts.length
       ? `: ${names.map((n) => `«${n}»`).join('، ')}`
       : '';
-  return `سيتم تعطيل ${accounts.length} حساب${who} في القاعدة الأساسية، وسيختفي المعطَّل من القوائم النشطة. هل تريد المتابعة؟`;
-}
-
-/**
- * Honest outcome message: full success, or exactly how many were
- * disabled / already disabled / skipped / failed (with the mother's
- * reasons, deduplicated) — never a blanket success on partial failure.
- */
-export function formatBulkDisableResult(result: BulkDisableResult): {
-  text: string;
-  type: 'success' | 'error';
-} {
-  const parts: string[] = [];
-  if (result.disabled > 0) {
-    parts.push(`تم تعطيل ${result.disabled} حساب في القاعدة الأساسية`);
-  }
-  if (result.alreadyDisabled > 0) {
-    parts.push(`${result.alreadyDisabled} كان معطَّلًا من قبل`);
-  }
-  if (result.skipped > 0) parts.push(`تم تخطي ${result.skipped}`);
-  if (result.failed > 0) parts.push(`تعذّر تعطيل ${result.failed}`);
-  if (parts.length === 0) parts.push('لم يتم تعطيل أي حساب');
-  const reasons = [
-    ...new Set(
-      result.results
-        .filter((r) => (r.status === 'skipped' || r.status === 'failed') && r.reason)
-        .map((r) => {
-          const reason = r.reason as string;
-          // A cancelled-role skip is a stale mother deployment, not a
-          // permission problem: say so plainly instead of leaving the
-          // manager thinking the account can never be disabled.
-          return /دور ملغى|cancelled role|deleted role/i.test(reason)
-            ? `${reason} — الحساب بدور قديم ملغى، ويُعطَّل من القاعدة الأساسية بعد تحديثها ثم إعادة المحاولة`
-            : reason;
-        }),
-    ),
-  ].slice(0, 3);
-  const text = `${parts.join('، ')}.${reasons.length ? ` (${reasons.join('؛ ')})` : ''}`;
-  return {
-    text,
-    type: result.failed > 0 || result.skipped > 0 || result.disabled + result.alreadyDisabled === 0
-      ? 'error'
-      : 'success',
-  };
+  return `ستُفتح صفحة القاعدة الأساسية لتعطيل ${accounts.length} حساب${who}، وبالضغط على «تعطيل» هناك يُعطَّلون فيها ويختفون من اليوم القرآني نهائيًا ويبقون في القاعدة الأساسية فقط. هل تريد المتابعة؟`;
 }
