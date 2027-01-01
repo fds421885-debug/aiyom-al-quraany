@@ -19,6 +19,9 @@ import {
   motherRegisterUrl,
   MOTHER_SYNC_STORAGE_KEY,
   syncOnce,
+  motherPeopleViews,
+  myRoleApprovalState,
+  motherAssignmentRoleLabel,
   type MotherSyncEvent,
 } from './motherSync.ts';
 
@@ -313,6 +316,8 @@ import {
   mapMotherRole,
   mergeMotherViews,
   motherPeopleViews,
+  myRoleApprovalState,
+  motherAssignmentRoleLabel,
   registrationInvitesUrl,
   scopedRegisterUrl,
   fetchScopedRegistrationUrl,
@@ -1743,11 +1748,11 @@ test('bulk-disable-link fetch: returns mother url; failure is the real error, no
       return {
         ok: true,
         status: 200,
-        json: async () => ({ url: 'https://mother.example.test/bulk-disable?token=fake' }),
+        json: async () => ({ url: 'https://mother.example.test/person?action=bulk-disable&platform=yawm&token=fake-token' }),
       } as Response;
     },
   });
-  assert.equal(url, 'https://mother.example.test/bulk-disable?token=fake');
+  assert.equal(url, 'https://mother.example.test/person?action=bulk-disable&platform=yawm&token=fake-token');
   assert.equal(sentBody.action, 'bulk-disable-link');
   assert.deepEqual(sentBody.person_ids, ['fake-mother-a', 'fake-b', 'fake-c']);
   assert.equal(sentBody.return_url, 'https://aiyom.example.test/?tab=staff');
@@ -2113,4 +2118,77 @@ test('invite payload carries full chosen scope names+ids, stripped per role', ()
   assert.equal(teacher.scope_circle_id, 'h1');
   assert.equal(teacher.scope_circle_name, 'حلقة وهمية');
   assert.equal(teacher.scope_mosque_id, 'm1');
+});
+
+test('second role pending approval grants nothing; approval opens it live', () => {
+  let state = createMotherSyncState();
+  state = applyEvents(state, [
+    ev(1, 'person.created', {
+      id: 'fake-teacher-1', full_name: 'معلم وهمي', national_id: '1000000999',
+      phone: '0500000999', status: 'active', role: 'teacher',
+      complex_id: 'fake-c1', mosque_id: 'fake-m1',
+      assignments: [{
+        person_id: 'fake-teacher-1', role: 'teacher', complex_id: 'fake-c1',
+        mosque_id: 'fake-m1', halaqa_id: 'fake-h1', status: 'active',
+      }],
+    }, 'fake-teacher-1'),
+    ev(2, 'assignment.changed', {
+      person_id: 'fake-teacher-1', role: 'admin_staff', role_label: 'إداري',
+      complex_id: 'fake-c2', complex_name: 'مجمع وهمي آخر',
+      mosque_id: 'fake-m2', mosque_name: 'مسجد وهمي آخر',
+      status: 'pending', approval_status: 'pending',
+    }, 'fake-teacher-1'),
+  ]);
+  let view = motherPeopleViews(state).find((v) => v.motherId === 'fake-teacher-1')!;
+  assert.deepEqual(view.roles, ['teacher']);
+  assert.equal(view.pendingApprovalAssignments.length, 1);
+  let mine = myRoleApprovalState(state, { nationalId: '1000000999' });
+  assert.equal(mine.pending.length, 1);
+  assert.equal(motherAssignmentRoleLabel(mine.pending[0]), 'إداري');
+
+  state = applyEvent(state, ev(3, 'assignment.changed', {
+    person_id: 'fake-teacher-1', role: 'admin_staff', role_label: 'إداري',
+    complex_id: 'fake-c2', mosque_id: 'fake-m2',
+    status: 'active', approval_status: 'approved',
+  }, 'fake-teacher-1'));
+  view = motherPeopleViews(state).find((v) => v.motherId === 'fake-teacher-1')!;
+  assert.ok(view.roles.includes('admin_staff'));
+  assert.equal(view.pendingApprovalAssignments.length, 0);
+  mine = myRoleApprovalState(state, { nationalId: '1000000999' });
+  assert.equal(mine.pending.length, 0);
+  assert.ok(mine.active.some((a) => a.role === 'admin_staff'));
+
+  state = applyEvent(state, ev(4, 'assignment.changed', {
+    person_id: 'fake-teacher-1', role: 'edu_coordinator',
+    complex_id: 'fake-c2', mosque_id: 'fake-m2',
+    status: 'pending', approval_status: 'rejected',
+  }, 'fake-teacher-1'));
+  view = motherPeopleViews(state).find((v) => v.motherId === 'fake-teacher-1')!;
+  assert.ok(!view.roles.includes('edu_coordinator'));
+  assert.equal(view.rejectedAssignments.length, 1);
+});
+
+test('bulk-disable first press: transient failure retried, identity page never returned', async () => {
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  const creator = { name: 'مدير وهمي', phone: '0500000606', role: 'system_admin' };
+  const accounts = [{ id: 'fake-a', motherPersonId: 'fake-mother-a', name: 'أ وهمي' }];
+  let calls = 0;
+  const url = await fetchBulkDisableLinkUrl(creator, accounts, {
+    config,
+    fetchFn: async () => {
+      calls += 1;
+      if (calls === 1) {
+        return { ok: true, status: 200,
+          json: async () => ({ url: 'https://mother.example.test/person?action=disable' }) } as Response;
+      }
+      return { ok: true, status: 200,
+        json: async () => ({ url: 'https://mother.example.test/person?action=bulk-disable&token=<redacted>' }) } as Response;
+    },
+  });
+  assert.equal(calls, 2);
+  assert.match(url, /action=bulk-disable/);
 });
