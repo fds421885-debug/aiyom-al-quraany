@@ -443,6 +443,10 @@ test('scoped invite request: derived URL, header, admin canonical role', async (
     mosque_id: 'local-m1', mosque_name: 'مسجد وهمي',
     scope_complex_id: 'local-c1', scope_complex_name: 'مجمع وهمي',
     scope_mosque_id: 'local-m1', scope_mosque_name: 'مسجد وهمي',
+    scope: {
+      complex_id: 'local-c1', complex_name: 'مجمع وهمي',
+      mosque_id: 'local-m1', mosque_name: 'مسجد وهمي',
+    },
   });
 
   const url = await fetchScopedRegistrationUrl(creator, {
@@ -1553,13 +1557,13 @@ test('parent sees ONLY his student(s); disabled student hidden', () => {
 
 /* ---- bulk disable «تعطيل المحدد» (fake accounts only) ---- */
 import {
-  buildBulkDisableRequest,
+  buildBulkDisableLinkRequest,
   buildBulkDisableTarget,
   bulkDisableConfirmText,
   bulkDisableEligibleIds,
+  bulkDisablePersonIds,
   canBulkDisableAccount,
-  fetchBulkDisable,
-  formatBulkDisableResult,
+  fetchBulkDisableLinkUrl,
   isCancelledBulkRole,
   selectAllVisibleBulk,
   toggleBulkSelection,
@@ -1645,7 +1649,7 @@ test('bulk-disable selection: toggle + select-all visible/filtered only', () => 
   assert.deepEqual([...selected], ['fake-2']);
 });
 
-test('bulk-disable payload: contract, creator, local-only identity targets', async () => {
+test('bulk-disable-link payload: contract, creator, person_ids, exact return', async () => {
   const config = {
     baseUrl: 'https://mother.example.test',
     syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
@@ -1659,19 +1663,24 @@ test('bulk-disable payload: contract, creator, local-only identity targets', asy
   };
   const accounts = [
     { id: 'fake-a', motherPersonId: 'fake-mother-a', nationalId: '1000000602', phone: '0500000602', name: 'معلم وهمي', role: 'teacher' },
-    // Local-only: no mother id -> nationalId/mobile/name for resolution.
+    // Local-only: no mother id -> local id in person_ids + identity target.
     { id: 'fake-b', nationalId: '1000000603', phone: '0500000603', name: 'طالب وهمي', role: 'student' },
     // Parent phone-login: the 05… "nationalId" is sent as mobile.
     { id: 'fake-c', nationalId: '0500000604', name: 'ولي أمر وهمي', role: 'parent' },
   ];
   assert.deepEqual(buildBulkDisableTarget(accounts[2]), { mobile: '0500000604', name: 'ولي أمر وهمي' });
+  assert.deepEqual(bulkDisablePersonIds(accounts), ['fake-mother-a', 'fake-b', 'fake-c']);
 
-  const req = buildBulkDisableRequest(creator, accounts, config);
+  const returnUrl = 'https://aiyom.example.test/?tab=accounts&sub=teachers';
+  const req = buildBulkDisableLinkRequest(creator, accounts, config, returnUrl);
   assert.ok(req);
   assert.equal(req.url, 'https://fn.example.test/functions/v1/person-action');
   assert.equal((req.init.headers as Record<string, string>)['x-mother-sync-key'], 'fake-test-key');
-  assert.equal(req.body.action, 'bulk-disable');
+  // Contract: bulk-disable-LINK (mother page), never a direct disable.
+  assert.equal(req.body.action, 'bulk-disable-link');
   assert.equal(req.body.platform, 'yawm');
+  assert.deepEqual(req.body.person_ids, ['fake-mother-a', 'fake-b', 'fake-c']);
+  assert.equal(req.body.return_url, returnUrl);
   const sentCreator = req.body.creator as Record<string, unknown>;
   assert.equal(sentCreator.name, 'مدير مجمع وهمي');
   assert.equal(sentCreator.mobile, '0500000601');
@@ -1686,22 +1695,23 @@ test('bulk-disable payload: contract, creator, local-only identity targets', asy
     { nationalId: '1000000603', mobile: '0500000603', name: 'طالب وهمي' },
     { mobile: '0500000604', name: 'ولي أمر وهمي' },
   ]);
-  assert.equal(buildBulkDisableRequest(creator, [], config), null);
+  assert.equal(buildBulkDisableLinkRequest(creator, [], config, returnUrl), null);
   assert.equal(
-    buildBulkDisableRequest(creator, accounts, { baseUrl: '', syncEventsUrl: '', syncKey: '' }),
+    buildBulkDisableLinkRequest(creator, accounts, { baseUrl: '', syncEventsUrl: '', syncKey: '' }, returnUrl),
     null,
   );
 
   // Platform manager creator canonicalizes to platform_admin.
-  const pmReq = buildBulkDisableRequest(
+  const pmReq = buildBulkDisableLinkRequest(
     { name: 'مدير منصة وهمي', phone: '0500000605', role: 'system_admin' },
     accounts.slice(0, 1),
     config,
+    returnUrl,
   );
   assert.equal((pmReq!.body.creator as Record<string, unknown>).role, 'platform_admin');
 });
 
-test('bulk-disable result: honest partial failure, confirm text names ≤5', async () => {
+test('bulk-disable-link fetch: returns mother url; failure is the real error, no fallback', async () => {
   const config = {
     baseUrl: 'https://mother.example.test',
     syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
@@ -1713,55 +1723,45 @@ test('bulk-disable result: honest partial failure, confirm text names ≤5', asy
     { id: 'fake-b', nationalId: '1000000607', name: 'ب وهمي' },
     { id: 'fake-c', name: 'ج وهمي' },
   ];
-  const result = await fetchBulkDisable(creator, accounts, {
+  let sentBody: Record<string, unknown> = {};
+  const url = await fetchBulkDisableLinkUrl(creator, accounts, {
     config,
-    fetchFn: async () =>
-      ({
+    returnUrl: 'https://aiyom.example.test/?tab=staff',
+    fetchFn: async (_u, init) => {
+      sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return {
         ok: true,
         status: 200,
-        json: async () => ({
-          ok: true,
-          results: [
-            { status: 'disabled' },
-            { status: 'already_disabled' },
-            { status: 'failed', reason: 'غير موجود في القاعدة الأساسية' },
-          ],
-          disabled: 1,
-          skipped: 0,
-          failed: 1,
-        }),
-      }) as Response,
+        json: async () => ({ url: 'https://mother.example.test/bulk-disable?token=fake' }),
+      } as Response;
+    },
   });
-  assert.deepEqual(
-    [result.disabled, result.alreadyDisabled, result.skipped, result.failed],
-    [1, 1, 0, 1],
-  );
-  const message = formatBulkDisableResult(result);
-  assert.equal(message.type, 'error', 'partial failure is not a success toast');
-  assert.match(message.text, /تم تعطيل 1 حساب/);
-  assert.match(message.text, /تعذّر تعطيل 1/);
-  assert.match(message.text, /غير موجود في القاعدة الأساسية/);
-
-  const allOk = formatBulkDisableResult({
-    ok: true, results: [{ status: 'disabled' }, { status: 'disabled' }],
-    disabled: 2, alreadyDisabled: 0, skipped: 0, failed: 0,
-  });
-  assert.equal(allOk.type, 'success');
-  assert.match(allOk.text, /تم تعطيل 2 حساب في القاعدة الأساسية/);
+  assert.equal(url, 'https://mother.example.test/bulk-disable?token=fake');
+  assert.equal(sentBody.action, 'bulk-disable-link');
+  assert.deepEqual(sentBody.person_ids, ['fake-mother-a', 'fake-b', 'fake-c']);
+  assert.equal(sentBody.return_url, 'https://aiyom.example.test/?tab=staff');
 
   await assert.rejects(
-    fetchBulkDisable(creator, accounts, {
+    fetchBulkDisableLinkUrl(creator, accounts, {
       config,
       fetchFn: async () =>
         ({ ok: false, status: 403, json: async () => ({ error: 'غير مصرّح.' }) }) as Response,
     }),
     /غير مصرّح.*HTTP 403/,
   );
-  await assert.rejects(fetchBulkDisable(creator, [], { config }), /لم يتم تحديد أي حساب/);
+  await assert.rejects(
+    fetchBulkDisableLinkUrl(creator, accounts, {
+      config,
+      fetchFn: async () =>
+        ({ ok: true, status: 200, json: async () => ({}) }) as Response,
+    }),
+    /دون رابط تعطيل/,
+  );
+  await assert.rejects(fetchBulkDisableLinkUrl(creator, [], { config }), /لم يتم تحديد أي حساب/);
 
-  assert.match(bulkDisableConfirmText(accounts), /تعطيل 3 حساب: «أ وهمي»، «ب وهمي»، «ج وهمي»/);
+  assert.match(bulkDisableConfirmText(accounts), /صفحة القاعدة الأساسية لتعطيل 3 حساب: «أ وهمي»، «ب وهمي»، «ج وهمي»/);
   const six = Array.from({ length: 6 }, (_, i) => ({ id: `fake-${i}`, name: `وهمي ${i}` }));
-  assert.match(bulkDisableConfirmText(six), /تعطيل 6 حساب في القاعدة الأساسية/);
+  assert.match(bulkDisableConfirmText(six), /لتعطيل 6 حساب/);
   assert.doesNotMatch(bulkDisableConfirmText(six), /وهمي 0/);
 });
 
@@ -1840,15 +1840,127 @@ test('bulk-disable cancelled roles: selectable for authorized managers, safeguar
     false,
   );
 
-  // If a stale mother still skips with «دور ملغى», the message says
-  // plainly that updating القاعدة الأساسية + retrying is the fix.
-  const skipped = formatBulkDisableResult({
-    ok: true,
-    results: [{ status: 'skipped', reason: 'هذا الدور ملغى ولا يُعطَّل من هنا.' }],
-    disabled: 0, alreadyDisabled: 0, skipped: 1, failed: 0,
-  });
-  assert.equal(skipped.type, 'error');
-  assert.match(skipped.text, /تم تخطي 1/);
-  assert.match(skipped.text, /دور قديم ملغى/);
-  assert.match(skipped.text, /بعد تحديثها ثم إعادة المحاولة/);
+  // Cancelled-role accounts ride the same bulk-disable-link contract.
+  const linkReq = buildBulkDisableLinkRequest(
+    { name: 'مدير وهمي', phone: '0500000608', role: 'system_admin' },
+    [{ id: 'fake-viewer', motherPersonId: 'fake-mother-viewer', role: 'viewer' }],
+    {
+      baseUrl: 'https://mother.example.test',
+      syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+      syncKey: 'fake-test-key',
+    },
+    'https://aiyom.example.test/?tab=accounts',
+  );
+  assert.equal(linkReq!.body.action, 'bulk-disable-link');
+  assert.deepEqual(linkReq!.body.person_ids, ['fake-mother-viewer']);
+});
+
+/* ---- circle dialog for student/teacher links + admin payload (fake) ---- */
+test('circle dialog: asked when chosen mosque has circles, any creator; never when none', () => {
+  const locked = {
+    complexId: 'fake-c1', complexName: 'مجمع وهمي',
+    mosqueId: 'fake-m1', mosqueName: 'مسجد وهمي',
+  };
+  // Admin's screen locks complex+mosque: circle still asked if the
+  // mosque has circles (the old bug generated immediately).
+  assert.deepEqual(
+    registrationScopeDialogFields('student', locked, { circlesAvailable: true }),
+    ['circle'],
+  );
+  assert.deepEqual(
+    registrationScopeDialogFields('teacher', locked, { circlesAvailable: true }),
+    ['circle'],
+  );
+  // No circles for that mosque: no dialog, nothing garbled.
+  assert.deepEqual(
+    registrationScopeDialogFields('student', locked, { circlesAvailable: false }),
+    [],
+  );
+  // Circle already specified/locked (teacher's own circle): no dialog.
+  assert.deepEqual(
+    registrationScopeDialogFields(
+      'student',
+      { ...locked, circleId: 'fake-h1', circleName: 'حلقة وهمية' },
+      { circlesAvailable: true },
+    ),
+    [],
+  );
+  // Mosque not chosen + no circles anywhere: mosque dialog, no circle.
+  assert.deepEqual(
+    registrationScopeDialogFields(
+      'student',
+      { complexId: 'fake-c1', complexName: 'مجمع وهمي' },
+      { circlesAvailable: false },
+    ),
+    ['mosque'],
+  );
+  // Mosque not chosen, availability unknown: circle rides along.
+  assert.deepEqual(
+    registrationScopeDialogFields('student', { complexId: 'fake-c1' }),
+    ['mosque', 'circle'],
+  );
+  // Non-circle roles never get a circle dialog.
+  assert.deepEqual(
+    registrationScopeDialogFields('admin_staff', locked, { circlesAvailable: true }),
+    [],
+  );
+});
+
+test('admin creator student/teacher link: chosen circle in scope, creator untouched', () => {
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  // إداري bound to his complex+mosque, NO circle of his own.
+  const admin = {
+    id: 'fake-admin', name: 'إداري وهمي', phone: '0500000701',
+    nationalId: '1000000701', role: 'admin_staff',
+    complexId: 'fake-c1', complexName: 'مجمع وهمي',
+    mosqueId: 'fake-m1', mosqueName: 'مسجد وهمي',
+  };
+  for (const fixedRole of ['student', 'teacher'] as const) {
+    const req = buildScopedInviteRequest(admin, config, {
+      fixedRole,
+      scopeComplexId: 'fake-c1', scopeComplexName: 'مجمع وهمي',
+      scopeMosqueId: 'fake-m1', scopeMosqueName: 'مسجد وهمي',
+      scopeCircleId: 'fake-h1', scopeCircleName: 'حلقة الفجر الوهمية',
+      returnUrl: 'https://aiyom.example.test/?tab=students',
+    });
+    assert.ok(req, fixedRole);
+    const body = req.body;
+    assert.equal(body.fixed_role, fixedRole);
+    // Chosen circle: own id+name in every scope spelling, never the
+    // mosque name.
+    assert.equal(body.scope_circle_id, 'fake-h1');
+    assert.equal(body.scope_circle_name, 'حلقة الفجر الوهمية');
+    assert.equal(body.circle_id, 'fake-h1');
+    assert.equal(body.circle_name, 'حلقة الفجر الوهمية');
+    assert.deepEqual(body.scope, {
+      complex_id: 'fake-c1', complex_name: 'مجمع وهمي',
+      mosque_id: 'fake-m1', mosque_name: 'مسجد وهمي',
+      circle_id: 'fake-h1', circle_name: 'حلقة الفجر الوهمية',
+    });
+    assert.equal(body.scope_mosque_id, 'fake-m1');
+    assert.equal(body.scope_mosque_name, 'مسجد وهمي');
+    assert.equal(body.mosque_id, 'fake-m1');
+    assert.equal(body.mosque_name, 'مسجد وهمي');
+    // Creator stays the admin himself: role admin_staff, his mosque,
+    // and NO circle attributed to him.
+    const creator = body.creator as Record<string, unknown>;
+    assert.equal(creator.role, 'admin_staff');
+    assert.deepEqual(creator.mosque, { id: 'fake-m1', name: 'مسجد وهمي' });
+    assert.deepEqual(creator.circle, { id: '', name: '' });
+    assert.equal(creator.circle_id, '');
+    assert.equal(creator.circle_name, '');
+  }
+  // No circle chosen (mosque has none): no circle fields at all.
+  const noCircle = buildScopedInviteRequest(admin, config, {
+    fixedRole: 'student',
+    scopeComplexId: 'fake-c1', scopeComplexName: 'مجمع وهمي',
+    scopeMosqueId: 'fake-m1', scopeMosqueName: 'مسجد وهمي',
+  })!.body;
+  assert.equal(noCircle.scope_circle_id, undefined);
+  assert.equal(noCircle.circle_id, undefined);
+  assert.equal(noCircle.circle_name, undefined);
 });

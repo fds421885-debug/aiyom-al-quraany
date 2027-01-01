@@ -710,7 +710,26 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
       reportError(linkLabel, new Error('لم يُضبط رابط القاعدة الأساسية بعد.'));
       return;
     }
-    const fields = registrationScopeDialogFields(fixedRole, scope);
+    // Student/teacher link: if the already-chosen mosque HAS circles
+    // and no circle is picked yet, the dialog opens for the circle
+    // («حدد الحلقة للذين سيسجلون من هذا الرابط») for ANY creator —
+    // admin included — even with complex+mosque locked. No circles
+    // for that mosque (or none passed at all): circle never asked.
+    // Mosque not chosen yet: availability unknown, circle rides along
+    // and is hidden in the dialog if the picked mosque has none.
+    const circlesAvailable =
+      fixedRole === 'student' || fixedRole === 'teacher'
+        ? !circles?.length
+          ? false
+          : scope.mosqueId
+            ? circles.some(
+                (c) =>
+                  (!c.mosqueId || c.mosqueId === scope.mosqueId) &&
+                  (!scope.complexId || !c.complexId || c.complexId === scope.complexId),
+              )
+            : undefined
+        : undefined;
+    const fields = registrationScopeDialogFields(fixedRole, scope, { circlesAvailable });
     if (fields.length) {
       // Mosque/complex/circle must be specified first: themed dialog.
       if (scope.complexId) onComplexChange?.(scope.complexId);
@@ -808,14 +827,22 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
         <h2 className="font-headline text-headline-sm text-light-on-surface">
           {SECTION_TITLES[section]}
         </h2>
-        {(picked.mosqueId && !lockedMosqueId) || (picked.complexId && !lockedComplexId) ? (
+        {(picked.mosqueId && !lockedMosqueId) ||
+        (picked.complexId && !lockedComplexId) ||
+        (picked.circleId && !lockedCircleId) ? (
           <button
             type="button"
             onClick={() => setPicked({})}
             className="inline-flex min-h-[40px] items-center gap-1 px-2 font-label text-label-md text-light-primary hover:underline touch-manipulation"
           >
             <span className="material-symbols-outlined text-[18px]">swap_horiz</span>
-            <span>{picked.mosqueId && !lockedMosqueId ? 'تغيير المسجد' : 'تغيير المجمع'}</span>
+            <span>
+              {picked.circleId && !lockedCircleId && !(picked.mosqueId && !lockedMosqueId)
+                ? 'تغيير الحلقة'
+                : picked.mosqueId && !lockedMosqueId
+                  ? 'تغيير المسجد'
+                  : 'تغيير المجمع'}
+            </span>
           </button>
         ) : null}
       </div>
@@ -937,19 +964,28 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
                 }}
               />
             )}
-            {dialog.fields.includes('circle') && (
-              <ThemedScopeSelect
-                label={dialogRequired.includes('circle') ? 'الحلقة (إلزامي)' : 'الحلقة (اختياري)'}
-                value={dialog.draft.circleId ?? ''}
-                options={dialogCircles}
-                placeholder="اختر الحلقة"
-                optionalLabel={dialogRequired.includes('circle') ? undefined : 'بدون حلقة محددة'}
-                onChange={(id) => {
-                  const found = dialogCircles.find((c) => c.id === id);
-                  setDraft({ circleId: id || null, circleName: found?.name ?? null });
-                }}
-              />
-            )}
+            {dialog.fields.includes('circle') &&
+              // Mosque chosen and it has NO circles: no circle field
+              // at all (nothing garbled/empty). Mosque not chosen
+              // yet: shown disabled until the mosque settles it.
+              !(dialog.draft.mosqueId && dialogCircles.length === 0) && (
+                <ThemedScopeSelect
+                  label={dialogRequired.includes('circle') ? 'الحلقة (إلزامي)' : 'الحلقة (اختياري)'}
+                  value={dialog.draft.circleId ?? ''}
+                  options={dialogCircles}
+                  placeholder={
+                    dialog.fields.includes('mosque') && !dialog.draft.mosqueId
+                      ? 'اختر المسجد أولًا'
+                      : 'اختر الحلقة'
+                  }
+                  optionalLabel={dialogRequired.includes('circle') ? undefined : 'بدون حلقة محددة'}
+                  disabled={dialog.fields.includes('mosque') && !dialog.draft.mosqueId}
+                  onChange={(id) => {
+                    const found = dialogCircles.find((c) => c.id === id);
+                    setDraft({ circleId: id || null, circleName: found?.name ?? null });
+                  }}
+                />
+              )}
 
             <div className="flex flex-wrap items-center gap-2">
               <button
