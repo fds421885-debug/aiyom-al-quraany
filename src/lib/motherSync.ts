@@ -2085,13 +2085,45 @@ export function canonicalBulkRole(role?: string | null): string {
 }
 
 /**
+ * Cancelled/legacy roles («هذا الدور ملغى»): viewer and the display
+ * screen carry no management privilege of their own, and judge /
+ * mosque-admin are not roles at all any more (judge = teacher,
+ * mosque_admin = «إداري» admin_staff — canonicalBulkRole already maps
+ * them onto the real role whose ceiling applies). A cancelled role
+ * must never make an account un-disableable for an authorized manager:
+ * it is sent to القاعدة الأساسية bulk-disable like everyone else
+ * (the mother disables the PERSON, whatever legacy role row remains),
+ * and single-disable (MotherLinkButtons) likewise shows «تعطيل» for
+ * such accounts with no role gate. What still blocks selection is a
+ * REAL role above the creator's ceiling, another complex/mosque, the
+ * creator himself, or an already-disabled account.
+ */
+export function isCancelledBulkRole(role?: string | null): boolean {
+  if (!role) return false;
+  const key = String(role).trim().toLowerCase().replace(/[\s-]+/g, '_');
+  return (
+    key === 'viewer' ||
+    key === 'display' ||
+    key === 'display_screen' ||
+    isLegacyJudgeRole(key) ||
+    isLegacyMosqueAdminFixedRole(key)
+  );
+}
+
+/**
  * May the logged-in user bulk-disable this account? Client mirror of the
  * mother ceilings (the server stays authoritative and reports per-target
  * skipped/failed): never oneself, never an already-disabled account,
  * platform manager manages everyone, everyone else only accounts whose
- * EVERY role sits within his registration ceiling (disabling a person
- * disables all his roles, so one out-of-ceiling role blocks selection),
- * intersected with the screen's managed roles and complex/mosque scope.
+ * EVERY real role sits within his registration ceiling (disabling a
+ * person disables all his roles, so one out-of-ceiling real role blocks
+ * selection), intersected with the screen's managed roles and
+ * complex/mosque scope. Cancelled roles (viewer/display, and the
+ * judge/mosque-admin aliases via their canonical real role) never block
+ * an authorized manager by themselves: an account whose only roles are
+ * cancelled is selectable by anyone who manages teachers in that scope
+ * (complex manager / supervisors / coordinator / admin), so it can be
+ * cleaned up instead of coming back «تم تخطي … هذا الدور ملغى».
  */
 export function canBulkDisableAccount(
   account: BulkDisableAccount,
@@ -2117,18 +2149,48 @@ export function canBulkDisableAccount(
     allowedRegistrationRoles(opts.creatorRole).map((o) => canonicalBulkRole(o.fixedRole)),
   );
   if (ceiling.size === 0) return false;
+  const rawRoles = [
+    account.role,
+    ...(account.roleAssignments ?? []).map((a) => a?.role),
+  ].filter((r): r is string => Boolean(r && String(r).trim()));
+  if (rawRoles.length === 0) return false;
+  // Cancelled roles with no real role behind them (viewer/display)
+  // grant nothing, so they neither need a ceiling slot nor a screen
+  // slot. Judge/mosque-admin are NOT dropped here: they canonicalize
+  // to teacher/admin_staff and that real role's ceiling still applies.
+  const realRoles = rawRoles
+    .filter((r) => {
+      const key = String(r).trim().toLowerCase().replace(/[\s-]+/g, '_');
+      return key !== 'viewer' && key !== 'display' && key !== 'display_screen';
+    })
+    .map((r) => canonicalBulkRole(r))
+    .filter(Boolean);
+  if (realRoles.length === 0) {
+    // Pure cancelled-role account: cleanup is for whoever manages
+    // teachers in this scope (scope/self/disabled already checked
+    // above); a teacher (students-only ceiling) or below cannot.
+    // The screen safeguard stays: when the screen declares its roles,
+    // the cancelled role must be one it actually shows (e.g. the
+    // supervisor screen lists «العارض», a students-only screen does not).
+    if (!ceiling.has('teacher')) return false;
+    if (opts.allowedRoles && opts.allowedRoles.length > 0) {
+      const screen = new Set(
+        opts.allowedRoles.map((r) =>
+          String(r).trim().toLowerCase().replace(/[\s-]+/g, '_'),
+        ),
+      );
+      const shown = rawRoles.some((r) =>
+        screen.has(String(r).trim().toLowerCase().replace(/[\s-]+/g, '_')),
+      );
+      if (!shown) return false;
+    }
+    return true;
+  }
   if (opts.allowedRoles && opts.allowedRoles.length > 0) {
     const screen = new Set(opts.allowedRoles.map((r) => canonicalBulkRole(r)));
     for (const role of [...ceiling]) if (!screen.has(role)) ceiling.delete(role);
   }
-  const roles = [
-    account.role,
-    ...(account.roleAssignments ?? []).map((a) => a?.role),
-  ]
-    .map((r) => canonicalBulkRole(r))
-    .filter(Boolean);
-  if (roles.length === 0) return false;
-  return roles.every((r) => ceiling.has(r));
+  return realRoles.every((r) => ceiling.has(r));
 }
 
 /** Ids of the accounts in `accounts` the user may bulk-disable. */
@@ -2378,7 +2440,15 @@ export function formatBulkDisableResult(result: BulkDisableResult): {
     ...new Set(
       result.results
         .filter((r) => (r.status === 'skipped' || r.status === 'failed') && r.reason)
-        .map((r) => r.reason as string),
+        .map((r) => {
+          const reason = r.reason as string;
+          // A cancelled-role skip is a stale mother deployment, not a
+          // permission problem: say so plainly instead of leaving the
+          // manager thinking the account can never be disabled.
+          return /دور ملغى|cancelled role|deleted role/i.test(reason)
+            ? `${reason} — الحساب بدور قديم ملغى، ويُعطَّل من القاعدة الأساسية بعد تحديثها ثم إعادة المحاولة`
+            : reason;
+        }),
     ),
   ].slice(0, 3);
   const text = `${parts.join('، ')}.${reasons.length ? ` (${reasons.join('؛ ')})` : ''}`;

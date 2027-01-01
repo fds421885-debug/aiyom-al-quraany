@@ -56,6 +56,7 @@ import { AppSelect, AppSelectOption } from './AppSelect';
 import { ExistingAccountLinkModal, RoleContextBadges } from './ExistingAccountLinkModal';
 import { useUrlTabState } from '../hooks/useUrlTabState';
 import { NoTeacherBadge, NotNeededCell } from './NoTeacherBadge';
+import { useRobustCopy } from './ManualCopyDialog';
 
 interface ComplexSpreadsheetWorkspaceProps {
   complex: ComplexRecord;
@@ -281,6 +282,8 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
   const [savedRowIds, setSavedRowIds] = useState<Record<string, boolean>>({});
   const [justCompletedIds, setJustCompletedIds] = useState<Record<string, boolean>>({});
   const [copyingLinkRowIds, setCopyingLinkRowIds] = useState<Record<string, boolean>>({});
+  // Robust copy: clipboard -> execCommand -> themed «انسخ يدويًا» dialog.
+  const { copy: copyRobust, manualCopyDialog } = useRobustCopy();
   const [copiedLinkRowIds, setCopiedLinkRowIds] = useState<Record<string, boolean>>({});
   const [errorDialog, setErrorDialog] = useState<{ title: string; message: string } | null>(null);
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<UserProfile | null>(null);
@@ -960,13 +963,10 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
   };
 
   const handleCopyJsonSchema = async () => {
-    try {
-      await navigator.clipboard.writeText(FLEXIBLE_JSON_TEMPLATE);
+    if (await copyRobust(FLEXIBLE_JSON_TEMPLATE, 'صيغة JSON الجاهزة')) {
       setCopiedSchema(true);
       notifySuccess('تم نسخ صيغة JSON الجاهزة.');
       window.setTimeout(() => setCopiedSchema(false), 2000);
-    } catch {
-      notifyError('تعذر النسخ', 'تعذر النسخ التلقائي للحافظة، يمكنك التحديد والنسخ يدوياً.');
     }
   };
 
@@ -1054,14 +1054,13 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
 
     setShareLabel('');
     await loadShareLinks();
-    try {
-      await navigator.clipboard.writeText(res.data.url);
+    if (await copyRobust(res.data.url, 'رابط مشاركة الجدول')) {
       setCopiedLinkToken(res.data.record.token);
       window.setTimeout(() => setCopiedLinkToken(null), 2500);
-    } catch {
-      // ignore clipboard errors
+      notifySuccess('تم إنشاء رابط المشاركة ونسخه.');
+    } else {
+      notifySuccess('تم إنشاء رابط المشاركة.');
     }
-    notifySuccess('تم إنشاء رابط المشاركة ونسخه.');
   };
 
   const handleToggleShareLink = async (link: SpreadsheetShareLinkRecord) => {
@@ -1082,13 +1081,10 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
 
   const copyShareUrl = async (token: string) => {
     const url = buildSpreadsheetShareUrl(token);
-    try {
-      await navigator.clipboard.writeText(url);
+    if (await copyRobust(url, 'رابط مشاركة الجدول')) {
       setCopiedLinkToken(token);
       notifySuccess('تم نسخ رابط مشاركة الجدول.');
       window.setTimeout(() => setCopiedLinkToken(null), 2000);
-    } catch {
-      notifyError('تعذر النسخ', url);
     }
   };
 
@@ -1115,8 +1111,12 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
 
     const url = res.data.url;
     const isStu = row.role === 'student';
-    try {
-      await navigator.clipboard.writeText(url);
+    if (
+      await copyRobust(
+        url,
+        isStu ? 'رابط إكمال البيانات لولي الأمر' : 'رابط إكمال البيانات',
+      )
+    ) {
       setCopiedLinkRowIds((prev) => ({ ...prev, [row.id]: true }));
       notifySuccess(
         isStu
@@ -1131,11 +1131,6 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
           return next;
         });
       }, 2400);
-    } catch {
-      notifyError(
-        isStu ? 'رابط إكمال البيانات لولي الأمر' : 'رابط إكمال البيانات',
-        url
-      );
     }
   };
 
@@ -1212,15 +1207,17 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
     if (!whatsAppModal) return;
     const text = type === 'link' ? whatsAppModal.completionUrl : whatsAppDraftMessage;
     if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
+    if (
+      await copyRobust(
+        text,
+        type === 'link' ? 'رابط إكمال البيانات' : 'رسالة الواتساب كاملة',
+      )
+    ) {
       setWhatsAppCopiedType(type);
       notifySuccess(
         type === 'link' ? 'تم نسخ رابط إكمال البيانات.' : 'تم نسخ رسالة الواتساب كاملة.'
       );
       window.setTimeout(() => setWhatsAppCopiedType(null), 2000);
-    } catch {
-      notifyError('تعذر النسخ التلقائي', text);
     }
   };
 
@@ -1333,6 +1330,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
 
   return (
     <div className="flex flex-col gap-3.5 sm:gap-4">
+      {manualCopyDialog}
       {/* Top Workspace Header: Mode Tabs + Share Action */}
       <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md px-3 sm:px-4 py-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 sm:gap-3">
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">

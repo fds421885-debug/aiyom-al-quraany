@@ -4,6 +4,7 @@ import { AdminStaffTab, SupervisorTaskRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { ToastFeedback } from './AlertFeedback';
 import { BrandLogo, LivingBackground } from './BrandLogo';
+import { useRobustCopy } from './ManualCopyDialog';
 
 interface AdminStaffLayoutProps {
   currentUser: UserProfile;
@@ -81,20 +82,19 @@ export const AdminStaffLayout: React.FC<AdminStaffLayoutProps> = ({
     { id: 'incidents', label: 'البلاغات', icon: 'report_problem' },
   ];
 
+  const { copy: copyRobust, manualCopyDialog } = useRobustCopy();
   const handleCopySql = async () => {
-    try {
-      await navigator.clipboard?.writeText(LATEST_SQL_SCHEMA);
+    if (await copyRobust(LATEST_SQL_SCHEMA, 'سكربت SQL المحدث')) {
       onShowToast({
         type: 'success',
         text: 'تم نسخ سكربت SQL Editor المحدث بنجاح.',
       });
-    } catch {
-      onShowToast({ type: 'error', text: 'تعذر النسخ للحافظة تلقائيًا.' });
     }
   };
 
   return (
     <div className="min-h-dvh relative overflow-x-clip flex flex-col lg:flex-row bg-light-surface">
+      {manualCopyDialog}
       <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
         <LivingBackground variant="platform" />
       </div>

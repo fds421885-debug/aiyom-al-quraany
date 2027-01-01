@@ -34,6 +34,7 @@ import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
 import { MotherLinkButtons, MotherStatusBadge, readMotherCreator, RegistrationLinksPanel } from './MotherLinkButtons';
 import { BulkDisableToolbar } from './BulkDisableAccounts';
+import { useRobustCopy } from './ManualCopyDialog';
 import {
   bulkDisableEligibleIds,
   canBulkDisableAccount,
@@ -115,6 +116,8 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     url: string;
   } | null>(null);
   const [groupUrlCopied, setGroupUrlCopied] = useState(false);
+  // Robust copy: clipboard -> execCommand -> themed «انسخ يدويًا» dialog.
+  const { copy: copyRobust, manualCopyDialog } = useRobustCopy();
 
   // Edit modal
   const [editing, setEditing] = useState<UserProfile | null>(null);
@@ -474,11 +477,8 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
       return;
     }
     const url = buildDirectLoginUrl(info.loginId, info.token);
-    try {
-      await navigator.clipboard?.writeText(url);
+    if (await copyRobust(url, `رابط الدخول المباشر لـ «${user.name}»`)) {
       onShowToast({ type: 'success', text: `تم نسخ رابط الدخول المباشر لـ «${user.name}».` });
-    } catch {
-      onShowToast({ type: 'error', text: 'تعذر النسخ إلى الحافظة.' });
     }
   };
 
@@ -498,15 +498,12 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
       onShowToast({ type: 'error', text: 'تعذر تجهيز روابط الدخول للمحددين.' });
       return;
     }
-    try {
-      await navigator.clipboard?.writeText(lines.join('\n'));
+    if (await copyRobust(lines.join('\n'), 'روابط الدخول المباشر')) {
       onCloseLinksModal();
       onShowToast({
         type: 'success',
         text: `تم نسخ روابط الدخول المباشر كرسالة (${lines.length}).`,
       });
-    } catch {
-      onShowToast({ type: 'error', text: 'تعذر النسخ إلى الحافظة.' });
     }
   };
 
@@ -526,15 +523,14 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
 
     const { groupId, url } = res.data;
     setGeneratedGroupLink({ groupId, url });
-    try {
-      await navigator.clipboard?.writeText(url);
+    if (await copyRobust(url, 'الرابط الخاص بالمحددين')) {
       setGroupUrlCopied(true);
       window.setTimeout(() => setGroupUrlCopied(false), 2400);
       onShowToast({
         type: 'success',
         text: 'تم إنشاء الرابط الخاص بالمحددين ونسخه بنجاح.',
       });
-    } catch {
+    } else {
       onShowToast({
         type: 'success',
         text: 'تم إنشاء الرابط الخاص بالمحددين بنجاح.',
@@ -544,13 +540,10 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
 
   const handleCopyGeneratedGroupUrl = async () => {
     if (!generatedGroupLink) return;
-    try {
-      await navigator.clipboard?.writeText(generatedGroupLink.url);
+    if (await copyRobust(generatedGroupLink.url, 'الرابط الخاص بالمحددين')) {
       setGroupUrlCopied(true);
       window.setTimeout(() => setGroupUrlCopied(false), 2400);
       onShowToast({ type: 'success', text: 'تم نسخ الرابط الخاص بالمحددين.' });
-    } catch {
-      onShowToast({ type: 'error', text: 'تعذر النسخ إلى الحافظة.' });
     }
   };
 
@@ -561,6 +554,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
 
   return (
     <div className="flex flex-col gap-6">
+      {manualCopyDialog}
       <RegistrationLinksPanel
         section="accounts"
         complexes={complexes}
