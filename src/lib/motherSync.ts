@@ -65,6 +65,8 @@ export interface MotherAssignment {
   mosque_id?: string | null;
   halaqa_id?: string | null;
   status?: string | null;
+  /** Second-role approval: pending grants NOTHING until approved. */
+  approval_status?: string | null;
   updated_seq: number;
   [key: string]: unknown;
 }
@@ -184,15 +186,19 @@ export function applyEvent(state: MotherSyncState, event: MotherSyncEvent): Moth
       const a = raw as Record<string, unknown>;
       const personId = str(a.person_id) ?? event.person_id ?? str(payload.id);
       if (!personId) continue;
-      const assignmentId =
-        str(a.id) ??
+      const scopeKey =
         [personId, str(a.role) ?? '', str(a.complex_id) ?? '', str(a.mosque_id) ?? '', str(a.halaqa_id) ?? str(a.circle_id) ?? ''].join(':');
+      const assignmentId =
+        Object.keys(assignments).find(
+          (k) => str(a.id) && assignments[k].mother_assignment_id === str(a.id),
+        ) ?? scopeKey;
       assignments = {
         ...assignments,
         [assignmentId]: {
           ...assignments[assignmentId],
           ...definedFields(a),
           halaqa_id: str(a.halaqa_id) ?? str(a.circle_id) ?? assignments[assignmentId]?.halaqa_id ?? null,
+          mother_assignment_id: str(a.id) ?? assignments[assignmentId]?.mother_assignment_id ?? null,
           id: assignmentId,
           person_id: personId,
           updated_seq: event.seq,
@@ -250,9 +256,12 @@ export function applyEvent(state: MotherSyncState, event: MotherSyncEvent): Moth
     case 'assignment.changed': {
       const personId = str(payload.person_id) ?? event.person_id;
       if (!personId) break;
+      const scopeKey =
+        [personId, str(payload.role) ?? '', str(payload.complex_id) ?? '', str(payload.mosque_id) ?? '', str(payload.halaqa_id) ?? str(payload.circle_id) ?? ''].join(':');
       const assignmentId =
-        str(payload.id) ??
-        [personId, str(payload.role) ?? '', str(payload.complex_id) ?? '', str(payload.mosque_id) ?? '', str(payload.halaqa_id) ?? ''].join(':');
+        Object.keys(state.assignments).find(
+          (k) => str(payload.id) && state.assignments[k].mother_assignment_id === str(payload.id),
+        ) ?? scopeKey;
       const existing = state.assignments[assignmentId];
       next.assignments = {
         ...state.assignments,
@@ -260,6 +269,7 @@ export function applyEvent(state: MotherSyncState, event: MotherSyncEvent): Moth
           ...existing,
           ...definedFields(payload),
           halaqa_id: str(payload.halaqa_id) ?? str(payload.circle_id) ?? existing?.halaqa_id ?? null,
+          mother_assignment_id: str(payload.id) ?? existing?.mother_assignment_id ?? null,
           id: assignmentId,
           person_id: personId,
           updated_seq: event.seq,
@@ -840,6 +850,10 @@ export interface MotherPersonView {
   /** Student views: his parent's phone when the payload carries it. */
   parentPhone?: string | null;
   assignments: MotherAssignment[];
+  /** Second-role requests locked «في انتظار موافقة المشرف» (no access). */
+  pendingApprovalAssignments: MotherAssignment[];
+  /** Rejected second-role requests (owner is informed in UI). */
+  rejectedAssignments: MotherAssignment[];
 }
 
 const PENDING_STATUSES = new Set(['pending', 'awaiting_approval', 'under_review', 'new']);
@@ -928,8 +942,18 @@ export function motherPeopleViews(state: MotherSyncState): MotherPersonView[] {
     .filter((person) => state.deletedPersonIds?.[person.id] === undefined)
     .map((person) => {
     const allAssignments = byPerson.get(person.id) ?? [];
+    const pendingApprovalAssignments = allAssignments.filter(
+      (a) => String(a.approval_status ?? '').toLowerCase() === 'pending',
+    );
+    const rejectedAssignments = allAssignments.filter(
+      (a) => String(a.approval_status ?? '').toLowerCase() === 'rejected',
+    );
+    // Pending/rejected second roles grant NOTHING: excluded from roles,
+    // lists and the switcher until approval arrives via sync.
     const assignments = allAssignments.filter(
       (a) =>
+        String(a.approval_status ?? '').toLowerCase() !== 'pending' &&
+        String(a.approval_status ?? '').toLowerCase() !== 'rejected' &&
         String(a.status ?? 'active').toLowerCase() !== 'removed' &&
         !INACTIVE_STATUSES.has(String(a.status ?? 'active').toLowerCase()),
     );
@@ -1001,6 +1025,8 @@ export function motherPeopleViews(state: MotherSyncState): MotherPersonView[] {
       linkedStudentIds: extractLinkedStudentIds(person, assignments),
       parentPhone: extractParentPhone(person, assignments),
       assignments,
+      pendingApprovalAssignments,
+      rejectedAssignments,
     };
   });
   // Parent <-> student cross-fill (auto-created parents): a parent's
@@ -1039,6 +1065,48 @@ export function motherPeopleViews(state: MotherSyncState): MotherPersonView[] {
     }
   }
   return views;
+}
+
+export interface MyRoleApprovalState {
+  pending: MotherAssignment[];
+  rejected: MotherAssignment[];
+  /** Approved/active mother assignments (switcher roles + scope). */
+  active: MotherAssignment[];
+}
+
+/**
+ * The logged-in person's own second-role state from the mother light
+ * copy, matched by mother id, national id, or phone. Pending entries
+ * render locked «في انتظار موافقة المشرف»; once approval syncs in
+ * (20s poll / mother-sync-updated) they move to active with no re-login.
+ */
+export function myRoleApprovalState(
+  state: MotherSyncState,
+  me: { motherPersonId?: string | null; nationalId?: string | null; phone?: string | null },
+): MyRoleApprovalState {
+  const views = motherPeopleViews(state);
+  const nid = normalizeDigits(me.nationalId);
+  const phone = normalizePhone(me.phone);
+  const view = views.find(
+    (v) =>
+      (me.motherPersonId && v.motherId === me.motherPersonId) ||
+      (nid.length === 10 && normalizeDigits(v.nationalId) === nid) ||
+      (phone.length >= 9 && normalizePhone(v.phone) === phone),
+  );
+  if (!view) return { pending: [], rejected: [], active: [] };
+  return {
+    pending: view.pendingApprovalAssignments,
+    rejected: view.rejectedAssignments,
+    active: view.assignments,
+  };
+}
+
+/** Arabic label for a mother assignment role (switcher/locked chip). */
+export function motherAssignmentRoleLabel(a: MotherAssignment): string {
+  const label = str(a.role_label);
+  if (label) return label;
+  const mapped = mapMotherRole(a.role);
+  return mapped ?? String(a.role ?? '');
 }
 
 export interface LocalPersonLike {
@@ -2619,33 +2687,55 @@ export async function fetchBulkDisableLinkUrl(
     );
   }
   const fetchFn = options.fetchFn ?? fetch;
-  const response = await fetchFn(request.url, request.init);
-  const body = (await response.json().catch(() => null)) as {
-    url?: unknown;
-    actionUrl?: unknown;
-    link?: unknown;
-    error?: unknown;
-  } | null;
-  if (!response.ok) {
-    const serverError = typeof body?.error === 'string' && body.error ? body.error : '';
-    throw new Error(
-      serverError
-        ? `${serverError} (HTTP ${response.status})`
-        : `تعذّر إنشاء رابط تعطيل الحسابات المحددة من القاعدة الأساسية (HTTP ${response.status}).`,
-    );
+  // First press must open the mother bulk-disable interface directly:
+  // validate the returned URL really is the signed bulk-disable page
+  // (action + token) and retry ONCE on a transient failure/invalid
+  // reply instead of ever landing on an identity-search page.
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await fetchFn(request.url, request.init);
+      const body = (await response.json().catch(() => null)) as {
+        url?: unknown;
+        actionUrl?: unknown;
+        link?: unknown;
+        error?: unknown;
+      } | null;
+      if (!response.ok) {
+        const serverError = typeof body?.error === 'string' && body.error ? body.error : '';
+        throw new Error(
+          serverError
+            ? `${serverError} (HTTP ${response.status})`
+            : `تعذّر إنشاء رابط تعطيل الحسابات المحددة من القاعدة الأساسية (HTTP ${response.status}).`,
+        );
+      }
+      const url =
+        typeof body?.url === 'string' && body.url
+          ? body.url
+          : typeof body?.actionUrl === 'string' && body.actionUrl
+            ? body.actionUrl
+            : typeof body?.link === 'string' && body.link
+              ? body.link
+              : null;
+      if (!url) {
+        throw new Error('ردّت القاعدة الأساسية دون رابط تعطيل، فلم يُعطَّل أي حساب هنا.');
+      }
+      let parsed: URL | null = null;
+      try { parsed = new URL(url); } catch { parsed = null; }
+      if (
+        !parsed ||
+        parsed.searchParams.get('action') !== 'bulk-disable' ||
+        !parsed.searchParams.get('token')
+      ) {
+        throw new Error('رابط التعطيل الجماعي غير مكتمل من القاعدة الأساسية، فلم يُفتح أي صفحة بحث بالهوية.');
+      }
+      return url;
+    } catch (e) {
+      lastError = e instanceof Error ? e : new Error(String(e));
+      if (attempt === 0) continue;
+    }
   }
-  const url =
-    typeof body?.url === 'string' && body.url
-      ? body.url
-      : typeof body?.actionUrl === 'string' && body.actionUrl
-        ? body.actionUrl
-        : typeof body?.link === 'string' && body.link
-          ? body.link
-          : null;
-  if (!url) {
-    throw new Error('ردّت القاعدة الأساسية دون رابط تعطيل، فلم يُعطَّل أي حساب هنا.');
-  }
-  return url;
+  throw lastError ?? new Error('تعذّر إنشاء رابط تعطيل الحسابات المحددة من القاعدة الأساسية.');
 }
 
 /** Confirm-dialog text: the count, plus the names when there are ≤5. */

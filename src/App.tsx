@@ -24,7 +24,11 @@ import { MultiRoleSwitcherBar } from './components/MultiRoleMosqueSwitcher';
 import { ParentWorkspace } from './components/ParentWorkspace';
 import { ProfileCompletionPortal } from './components/ProfileCompletionPortal';
 import { SpreadsheetSharePortal } from './components/SpreadsheetSharePortal';
-import { getMotherSyncConfig } from './lib/motherSync';
+import {
+  getMotherSyncConfig, mapMotherRole, motherAssignmentRoleLabel,
+  myRoleApprovalState, MOTHER_SYNC_STORAGE_KEY,
+  type MotherAssignment, type MotherSyncState,
+} from './lib/motherSync';
 import { useUrlTabState, writeUrlParam } from './hooks/useUrlTabState';
 import { MOTHER_CREATOR_STORAGE_KEY, useMotherSyncOnMount } from './hooks/useMotherSync';
 import { StudentWorkspace } from './components/StudentWorkspace';
@@ -210,6 +214,39 @@ export default function App() {
   }, []);
 
   const [activeRole, setActiveRole] = useState<UserRole | null>(null);
+  // Second-role approval state from القاعدة الأساسية light copy:
+  // pending renders locked in the top switcher; approval syncs in
+  // (20s poll + mother-sync-updated) and opens without re-login.
+  const [myApproval, setMyApproval] = useState<{
+    pending: MotherAssignment[]; rejected: MotherAssignment[];
+    active: MotherAssignment[];
+  }>({ pending: [], rejected: [], active: [] });
+  useEffect(() => {
+    if (!currentUser) { setMyApproval({ pending: [], rejected: [], active: [] }); return; }
+    const read = () => {
+      try {
+        const raw = window.localStorage.getItem(MOTHER_SYNC_STORAGE_KEY);
+        if (!raw) return;
+        const state = JSON.parse(raw) as MotherSyncState;
+        setMyApproval(myRoleApprovalState(
+          { people: state.people ?? {}, assignments: state.assignments ?? {},
+            complexes: state.complexes ?? {}, mosques: state.mosques ?? {},
+            deletedPersonIds: state.deletedPersonIds ?? {},
+            lastAppliedSeq: state.lastAppliedSeq ?? 0 },
+          { motherPersonId: currentUser.motherPersonId ?? null,
+            nationalId: currentUser.nationalId ?? null,
+            phone: currentUser.phone ?? null },
+        ));
+      } catch { /* copy not ready yet */ }
+    };
+    read();
+    window.addEventListener('mother-sync-updated', read);
+    const timer = window.setInterval(read, 20000);
+    return () => {
+      window.removeEventListener('mother-sync-updated', read);
+      window.clearInterval(timer);
+    };
+  }, [currentUser]);
 
   // Mother sync runner: global after login (every workspace, not only
   // student screens) + refresh on focus/return from the mother.
@@ -771,13 +808,22 @@ export default function App() {
       ? { opacity: 0, scale: 0.99 }
       : { opacity: 0 };
 
-    const availableRoles = currentUser ? getUserEffectiveRoles(currentUser) : [];
+    const availableRoles = currentUser
+      ? [...new Set([
+          ...getUserEffectiveRoles(currentUser),
+          ...myApproval.active
+            .map((a) => mapMotherRole(a.role))
+            .filter((r): r is UserRole => Boolean(r)),
+        ])]
+      : [];
     const currentEffectiveRole =
       activeRole && availableRoles.includes(activeRole) ? activeRole : currentUser?.role;
     const showGlobalRoleBar =
       variant === 'workspace' &&
       Boolean(currentUser) &&
-      availableRoles.length > 1 &&
+      (availableRoles.length > 1 ||
+        myApproval.pending.length > 0 ||
+        myApproval.rejected.length > 0) &&
       Boolean(currentEffectiveRole);
 
     return (
@@ -785,11 +831,35 @@ export default function App() {
         {variant !== 'splash' && gmpQuotaBanner}
         {authTransitionOverlay}
         {showGlobalRoleBar && currentEffectiveRole && (
-          <MultiRoleSwitcherBar
-            roles={availableRoles}
-            activeRole={currentEffectiveRole}
-            onSelectRole={handleSelectRole}
-          />
+          <>
+            {availableRoles.length > 1 && (
+              <MultiRoleSwitcherBar
+                roles={availableRoles}
+                activeRole={currentEffectiveRole}
+                onSelectRole={handleSelectRole}
+              />
+            )}
+            {(myApproval.pending.length > 0 || myApproval.rejected.length > 0) && (
+              <div dir="rtl" className="flex flex-wrap items-center justify-center gap-2 px-4 py-2 bg-light-surface-container-low border-b border-light-outline-variant">
+                {myApproval.pending.map((a) => (
+                  <span key={a.id} aria-disabled="true"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-light-outline-variant bg-light-surface-container px-4 py-1.5 font-label text-label-md text-light-on-surface-variant opacity-80 cursor-not-allowed">
+                    <span className="material-symbols-outlined text-[18px]">lock</span>
+                    {motherAssignmentRoleLabel(a)}
+                    {[a.mosque_name, a.complex_name].filter(Boolean).length
+                      ? ` — ${[a.mosque_name, a.complex_name].filter(Boolean).join(' — ')}` : ''}
+                    : في انتظار موافقة المشرف
+                  </span>
+                ))}
+                {myApproval.rejected.map((a) => (
+                  <span key={a.id} role="status"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-light-error/40 bg-light-error/10 px-4 py-1.5 font-label text-label-md text-light-error">
+                    طلب دور «{motherAssignmentRoleLabel(a)}» رُفض من المشرف
+                  </span>
+                ))}
+              </div>
+            )}
+          </>
         )}
         <AnimatePresence mode="wait">
           <motion.div
@@ -832,16 +902,35 @@ export default function App() {
     );
   }
 
-  const availableRoles = getUserEffectiveRoles(currentUser);
+  const availableRoles = [...new Set([
+    ...getUserEffectiveRoles(currentUser),
+    ...myApproval.active
+      .map((a) => mapMotherRole(a.role))
+      .filter((r): r is UserRole => Boolean(r)),
+  ])];
   const effectiveRole: UserRole =
     activeRole && availableRoles.includes(activeRole) ? activeRole : currentUser.role;
+  const approvedAssignment = myApproval.active.find(
+    (a) => mapMotherRole(a.role) === effectiveRole,
+  );
   const effectiveUser: UserProfile =
-    effectiveRole === currentUser.role
+    effectiveRole === currentUser.role && !approvedAssignment
       ? currentUser
       : {
           ...currentUser,
           role: effectiveRole,
           roleTitle: ROLE_TO_LABEL[effectiveRole] || currentUser.roleTitle,
+          ...(approvedAssignment
+            ? {
+                complexId: (approvedAssignment.complex_id as string | null) ?? currentUser.complexId,
+                assignedComplex: (approvedAssignment.complex_name as string | null) ?? currentUser.assignedComplex,
+                mosqueId: (approvedAssignment.mosque_id as string | null) ?? currentUser.mosqueId,
+                mosqueIds: approvedAssignment.mosque_id
+                  ? [approvedAssignment.mosque_id as string]
+                  : currentUser.mosqueIds,
+                halqaId: (approvedAssignment.halaqa_id as string | null) ?? currentUser.halqaId,
+              }
+            : {}),
         };
 
   if (effectiveRole === 'complex_manager') {
