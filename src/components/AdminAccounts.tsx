@@ -58,7 +58,7 @@ const ACCOUNT_ROLE_OPTIONS: Array<{ value: UserRole; label: string }> = [
   { value: 'teacher', label: 'معلم' },
   { value: 'parent', label: 'ولي أمر' },
   { value: 'student', label: 'طالب' },
-  { value: 'display', label: 'عارض' },
+  { value: 'display', label: 'العارض' },
 ];
 
 export const AdminAccounts: React.FC<AdminAccountsProps> = ({
@@ -385,7 +385,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
       else if (roleFilter === 'معلم') matchR = roles.includes('teacher');
       else if (roleFilter === 'ولي أمر') matchR = roles.includes('parent');
       else if (roleFilter === 'طالب') matchR = roles.includes('student');
-      else if (roleFilter === 'عارض') matchR = roles.includes('display');
+      else if (roleFilter === 'العارض') matchR = roles.includes('display');
 
       return matchQ && matchR;
     });
@@ -591,7 +591,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                 { value: 'معلم', label: 'المعلمون' },
                 { value: 'ولي أمر', label: 'أولياء الأمور' },
                 { value: 'طالب', label: 'الطلاب' },
-                { value: 'عارض', label: 'العارضون' },
+                { value: 'العارض', label: 'العارض (شاشات العرض)' },
               ]}
             />
           </div>

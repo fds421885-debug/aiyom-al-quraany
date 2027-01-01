@@ -61,13 +61,13 @@ export function getManageableRolesForViewer(viewerRole: UserRole): UserRole[] {
       ];
     case 'edu_supervisor':
     case 'supervisor':
-      return ['edu_coordinator', 'teacher', 'student', 'parent', 'display'];
+      return ['edu_coordinator', 'teacher', 'student', 'parent'];
     case 'admin_supervisor':
-      return ['admin_staff', 'edu_coordinator', 'teacher', 'student', 'parent', 'display'];
+      return ['admin_staff', 'edu_coordinator', 'teacher', 'student', 'parent'];
     case 'edu_coordinator':
     case 'coordinator':
     case 'admin_staff':
-      return ['teacher', 'student', 'parent', 'display'];
+      return ['teacher', 'student', 'parent'];
     default:
       return [];
   }
@@ -95,7 +95,7 @@ export function canViewerCreateHalqa(viewerRole: UserRole): boolean {
 }
 
 export function isMosqueScopedViewerRole(role: UserRole): boolean {
-  return role === 'edu_coordinator' || role === 'coordinator' || role === 'admin_staff' || role === 'display';
+  return role === 'edu_coordinator' || role === 'coordinator' || role === 'admin_staff';
 }
 
 export function isMosqueRequiredForAccountRole(role: UserRole): boolean {
@@ -137,7 +137,7 @@ export function getRoleSheetFieldSpec(role: UserRole): RoleSheetFieldSpec {
 
   return {
     needsNationalId: role !== 'parent',
-    phoneMode: role === 'student' ? 'optional' : 'required',
+    phoneMode: role === 'display' ? 'not_needed' : role === 'student' ? 'optional' : 'required',
     mosqueMode: isComplexWide
       ? 'complex_wide'
       : isMosqueRequiredForAccountRole(role)

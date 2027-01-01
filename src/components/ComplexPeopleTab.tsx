@@ -153,7 +153,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
       m.role === r || (m.roleAssignments ?? []).some((a) => a.role === r);
     if (kind === 'supervisors') {
       // Every non-student staff role from القاعدة الأساسية lands here
-      // (supervisor/coordinator/admin/complex manager/viewer), not only
+      // (supervisor/coordinator/admin/complex manager), not only
       // the four supervisor categories. Legacy judges arrive normalized
       // as teacher/supervisor, so they land in those lists instead.
       const supRoles: UserRole[] = [
@@ -325,7 +325,9 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
               </button>
             )}
             {kind === 'parents' && (
-              <MotherLinkButtons createLabel="إضافة ولي أمر" fixedRole="parent" complexId={complexId} complexName={complexName} />
+              <span className="text-body-sm text-light-on-surface-variant">
+                يُنشأ ولي الأمر تلقائيًا عند إنشاء الطالب، ويدخل برقم هاتفه
+              </span>
             )}
             <button
               type="button"

@@ -12,7 +12,7 @@ import { AdminSupWorkspace } from './components/AdminSupWorkspace';
 import { BrandLogo } from './components/BrandLogo';
 import { CompanionTripView } from './components/CompanionTripView';
 import { ComplexManagerWorkspace } from './components/ComplexManagerWorkspace';
-import { ViewerWorkspace } from './components/ViewerWorkspace';
+import { DisplayWorkspace } from './components/DisplayWorkspace';
 import { DriverPortal } from './components/DriverPortal';
 import { EduCoordWorkspace } from './components/EduCoordWorkspace';
 import { EduSupWorkspace } from './components/EduSupWorkspace';
@@ -919,10 +919,9 @@ export default function App() {
   }
 
   if (effectiveRole === 'display') {
-    // «عارض» (viewer): read-only lists/reports for his complex+mosque.
     return renderAnimatedView(
-      `ws-viewer-${currentUser.id}-${effectiveRole}`,
-      <ViewerWorkspace currentUser={effectiveUser} onLogout={handleLogout} />,
+      `ws-display-${currentUser.id}-${effectiveRole}`,
+      <DisplayWorkspace currentUser={effectiveUser} onLogout={handleLogout} />,
       'workspace'
     );
   }
