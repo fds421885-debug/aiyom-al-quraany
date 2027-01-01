@@ -32,7 +32,14 @@ import { AppSelect } from './AppSelect';
 import { ModalShell } from './ModalShell';
 import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
-import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherStatusBadge, readMotherCreator, RegistrationLinksPanel } from './MotherLinkButtons';
+import { BulkDisableToolbar } from './BulkDisableAccounts';
+import {
+  bulkDisableEligibleIds,
+  canBulkDisableAccount,
+  selectAllVisibleBulk,
+  toggleBulkSelection,
+} from '../lib/motherSync';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import { getUserMosqueIds, isMultiMosqueRole } from '../utils/mosqueHelpers';
 
@@ -74,7 +81,6 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   const [complexes, setComplexes] = useState<ComplexRecord[]>([]);
   const accounts = useMergedMotherPeople(localAccounts, { complexes });
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
   const [complexDetailsMap, setComplexDetailsMap] = useState<
@@ -391,26 +397,31 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     });
   }, [accounts, roleFilter, searchQuery]);
 
+  // «تعطيل المحدد»: only accounts the logged-in user may manage are
+  // selectable (this page is the platform manager's; never himself).
+  const creator = readMotherCreator({});
+  const bulkEligibility = {
+    creatorRole: creator.role || 'system_admin',
+    currentUserId,
+    currentMotherPersonId: creator.motherPersonId,
+    currentNationalId: creator.nationalId,
+  };
+  const isBulkEligible = (a: UserProfile) => canBulkDisableAccount(a, bulkEligibility);
+  const eligibleFilteredIds = bulkDisableEligibleIds(filteredAccounts, bulkEligibility);
+
   const toggleOne = (id: string, checked: boolean) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
+    setSelectedIds((prev) => toggleBulkSelection(prev, id, checked));
   };
 
   const toggleSelectAll = (checked: boolean) => {
-    if (checked) {
-      setSelectedIds(new Set(filteredAccounts.map((a) => a.id)));
-    } else {
-      setSelectedIds(new Set());
-    }
+    setSelectedIds((prev) => selectAllVisibleBulk(prev, eligibleFilteredIds, checked));
   };
 
   const handleSelectByScope = (scopePart: string) => {
     if (!scopePart) return;
-    const matched = accounts.filter((a) => formatUserScope(a).includes(scopePart));
+    const matched = accounts.filter(
+      (a) => formatUserScope(a).includes(scopePart) && isBulkEligible(a)
+    );
     setSelectedIds(new Set(matched.map((a) => a.id)));
     onShowToast({
       type: 'success',
@@ -423,10 +434,6 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     [accounts, selectedIds]
   );
 
-  const deletableSelectedUsers = useMemo(
-    () => selectedUsers.filter((u) => u.id !== currentUserId),
-    [selectedUsers, currentUserId]
-  );
 
   useEffect(() => {
     if (!linksModalOpen) {
@@ -547,8 +554,10 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     }
   };
 
+  const selectedEligibleUsers = selectedUsers.filter(isBulkEligible);
   const allFilteredSelected =
-    filteredAccounts.length > 0 && filteredAccounts.every((a) => selectedIds.has(a.id));
+    eligibleFilteredIds.length > 0 &&
+    eligibleFilteredIds.every((id) => selectedIds.has(id));
 
   return (
     <div className="flex flex-col gap-6">
@@ -614,25 +623,18 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
           </div>
         </div>
 
-        {selectedUsers.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-low">
-            <div className="flex flex-wrap items-center gap-2 text-body-sm text-light-on-surface">
-              <span className="font-label text-label-md text-light-primary">
-                تم تحديد {selectedUsers.length} حساب
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setSelectedIds(new Set())}
-                className="px-3 py-1.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container font-label text-label-sm disabled:opacity-60"
-              >
-                إلغاء التحديد
-              </button>
-            </div>
-          </div>
-        )}
+        <BulkDisableToolbar
+          selectedAccounts={selectedEligibleUsers}
+          creatorRoleFallback="system_admin"
+          selectAll={{
+            checked: allFilteredSelected,
+            disabled: eligibleFilteredIds.length === 0,
+            onChange: toggleSelectAll,
+          }}
+          onClearSelection={() => setSelectedIds(new Set())}
+          onRefresh={() => loadData(true)}
+          onShowToast={onShowToast}
+        />
 
         <div className="overflow-x-auto border border-light-outline-variant rounded">
           <table className="w-full min-w-[780px] text-right">
@@ -642,9 +644,10 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                   <input
                     type="checkbox"
                     checked={allFilteredSelected}
+                    disabled={eligibleFilteredIds.length === 0}
                     onChange={(e) => toggleSelectAll(e.target.checked)}
-                    aria-label="تحديد الكل"
-                    className="rounded-sm accent-[#004352]"
+                    aria-label="تحديد كل الحسابات الظاهرة"
+                    className="rounded-sm accent-[#004352] disabled:opacity-50"
                   />
                 </th>
                 <th className="px-4 py-3 font-medium">الاسم</th>
@@ -675,9 +678,15 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                       <input
                         type="checkbox"
                         checked={selectedIds.has(a.id)}
+                        disabled={!isBulkEligible(a)}
                         onChange={(e) => toggleOne(a.id, e.target.checked)}
                         aria-label={`تحديد ${a.name}`}
-                        className="rounded-sm accent-[#004352]"
+                        title={
+                          isBulkEligible(a)
+                            ? undefined
+                            : 'لا يمكن تعطيل هذا الحساب من هنا (حسابك الحالي أو خارج صلاحيتك)'
+                        }
+                        className="rounded-sm accent-[#004352] disabled:opacity-50"
                       />
                     </td>
                     <td className="px-4 py-3 font-medium">
