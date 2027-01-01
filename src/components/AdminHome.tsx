@@ -426,10 +426,10 @@ export const AdminHome: React.FC<AdminHomeProps> = ({
                 </span>
                 <div>
                   <strong className="block font-title text-title-md text-light-on-surface">
-                    الحسابات وروابط الدخول المباشر
+                    الحسابات
                   </strong>
                   <span className="text-body-sm text-light-on-surface-variant">
-                    إدارة الحسابات وإضافة مدراء منصة وتوليد روابط الدخول المباشر
+                    إدارة الحسابات وروابط التسجيل والتعديل والتعطيل
                   </span>
                 </div>
               </div>

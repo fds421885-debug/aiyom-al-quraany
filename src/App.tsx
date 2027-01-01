@@ -158,7 +158,6 @@ export default function App() {
   const [createComplexOpen, setCreateComplexOpen] = useState(false);
   const [complexJsonUploadOpen, setComplexJsonUploadOpen] = useState(false);
   const [complexJsonGuideOpen, setComplexJsonGuideOpen] = useState(false);
-  const [linksModalOpen, setLinksModalOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [schemaMissing, setSchemaMissing] = useState(false);
   const [adminTabSwitching, setAdminTabSwitching] = useState(false);
@@ -1097,18 +1096,8 @@ export default function App() {
       );
     }
   } else if (activeTab === 'accounts') {
-    pageTitle = 'إدارة الحسابات وروابط الدخول المباشر';
-    pageSubtitle = 'الحسابات وروابط الدخول المباشر';
-    headerAction = (
-      <button
-        type="button"
-        onClick={() => setLinksModalOpen(true)}
-        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
-      >
-        <span className="material-symbols-outlined text-[18px]">link</span>
-        <span>إنشاء ونسخ الروابط</span>
-      </button>
-    );
+    pageTitle = 'إدارة الحسابات';
+    pageSubtitle = 'الحسابات';
   }
 
   const transitionKey =
@@ -1200,16 +1189,9 @@ export default function App() {
 
             {activeTab === 'accounts' && (
               <AdminAccounts
-                linksModalOpen={linksModalOpen}
-                onCloseLinksModal={() => setLinksModalOpen(false)}
                 onShowToast={setToast}
                 onSchemaMissing={setSchemaMissing}
                 currentUserId={currentUser.id}
-                onPreviewGroupLink={(gid) => {
-                  const nextUrl = `${window.location.pathname}?group=${encodeURIComponent(gid)}`;
-                  window.history.replaceState({}, document.title, nextUrl);
-                  setGroupPortalId(gid);
-                }}
               />
             )}
           </motion.div>
