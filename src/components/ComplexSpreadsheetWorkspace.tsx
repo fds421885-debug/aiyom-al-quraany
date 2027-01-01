@@ -2112,7 +2112,9 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                   {/* Phone */}
                                   <div className="flex flex-col gap-1">
                                     <span className="text-[11px] font-label text-light-on-surface-variant">
-                                      رقم الجوال
+                                      {spec.phoneMode === 'optional'
+                                        ? 'جوال الطالب (اختياري)'
+                                        : 'رقم الجوال'}
                                     </span>
                                     {spec.phoneMode !== 'not_needed' ? (
                                       <SyncCellInput
@@ -2288,7 +2290,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                   {/* Parent Phone + WhatsApp Action */}
                                   <div className="flex flex-col gap-1">
                                     <span className="text-[11px] font-label text-light-on-surface-variant">
-                                      جوال ولي الأمر
+                                      جوال ولي الأمر (إلزامي للطالب)
                                     </span>
                                     {spec.needsParentPhone ? (
                                       <div className="flex items-center gap-1.5 min-w-0">
@@ -2298,7 +2300,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                             dir="ltr"
                                             mono
                                             missing={missingParentPhone}
-                                            placeholder={missingParentPhone ? 'ناقص 05...' : '05...'}
+                                            placeholder={missingParentPhone ? 'إلزامي 05...' : '05...'}
                                             onCommit={(nextVal) =>
                                               commitRowPatch(row.id, { parentPhone: nextVal })
                                             }
@@ -2510,7 +2512,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                           رقم الهوية
                         </th>
                         <th className="w-36 px-2.5 border-l border-light-outline-variant/60">
-                          رقم الجوال
+                          رقم الجوال (للطالب: اختياري)
                         </th>
                         <th className="min-w-[190px] px-2.5 border-l border-light-outline-variant/60">
                           المسجد
@@ -2522,7 +2524,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                           العمر
                         </th>
                         <th className="w-48 px-2.5 border-l border-light-outline-variant/60">
-                          جوال ولي الأمر
+                          جوال ولي الأمر (إلزامي للطالب)
                         </th>
                         <th className="w-40 px-2.5">المسار / الخطة</th>
                       </tr>
@@ -3118,7 +3120,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                             dir="ltr"
                                             mono
                                             missing={missingParentPhone}
-                                            placeholder={missingParentPhone ? 'ناقص 05...' : '05...'}
+                                            placeholder={missingParentPhone ? 'إلزامي 05...' : '05...'}
                                             onCommit={(nextVal) =>
                                               commitRowPatch(row.id, { parentPhone: nextVal })
                                             }
