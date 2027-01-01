@@ -724,6 +724,7 @@ export function mapMotherRole(role?: string | null): YawmRole | null {
   if (raw === 'مدير مجمع' || raw === 'مدير المجمع') return 'complex_manager';
   if (raw === 'منسق تعليمي') return 'edu_coordinator';
   if (raw === 'إداري') return 'admin_staff';
+  if (raw === 'عارض' || raw === 'العارض') return 'display';
   const key = raw.toLowerCase().replace(/[\s-]+/g, '_');
   return MOTHER_ROLE_MAP[key] ?? null;
 }
@@ -803,7 +804,6 @@ export function isCompleteMotherAccount(
       case 'system_admin':
         return true; // platform manager: no complex/mosque scope at all
       case 'complex_manager':
-      case 'display':
       case 'financial_officer':
       case 'equipment_officer':
       case 'media_officer':
@@ -812,6 +812,9 @@ export function isCompleteMotherAccount(
         return hasComplex && hasMosque && hasCircle;
       case 'parent':
         return hasComplex || hasMosque;
+      case 'display':
+        // «عارض»: complex + mosque BOTH mandatory, never a circle.
+        return hasComplex && hasMosque;
       default:
         // teacher / coordinator / supervisors / admin: complex + mosque
         return hasComplex && hasMosque;
@@ -890,6 +893,7 @@ export function motherPeopleViews(state: MotherSyncState): MotherPersonView[] {
     const first = assignments[0];
     const complexId = str(first?.complex_id) ?? str(person.complex_id);
     const mosqueId = str(first?.mosque_id) ?? str(person.mosque_id);
+    const isViewer = (roles[0] ?? 'student') === 'display';
     return {
       motherId: person.id,
       name: str(person.full_name) ?? '',
@@ -909,8 +913,9 @@ export function motherPeopleViews(state: MotherSyncState): MotherPersonView[] {
       mosqueName:
         str(first?.mosque_name) ?? str(person.mosque_name) ??
         (mosqueId ? str(state.mosques[mosqueId]?.name) : null),
-      halqaId: str(first?.halaqa_id) ?? str(first?.circle_id) ?? str(person.halaqa_id) ?? str(person.circle_id),
-      halqaName:
+      // «عارض» has NO circle scope — a stray circle is never carried.
+      halqaId: isViewer ? null : str(first?.halaqa_id) ?? str(first?.circle_id) ?? str(person.halaqa_id) ?? str(person.circle_id),
+      halqaName: isViewer ? null :
         str(first?.halaqa_name) ?? str(first?.circle_name) ??
         str(person.halaqa_name) ?? str(person.circle_name),
       assignments,
@@ -1157,7 +1162,7 @@ export interface MotherInviteCreator {
  */
 /**
  * Roles offered as direct links in the «روابط التسجيل» panel — exactly
- * these eight. Financial / equipment / media / parent / judge links were
+ * these nine (incl. «رابط العارضين»). Financial / equipment / media / parent / judge links were
  * deleted from the panel for good; 'parent' stays in the type only for
  * the existing «إضافة ولي أمر» buttons outside the panel.
  */
@@ -1176,6 +1181,7 @@ export type RegistrationFixedRole =
   | 'edu_supervisor'
   | 'edu_admin'
   | 'complex_manager'
+  | 'viewer'
   | 'parent'
   | 'system_admin';
 
@@ -1197,7 +1203,8 @@ export interface RegistrationRoleOption {
    * exactly these, and the invite request strips everything else:
    * student complex+mosque+circle; teacher complex+mosque(+circle);
    * admin complex+mosque, NO circle; coordinator/supervisor
-   * complex(+mosque), no circle; complex manager complex only; parent
+   * complex(+mosque), no circle; complex manager complex only; viewer
+   * («عارض») complex+mosque, NO circle; parent
    * (add-parent button only, not a panel link) mosque only; platform
    * manager (system_admin) NO complex/mosque/circle fields at all.
    */
@@ -1213,6 +1220,7 @@ export const REGISTRATION_ROLE_OPTIONS: RegistrationRoleOption[] = [
   { fixedRole: 'edu_coordinator', label: 'منسق تعليمي', linkLabel: 'رابط المنسقين', scopeFields: ['complex', 'mosque'] },
   { fixedRole: 'edu_supervisor', label: 'مشرف تعليمي', linkLabel: 'رابط المشرفين التعليميين', scopeFields: ['complex', 'mosque'], optionalScopeFields: ['mosque'] },
   { fixedRole: 'edu_admin', label: 'مشرف إداري', linkLabel: 'رابط المشرفين الإداريين', scopeFields: ['complex', 'mosque'], optionalScopeFields: ['mosque'] },
+  { fixedRole: 'viewer', label: 'عارض', linkLabel: 'رابط العارضين', scopeFields: ['complex', 'mosque'] },
   { fixedRole: 'complex_manager', label: 'مدير مجمع', linkLabel: 'رابط مدراء المجمعات', scopeFields: ['complex'] },
   { fixedRole: 'system_admin', label: 'مدير منصة', linkLabel: 'رابط مدراء المنصة', scopeFields: [] },
 ];
@@ -1222,7 +1230,11 @@ export function registrationScopeFields(
   fixedRole?: string | null,
 ): RegistrationScopeField[] {
   // A stale mosque-admin fixed role is the admin link (complex+mosque).
-  const normalized = isLegacyMosqueAdminFixedRole(fixedRole) ? 'admin_staff' : fixedRole;
+  const normalized = isLegacyMosqueAdminFixedRole(fixedRole)
+    ? 'admin_staff'
+    : fixedRole === 'display' || fixedRole === 'display_screen'
+      ? 'viewer'
+      : fixedRole;
   const option = REGISTRATION_ROLE_OPTIONS.find((o) => o.fixedRole === normalized);
   if (option) return [...option.scopeFields];
   // Not panel links: parent (add-parent button) is mosque-only.
@@ -1232,12 +1244,12 @@ export function registrationScopeFields(
 
 /** Roles whose link MUST carry both a complex AND a mosque. */
 export const MANDATORY_COMPLEX_MOSQUE_ROLES: ReadonlySet<string> = new Set([
-  'edu_coordinator', 'coordinator', 'admin_staff', 'admin',
+  'edu_coordinator', 'coordinator', 'admin_staff', 'admin', 'viewer', 'display',
 ]);
 
 /**
  * UI/request validation for link generation: a coordinator
- * (منسق تعليمي) or admin (إداري) link is never generated without BOTH
+ * (منسق تعليمي), admin (إداري) or viewer (عارض) link is never generated without BOTH
  * a chosen complex and a chosen mosque — neither is optional.
  * Returns an Arabic error message, or null when generation may proceed.
  */
@@ -1250,7 +1262,11 @@ export function validateRegistrationScope(
 ): string | null {
   const normalized = isLegacyMosqueAdminFixedRole(fixedRole) ? 'admin_staff' : fixedRole;
   if (!normalized || !MANDATORY_COMPLEX_MOSQUE_ROLES.has(normalized)) return null;
-  const label = normalized === 'admin_staff' || normalized === 'admin' ? 'الإداري' : 'المنسق التعليمي';
+  const label = normalized === 'admin_staff' || normalized === 'admin'
+    ? 'الإداري'
+    : normalized === 'viewer' || normalized === 'display'
+      ? 'العارضين'
+      : 'المنسق التعليمي';
   const hasComplex = Boolean(scope.complexId?.trim() || scope.complexName?.trim());
   const hasMosque = Boolean(scope.mosqueId?.trim() || scope.mosqueName?.trim());
   if (!hasComplex && !hasMosque) return `اختيار المجمع والمسجد إلزامي لإنشاء رابط ${label} — لا يمكن توليد الرابط بدونهما.`;
@@ -1263,10 +1279,11 @@ export function validateRegistrationScope(
  * Roles the logged-in user may hand out direct links for (client mirror of
  * the server caps in القاعدة الأساسية, which stay authoritative):
  * platform manager all; complex manager his complex's people (not another
- * complex manager); supervisor +coordinator over student/teacher;
- * coordinator / admin student+teacher; teacher students;
- * everyone else (student/parent/financial/equipment/media/display)
- * creates no links. The panel itself offers only the eight roles in
+ * complex manager); supervisors +coordinator+viewer over student/teacher;
+ * coordinator / admin student+teacher+viewer (in their scope);
+ * teacher students ONLY (never viewer);
+ * everyone else (student/parent/financial/equipment/media/display/viewer)
+ * creates no links — a viewer is read-only. The panel offers the nine roles in
  * REGISTRATION_ROLE_OPTIONS for every creator.
  */
 export function allowedRegistrationRoles(
@@ -1297,11 +1314,11 @@ export function allowedRegistrationRoles(
     case 'admin_supervisor':
     case 'edu_admin':
     case 'supervisor':
-      return pick(['student', 'teacher', 'edu_coordinator']);
+      return pick(['student', 'teacher', 'edu_coordinator', 'viewer']);
     case 'edu_coordinator':
     case 'coordinator':
     case 'admin_staff':
-      return pick(['student', 'teacher']);
+      return pick(['student', 'teacher', 'viewer']);
     case 'teacher':
       return pick(['student']);
     default:
@@ -1318,8 +1335,11 @@ export function allowedRegistrationRoles(
  * rule: a section shows ONLY its own links — students section the
  * student link, teachers section the teacher link, staff/supervisors
  * section the staff links (edu/admin supervisors + coordinators +
- * admins). The full all-links panel exists ONLY on the accounts/links
- * management page and ONLY for the platform manager.
+ * admins). «رابط العارضين» lives in the ACCOUNTS section only (never
+ * students/teachers/staff): the platform manager's full accounts panel
+ * includes it, and a complex manager / supervisor / coordinator / admin
+ * sees ONLY the viewer link in accounts (their الحسابات area). Teacher
+ * and viewer creators see no viewer link anywhere.
  */
 export type RegistrationLinkSection = 'students' | 'teachers' | 'staff' | 'accounts';
 
@@ -1340,16 +1360,18 @@ export function isPlatformManagerCreatorRole(creatorRole?: string | null): boole
  * creator's caps (teacher: student only; coordinator/admin:
  * student+teacher in their sections; supervisors: +coordinator in the
  * staff section; complex manager: all his allowed per section;
- * platform manager: all). The accounts section (full panel) is
- * platform-manager-only — everyone else gets no panel there.
+ * platform manager: all). Accounts: platform manager the FULL panel;
+ * complex manager / supervisors / coordinator / admin ONLY
+ * «رابط العارضين» there; teacher/viewer/others nothing.
  */
 export function registrationRolesForSection(
   creatorRole: string | null | undefined,
   section: RegistrationLinkSection,
   restrict?: RegistrationFixedRole[] | null,
 ): RegistrationRoleOption[] {
-  if (section === 'accounts' && !isPlatformManagerCreatorRole(creatorRole)) return [];
-  const sectionRoles = SECTION_REGISTRATION_ROLES[section];
+  const sectionRoles = section === 'accounts' && !isPlatformManagerCreatorRole(creatorRole)
+    ? (['viewer'] as RegistrationFixedRole[])
+    : SECTION_REGISTRATION_ROLES[section];
   // Section order (staff: supervisors, then coordinators, then admins).
   return sectionRoles
     .map((role) => allowedRegistrationRoles(creatorRole).find((o) => o.fixedRole === role))
@@ -1375,6 +1397,8 @@ export function requiredRegistrationScopeFields(
     case 'teacher':
     case 'admin_staff':
     case 'edu_coordinator':
+    case 'viewer':
+    case 'display':
       return ['complex', 'mosque'];
     case 'edu_supervisor':
     case 'edu_admin':
@@ -1523,6 +1547,8 @@ export function canonicalFixedRole(fixedRole?: string | null): string | null {
   if (isLegacyMosqueAdminFixedRole(fixedRole)) return 'admin_staff';
   if (fixedRole === 'system_admin' || fixedRole === 'super_admin') return 'platform_admin';
   if (fixedRole === 'admin_supervisor') return 'edu_admin';
+  // «عارض» canonical name in القاعدة الأساسية is viewer (Yawm: display).
+  if (fixedRole === 'display' || fixedRole === 'display_screen') return 'viewer';
   return fixedRole;
 }
 
@@ -1660,6 +1686,28 @@ export interface RegistrationInviteResult {
   scope?: Record<string, unknown> | null;
 }
 
+/** «عارض» (viewer/display) is read-only: no add/edit/disable/delete/link creation. */
+export function isViewerCreatorRole(creatorRole?: string | null): boolean {
+  const r = String(creatorRole ?? '').trim().toLowerCase();
+  return r === 'viewer' || r === 'display' || r === 'display_screen' || r === 'عارض' || r === 'العارض';
+}
+
+export type ViewerGuardedAction = 'view' | 'refresh' | 'logout' | 'add' | 'edit' | 'disable' | 'delete' | 'create_link';
+
+/** Permission check (UI + service layer): a viewer may only view/refresh/logout. */
+export function canRolePerformAction(
+  creatorRole: string | null | undefined,
+  action: ViewerGuardedAction,
+): boolean {
+  if (!isViewerCreatorRole(creatorRole)) return true;
+  return action === 'view' || action === 'refresh' || action === 'logout';
+}
+
+/** Who may hand out «رابط العارضين»: platform/complex managers, supervisors, coordinator, admin — never teacher/viewer. */
+export function canCreatorHandOutViewerLink(creatorRole?: string | null): boolean {
+  return allowedRegistrationRoles(creatorRole).some((o) => o.fixedRole === 'viewer');
+}
+
 /** Ask القاعدة الأساسية for a (fixed-role) scoped registration invite. */
 export async function fetchRegistrationInvite(
   creator: MotherInviteCreator,
@@ -1668,6 +1716,18 @@ export async function fetchRegistrationInvite(
   // Coordinator/admin links require BOTH complex and mosque (chosen in
   // the panel or locked by the creator's own scope) — never optional.
   const inviteScope = options.invite ?? {};
+  // Read-only enforcement (service layer, before any request): a viewer
+  // creates NO links at all, and «رابط العارضين» only from its allowed
+  // creators (teacher/viewer never) — the server caps stay authoritative.
+  if (isViewerCreatorRole(creator.role ?? creator.primaryRole)) {
+    throw new Error('حساب «عارض» للقراءة فقط ولا يمكنه إنشاء روابط تسجيل.');
+  }
+  if (
+    (inviteScope.fixedRole === 'viewer' || inviteScope.fixedRole === 'display') &&
+    !canCreatorHandOutViewerLink(creator.role ?? creator.primaryRole)
+  ) {
+    throw new Error('لا يمكنك إنشاء «رابط العارضين» بصلاحية حسابك الحالية.');
+  }
   const scopeError = validateRegistrationScope(inviteScope.fixedRole, {
     complexId: inviteScope.scopeComplexId ?? creator.complexId,
     complexName: inviteScope.scopeComplexName ?? creator.complexName,
