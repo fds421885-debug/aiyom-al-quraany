@@ -1,4 +1,4 @@
-import { HalqaRecord, MosqueRecord, normalizeLegacyAdminRole, normalizeViewerRole, ROLE_TO_LABEL, UserProfile, UserRole, UserRoleAssignment } from '../types';
+import { HalqaRecord, MosqueRecord, normalizeLegacyAdminRole, ROLE_TO_LABEL, UserProfile, UserRole, UserRoleAssignment } from '../types';
 
 export const MULTI_MOSQUE_ROLES = new Set<string>([
   'teacher',
@@ -83,14 +83,11 @@ export function normalizeRoleAssignments(
     // supervisor assignment already says who the person is.
     if ((item.role as string) === 'judge' && hasSupervisor) continue;
     // Legacy mosque-admin assignment = «إداري» (admin_staff), same role.
-    // «عارض» assignment (viewer/display) = display, mosque-bound, NO circle.
-    const role = normalizeViewerRole(normalizeLegacyAdminRole(
+    const role = normalizeLegacyAdminRole(
       ((item.role as string) === 'judge' ? 'teacher' : item.role) as UserRole,
-    ));
+    );
     const mosqueId = typeof item.mosqueId === 'string' && item.mosqueId.trim() ? item.mosqueId.trim() : null;
-    const halqaId = role === 'display'
-      ? null
-      : typeof item.halqaId === 'string' && item.halqaId.trim() ? item.halqaId.trim() : null;
+    const halqaId = typeof item.halqaId === 'string' && item.halqaId.trim() ? item.halqaId.trim() : null;
     const key = `${role}|${mosqueId || '*'}|${halqaId || '*'}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -189,7 +186,7 @@ export function getUserEffectiveRoles(
   if (!user) return [];
   const assignments = getUserRoleAssignments(user, halaqat);
   const roleSet = new Set<UserRole>(assignments.map((a) => a.role));
-  roleSet.add(normalizeViewerRole(normalizeLegacyAdminRole(user.role)));
+  roleSet.add(normalizeLegacyAdminRole(user.role));
 
   const ordered: UserRole[] = [];
   for (const r of SWITCHABLE_ROLE_ORDER) {
@@ -207,9 +204,9 @@ export function userHasRole(
   halaqat?: Array<Pick<HalqaRecord, 'id' | 'mosqueId' | 'teacherId'>>
 ): boolean {
   if (!user || !role) return false;
-  const wanted = normalizeViewerRole(normalizeLegacyAdminRole(role));
-  if (normalizeViewerRole(normalizeLegacyAdminRole(user.role)) === wanted) return true;
-  if (Array.isArray(user.roleAssignments) && user.roleAssignments.some((a) => normalizeViewerRole(normalizeLegacyAdminRole(a.role)) === wanted)) {
+  const wanted = normalizeLegacyAdminRole(role);
+  if (normalizeLegacyAdminRole(user.role) === wanted) return true;
+  if (Array.isArray(user.roleAssignments) && user.roleAssignments.some((a) => normalizeLegacyAdminRole(a.role) === wanted)) {
     return true;
   }
   if (

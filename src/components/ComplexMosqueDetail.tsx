@@ -480,7 +480,9 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
               <span>{tabMeta[activeTab].addBtn}</span>
             </button>
           ) : activeTab === 'parents' ? (
-            <MotherLinkButtons createLabel="إضافة ولي أمر" fixedRole="parent" complexId={complexId} complexName={complexName} mosqueId={mosque.id} mosqueName={mosque.name} />
+            <span className="text-body-sm text-light-on-surface-variant">
+              يُنشأ ولي الأمر تلقائيًا عند إنشاء الطالب، ويدخل برقم هاتفه
+            </span>
           ) : null}
         </div>
 

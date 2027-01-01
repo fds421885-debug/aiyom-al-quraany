@@ -13,7 +13,7 @@ import {
   type MotherPersonView,
   type MotherSyncState,
 } from '../lib/motherSync';
-import { normalizeLegacyAdminRole, normalizeViewerRole, ROLE_TO_LABEL, type UserProfile } from '../types';
+import { normalizeLegacyAdminRole, ROLE_TO_LABEL, type UserProfile } from '../types';
 
 /**
  * Mother-platform (data-azm / قواعد عزم) sync runner + UI merge.
@@ -31,8 +31,8 @@ import { normalizeLegacyAdminRole, normalizeViewerRole, ROLE_TO_LABEL, type User
  *
  * Merge: useMergedMotherPeople(localRows, scope) unions the light copy
  * into a list — mother-only people (every role: student, teacher,
- * coordinator, supervisor, admin, complex manager, parent,
- * viewer…) appear as synthetic rows, pending marked motherStatus=
+ * coordinator, supervisor, admin, complex manager, parent…)
+ * appear as synthetic rows, pending marked motherStatus=
  * 'pending', disabled hidden; matched local rows keep all operational
  * fields and only gain motherPersonId/motherStatus/fromMother stamps.
  * person.deleted removes the merged copy AND the local row matched by
@@ -186,13 +186,13 @@ function syntheticRow(
     role: view.primaryRole,
     roleAssignments: view.roles.map((role) => ({ role, mosqueId: mosqueId ?? null })),
     assignedComplex: view.complexName || scope.complexName || undefined,
-    mosqueName: view.mosqueName || scope.mosqueName || undefined,
     complexId,
     mosqueId,
     mosqueIds: mosqueId ? [mosqueId] : undefined,
-    // «عارض»: complex + mosque only, never a circle.
-    halqaId: view.primaryRole === 'display' ? undefined : view.halqaId || undefined,
-    halqaName: view.primaryRole === 'display' ? undefined : view.halqaName || undefined,
+    halqaId: view.halqaId || undefined,
+    halqaName: view.halqaName || undefined,
+    parentPhone: view.parentPhone || undefined,
+    linkedStudentIds: view.linkedStudentIds.length ? view.linkedStudentIds : undefined,
     attendanceStatus: 'غائب',
     arrivalMethod: '',
     recitationStatus: 'لم يبدأ',
@@ -224,28 +224,20 @@ export function useMergedMotherPeople(
     hs: scope.circles?.map((c) => c.id),
   });
   return useMemo(() => {
-    // Local legacy mosque-admin rows display/filter as «إداري», and
-    // viewer/display rows as «عارض», even when no synced view exists
-    // yet (display normalization only; viewer carries no circle).
-    const normRole = (r: UserProfile['role']) => normalizeViewerRole(normalizeLegacyAdminRole(r));
+    // Local legacy mosque-admin rows display/filter as «إداري» even when
+    // no synced view exists yet (display normalization only).
     localRows = localRows.map((row) =>
-      normRole(row.role) === row.role &&
-      !(row.roleAssignments ?? []).some((a) => normRole(a.role) !== a.role)
+      normalizeLegacyAdminRole(row.role) === row.role &&
+      !(row.roleAssignments ?? []).some((a) => normalizeLegacyAdminRole(a.role) !== a.role)
         ? row
         : {
             ...row,
-            role: normRole(row.role),
+            role: normalizeLegacyAdminRole(row.role),
             roleTitle:
-              normRole(row.role) === 'admin_staff'
-                ? ROLE_TO_LABEL.admin_staff
-                : normRole(row.role) === 'display'
-                  ? ROLE_TO_LABEL.display
-                  : row.roleTitle,
-            ...(normRole(row.role) === 'display' ? { halqaId: undefined, halqaName: undefined } : {}),
+              normalizeLegacyAdminRole(row.role) === 'admin_staff' ? ROLE_TO_LABEL.admin_staff : row.roleTitle,
             roleAssignments: (row.roleAssignments ?? []).map((a) => ({
               ...a,
-              role: normRole(a.role),
-              ...(normRole(a.role) === 'display' ? { halqaId: null } : {}),
+              role: normalizeLegacyAdminRole(a.role),
             })),
           },
     );
@@ -260,7 +252,6 @@ export function useMergedMotherPeople(
       // Existing rows track every transition (pending -> active removes the
       // badge, -> disabled hides the row in mergeMotherViews) on each sync.
       motherStatus: view.status,
-      ...(view.mosqueName ? { mosqueName: view.mosqueName } : {}),
       isActive: view.status === 'active' ? true : view.status === 'disabled' ? false : row.isActive,
       fromMother: true,
       ...(view.roles.length
@@ -276,6 +267,8 @@ export function useMergedMotherPeople(
         : {}),
       ...(view.halqaId ? { halqaId: view.halqaId } : {}),
       ...(view.halqaName ? { halqaName: view.halqaName } : {}),
+      ...(view.parentPhone && !row.parentPhone ? { parentPhone: view.parentPhone } : {}),
+      ...(view.linkedStudentIds.length ? { linkedStudentIds: view.linkedStudentIds } : {}),
     }));
     if (!result.motherOnly.length) return result.rows;
     const synthetic = result.motherOnly.map((view) =>

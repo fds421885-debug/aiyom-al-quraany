@@ -14,7 +14,6 @@ import {
   buildWhatsAppLink,
   fetchComplexWorkspaceSnapshot,
   isStudentEarlyReturnedOrExcluded,
-  normalizePhoneLookupKey,
   resolveManagerComplex,
   setParentChildTransportChoice,
   updateStudentTripProgress,
@@ -28,6 +27,8 @@ import {
   UserProfile,
 } from '../types';
 import { formatUserMosquesLabel, getUserMosqueIds } from '../utils/mosqueHelpers';
+import { parentPhoneKey, parentVisibleStudents } from '../lib/parentStudents';
+import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import { ToastFeedback } from './AlertFeedback';
 import { BrandLogo, LivingBackground } from './BrandLogo';
 import { RestoredArchiveBanner } from './ComplexQuranDay';
@@ -152,19 +153,28 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
   const userById = useMemo(() => new Map(displayUsers.map((u) => [u.id, u])), [displayUsers]);
   const mosqueById = useMemo(() => new Map(displayMosques.map((m) => [m.id, m])), [displayMosques]);
 
+  // واجهة أولياء الأمور: ONLY his linked student(s) — by linked id
+  // (القاعدة الأساسية sync), parent phone, or parent national id.
+  // Siblings on one phone all show; a disabled student is hidden;
+  // other families' students never pass. Mother-merged rows carry the
+  // linked ids + cross-filled parentPhone for synced families.
+  const mergedUsers = useMergedMotherPeople(displayUsers);
   const children = useMemo(() => {
-    const parentPhoneKey = normalizePhoneLookupKey(currentUser.phone);
-    return displayUsers.filter((u) => {
-      if (u.role !== 'student') return false;
-      if (currentUser.nationalId && u.parentNationalId?.trim() === currentUser.nationalId.trim()) {
-        return true;
-      }
-      if (parentPhoneKey && parentPhoneKey.length >= 7) {
-        return normalizePhoneLookupKey(u.parentPhone) === parentPhoneKey;
-      }
-      return false;
-    });
-  }, [displayUsers, currentUser.nationalId, currentUser.phone]);
+    const selfKey = parentPhoneKey(currentUser.phone);
+    const linked = new Set<string>(currentUser.linkedStudentIds ?? []);
+    for (const u of mergedUsers) {
+      if (u.role !== 'parent') continue;
+      const sameSelf =
+        u.id === currentUser.id ||
+        (currentUser.nationalId && u.nationalId === currentUser.nationalId) ||
+        (selfKey.length >= 7 && parentPhoneKey(u.phone) === selfKey);
+      if (sameSelf) for (const id of u.linkedStudentIds ?? []) linked.add(id);
+    }
+    return parentVisibleStudents(
+      { phone: currentUser.phone, nationalId: currentUser.nationalId, linkedStudentIds: [...linked] },
+      mergedUsers,
+    );
+  }, [mergedUsers, currentUser.id, currentUser.nationalId, currentUser.phone, currentUser.linkedStudentIds]);
 
   const mosqueAdminsForChildren = useMemo(() => {
     const childMosqueIds = new Set(

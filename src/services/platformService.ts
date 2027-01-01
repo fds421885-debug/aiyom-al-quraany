@@ -5,6 +5,12 @@ import {
   pickNextImamCommitteeName,
 } from '../data/sahabaNames';
 import { supabase } from '../lib/supabase';
+import { autoParentName } from '../lib/parentStudents';
+import {
+  motherPeopleViews,
+  MOTHER_SYNC_STORAGE_KEY,
+  type MotherSyncState,
+} from '../lib/motherSync';
 import {
   buildPhoneLookupKey,
   buildTelHref,
@@ -50,11 +56,9 @@ import {
   MosqueRecord,
   MosqueType,
   isPlatformManagerRole,
-  isViewerRole,
   normalizeComplexManagerRole,
   normalizeLegacyAdminRole,
   normalizePlatformManagerRole,
-  normalizeViewerRole,
   PHONE_LOGIN_ELIGIBLE_ROLES,
   QuestionEvaluation,
   QuranCommitteeRecord,
@@ -530,7 +534,7 @@ function roleRedirectMessage(role: UserRole): string {
     return 'تم التحقق من هويتك كولي أمر بنجاح.';
   }
   if (role === 'display') {
-    return 'تم التحقق من هويتك كعارض بنجاح. حسابك للقراءة فقط.';
+    return 'تم التحقق من شاشة العارض بنجاح.';
   }
   return 'تم التحقق من هويتك في قاعدة البيانات بنجاح.';
 }
@@ -709,15 +713,11 @@ function mapDbUser(row: DbUserRow): UserProfile {
   // old + synced-from-القاعدة الأساسية managers display, filter and
   // sign in as platform/complex managers. Stored values are not
   // rewritten here (link generation repairs them, see below).
-  const normalizedRole = normalizeViewerRole(
-    normalizeComplexManagerRole(
-      normalizePlatformManagerRole(normalizeLegacyAdminRole(row.role), row.role_title),
-    ),
-    row.role_title,
+  const normalizedRole = normalizeComplexManagerRole(
+    normalizePlatformManagerRole(normalizeLegacyAdminRole(row.role), row.role_title),
   );
   const legacyMosqueAdmin = normalizeLegacyAdminRole(row.role) !== row.role;
   const platformManager = normalizedRole === 'system_admin';
-  const viewer = normalizedRole === 'display';
   const rawPhone = row.phone?.trim()
     ? row.phone
     : row.role === 'parent' && /^0?5\d{8}$/.test(normalizeArabicDigits(row.national_id))
@@ -735,11 +735,9 @@ function mapDbUser(row: DbUserRow): UserProfile {
       ? ROLE_TO_LABEL.teacher
       : platformManager
         ? ROLE_TO_LABEL.system_admin
-        : viewer
-          ? ROLE_TO_LABEL.display
-          : legacyMosqueAdmin || row.role_title === 'إداري مسجد'
-            ? ROLE_TO_LABEL.admin_staff
-            : row.role_title || ROLE_TO_LABEL[normalizedRole] || normalizedRole,
+        : legacyMosqueAdmin || row.role_title === 'إداري مسجد'
+          ? ROLE_TO_LABEL.admin_staff
+          : row.role_title || ROLE_TO_LABEL[normalizedRole] || normalizedRole,
     assignedComplex: row.assigned_complex ?? undefined,
     assignedCommittee: row.assigned_committee ?? undefined,
     complexId: row.complex_id ?? undefined,
@@ -750,10 +748,9 @@ function mapDbUser(row: DbUserRow): UserProfile {
         mosqueIds: ids.length > 0 ? ids : undefined,
       };
     })(),
-    // «عارض»: complex + mosque only, never a circle.
-    halqaId: viewer ? undefined : row.halqa_id ?? undefined,
+    halqaId: row.halqa_id ?? undefined,
     quranCommitteeId: row.quran_committee_id ?? undefined,
-    halqaName: viewer ? undefined : row.halqa_name ?? undefined,
+    halqaName: row.halqa_name ?? undefined,
     track: row.track ?? undefined,
     planMode: row.plan_mode === 'pages' ? 'pages' : 'juz',
     planApprovalStatus:
@@ -1669,6 +1666,7 @@ async function executeSyncMissingParentAccounts(
     .from('platform_users')
     .select('*')
     .eq('role', 'student')
+    .eq('is_active', true)
     .eq('is_trial', false);
   if (complexId) {
     studentsQuery = studentsQuery.eq('complex_id', complexId);
@@ -1855,11 +1853,7 @@ async function executeSyncMissingParentAccounts(
 
   const toInsert = Array.from(groups.values()).map((g) => {
     const childNamesList = g.children.map((c) => c.name.trim()).filter(Boolean);
-    const firstNames = childNamesList.map((n) => n.split(/\s+/)[0]).filter(Boolean);
-    const parentName =
-      childNamesList.length === 1
-        ? `ولي أمر ${childNamesList[0]}`
-        : `ولي أمر: ${firstNames.slice(0, 3).join('، ')}`;
+    const parentName = autoParentName(childNamesList);
     const nid = allocateParentNationalId(g.displayPhone, g.preferredNid || null, usedNids);
 
     return {
@@ -2345,6 +2339,128 @@ async function updatePlatformUserSafe(id: string, patch: Record<string, unknown>
   return res;
 }
 
+/**
+ * Resolve a القاعدة الأساسية-synced parent by phone from the mother light
+ * copy (localStorage), creating/repairing his local platform_users row.
+ * Linked students are matched locally by national id; their parent_phone
+ * is filled (never overwritten) so واجهة أولياء الأمور shows exactly his
+ * student(s). Disabled parent/student never signs in / never links.
+ */
+async function ensureSyncedParentLoginRow(phoneKey: string): Promise<DbUserRow | null> {
+  if (!supabase || typeof localStorage === 'undefined') return null;
+  let views;
+  try {
+    const raw = localStorage.getItem(MOTHER_SYNC_STORAGE_KEY);
+    if (!raw) return null;
+    const state = JSON.parse(raw) as MotherSyncState;
+    views = motherPeopleViews({
+      people: state.people ?? {},
+      assignments: state.assignments ?? {},
+      complexes: state.complexes ?? {},
+      mosques: state.mosques ?? {},
+      deletedPersonIds: state.deletedPersonIds ?? {},
+      lastAppliedSeq: state.lastAppliedSeq ?? 0,
+    });
+  } catch {
+    return null;
+  }
+  const parentViews = views.filter(
+    (v) =>
+      v.primaryRole === 'parent' &&
+      v.status === 'active' &&
+      normalizePhoneLookupKey(v.phone) === phoneKey,
+  );
+  if (!parentViews.length) return null;
+  const linkedIds = [...new Set(parentViews.flatMap((v) => v.linkedStudentIds))];
+  const linkedStudents = views.filter(
+    (v) => linkedIds.includes(v.motherId) && v.status === 'active',
+  );
+  const phone = normalizePhoneInput(parentViews[0].phone);
+  const name =
+    parentViews.map((v) => v.name.trim()).find(Boolean) ||
+    autoParentName(linkedStudents.map((v) => v.name));
+
+  // Local student rows for the linked mother students (by national id).
+  const studentNids = linkedStudents
+    .map((v) => normalizeArabicDigits(v.nationalId).replace(/\D/g, ''))
+    .filter((n) => /^\d{10}$/.test(n));
+  let localStudents: DbUserRow[] = [];
+  if (studentNids.length) {
+    const res = await supabase
+      .from('platform_users')
+      .select('*')
+      .eq('role', 'student')
+      .eq('is_active', true)
+      .in('national_id', studentNids);
+    if (!res.error && Array.isArray(res.data)) localStudents = res.data as DbUserRow[];
+  }
+  for (const stu of localStudents) {
+    if (!normalizePhoneLookupKey(stu.parent_phone)) {
+      await supabase.from('platform_users').update({ parent_phone: phone }).eq('id', stu.id);
+    }
+  }
+  const complexId =
+    localStudents[0]?.complex_id ??
+    (parentViews[0].complexId && /^[0-9a-f-]{36}$/i.test(parentViews[0].complexId)
+      ? parentViews[0].complexId
+      : null);
+  const mosqueId = localStudents[0]?.mosque_id ?? null;
+
+  const parentsRes = await supabase
+    .from('platform_users')
+    .select('*')
+    .eq('role', 'parent')
+    .eq('is_trial', false);
+  const existing = ((parentsRes.data || []) as DbUserRow[]).filter(
+    (r) => normalizePhoneLookupKey(r.phone) === phoneKey,
+  );
+  const activeExisting = existing.find((r) => r.is_active);
+  if (activeExisting) {
+    const patch: Record<string, unknown> = {};
+    if (!activeExisting.complex_id && complexId) patch.complex_id = complexId;
+    if (!activeExisting.mosque_id && mosqueId) patch.mosque_id = mosqueId;
+    if (Object.keys(patch).length) {
+      await supabase.from('platform_users').update(patch).eq('id', activeExisting.id);
+      return { ...activeExisting, ...patch } as DbUserRow;
+    }
+    return activeExisting;
+  }
+  if (existing.length) return null; // disabled local parent: never resurrect
+
+  const parentNid = normalizeArabicDigits(parentViews[0].nationalId).replace(/\D/g, '');
+  const usedRes = await supabase.from('platform_users').select('national_id');
+  const usedNids = new Set(
+    ((usedRes.data || []) as Array<{ national_id: string }>).map((r) => r.national_id),
+  );
+  const nid = allocateParentNationalId(
+    phone,
+    /^\d{10}$/.test(parentNid) ? parentNid : null,
+    usedNids,
+  );
+  const inserted = await insertPlatformUserSafe({
+    name,
+    national_id: nid,
+    phone,
+    role: 'parent',
+    role_title: ROLE_TO_LABEL.parent,
+    complex_id: complexId,
+    assigned_complex: localStudents[0]?.assigned_complex ?? parentViews[0].complexName ?? null,
+    mosque_id: mosqueId,
+    children_names: linkedStudents.map((v) => v.name).filter(Boolean).join('، ') || '—',
+    attendance_status: 'غائب',
+    arrival_method: 'لم يحضر بعد',
+    recitation_status: 'لم يبدأ',
+    has_tested: false,
+    exam_questions: [],
+    exam_mistakes: [],
+    exam_evaluations: [],
+    direct_token: generateDirectToken(),
+    is_trial: false,
+    is_active: true,
+  });
+  return inserted.data ?? null;
+}
+
 export async function authenticateByNationalId(credential: string): Promise<AuthResult> {
   const cleanId = normalizeArabicDigits(credential).replace(/[\s-]/g, '').trim();
   const isTenDigits = /^\d{10}$/.test(cleanId);
@@ -2390,8 +2506,6 @@ export async function authenticateByNationalId(credential: string): Promise<Auth
         'platform_admin', 'platform_manager', 'super_admin',
         'مدير منصة', 'مدير المنصة', 'مدير النظام',
         'complex_admin', 'مدير مجمع',
-        // «عارض» variants (viewer/display) sign in by phone too.
-        'viewer', 'display_screen', 'عارض', 'العارض',
       ])
       .eq('is_trial', false);
 
@@ -2433,6 +2547,7 @@ export async function authenticateByNationalId(credential: string): Promise<Auth
       .from('platform_users')
       .select('complex_id, parent_phone')
       .eq('role', 'student')
+      .eq('is_active', true)
       .eq('is_trial', false);
 
     if (!stuRes.error && stuRes.data) {
@@ -2455,6 +2570,14 @@ export async function authenticateByNationalId(credential: string): Promise<Auth
         }
       }
     }
+  }
+
+  // 3b) Parent synced from القاعدة الأساسية (auto-created there with his
+  // student) may have no local row yet: his phone + linked student ids
+  // from the mother light copy create/repair the local parent row, link
+  // the student(s) by parent_phone, and sign him into واجهة أولياء الأمور.
+  if (!lookupError && (!existingRow || existingRow.is_trial) && phoneKey.length >= 8) {
+    existingRow = await ensureSyncedParentLoginRow(phoneKey);
   }
 
   if (lookupError) {
@@ -4951,43 +5074,6 @@ function userIsPlatformManager(user: UserProfile): boolean {
   );
 }
 
-/** Resolve a synced viewer's mother complex/mosque ids to LOCAL ids (by id, then by name). */
-async function resolveViewerLocalScope(
-  user: UserProfile,
-): Promise<{ complexId: string | null; mosqueId: string | null }> {
-  if (!supabase) return { complexId: null, mosqueId: null };
-  const norm = (v?: string | null) => String(v ?? '').trim().replace(/\s+/g, ' ');
-  const [cRes, mRes] = await Promise.all([
-    supabase.from('complexes').select('id, name'),
-    supabase.from('mosques').select('id, name, complex_id'),
-  ]);
-  const complexes = (cRes.data ?? []) as Array<{ id: string; name: string }>;
-  const mosques = (mRes.data ?? []) as Array<{ id: string; name: string; complex_id: string | null }>;
-  const wantedMosqueId = user.mosqueId ?? user.mosqueIds?.[0] ?? null;
-  const mosque =
-    mosques.find((m) => m.id === wantedMosqueId) ??
-    (user.mosqueName
-      ? mosques.find((m) => norm(m.name) === norm(user.mosqueName))
-      : undefined);
-  const complex =
-    complexes.find((c) => c.id === user.complexId) ??
-    (mosque?.complex_id ? complexes.find((c) => c.id === mosque.complex_id) : undefined) ??
-    (user.assignedComplex
-      ? complexes.find((c) => norm(c.name) === norm(user.assignedComplex))
-      : undefined);
-  return {
-    complexId: complex?.id ?? null,
-    mosqueId: mosque && (!complex || mosque.complex_id === complex.id) ? mosque.id : null,
-  };
-}
-
-function userIsViewer(user: UserProfile): boolean {
-  return (
-    isViewerRole(user.role, user.roleTitle) ||
-    (user.roleAssignments ?? []).some((a) => isViewerRole(a.role))
-  );
-}
-
 /**
  * Generate (and PERSIST) a direct-login token for each user.
  *
@@ -5002,9 +5088,7 @@ function userIsViewer(user: UserProfile): boolean {
  * Repair (login capability only, no other account data touched):
  * resolve the real row by id, then national id, then phone; for a
  * platform manager normalize role/role_title to system_admin/«مدير
- * منصة», and likewise for a «عارض» (viewer) normalize to
- * display/«عارض» with his complex+mosque scope (no circle), reactivate
- * unless disabled/withdrawn in القاعدة الأساسية
+ * منصة», reactivate unless disabled/withdrawn in القاعدة الأساسية
  * (motherStatus='disabled' is never resurrected and gets no link),
  * backfill phone, and if no local row exists at all create the minimal
  * login row. The token is returned ONLY after the write is read back,
@@ -5020,7 +5104,6 @@ export async function ensureDirectLoginLinksForUsers(
   for (const user of users) {
     if (user.motherStatus === 'disabled') continue; // تعطيل/انسحاب: no link
     const platformManager = userIsPlatformManager(user);
-    const viewer = !platformManager && userIsViewer(user);
     const nationalId = normalizeArabicDigits(user.nationalId || '').replace(/\D/g, '');
     const phone = normalizePhoneInput(user.phone || '');
     const phoneKey = normalizePhoneLookupKey(phone);
@@ -5043,11 +5126,9 @@ export async function ensureDirectLoginLinksForUsers(
             normalizePhoneLookupKey(r.phone) === phoneKey ||
             normalizePhoneLookupKey(r.national_id) === phoneKey,
         );
-        // Prefer a platform-manager row, then a viewer row; otherwise
-        // a single match only.
+        // Prefer a platform-manager row; otherwise a single match only.
         row =
           matches.find((r) => isPlatformManagerRole(r.role, r.role_title)) ??
-          matches.find((r) => isViewerRole(r.role, r.role_title)) ??
           (matches.length === 1 ? matches[0] : null);
       }
     }
@@ -5062,20 +5143,6 @@ export async function ensureDirectLoginLinksForUsers(
         patch.role_title = ROLE_TO_LABEL.system_admin;
         patch.is_active = true;
         if (!row.phone && phone) patch.phone = phone;
-      }
-      if (viewer) {
-        // Repair login capability of old + link-created viewers:
-        // role display/«عارض», active, complex+mosque scope, no circle.
-        patch.role = 'display';
-        patch.role_title = ROLE_TO_LABEL.display;
-        patch.is_active = true;
-        if (!row.phone && phone) patch.phone = phone;
-        const localScope = await resolveViewerLocalScope(user);
-        if (!row.complex_id && localScope.complexId) patch.complex_id = localScope.complexId;
-        if (!row.mosque_id && localScope.mosqueId) patch.mosque_id = localScope.mosqueId;
-        if (user.assignedComplex) patch.assigned_complex = user.assignedComplex;
-        patch.halqa_id = null;
-        patch.halqa_name = null;
       }
       const { data: updated, error } = await sb
         .from('platform_users')
@@ -5092,15 +5159,9 @@ export async function ensureDirectLoginLinksForUsers(
       continue;
     }
 
-    // No local row: a platform manager or a «عارض» gets a minimal login
-    // row created (synced from القاعدة الأساسية, login-capable here).
-    // A viewer row carries his complex+mosque scope and NO circle; a
-    // viewer without that scope gets no link (scope is mandatory).
-    if (!platformManager && !viewer) continue;
-    const viewerScope = viewer
-      ? await resolveViewerLocalScope(user)
-      : { complexId: null, mosqueId: null };
-    if (viewer && (!viewerScope.complexId || !viewerScope.mosqueId)) continue;
+    // No local row: only a platform manager gets a minimal login row
+    // created (synced from القاعدة الأساسية, login-capable here).
+    if (!platformManager) continue;
     const loginId = nationalId.length === 10 ? nationalId : phone.replace(/\D/g, '');
     if (!user.name?.trim() || loginId.length < 8) continue;
     const token = generateDirectToken();
@@ -5108,11 +5169,11 @@ export async function ensureDirectLoginLinksForUsers(
       name: user.name.trim(),
       national_id: loginId,
       phone,
-      role: platformManager ? 'system_admin' : 'display',
-      role_title: platformManager ? ROLE_TO_LABEL.system_admin : ROLE_TO_LABEL.display,
-      complex_id: viewer ? viewerScope.complexId : null,
-      mosque_id: viewer ? viewerScope.mosqueId : null,
-      assigned_complex: viewer ? user.assignedComplex ?? null : null,
+      role: 'system_admin',
+      role_title: ROLE_TO_LABEL.system_admin,
+      complex_id: null,
+      mosque_id: null,
+      assigned_complex: null,
       halqa_name: null,
       attendance_status: 'غائب',
       arrival_method: 'لم يحضر بعد',
