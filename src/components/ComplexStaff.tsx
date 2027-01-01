@@ -13,7 +13,14 @@ import { ConfirmModal } from './ConfirmModal';
 import { RoleContextBadges } from './ExistingAccountLinkModal';
 import { MultiMosqueSelector } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
-import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
+import { MotherLinkButtons, MotherStatusBadge, readMotherCreator, RegistrationLinksPanel } from './MotherLinkButtons';
+import { BulkDisableToolbar } from './BulkDisableAccounts';
+import {
+  bulkDisableEligibleIds,
+  canBulkDisableAccount,
+  selectAllVisibleBulk,
+  toggleBulkSelection,
+} from '../lib/motherSync';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import {
   formatUserMosquesLabel,
@@ -103,6 +110,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
   const [missingFields, setMissingFields] = useState<string[] | null>(null);
   const [existingMatch, setExistingMatch] = useState<ExistingAccountMatch | null>(null);
   const [regLinkModalOpen, setRegLinkModalOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const eduSupervisors = useMemo(
     () => users.filter((u) => userHasRole(u, 'edu_supervisor') || userHasRole(u, 'supervisor')),
@@ -138,6 +146,36 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
     [users]
   );
 
+  // «تعطيل المحدد»: complex-manager ceiling over his complex's staff
+  // (never another complex/platform manager, never himself).
+  const creatorScope = { complexId, complexName };
+  const creator = readMotherCreator(creatorScope);
+  const bulkEligibility = {
+    creatorRole: creator.role || 'complex_manager',
+    currentUserId: creator.id,
+    currentMotherPersonId: creator.motherPersonId,
+    currentNationalId: creator.nationalId,
+    complexId,
+  };
+  const isBulkEligible = (u: UserProfile) => canBulkDisableAccount(u, bulkEligibility);
+  const visibleStaff = useMemo(() => {
+    const byId = new Map<string, UserProfile>();
+    for (const group of [
+      eduSupervisors, adminSupervisors, eduCoordinators, adminStaff,
+      complexManagers, officers, displayScreens,
+    ]) {
+      for (const u of group) if (!byId.has(u.id)) byId.set(u.id, u);
+    }
+    return [...byId.values()];
+  }, [eduSupervisors, adminSupervisors, eduCoordinators, adminStaff, complexManagers, officers, displayScreens]);
+  const eligibleVisibleIds = bulkDisableEligibleIds(visibleStaff, bulkEligibility);
+  const selectedEligibleUsers = visibleStaff.filter(
+    (u) => selectedIds.has(u.id) && isBulkEligible(u)
+  );
+  const allVisibleSelected =
+    eligibleVisibleIds.length > 0 &&
+    eligibleVisibleIds.every((id) => selectedIds.has(id));
+
   const renderBadge = (status: UserProfile['attendanceStatus']) =>
     status === 'حاضر' ? (
       <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-label-sm font-label shrink-0">
@@ -161,7 +199,22 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
         className="p-3.5 rounded bg-light-surface-container-low border border-light-outline-variant/60 flex flex-col gap-2"
       >
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
+          <input
+            type="checkbox"
+            checked={selectedIds.has(u.id)}
+            disabled={!isBulkEligible(u)}
+            onChange={(e) =>
+              setSelectedIds((prev) => toggleBulkSelection(prev, u.id, e.target.checked))
+            }
+            aria-label={`تحديد ${u.name}`}
+            title={
+              isBulkEligible(u)
+                ? undefined
+                : 'لا يمكن تعطيل هذا الحساب من هنا (حسابك الحالي أو خارج صلاحيتك)'
+            }
+            className="mt-1 shrink-0 rounded-sm accent-[#004352] disabled:opacity-50"
+          />
+          <div className="min-w-0 flex-1">
             <strong className="block font-medium text-light-on-surface truncate">{u.name}</strong>
             <MotherStatusBadge motherStatus={u.motherStatus} fromMother={u.fromMother} />
             <span className="text-body-sm text-light-primary block truncate">{subText}</span>
@@ -215,6 +268,21 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
         onCopied={(_scoped, linkLabel) => onShowToast({ type: 'success', text: `تم نسخ «${linkLabel}».` })}
         onNotice={(text) => onShowToast({ type: 'error', text })}
         onError={() => onShowToast({ type: 'error', text: 'تعذر نسخ رابط التسجيل.' })}
+      />
+
+      <BulkDisableToolbar
+        selectedAccounts={selectedEligibleUsers}
+        creatorScope={creatorScope}
+        creatorRoleFallback="complex_manager"
+        selectAll={{
+          checked: allVisibleSelected,
+          disabled: eligibleVisibleIds.length === 0,
+          onChange: (checked) =>
+            setSelectedIds((prev) => selectAllVisibleBulk(prev, eligibleVisibleIds, checked)),
+        }}
+        onClearSelection={() => setSelectedIds(new Set())}
+        onRefresh={onRefresh}
+        onShowToast={onShowToast}
       />
 
       {/* 4 Role Groups */}

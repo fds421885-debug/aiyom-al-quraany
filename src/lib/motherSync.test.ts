@@ -1550,3 +1550,214 @@ test('parent sees ONLY his student(s); disabled student hidden', () => {
   ).map((u: { id: string }) => u.id);
   assert.deepEqual(visible.sort(), ['stu-mine', 'stu-sibling']);
 });
+
+/* ---- bulk disable «تعطيل المحدد» (fake accounts only) ---- */
+import {
+  buildBulkDisableRequest,
+  buildBulkDisableTarget,
+  bulkDisableConfirmText,
+  bulkDisableEligibleIds,
+  canBulkDisableAccount,
+  fetchBulkDisable,
+  formatBulkDisableResult,
+  selectAllVisibleBulk,
+  toggleBulkSelection,
+} from './motherSync.ts';
+
+test('bulk-disable eligibility: ceilings, scope, never self/disabled', () => {
+  const pm = { creatorRole: 'system_admin', currentUserId: 'fake-pm' };
+  assert.equal(canBulkDisableAccount({ id: 'fake-1', role: 'complex_manager' }, pm), true);
+  assert.equal(canBulkDisableAccount({ id: 'fake-2', role: 'parent' }, pm), true);
+  assert.equal(canBulkDisableAccount({ id: 'fake-pm', role: 'system_admin' }, pm), false, 'not self');
+  assert.equal(
+    canBulkDisableAccount(
+      { id: 'fake-3', role: 'teacher', motherPersonId: 'fake-mother-self' },
+      { ...pm, currentMotherPersonId: 'fake-mother-self' },
+    ),
+    false,
+    'not self by mother id',
+  );
+  assert.equal(
+    canBulkDisableAccount({ id: 'fake-4', role: 'teacher', motherStatus: 'disabled' }, pm),
+    false,
+    'already disabled hidden/not selectable',
+  );
+
+  const cm = { creatorRole: 'complex_manager', currentUserId: 'fake-cm', complexId: 'fake-c1' };
+  assert.equal(canBulkDisableAccount({ id: 'a', role: 'edu_supervisor', complexId: 'fake-c1' }, cm), true);
+  assert.equal(canBulkDisableAccount({ id: 'b', role: 'admin_supervisor', complexId: 'fake-c1' }, cm), true);
+  assert.equal(canBulkDisableAccount({ id: 'c', role: 'complex_manager', complexId: 'fake-c1' }, cm), false);
+  assert.equal(canBulkDisableAccount({ id: 'd', role: 'system_admin', complexId: 'fake-c1' }, cm), false);
+  assert.equal(canBulkDisableAccount({ id: 'e', role: 'display', complexId: 'fake-c1' }, cm), false);
+  assert.equal(canBulkDisableAccount({ id: 'f', role: 'financial_officer', complexId: 'fake-c1' }, cm), false);
+  assert.equal(canBulkDisableAccount({ id: 'g', role: 'teacher', complexId: 'fake-c2' }, cm), false, 'other complex');
+  assert.equal(
+    canBulkDisableAccount(
+      { id: 'h', role: 'teacher', complexId: 'fake-c1', roleAssignments: [{ role: 'complex_manager' }] },
+      cm,
+    ),
+    false,
+    'one out-of-ceiling role blocks (disable hits every role)',
+  );
+
+  const admin = {
+    creatorRole: 'admin_staff', currentUserId: 'fake-admin',
+    allowedRoles: ['student', 'teacher'], complexId: 'fake-c1', mosqueId: 'fake-m1',
+  };
+  assert.equal(canBulkDisableAccount({ id: 's', role: 'student', complexId: 'fake-c1', mosqueId: 'fake-m1' }, admin), true);
+  assert.equal(canBulkDisableAccount({ id: 't', role: 'teacher', complexId: 'fake-c1', mosqueIds: ['fake-m2'] }, admin), false, 'other mosque');
+  assert.equal(canBulkDisableAccount({ id: 'u', role: 'edu_coordinator', complexId: 'fake-c1', mosqueId: 'fake-m1' }, admin), false);
+
+  const sup = {
+    creatorRole: 'edu_supervisor', currentUserId: 'fake-sup',
+    allowedRoles: ['student', 'teacher', 'admin_staff', 'edu_coordinator', 'display'],
+    complexId: 'fake-c1',
+  };
+  assert.equal(canBulkDisableAccount({ id: 'v', role: 'edu_coordinator', complexId: 'fake-c1' }, sup), true);
+  assert.equal(canBulkDisableAccount({ id: 'w', role: 'admin_staff', complexId: 'fake-c1' }, sup), false, 'screen role above ceiling');
+  assert.equal(canBulkDisableAccount({ id: 'x', role: 'display', complexId: 'fake-c1' }, sup), false);
+  assert.deepEqual(
+    bulkDisableEligibleIds(
+      [
+        { id: 'v', role: 'edu_coordinator', complexId: 'fake-c1' },
+        { id: 'w', role: 'admin_staff', complexId: 'fake-c1' },
+        { id: 'fake-sup', role: 'edu_supervisor', complexId: 'fake-c1' },
+      ],
+      sup,
+    ),
+    ['v'],
+  );
+});
+
+test('bulk-disable selection: toggle + select-all visible/filtered only', () => {
+  let selected = toggleBulkSelection(new Set<string>(), 'fake-1', true);
+  selected = toggleBulkSelection(selected, 'fake-2', true);
+  selected = toggleBulkSelection(selected, 'fake-1', false);
+  assert.deepEqual([...selected], ['fake-2']);
+  // Select-all adds the visible eligible ids, keeps other-filter picks.
+  selected = selectAllVisibleBulk(selected, ['fake-3', 'fake-4'], true);
+  assert.deepEqual([...selected].sort(), ['fake-2', 'fake-3', 'fake-4']);
+  // Unchecking select-all removes only the visible ones.
+  selected = selectAllVisibleBulk(selected, ['fake-3', 'fake-4'], false);
+  assert.deepEqual([...selected], ['fake-2']);
+});
+
+test('bulk-disable payload: contract, creator, local-only identity targets', async () => {
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  const creator = {
+    id: 'fake-cm', name: 'مدير مجمع وهمي', phone: '0500000601',
+    nationalId: '1000000601', role: 'complex_manager',
+    complexId: 'fake-c1', complexName: 'مجمع وهمي',
+    mosqueId: 'fake-m1', mosqueName: 'مسجد وهمي',
+  };
+  const accounts = [
+    { id: 'fake-a', motherPersonId: 'fake-mother-a', nationalId: '1000000602', phone: '0500000602', name: 'معلم وهمي', role: 'teacher' },
+    // Local-only: no mother id -> nationalId/mobile/name for resolution.
+    { id: 'fake-b', nationalId: '1000000603', phone: '0500000603', name: 'طالب وهمي', role: 'student' },
+    // Parent phone-login: the 05… "nationalId" is sent as mobile.
+    { id: 'fake-c', nationalId: '0500000604', name: 'ولي أمر وهمي', role: 'parent' },
+  ];
+  assert.deepEqual(buildBulkDisableTarget(accounts[2]), { mobile: '0500000604', name: 'ولي أمر وهمي' });
+
+  const req = buildBulkDisableRequest(creator, accounts, config);
+  assert.ok(req);
+  assert.equal(req.url, 'https://fn.example.test/functions/v1/person-action');
+  assert.equal((req.init.headers as Record<string, string>)['x-mother-sync-key'], 'fake-test-key');
+  assert.equal(req.body.action, 'bulk-disable');
+  assert.equal(req.body.platform, 'yawm');
+  const sentCreator = req.body.creator as Record<string, unknown>;
+  assert.equal(sentCreator.name, 'مدير مجمع وهمي');
+  assert.equal(sentCreator.mobile, '0500000601');
+  assert.equal(sentCreator.nationalId, '1000000601');
+  assert.equal(sentCreator.role, 'complex_manager');
+  assert.deepEqual(sentCreator.complex, { id: 'fake-c1', name: 'مجمع وهمي' });
+  assert.deepEqual(sentCreator.mosque, { id: 'fake-m1', name: 'مسجد وهمي' });
+  assert.equal(sentCreator.complex_id, 'fake-c1');
+  assert.equal(sentCreator.mosque_id, 'fake-m1');
+  assert.deepEqual(req.body.targets, [
+    { personId: 'fake-mother-a', nationalId: '1000000602', mobile: '0500000602', name: 'معلم وهمي' },
+    { nationalId: '1000000603', mobile: '0500000603', name: 'طالب وهمي' },
+    { mobile: '0500000604', name: 'ولي أمر وهمي' },
+  ]);
+  assert.equal(buildBulkDisableRequest(creator, [], config), null);
+  assert.equal(
+    buildBulkDisableRequest(creator, accounts, { baseUrl: '', syncEventsUrl: '', syncKey: '' }),
+    null,
+  );
+
+  // Platform manager creator canonicalizes to platform_admin.
+  const pmReq = buildBulkDisableRequest(
+    { name: 'مدير منصة وهمي', phone: '0500000605', role: 'system_admin' },
+    accounts.slice(0, 1),
+    config,
+  );
+  assert.equal((pmReq!.body.creator as Record<string, unknown>).role, 'platform_admin');
+});
+
+test('bulk-disable result: honest partial failure, confirm text names ≤5', async () => {
+  const config = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://fn.example.test/functions/v1/sync-events',
+    syncKey: 'fake-test-key',
+  };
+  const creator = { name: 'مدير وهمي', phone: '0500000606', role: 'system_admin' };
+  const accounts = [
+    { id: 'fake-a', motherPersonId: 'fake-mother-a', name: 'أ وهمي' },
+    { id: 'fake-b', nationalId: '1000000607', name: 'ب وهمي' },
+    { id: 'fake-c', name: 'ج وهمي' },
+  ];
+  const result = await fetchBulkDisable(creator, accounts, {
+    config,
+    fetchFn: async () =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          results: [
+            { status: 'disabled' },
+            { status: 'already_disabled' },
+            { status: 'failed', reason: 'غير موجود في القاعدة الأساسية' },
+          ],
+          disabled: 1,
+          skipped: 0,
+          failed: 1,
+        }),
+      }) as Response,
+  });
+  assert.deepEqual(
+    [result.disabled, result.alreadyDisabled, result.skipped, result.failed],
+    [1, 1, 0, 1],
+  );
+  const message = formatBulkDisableResult(result);
+  assert.equal(message.type, 'error', 'partial failure is not a success toast');
+  assert.match(message.text, /تم تعطيل 1 حساب/);
+  assert.match(message.text, /تعذّر تعطيل 1/);
+  assert.match(message.text, /غير موجود في القاعدة الأساسية/);
+
+  const allOk = formatBulkDisableResult({
+    ok: true, results: [{ status: 'disabled' }, { status: 'disabled' }],
+    disabled: 2, alreadyDisabled: 0, skipped: 0, failed: 0,
+  });
+  assert.equal(allOk.type, 'success');
+  assert.match(allOk.text, /تم تعطيل 2 حساب في القاعدة الأساسية/);
+
+  await assert.rejects(
+    fetchBulkDisable(creator, accounts, {
+      config,
+      fetchFn: async () =>
+        ({ ok: false, status: 403, json: async () => ({ error: 'غير مصرّح.' }) }) as Response,
+    }),
+    /غير مصرّح.*HTTP 403/,
+  );
+  await assert.rejects(fetchBulkDisable(creator, [], { config }), /لم يتم تحديد أي حساب/);
+
+  assert.match(bulkDisableConfirmText(accounts), /تعطيل 3 حساب: «أ وهمي»، «ب وهمي»، «ج وهمي»/);
+  const six = Array.from({ length: 6 }, (_, i) => ({ id: `fake-${i}`, name: `وهمي ${i}` }));
+  assert.match(bulkDisableConfirmText(six), /تعطيل 6 حساب في القاعدة الأساسية/);
+  assert.doesNotMatch(bulkDisableConfirmText(six), /وهمي 0/);
+});

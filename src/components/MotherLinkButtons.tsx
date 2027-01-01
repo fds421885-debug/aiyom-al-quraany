@@ -99,7 +99,12 @@ export const MotherStatusBadge: React.FC<{
   );
 };
 
-function readCreator(scope: MotherScopeProps): MotherInviteCreator {
+/**
+ * Logged-in creator snapshot (session) completed with the screen scope —
+ * shared by the registration links and «تعطيل المحدد» so both send the
+ * same full creator payload to القاعدة الأساسية.
+ */
+export function readMotherCreator(scope: MotherScopeProps): MotherInviteCreator {
   let stored: MotherInviteCreator = {};
   try {
     const raw = window.sessionStorage.getItem(MOTHER_CREATOR_STORAGE_KEY);
@@ -160,7 +165,7 @@ export async function getScopedInviteUrl(
   scope: MotherScopeProps,
   fixedRole?: RegistrationFixedRole | null,
 ): Promise<string> {
-  const creator = readCreator(scope);
+  const creator = readMotherCreator(scope);
   // Exact return screen + direct mother /register (no intermediate page,
   // no attribution): normalize whatever invite URL comes back.
   const returnUrl = typeof window !== 'undefined' ? window.location.href : '';
@@ -598,7 +603,7 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
   circleName: lockedCircleName,
 }) => {
   const base = (baseUrl ?? getMotherSyncConfig().baseUrl).trim();
-  const creator = useMemo(() => readCreator({}), []);
+  const creator = useMemo(() => readMotherCreator({}), []);
   const options = useMemo(
     () => registrationRolesForSection(creator.role ?? creator.primaryRole, section, roles),
     [creator, section, roles],

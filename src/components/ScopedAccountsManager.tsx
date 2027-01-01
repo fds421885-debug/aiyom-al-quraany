@@ -11,8 +11,15 @@ import { ConfirmModal } from './ConfirmModal';
 import { ModalShell } from './ModalShell';
 import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
-import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
-import type { RegistrationFixedRole } from '../lib/motherSync';
+import { MotherLinkButtons, MotherStatusBadge, readMotherCreator, RegistrationLinksPanel } from './MotherLinkButtons';
+import { BulkDisableToolbar } from './BulkDisableAccounts';
+import {
+  bulkDisableEligibleIds,
+  canBulkDisableAccount,
+  selectAllVisibleBulk,
+  toggleBulkSelection,
+  type RegistrationFixedRole,
+} from '../lib/motherSync';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import {
   formatUserMosquesLabel,
@@ -94,6 +101,7 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
   const [roleFilter, setRoleFilter] = useState<'all' | UserRole>('all');
   const [mosqueFilter, setMosqueFilter] = useState(lockedMosqueId || '');
   const [busy, setBusy] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   // Add / Edit modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -165,6 +173,36 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
       );
     });
   }, [scopedUsers, search, roleFilter, mosqueFilter, lockedMosqueId, mosqueById, halqaById, halaqat]);
+
+  // «تعطيل المحدد»: only accounts within this user's role ceiling and
+  // complex/mosque scope are selectable, and never himself.
+  const creatorScope = {
+    complexId,
+    complexName,
+    mosqueId: lockedMosqueId ?? null,
+    mosqueName: lockedMosqueId ? mosqueById.get(lockedMosqueId)?.name ?? null : null,
+  };
+  const creator = readMotherCreator(creatorScope);
+  const creatorRoleFallback = allowedRoles.includes('admin_staff')
+    ? 'edu_supervisor'
+    : 'admin_staff';
+  const bulkEligibility = {
+    creatorRole: creator.role || creatorRoleFallback,
+    currentUserId,
+    currentMotherPersonId: creator.motherPersonId,
+    currentNationalId: creator.nationalId,
+    allowedRoles,
+    complexId,
+    mosqueId: lockedMosqueId ?? null,
+  };
+  const isBulkEligible = (u: UserProfile) => canBulkDisableAccount(u, bulkEligibility);
+  const eligibleFilteredIds = bulkDisableEligibleIds(filteredUsers, bulkEligibility);
+  const selectedEligibleUsers = users.filter(
+    (u) => selectedIds.has(u.id) && isBulkEligible(u)
+  );
+  const allFilteredSelected =
+    eligibleFilteredIds.length > 0 &&
+    eligibleFilteredIds.every((id) => selectedIds.has(id));
 
   const roleCounts = useMemo(() => {
     const map = new Map<UserRole, { total: number; online: number }>();
@@ -350,6 +388,21 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
         </div>
       </section>
 
+      <BulkDisableToolbar
+        selectedAccounts={selectedEligibleUsers}
+        creatorScope={creatorScope}
+        creatorRoleFallback={creatorRoleFallback}
+        selectAll={{
+          checked: allFilteredSelected,
+          disabled: eligibleFilteredIds.length === 0,
+          onChange: (checked) =>
+            setSelectedIds((prev) => selectAllVisibleBulk(prev, eligibleFilteredIds, checked)),
+        }}
+        onClearSelection={() => setSelectedIds(new Set())}
+        onRefresh={onRefresh}
+        onShowToast={onShowToast}
+      />
+
       {/* Accounts List / Table */}
       <section className="bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-md overflow-hidden">
         {filteredUsers.length === 0 ? (
@@ -367,6 +420,20 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
             <table className="w-full text-right border-collapse min-w-[680px]">
               <thead>
                 <tr className="bg-light-surface-container-low border-b border-light-outline-variant text-label-sm font-label text-light-on-surface-variant">
+                  <th className="py-3 px-4 w-10">
+                    <input
+                      type="checkbox"
+                      checked={allFilteredSelected}
+                      disabled={eligibleFilteredIds.length === 0}
+                      onChange={(e) =>
+                        setSelectedIds((prev) =>
+                          selectAllVisibleBulk(prev, eligibleFilteredIds, e.target.checked)
+                        )
+                      }
+                      aria-label="تحديد كل الحسابات الظاهرة"
+                      className="rounded-sm accent-[#004352] disabled:opacity-50"
+                    />
+                  </th>
                   <th className="py-3 px-4">الاسم والحالة</th>
                   <th className="py-3 px-3">رقم الهوية</th>
                   <th className="py-3 px-3">الدور</th>
@@ -402,6 +469,25 @@ export const ScopedAccountsManager: React.FC<ScopedAccountsManagerProps> = ({
                       key={u.id}
                       className="hover:bg-light-surface-container-low/50 transition-colors"
                     >
+                      <td className="py-3 px-4">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(u.id)}
+                          disabled={!isBulkEligible(u)}
+                          onChange={(e) =>
+                            setSelectedIds((prev) =>
+                              toggleBulkSelection(prev, u.id, e.target.checked)
+                            )
+                          }
+                          aria-label={`تحديد ${u.name}`}
+                          title={
+                            isBulkEligible(u)
+                              ? undefined
+                              : 'لا يمكن تعطيل هذا الحساب من هنا (حسابك الحالي أو خارج صلاحيتك)'
+                          }
+                          className="rounded-sm accent-[#004352] disabled:opacity-50"
+                        />
+                      </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2">
                           <span

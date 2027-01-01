@@ -2025,3 +2025,367 @@ export async function fetchPersonActionUrl(
   }
   return url;
 }
+
+/* ------------------------------------------------------------------ */
+/* Bulk disable («تعطيل المحدد») — mother is the source of truth      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Bulk-disable contract with القاعدة الأساسية:
+ *   POST {mother}/functions/v1/person-action  (x-mother-sync-key header,
+ *   same as the signed person-action create calls above)
+ *   body { action:'bulk-disable', platform:'yawm', creator:{…},
+ *          targets:[{personId?|nationalId?|mobile?|name?}] }
+ *   -> { ok, results:[{status:'disabled'|'already_disabled'|'skipped'|
+ *        'failed', reason?}], disabled, skipped, failed }
+ * Nothing is disabled locally only: the mother disables, the sync poll
+ * then hides the accounts from the active lists per the existing rules.
+ * A local-only account (no mother id) is sent by nationalId/mobile/name;
+ * if the mother cannot resolve it, that target comes back 'failed' and
+ * the UI surfaces it honestly instead of pretending it was disabled.
+ */
+export interface BulkDisableAccount {
+  id?: string | null;
+  motherPersonId?: string | null;
+  nationalId?: string | null;
+  phone?: string | null;
+  mobile?: string | null;
+  name?: string | null;
+  role?: string | null;
+  roleAssignments?: Array<{ role?: string | null }> | null;
+  motherStatus?: string | null;
+  isActive?: boolean | null;
+  complexId?: string | null;
+  mosqueId?: string | null;
+  mosqueIds?: string[] | null;
+}
+
+export interface BulkDisableEligibility {
+  /** Logged-in user's Yawm role (active role when switched). */
+  creatorRole?: string | null;
+  currentUserId?: string | null;
+  currentMotherPersonId?: string | null;
+  currentNationalId?: string | null;
+  /** Roles this screen manages (intersected with the creator ceiling). */
+  allowedRoles?: string[] | null;
+  /** Screen scope: accounts of another complex/mosque are not selectable. */
+  complexId?: string | null;
+  mosqueId?: string | null;
+}
+
+/** Canonical mother role value for any Yawm/legacy role spelling. */
+export function canonicalBulkRole(role?: string | null): string {
+  const raw = String(role ?? '').trim().toLowerCase();
+  if (!raw) return '';
+  if (raw === 'supervisor') return 'edu_supervisor';
+  if (raw === 'coordinator') return 'edu_coordinator';
+  if (raw === 'admin' || isLegacyMosqueAdminFixedRole(raw)) return 'admin_staff';
+  if (isLegacyJudgeRole(raw)) return 'teacher';
+  return canonicalFixedRole(raw) ?? raw;
+}
+
+/**
+ * May the logged-in user bulk-disable this account? Client mirror of the
+ * mother ceilings (the server stays authoritative and reports per-target
+ * skipped/failed): never oneself, never an already-disabled account,
+ * platform manager manages everyone, everyone else only accounts whose
+ * EVERY role sits within his registration ceiling (disabling a person
+ * disables all his roles, so one out-of-ceiling role blocks selection),
+ * intersected with the screen's managed roles and complex/mosque scope.
+ */
+export function canBulkDisableAccount(
+  account: BulkDisableAccount,
+  opts: BulkDisableEligibility,
+): boolean {
+  if (!account) return false;
+  if (account.motherStatus === 'disabled' || account.isActive === false) return false;
+  const same = (a?: string | null, b?: string | null) =>
+    Boolean(a && b && String(a).trim() === String(b).trim());
+  if (same(account.id, opts.currentUserId)) return false;
+  if (same(account.motherPersonId, opts.currentMotherPersonId)) return false;
+  if (same(account.nationalId, opts.currentNationalId)) return false;
+  if (opts.complexId && account.complexId && account.complexId !== opts.complexId) return false;
+  if (opts.mosqueId) {
+    const mosqueIds = [
+      ...(account.mosqueId ? [account.mosqueId] : []),
+      ...(account.mosqueIds ?? []),
+    ];
+    if (mosqueIds.length > 0 && !mosqueIds.includes(opts.mosqueId)) return false;
+  }
+  if (isPlatformManagerCreatorRole(opts.creatorRole)) return true;
+  const ceiling = new Set(
+    allowedRegistrationRoles(opts.creatorRole).map((o) => canonicalBulkRole(o.fixedRole)),
+  );
+  if (ceiling.size === 0) return false;
+  if (opts.allowedRoles && opts.allowedRoles.length > 0) {
+    const screen = new Set(opts.allowedRoles.map((r) => canonicalBulkRole(r)));
+    for (const role of [...ceiling]) if (!screen.has(role)) ceiling.delete(role);
+  }
+  const roles = [
+    account.role,
+    ...(account.roleAssignments ?? []).map((a) => a?.role),
+  ]
+    .map((r) => canonicalBulkRole(r))
+    .filter(Boolean);
+  if (roles.length === 0) return false;
+  return roles.every((r) => ceiling.has(r));
+}
+
+/** Ids of the accounts in `accounts` the user may bulk-disable. */
+export function bulkDisableEligibleIds(
+  accounts: BulkDisableAccount[],
+  opts: BulkDisableEligibility,
+): string[] {
+  return accounts
+    .filter((a) => a.id && canBulkDisableAccount(a, opts))
+    .map((a) => String(a.id));
+}
+
+/** Toggle one id in a selection set (pure; returns a new set). */
+export function toggleBulkSelection(
+  selected: ReadonlySet<string>,
+  id: string,
+  checked: boolean,
+): Set<string> {
+  const next = new Set(selected);
+  if (checked) next.add(id);
+  else next.delete(id);
+  return next;
+}
+
+/**
+ * Select-all over the VISIBLE (filtered) eligible ids only: checking adds
+ * them to the selection, unchecking removes just those — selections made
+ * under another filter are preserved.
+ */
+export function selectAllVisibleBulk(
+  selected: ReadonlySet<string>,
+  visibleEligibleIds: string[],
+  checked: boolean,
+): Set<string> {
+  const next = new Set(selected);
+  for (const id of visibleEligibleIds) {
+    if (checked) next.add(id);
+    else next.delete(id);
+  }
+  return next;
+}
+
+export interface BulkDisableTarget {
+  personId?: string;
+  nationalId?: string;
+  mobile?: string;
+  name?: string;
+}
+
+/**
+ * One bulk-disable target: mother personId when known, otherwise the
+ * local identity (nationalId/mobile/name) for the mother to resolve.
+ * A parent's phone-login "nationalId" (05…) is sent as mobile, never as
+ * a national id.
+ */
+export function buildBulkDisableTarget(account: BulkDisableAccount): BulkDisableTarget {
+  const target: BulkDisableTarget = {};
+  const personId = String(account.motherPersonId ?? '').trim();
+  if (personId) target.personId = personId;
+  const nationalId = String(account.nationalId ?? '').trim();
+  let mobile = String(account.mobile ?? account.phone ?? '').trim();
+  if (/^[12]\d{9}$/.test(nationalId)) target.nationalId = nationalId;
+  else if (!mobile && /^05\d{8}$/.test(nationalId)) mobile = nationalId;
+  if (mobile) target.mobile = mobile;
+  const name = String(account.name ?? '').trim();
+  if (name) target.name = name;
+  return target;
+}
+
+export interface BulkDisableRequest {
+  url: string;
+  init: RequestInit;
+  body: Record<string, unknown>;
+}
+
+/** Build the POST {action:'bulk-disable',…} to person-action (pure). */
+export function buildBulkDisableRequest(
+  creator: MotherInviteCreator,
+  accounts: BulkDisableAccount[],
+  config: MotherSyncConfig = getMotherSyncConfig(),
+): BulkDisableRequest | null {
+  const url = personActionUrl(config);
+  if (!url || !config.syncKey || accounts.length === 0) return null;
+  const creatorRole = canonicalCreatorRole(creator);
+  const body: Record<string, unknown> = {
+    action: 'bulk-disable',
+    platform: MOTHER_REGISTER_PLATFORM,
+    creator: {
+      // Logged-in user in full, same creator shape the mother already
+      // reads for registration invites (contract fields + flat aliases).
+      id: creator.id ?? '',
+      mother_person_id: creator.motherPersonId ?? '',
+      motherPersonId: creator.motherPersonId ?? '',
+      name: creator.name ?? '',
+      mobile: creator.mobile ?? creator.phone ?? '',
+      phone: creator.phone ?? creator.mobile ?? '',
+      nationalId: creator.nationalId ?? '',
+      national_id: creator.nationalId ?? '',
+      role: creatorRole,
+      yawm_role: creator.role ?? '',
+      primary_role: creator.primaryRole ?? creator.role ?? '',
+      role_title: creator.roleTitle ?? '',
+      is_platform_manager: creatorRole === 'platform_admin',
+      complex: { id: creator.complexId ?? '', name: creator.complexName ?? '' },
+      mosque: { id: creator.mosqueId ?? '', name: creator.mosqueName ?? '' },
+      circle: { id: creator.circleId ?? '', name: creator.circleName ?? '' },
+      complex_id: creator.complexId ?? '',
+      complex_name: creator.complexName ?? '',
+      mosque_id: creator.mosqueId ?? '',
+      mosque_name: creator.mosqueName ?? '',
+      circle_id: creator.circleId ?? '',
+      circle_name: creator.circleName ?? '',
+    },
+    targets: accounts.map((a) => buildBulkDisableTarget(a)),
+  };
+  return {
+    url,
+    body,
+    init: {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        // Same platform sync key header as the person-action create calls.
+        'x-mother-sync-key': config.syncKey,
+      },
+      body: JSON.stringify(body),
+    },
+  };
+}
+
+export type BulkDisableStatus = 'disabled' | 'already_disabled' | 'skipped' | 'failed';
+
+export interface BulkDisableResultItem {
+  status: BulkDisableStatus;
+  reason?: string;
+}
+
+export interface BulkDisableResult {
+  ok: boolean;
+  results: BulkDisableResultItem[];
+  disabled: number;
+  alreadyDisabled: number;
+  skipped: number;
+  failed: number;
+}
+
+/**
+ * Ask القاعدة الأساسية to disable the selected accounts. Throws the
+ * REAL error on transport/config/HTTP failure (nothing is disabled
+ * locally as a fallback); per-target outcomes come back in the result
+ * for an honest partial-failure message.
+ */
+export async function fetchBulkDisable(
+  creator: MotherInviteCreator,
+  accounts: BulkDisableAccount[],
+  options: { config?: MotherSyncConfig; fetchFn?: FetchFn } = {},
+): Promise<BulkDisableResult> {
+  if (accounts.length === 0) {
+    throw new Error('لم يتم تحديد أي حساب للتعطيل.');
+  }
+  const request = buildBulkDisableRequest(
+    creator,
+    accounts,
+    options.config ?? getMotherSyncConfig(),
+  );
+  if (!request) {
+    throw new Error(
+      'لم تُضبط إعدادات الربط مع القاعدة الأساسية (رابط الأحداث أو مفتاح المزامنة) فلا يمكن تعطيل الحسابات منها.',
+    );
+  }
+  const fetchFn = options.fetchFn ?? fetch;
+  const response = await fetchFn(request.url, request.init);
+  const body = (await response.json().catch(() => null)) as {
+    ok?: unknown;
+    results?: unknown;
+    disabled?: unknown;
+    skipped?: unknown;
+    failed?: unknown;
+    error?: unknown;
+  } | null;
+  if (!response.ok) {
+    const serverError = typeof body?.error === 'string' && body.error ? body.error : '';
+    throw new Error(
+      serverError
+        ? `${serverError} (HTTP ${response.status})`
+        : `تعذّر تعطيل الحسابات المحددة في القاعدة الأساسية (HTTP ${response.status}).`,
+    );
+  }
+  const results: BulkDisableResultItem[] = Array.isArray(body?.results)
+    ? body.results.map((item) => {
+        const row = (item ?? {}) as { status?: unknown; reason?: unknown };
+        const status = (
+          ['disabled', 'already_disabled', 'skipped', 'failed'].includes(String(row.status))
+            ? String(row.status)
+            : 'failed'
+        ) as BulkDisableStatus;
+        return {
+          status,
+          ...(typeof row.reason === 'string' && row.reason ? { reason: row.reason } : {}),
+        };
+      })
+    : [];
+  const count = (status: BulkDisableStatus) => results.filter((r) => r.status === status).length;
+  const num = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) ? value : null;
+  return {
+    ok: body?.ok !== false,
+    results,
+    disabled: results.length ? count('disabled') : num(body?.disabled) ?? 0,
+    alreadyDisabled: count('already_disabled'),
+    skipped: results.length ? count('skipped') : num(body?.skipped) ?? 0,
+    failed: results.length ? count('failed') : num(body?.failed) ?? 0,
+  };
+}
+
+/** Confirm-dialog text: the count, plus the names when there are ≤5. */
+export function bulkDisableConfirmText(accounts: BulkDisableAccount[]): string {
+  const names = accounts.map((a) => String(a.name ?? '').trim()).filter(Boolean);
+  const who =
+    accounts.length <= 5 && names.length === accounts.length
+      ? `: ${names.map((n) => `«${n}»`).join('، ')}`
+      : '';
+  return `سيتم تعطيل ${accounts.length} حساب${who} في القاعدة الأساسية، وسيختفي المعطَّل من القوائم النشطة. هل تريد المتابعة؟`;
+}
+
+/**
+ * Honest outcome message: full success, or exactly how many were
+ * disabled / already disabled / skipped / failed (with the mother's
+ * reasons, deduplicated) — never a blanket success on partial failure.
+ */
+export function formatBulkDisableResult(result: BulkDisableResult): {
+  text: string;
+  type: 'success' | 'error';
+} {
+  const parts: string[] = [];
+  if (result.disabled > 0) {
+    parts.push(`تم تعطيل ${result.disabled} حساب في القاعدة الأساسية`);
+  }
+  if (result.alreadyDisabled > 0) {
+    parts.push(`${result.alreadyDisabled} كان معطَّلًا من قبل`);
+  }
+  if (result.skipped > 0) parts.push(`تم تخطي ${result.skipped}`);
+  if (result.failed > 0) parts.push(`تعذّر تعطيل ${result.failed}`);
+  if (parts.length === 0) parts.push('لم يتم تعطيل أي حساب');
+  const reasons = [
+    ...new Set(
+      result.results
+        .filter((r) => (r.status === 'skipped' || r.status === 'failed') && r.reason)
+        .map((r) => r.reason as string),
+    ),
+  ].slice(0, 3);
+  const text = `${parts.join('، ')}.${reasons.length ? ` (${reasons.join('؛ ')})` : ''}`;
+  return {
+    text,
+    type: result.failed > 0 || result.skipped > 0 || result.disabled + result.alreadyDisabled === 0
+      ? 'error'
+      : 'success',
+  };
+}
