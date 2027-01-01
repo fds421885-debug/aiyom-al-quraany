@@ -479,7 +479,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
                   <span className="min-w-0 flex-1 basis-[160px] font-label text-label-md text-light-on-surface">
                     اختر مدراء المجمع (يمكن اختيار أكثر من مدير)
                   </span>
-                  <MotherLinkButtons createLabel="إضافة مدير مجمع" fixedRole="complex_manager" />
+                  <MotherLinkButtons createLabel="إضافة مدير مجمع" fixedRole="complex_manager" complexes={complexes} />
                 </div>
                 <ManagerCheckboxes
                   managers={managers}

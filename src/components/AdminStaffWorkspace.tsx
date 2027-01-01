@@ -905,7 +905,7 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
   if (activeTab === 'students') {
     pageTitle = `الطلاب — ${mosqueName}`;
     pageSubtitle = 'الطلاب المعتمدون لليوم القرآني وجميع طلاب المسجد وتحديد وسائل النقل';
-    headerAction = activeArchive ? undefined : <MotherLinkButtons createLabel="تسجيل طالب" fixedRole="student" complexId={adminMosque?.complexId} mosqueId={adminMosque?.id} mosqueName={adminMosque?.name} />;
+    headerAction = activeArchive ? undefined : <MotherLinkButtons createLabel="تسجيل طالب" fixedRole="student" complexId={adminMosque?.complexId} complexName={complex?.name} mosqueId={adminMosque?.id} mosqueName={adminMosque?.name} circles={displayHalaqat} />;
   } else if (activeTab === 'halaqat') {
     pageTitle = `الحلقات — ${mosqueName}`;
     pageSubtitle = 'عرض حلقات المسجد والمعلمين والطلاب وإدارة تفاصيل كل حلقة';

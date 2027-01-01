@@ -1975,3 +1975,142 @@ test('admin creator student/teacher link: chosen circle in scope, creator untouc
   assert.equal(noCircle.circle_id, undefined);
   assert.equal(noCircle.circle_name, undefined);
 });
+
+/* ------- link-creation scope flow: known locked, unknown asked ------- */
+import {
+  circlesAvailableForScope,
+  knownCreatorScope,
+  preselectSingleScopeOptions,
+  registrationScopeDialogReady,
+} from './motherSync.ts';
+
+test('known creator scope: unique mosque locked, multi-mosque must choose', () => {
+  const admin = knownCreatorScope({
+    role: 'admin_staff', complexId: 'c1', complexName: 'مجمع وهمي',
+    mosqueId: 'm1', mosqueName: 'مسجد وهمي', mosqueIds: ['m1'],
+  });
+  assert.equal(admin.mosqueId, 'm1');
+  // Admin (complex+mosque known) creating a student link: circle only.
+  assert.deepEqual(
+    registrationScopeDialogFields('student', admin, { circlesAvailable: true }),
+    ['circle'],
+  );
+  assert.deepEqual(
+    registrationScopeDialogFields('student', admin, { circlesAvailable: false }),
+    [],
+  );
+  const multi = knownCreatorScope({
+    role: 'edu_supervisor', complexId: 'c1', complexName: 'مجمع وهمي',
+    mosqueId: 'm1', mosqueIds: ['m1', 'm2'],
+  });
+  assert.equal(multi.complexId, 'c1');
+  assert.equal(multi.mosqueId, null, 'first mosque never silently the scope');
+  assert.deepEqual(
+    registrationScopeDialogFields('edu_coordinator', multi),
+    ['mosque'],
+  );
+  // Platform manager: complex→mosque→circle; complex manager: mosque→circle.
+  assert.deepEqual(registrationScopeDialogFields('student', {}), ['complex', 'mosque', 'circle']);
+  assert.deepEqual(
+    registrationScopeDialogFields('student', { complexId: 'c1', complexName: 'مجمع وهمي' }),
+    ['mosque', 'circle'],
+  );
+});
+
+test('single option preselected cascading complex→mosque→circle, still shown', () => {
+  const lists = {
+    complexes: [{ id: 'c1', name: 'مجمع وهمي' }],
+    mosques: [
+      { id: 'm1', name: 'مسجد وهمي', complexId: 'c1' },
+      { id: 'm9', name: 'مسجد آخر وهمي', complexId: 'c9' },
+    ],
+    circles: [
+      { id: 'h1', name: 'حلقة وهمية', complexId: 'c1', mosqueId: 'm1' },
+      { id: 'h9', name: 'حلقة أخرى وهمية', complexId: 'c1', mosqueId: 'm9' },
+    ],
+  };
+  const draft = preselectSingleScopeOptions({}, ['complex', 'mosque', 'circle'], lists);
+  assert.deepEqual(
+    [draft.complexId, draft.mosqueId, draft.circleId],
+    ['c1', 'm1', 'h1'],
+  );
+  // Two mosques in the complex: mosque not preselected, circle waits.
+  const two = preselectSingleScopeOptions(
+    { complexId: 'c1', complexName: 'مجمع وهمي' },
+    ['mosque', 'circle'],
+    { mosques: [...lists.mosques, { id: 'm2', name: 'مسجد ثانٍ وهمي', complexId: 'c1' }], circles: lists.circles },
+  );
+  assert.equal(two.mosqueId ?? null, null);
+  assert.equal(two.circleId ?? null, null);
+});
+
+test('circle required when mosque has circles, skipped when it has none', () => {
+  const circles = [{ id: 'h1', name: 'حلقة وهمية', complexId: 'c1', mosqueId: 'm1' }];
+  const scope = { complexId: 'c1', complexName: 'مجمع وهمي', mosqueId: 'm1', mosqueName: 'مسجد وهمي' };
+  assert.equal(circlesAvailableForScope('student', scope, circles), true);
+  assert.equal(circlesAvailableForScope('student', { ...scope, mosqueId: 'm2' }, circles), false);
+  assert.equal(circlesAvailableForScope('student', { complexId: 'c1' }, circles), undefined);
+  assert.equal(circlesAvailableForScope('admin_staff', scope, circles), undefined);
+  assert.match(
+    validateRegistrationScope('teacher', scope, { circlesAvailable: true })!,
+    /الحلقة إلزامي/,
+  );
+  assert.equal(validateRegistrationScope('teacher', scope, { circlesAvailable: false }), null);
+  assert.equal(registrationScopeDialogReady('student', scope, ['circle'], circles), false);
+  assert.equal(
+    registrationScopeDialogReady('student', { ...scope, circleId: 'h1', circleName: 'حلقة وهمية' }, ['circle'], circles),
+    true,
+  );
+  assert.equal(
+    registrationScopeDialogReady('student', { ...scope, mosqueId: 'm2', mosqueName: 'مسجد بلا حلقات وهمي' }, ['circle'], circles),
+    true,
+  );
+  assert.match(validateRegistrationScope('complex_manager', {})!, /المجمع إلزامي/);
+  assert.match(validateRegistrationScope('edu_supervisor', {})!, /المجمع إلزامي/);
+  assert.equal(validateRegistrationScope('edu_supervisor', { complexId: 'c1' }), null);
+  assert.match(validateRegistrationScope('student', { complexId: 'c1' })!, /المسجد إلزامي/);
+});
+
+test('invite payload carries full chosen scope names+ids, stripped per role', () => {
+  const cfg = {
+    baseUrl: 'https://mother.example.test',
+    syncEventsUrl: 'https://mother.example.test/functions/v1/sync-events',
+    syncKey: 'fake-sync-key',
+  };
+  // Complex-manager link: complex only — no mosque anywhere top-level.
+  const cm = buildScopedInviteRequest(
+    { name: 'مدير وهمي', phone: '0500000501', role: 'system_admin', mosqueId: 'mX', mosqueName: 'مسجد وهمي' },
+    cfg,
+    { fixedRole: 'complex_manager', scopeComplexId: 'c1', scopeComplexName: 'مجمع وهمي' },
+  )!.body;
+  assert.equal(cm.scope_complex_id, 'c1');
+  assert.equal(cm.scope_complex_name, 'مجمع وهمي');
+  assert.equal(cm.mosque_id, undefined);
+  assert.equal(cm.scope_mosque_id, undefined);
+  // Multi-mosque supervisor, mosque chosen in dialog: chosen pair sent,
+  // creator mosque_ids listed; unchosen: no first-mosque scope claimed.
+  const sup = { name: 'مشرف وهمي', phone: '0500000502', role: 'edu_supervisor',
+    complexId: 'c1', complexName: 'مجمع وهمي', mosqueId: 'm1', mosqueIds: ['m1', 'm2'] };
+  const chosen = buildScopedInviteRequest(sup, cfg, {
+    fixedRole: 'edu_coordinator', scopeComplexId: 'c1', scopeComplexName: 'مجمع وهمي',
+    scopeMosqueId: 'm2', scopeMosqueName: 'مسجد ثانٍ وهمي',
+  })!.body;
+  assert.equal(chosen.scope_mosque_id, 'm2');
+  assert.equal(chosen.scope_mosque_name, 'مسجد ثانٍ وهمي');
+  assert.deepEqual((chosen.creator as Record<string, unknown>).mosque_ids, ['m1', 'm2']);
+  const unchosen = buildScopedInviteRequest(sup, cfg, { fixedRole: 'edu_supervisor' })!.body;
+  assert.equal(unchosen.scope_mosque_id, undefined);
+  assert.equal(unchosen.mosque_id, undefined);
+  assert.equal((unchosen.creator as Record<string, unknown>).mosque_id, '');
+  // Teacher creator: his known circle rides the student link.
+  const teacher = buildScopedInviteRequest(
+    { name: 'معلم وهمي', phone: '0500000503', role: 'teacher', complexId: 'c1',
+      complexName: 'مجمع وهمي', mosqueId: 'm1', mosqueName: 'مسجد وهمي',
+      circleId: 'h1', circleName: 'حلقة وهمية' },
+    cfg,
+    { fixedRole: 'student' },
+  )!.body;
+  assert.equal(teacher.scope_circle_id, 'h1');
+  assert.equal(teacher.scope_circle_name, 'حلقة وهمية');
+  assert.equal(teacher.scope_mosque_id, 'm1');
+});
