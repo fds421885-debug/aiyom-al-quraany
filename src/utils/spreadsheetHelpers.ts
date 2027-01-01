@@ -226,9 +226,17 @@ export function getAccountMissingFields(u: UserProfile): string[] {
     missing.push('رقم الجوال');
   }
 
+  // Parent mobile is MANDATORY for every student (primary role or a
+  // student role assignment); the student's own mobile is optional.
+  // A row missing it stays a staged draft — never a platform account.
+  const hasStudentRole =
+    u.role === 'student' || (u.roleAssignments ?? []).some((a) => a.role === 'student');
+  if (hasStudentRole && !hasValidClientPhone(u.parentPhone)) {
+    missing.push('جوال ولي الأمر');
+  }
+
   if (u.role === 'student') {
     if (!u.age || u.age < 4 || u.age > 80) missing.push('العمر');
-    if (!hasValidClientPhone(u.parentPhone)) missing.push('جوال ولي الأمر');
     if (!u.mosqueId) missing.push('المسجد');
     if (!u.halqaId) missing.push('الحلقة');
   } else if (u.role === 'teacher') {
@@ -336,7 +344,7 @@ export const FLEXIBLE_JSON_TEMPLATE = `{
 export const FLEXIBLE_JSON_GUIDE_NOTES = [
   'الحد الأدنى المطلوب لكل سجل: الاسم (name) + التصنيف/الرتبة (role)، مع اسم المسجد (mosque) لتصنيف الأشخاص داخل مساجدهم.',
   'حقل رقم الهوية: يُكتب باسم "nationalId" كنص مكوّن من 10 أرقام فقط بدون مسافات أو شرطات (مثال: "1012345678") ولا يتكرر بين شخصين (ويُقبل أيضاً: "national_id" أو "nid" أو "الهوية" أو "رقم الهوية").',
-  'يمكنك ترك رقم الهوية، الجوال، العمر، الحلقة، أو جوال ولي الأمر فارغاً الآن — ستُحفظ الصفوف باللون الأبيض داخل الجدول دون إنشاء حسابات في المنصة حتى تكتمل بياناتها وتتحول تلقائياً للأخضر وتنزل في المنصة للجميع.',
+  'جوال ولي الأمر إلزامي لكل طالب، وجوال الطالب نفسه اختياري. يمكنك ترك رقم الهوية أو العمر أو الحلقة فارغة الآن، لكن صف الطالب بلا جوال ولي أمر صحيح يبقى باللون الأبيض داخل الجدول فقط ولا يُنشأ له حساب في المنصة حتى يكتمل ويتحول تلقائياً للأخضر وينزل في المنصة للجميع.',
   'إن لم يكن المسجد أو الحلقة موجوداً في المجمع بعد، سيتم إنشاؤه تلقائياً عند الرفع وربط السجلات به.',
   'التكرارات المتطابقة 100% أو الأسماء المكررة بنفس التصنيف والمسجد تُحذف تلقائياً أثناء الرفع.',
   'يُقبل أيضاً لصق مصفوفة مباشرة [...] أو كائن مقسم: supervisors, coordinators, admins, teachers, students, parents.',

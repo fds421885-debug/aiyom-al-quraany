@@ -4111,6 +4111,11 @@ export async function createAccount(input: UpsertAccountInput): Promise<ServiceR
     if (!Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 80) {
       return { error: 'عمر الطالب إلزامي (بين 4 و 80 سنة) للتوزيع المتقارب في العمر.' };
     }
+    // Parent mobile mandatory for every student; student mobile optional.
+    const cleanParentPhone = normalizePhoneInput(input.parentPhone);
+    if (!cleanParentPhone || cleanParentPhone.replace(/\D/g, '').length < 9) {
+      return { error: 'رقم جوال ولي الأمر إلزامي لكل طالب (وجوال الطالب اختياري).' };
+    }
   }
 
   const assignment = await resolveAndValidateRoleAssignment({
@@ -4255,6 +4260,30 @@ export async function updateAccount(
       }
     }
     patch.phone = formattedPhone;
+  }
+  if (input.parentPhone !== undefined || input.role === 'student') {
+    // A student's parent mobile can never be emptied/invalidated, and
+    // becoming a student requires one. Student's own mobile is optional.
+    const nextParentPhone =
+      input.parentPhone !== undefined ? normalizePhoneInput(input.parentPhone) : null;
+    const nextParentValid =
+      nextParentPhone !== null && nextParentPhone.replace(/\D/g, '').length >= 9;
+    if (!nextParentValid) {
+      const { data: curRow } = await supabase
+        .from('platform_users')
+        .select('role, parent_phone')
+        .eq('id', id)
+        .maybeSingle<{ role: UserRole; parent_phone?: string | null }>();
+      const effectiveRole = input.role ?? curRow?.role;
+      const effectiveParentPhone =
+        nextParentPhone !== null ? nextParentPhone : curRow?.parent_phone || '';
+      if (
+        effectiveRole === 'student' &&
+        normalizePhoneInput(effectiveParentPhone).replace(/\D/g, '').length < 9
+      ) {
+        return { error: 'رقم جوال ولي الأمر إلزامي لكل طالب ولا يمكن تركه فارغاً.' };
+      }
+    }
   }
   if (input.parentPhone !== undefined) {
     patch.parent_phone = normalizePhoneInput(input.parentPhone);
@@ -4547,6 +4576,13 @@ export async function attachExistingUserToRoleAndMosque(input: {
 
   if (existingRow.complex_id && existingRow.complex_id !== input.complexId) {
     return { error: 'هذا الرقم مسجل في مجمع قرآني آخر.' };
+  }
+
+  if (
+    input.role === 'student' &&
+    normalizePhoneInput(existingRow.parent_phone).replace(/\D/g, '').length < 9
+  ) {
+    return { error: 'رقم جوال ولي الأمر إلزامي لكل طالب قبل ربطه كطالب.' };
   }
 
   const targetMosqueIds = normalizeMosqueIds(null, input.mosqueIds || []);
@@ -4928,7 +4964,11 @@ export async function attachExistingDraftToRoleAndMosque(input: {
     national_id: finalDbNid,
     age: updatedDraft.role === 'student' ? (updatedDraft.age ?? null) : null,
     phone: updatedDraft.phone || '',
-    parent_phone: updatedDraft.role === 'student' ? (updatedDraft.parentPhone || '') : '',
+    parent_phone:
+      updatedDraft.role === 'student' ||
+      normalizedAssignments.some((a) => a.role === 'student')
+        ? updatedDraft.parentPhone || ''
+        : '',
     role: updatedDraft.role,
     role_title: ROLE_TO_LABEL[updatedDraft.role] || updatedDraft.role,
     complex_id: input.complexId,
@@ -5267,6 +5307,19 @@ export async function bulkImportComplexUsers(
   if (missingAgeStudent) {
     return {
       error: `عمر الطالب «${missingAgeStudent.name}» إلزامي في ملف الاستيراد (عمود العمر / age).`,
+    };
+  }
+
+  const missingParentPhoneStudent = items.find(
+    (item) =>
+      item.role === 'student' &&
+      item.name?.trim() &&
+      /^\d{10}$/.test((item.nationalId || '').trim()) &&
+      normalizePhoneInput(item.parentPhone).replace(/\D/g, '').length < 9
+  );
+  if (missingParentPhoneStudent) {
+    return {
+      error: `رقم جوال ولي أمر الطالب «${missingParentPhoneStudent.name}» إلزامي في ملف الاستيراد (عمود جوال ولي الأمر / parentPhone)، وجوال الطالب اختياري.`,
     };
   }
 
@@ -6619,7 +6672,7 @@ async function runSmartImportIntoComplex(input: {
           issueKind: 'missing_fields',
           reason: 'بنية السجل غير صالحة',
           availableFields: [],
-          missingFields: ['الاسم', 'رقم الهوية', 'العمر', 'المسجد / الحلقة'],
+          missingFields: ['الاسم', 'رقم الهوية', 'العمر', 'المسجد / الحلقة', 'جوال ولي الأمر'],
           rawIndex: idx,
         });
         continue;
@@ -6647,6 +6700,10 @@ async function runSmartImportIntoComplex(input: {
       if (!/^\d{10}$/.test(rawNid)) missing.push('رقم الهوية (10 أرقام)');
       if (!hasValidAge) missing.push('العمر (4 إلى 80)');
       if (!parts.combinedText) missing.push('المسجد والحلقة (mosqueHalqa)');
+      // Parent mobile mandatory; student mobile optional.
+      if (normalizePhoneInput(rawParentPhone).replace(/\D/g, '').length < 9) {
+        missing.push('جوال ولي الأمر (إلزامي)');
+      }
 
       if (missing.length > 0) {
         pushIssue({
@@ -19651,6 +19708,18 @@ export async function updateSpreadsheetAccountRow(input: {
       }
       dbPatch.phone = normalized;
     }
+  }
+
+  if (
+    (input.patch.parentPhone !== undefined || input.patch.role !== undefined) &&
+    effectiveRole === 'student' &&
+    normalizePhoneInput(
+      input.patch.parentPhone !== undefined
+        ? input.patch.parentPhone
+        : existingRow.parent_phone || ''
+    ).replace(/\D/g, '').length < 9
+  ) {
+    return { error: 'رقم جوال ولي الأمر إلزامي لكل طالب ولا يمكن تركه فارغاً.' };
   }
 
   if (input.patch.parentPhone !== undefined) {
