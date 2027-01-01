@@ -28,7 +28,16 @@ import { MultiMosqueSelector, NEW_HALQA_SENTINEL } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
 import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
-import { formatUserMosquesLabel, getUserMosqueIds, isMultiMosqueRole } from '../utils/mosqueHelpers';
+import {
+  countPeopleInRole,
+  currentListRole,
+  formatUserMosquesLabel,
+  getUserMosqueIds,
+  isMultiMosqueRole,
+  peopleInRole,
+  personHasAnyRole,
+} from '../utils/mosqueHelpers';
+import { AlsoRolesNote } from './AlsoRolesNote';
 
 type PeopleSectionKind = 'supervisors' | 'teachers' | 'parents' | 'students';
 
@@ -148,9 +157,9 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
     }
   }, [kind, mosques, halaqat, mosqueId, halqaId, selectedMosqueIds, mosqueById, halqaById]);
 
+  // Multi-role person appears in EACH role's section (once per list),
+  // other roles noted under his name.
   const filteredList = useMemo(() => {
-    const hasRole = (m: UserProfile, r: UserRole) =>
-      m.role === r || (m.roleAssignments ?? []).some((a) => a.role === r);
     if (kind === 'supervisors') {
       // Every non-student staff role from القاعدة الأساسية lands here
       // (supervisor/coordinator/admin/complex manager), not only
@@ -161,24 +170,43 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
         'supervisor', 'coordinator', 'complex_manager', 'display',
         'system_admin', 'financial_officer', 'equipment_officer', 'media_officer',
       ];
-      const allSups = members.filter((m) => supRoles.some((r) => hasRole(m, r)));
+      const allSups = peopleInRole(members, supRoles, halaqat);
       if (supFilter === 'الكل') return allSups;
-      const targetRole = SUPERVISOR_CATEGORY_TO_ROLE[supFilter];
-      return allSups.filter((m) => hasRole(m, targetRole));
+      return peopleInRole(allSups, SUPERVISOR_CATEGORY_TO_ROLE[supFilter], halaqat);
     }
-    if (kind === 'teachers') return members.filter((m) => hasRole(m, 'teacher'));
-    if (kind === 'parents') return members.filter((m) => hasRole(m, 'parent'));
-    return members.filter((m) => hasRole(m, 'student'));
-  }, [kind, members, supFilter]);
+    if (kind === 'teachers') return peopleInRole(members, 'teacher', halaqat);
+    if (kind === 'parents') return peopleInRole(members, 'parent', halaqat);
+    return peopleInRole(members, 'student', halaqat);
+  }, [kind, members, supFilter, halaqat]);
+
+  // The role this section/filter is about for a given person (note +
+  // category badge): the filtered category, else his qualifying role.
+  const listRoleFor = (u: UserProfile): UserRole => {
+    if (kind === 'teachers') return 'teacher';
+    if (kind === 'parents') return 'parent';
+    if (kind === 'students') return 'student';
+    if (supFilter !== 'الكل') return SUPERVISOR_CATEGORY_TO_ROLE[supFilter];
+    return (
+      currentListRole(
+        u,
+        [
+          ...Object.values(SUPERVISOR_CATEGORY_TO_ROLE),
+          'supervisor', 'coordinator', 'complex_manager', 'display',
+          'system_admin', 'financial_officer', 'equipment_officer', 'media_officer',
+        ],
+        halaqat,
+      ) ?? u.role
+    );
+  };
 
   const supCounts = useMemo(() => {
     return {
-      edu: members.filter((m) => m.role === 'edu_supervisor').length,
-      adm: members.filter((m) => m.role === 'admin_supervisor').length,
-      crd: members.filter((m) => m.role === 'edu_coordinator').length,
-      ops: members.filter((m) => m.role === 'admin_staff').length,
+      edu: countPeopleInRole(members, 'edu_supervisor', halaqat),
+      adm: countPeopleInRole(members, 'admin_supervisor', halaqat),
+      crd: countPeopleInRole(members, 'edu_coordinator', halaqat),
+      ops: countPeopleInRole(members, 'admin_staff', halaqat),
     };
-  }, [members]);
+  }, [members, halaqat]);
 
   const handleDownloadJson = () => {
     if (kind === 'supervisors') {
@@ -383,7 +411,10 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
               ) : (
                 filteredList.map((u) => (
                   <tr key={u.id}>
-                    <td className="px-4 py-3 font-medium">{u.name} <MotherStatusBadge motherStatus={u.motherStatus} fromMother={u.fromMother} /></td>
+                    <td className="px-4 py-3 font-medium">
+                      {u.name} <MotherStatusBadge motherStatus={u.motherStatus} fromMother={u.fromMother} />
+                      <AlsoRolesNote user={u} currentRole={listRoleFor(u)} halaqat={halaqat} />
+                    </td>
                     {kind !== 'parents' && (
                       <td className="px-4 py-3 font-mono tabular-nums">{u.nationalId}</td>
                     )}
@@ -394,9 +425,9 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container text-label-md">
-                            {ROLE_TO_LABEL[u.role]}
+                            {ROLE_TO_LABEL[listRoleFor(u)]}
                           </span>
-                          {(u.role === 'edu_coordinator' || u.role === 'coordinator' || u.role === 'admin_staff') && (
+                          {(['edu_coordinator', 'coordinator', 'admin_staff'] as UserRole[]).includes(listRoleFor(u)) && (
                             <span className="text-body-sm text-light-on-surface-variant">
                               {formatUserMosquesLabel(u, mosqueById, halaqat, '—')}
                             </span>
@@ -407,7 +438,7 @@ export const ComplexPeopleTab: React.FC<ComplexPeopleTabProps> = ({
                     {(kind === 'teachers' || kind === 'students') && (
                       <td className="px-4 py-3 text-light-on-surface-variant">
                         {(() => {
-                          if (u.role === 'teacher') {
+                          if (personHasAnyRole(u, 'teacher', halaqat)) {
                             const tHalaqat = halaqat.filter(
                               (h) => h.teacherId === u.id || h.id === u.halqaId
                             );

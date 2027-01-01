@@ -43,6 +43,7 @@ import { ComplexTransport } from './ComplexTransport';
 import { HonorRollBoard } from './HonorRollBoard';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
+import { personHasAnyRole } from '../utils/mosqueHelpers';
 
 interface ComplexManagerWorkspaceProps {
   currentUser: UserProfile;
@@ -468,7 +469,7 @@ export const ComplexManagerWorkspace: React.FC<ComplexManagerWorkspaceProps> = (
         </section>
       ) : (
         <div className="flex flex-col gap-4">
-          {(archives.length > 0 || Boolean(schedule) || users.some((u) => u.role === 'student')) && (
+          {(archives.length > 0 || Boolean(schedule) || users.some((u) => personHasAnyRole(u, 'student'))) && (
             <div
               className={`rounded-md border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
                 viewAllDays || activeArchive

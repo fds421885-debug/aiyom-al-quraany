@@ -49,11 +49,12 @@ import {
   isPlaceholderNationalId,
   SHAREABLE_SUPERVISORY_ROLES,
 } from '../utils/spreadsheetHelpers';
-import { getUserMosqueIds } from '../utils/mosqueHelpers';
+import { dedupePeopleByPerson, getPersonRoles, getUserMosqueIds, personHasAnyRole } from '../utils/mosqueHelpers';
 import { AlertAcknowledgeModal } from './AlertFeedback';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect, AppSelectOption } from './AppSelect';
-import { ExistingAccountLinkModal, RoleContextBadges } from './ExistingAccountLinkModal';
+import { ExistingAccountLinkModal } from './ExistingAccountLinkModal';
+import { AlsoRolesNote } from './AlsoRolesNote';
 import { useUrlTabState } from '../hooks/useUrlTabState';
 import { NoTeacherBadge, NotNeededCell } from './NoTeacherBadge';
 import { useRobustCopy } from './ManualCopyDialog';
@@ -406,7 +407,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
     }
   }, [visibleMosques, topHalqaMosqueId, newMosqueId]);
 
-  const allRows = useMemo(() => [...members, ...drafts], [members, drafts]);
+  const allRows = useMemo(() => dedupePeopleByPerson([...members, ...drafts]), [members, drafts]);
   const mosqueMap = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
   const memberById = useMemo(() => new Map(allRows.map((u) => [u.id, u])), [allRows]);
   const draftTeacherByHalqaId = useMemo(() => {
@@ -479,7 +480,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
       ) {
         return false;
       }
-      if (roleFilter !== 'all' && u.role !== roleFilter) return false;
+      if (roleFilter !== 'all' && !personHasAnyRole(u, roleFilter as UserRole, halaqat)) return false;
       if (mosqueFilter !== 'all') {
         const uMids = getUserMosqueIds(u);
         if (!uMids.includes(mosqueFilter)) return false;
@@ -488,7 +489,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
         const mName = mosqueMap.get(u.mosqueId || '')?.name || '';
         const hName = u.halqaName || '';
         const nid = isPlaceholderNationalId(u.nationalId, u.role) ? '' : u.nationalId;
-        const hay = `${u.name} ${nid} ${u.phone || ''} ${u.parentPhone || ''} ${mName} ${hName} ${getRoleShortLabel(u.role)}`.toLowerCase();
+        const hay = `${u.name} ${nid} ${u.phone || ''} ${u.parentPhone || ''} ${mName} ${hName} ${getPersonRoles(u, halaqat).map((r) => getRoleShortLabel(r)).join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -501,17 +502,19 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
     mosqueFilter,
     searchQuery,
     mosqueMap,
+    halaqat,
   ]);
 
   // Group displayed rows sequentially by role so teachers appear together, supervisors together, students together
   const groupedSections = useMemo(() => {
     const groups: Array<{ role: UserRole; label: string; rows: UserProfile[] }> = [];
     for (const row of displayedRows) {
+      const groupRole: UserRole = roleFilter !== 'all' ? (roleFilter as UserRole) : row.role;
       const last = groups[groups.length - 1];
-      if (!last || last.role !== row.role) {
+      if (!last || last.role !== groupRole) {
         groups.push({
-          role: row.role,
-          label: getRoleShortLabel(row.role),
+          role: groupRole,
+          label: getRoleShortLabel(groupRole),
           rows: [row],
         });
       } else {
@@ -519,7 +522,7 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
       }
     }
     return groups;
-  }, [displayedRows]);
+  }, [displayedRows, roleFilter]);
 
   // Drop stale IDs whenever rows are removed or promoted
   useEffect(() => {
@@ -2012,13 +2015,11 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                   </button>
                                 </div>
 
-                                {isLinkableRole(row.role) && (
-                                  <RoleContextBadges
-                                    user={row}
-                                    excludeRole={row.role}
-                                    halaqat={halaqat}
-                                  />
-                                )}
+                                <AlsoRolesNote
+                                  user={row}
+                                  currentRole={roleFilter !== 'all' ? (roleFilter as UserRole) : row.role}
+                                  halaqat={halaqat}
+                                />
 
                                 {isIncomplete ? (
                                   <div className="flex flex-col gap-2">
@@ -2794,14 +2795,12 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                         </button>
                                       )}
                                     </div>
-                                    {isLinkableRole(row.role) && (
-                                      <RoleContextBadges
-                                        user={row}
-                                        excludeRole={row.role}
-                                        halaqat={halaqat}
-                                        className="mt-1"
-                                      />
-                                    )}
+                                    <AlsoRolesNote
+                                      user={row}
+                                      currentRole={roleFilter !== 'all' ? (roleFilter as UserRole) : row.role}
+                                      halaqat={halaqat}
+                                      className="mt-1"
+                                    />
                                   </td>
 
                                   {/* Role */}

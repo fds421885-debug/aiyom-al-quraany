@@ -25,6 +25,8 @@ import { PhoneInput } from './PhoneInput';
 import { MotherLinkButtons } from './MotherLinkButtons';
 import { useRobustCopy } from './ManualCopyDialog';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
+import { countPeopleInRole, otherRolesNote, peopleInRole } from '../utils/mosqueHelpers';
+import { AlsoRolesNote } from './AlsoRolesNote';
 
 interface AdminComplexesProps {
   createModalOpen: boolean;
@@ -63,7 +65,10 @@ const ManagerCheckboxes: React.FC<{
           }
           className="rounded-sm accent-[#004352]"
         />
-        <span className="min-w-0 flex-1 truncate text-body-md">{m.name}</span>
+        <span className="min-w-0 flex-1 text-body-md">
+          <span className="block truncate">{m.name}</span>
+          <AlsoRolesNote user={m} currentRole="complex_manager" />
+        </span>
         {m.assignedComplex && (
           <span className="shrink-0 text-body-sm text-light-on-surface-variant">{m.assignedComplex}</span>
         )}
@@ -91,9 +96,7 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
   // Merged with القاعدة الأساسية: synced complex managers appear too,
   // and a complex may have more than one manager.
   const mergedAccounts = useMergedMotherPeople(localAccounts, { complexes });
-  const managers = mergedAccounts.filter(
-    (u) => u.role === 'complex_manager' || (u.roleAssignments ?? []).some((a) => a.role === 'complex_manager'),
-  );
+  const managers = peopleInRole(mergedAccounts, 'complex_manager');
   const [loading, setLoading] = useState(true);
   const { syncState, triggerSync, completeSync } = useLiveSyncIndicator();
 
@@ -355,12 +358,19 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
                   <span className="text-body-sm text-light-on-surface-variant block mt-1">
                     مدراء المجمع:{' '}
                     <strong className="text-light-primary">
-                      {Array.from(new Set([
-                        ...(c.managerNames ?? []),
-                        ...managers
-                          .filter((m) => m.complexId === c.id || m.assignedComplex === c.name)
-                          .map((m) => m.name),
-                      ])).join('، ') || c.managerName || 'غير محدد'}
+                      {(() => {
+                        const cardManagers = managers.filter(
+                          (m) => m.complexId === c.id || m.assignedComplex === c.name,
+                        );
+                        const labels = cardManagers.map((m) => {
+                          const note = otherRolesNote(m, 'complex_manager');
+                          return note ? `${m.name} (${note})` : m.name;
+                        });
+                        const extraNames = (c.managerNames ?? []).filter(
+                          (n) => !cardManagers.some((m) => m.name === n),
+                        );
+                        return [...labels, ...extraNames].join('، ') || c.managerName || 'غير محدد';
+                      })()}
                     </strong>
                   </span>
                 </div>
@@ -384,6 +394,17 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
                 </div>
               </div>
 
+              {(() => {
+                const cardPeople = mergedAccounts.filter(
+                  (u) => u.complexId === c.id || u.assignedComplex === c.name,
+                );
+                const teachersCount = mergedAccounts.length
+                  ? countPeopleInRole(cardPeople, 'teacher')
+                  : c.teachersCount;
+                const studentsCount = mergedAccounts.length
+                  ? countPeopleInRole(cardPeople, 'student')
+                  : c.studentsCount;
+                return (
               <div className="grid grid-cols-3 gap-2 text-center bg-light-surface-container-low rounded p-3">
                 <div>
                   <strong className="block font-headline text-title-md tabular-nums">
@@ -393,17 +414,19 @@ export const AdminComplexes: React.FC<AdminComplexesProps> = ({
                 </div>
                 <div>
                   <strong className="block font-headline text-title-md tabular-nums">
-                    <LiveAnimatedNumber value={c.teachersCount} />
+                    <LiveAnimatedNumber value={teachersCount} />
                   </strong>
                   <span className="text-body-sm text-light-on-surface-variant">معلمون</span>
                 </div>
                 <div>
                   <strong className="block font-headline text-title-md tabular-nums text-light-primary">
-                    <LiveAnimatedNumber value={c.studentsCount} />
+                    <LiveAnimatedNumber value={studentsCount} />
                   </strong>
                   <span className="text-body-sm text-light-on-surface-variant">طلاب</span>
                 </div>
               </div>
+                );
+              })()}
 
               <button
                 type="button"

@@ -11,6 +11,8 @@ import { PhoneInput } from './PhoneInput';
 import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import { useUrlTabState } from '../hooks/useUrlTabState';
+import { peopleInRole } from '../utils/mosqueHelpers';
+import { AlsoRolesNote } from './AlsoRolesNote';
 
 interface AdminStaffStudentsProps {
   complexId: string;
@@ -52,7 +54,7 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
   onShowToast,
 }) => {
   const merged = useMergedMotherPeople(localMosqueStudents, { complexId, complexName, mosqueId: mosque.id, mosqueName: mosque.name, mosques: [mosque] });
-  const mosqueStudents = merged.filter((u) => u.role === 'student');
+  const mosqueStudents = peopleInRole(merged, 'student');
   const [subTab, setSubTab] = useUrlTabState<'inside' | 'outside'>('subTab', 'inside', ['inside', 'outside']);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -286,6 +288,7 @@ export const AdminStaffStudents: React.FC<AdminStaffStudentsProps> = ({
                       <td className="px-4 py-3 font-medium text-light-on-surface">
                         {stu.name}{' '}
                         <MotherStatusBadge motherStatus={stu.motherStatus} fromMother={stu.fromMother} />
+                        <AlsoRolesNote user={stu} currentRole="student" />
                         <span className="mt-1 block" onClick={(e) => e.stopPropagation()}>
                           <MotherLinkButtons personId={stu.motherPersonId} nationalId={stu.nationalId} phone={stu.phone} personName={stu.name} hideCreate showPersonActions />
                         </span>

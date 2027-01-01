@@ -10,6 +10,8 @@ import { PhoneInput } from './PhoneInput';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
 import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
+import { peopleInRole } from '../utils/mosqueHelpers';
+import { AlsoRolesNote } from './AlsoRolesNote';
 
 interface TeacherStudentsProps {
   complexId: string;
@@ -33,7 +35,7 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
   onShowToast,
 }) => {
   const merged = useMergedMotherPeople(localStudents, { complexId, mosqueId: mosque?.id, mosqueName: mosque?.name, mosques: mosque ? [mosque] : [], circleId: originalHalqa?.id, circleName: originalHalqa?.name, circles: originalHalqa ? [originalHalqa] : [] });
-  const students = merged.filter((u) => u.role === 'student');
+  const students = peopleInRole(merged, 'student');
   const [search, setSearch] = useState('');
   const [editingStudent, setEditingStudent] = useState<UserProfile | null>(null);
   const [statsStudent, setStatsStudent] = useState<UserProfile | null>(null);
@@ -139,6 +141,7 @@ export const TeacherStudents: React.FC<TeacherStudentsProps> = ({
                       </span>
                     ) : null}
                   </strong>
+                  <AlsoRolesNote user={stu} currentRole="student" />
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-body-sm mt-0.5">
                     <span className="text-light-primary font-label">{scoreLabel}</span>
                     {stu.track && (

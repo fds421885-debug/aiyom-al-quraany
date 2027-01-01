@@ -10,7 +10,7 @@ import { MosqueRecord, UserProfile, UserRole } from '../types';
 import { ToastMessage } from './AdminLayout';
 import { AppSelect, AppSelectOption } from './AppSelect';
 import { ConfirmModal } from './ConfirmModal';
-import { RoleContextBadges } from './ExistingAccountLinkModal';
+import { AlsoRolesNote } from './AlsoRolesNote';
 import { MultiMosqueSelector } from './MultiMosqueSelector';
 import { PhoneInput } from './PhoneInput';
 import { MotherLinkButtons, MotherStatusBadge, readMotherCreator, RegistrationLinksPanel } from './MotherLinkButtons';
@@ -23,10 +23,12 @@ import {
 } from '../lib/motherSync';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import {
+  currentListRole,
   formatUserMosquesLabel,
   getUserMosqueIds,
   getUserMosqueIdsForRole,
-  userHasRole,
+  peopleInRole,
+  personHasAnyRole,
 } from '../utils/mosqueHelpers';
 
 interface ComplexStaffProps {
@@ -113,36 +115,31 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const eduSupervisors = useMemo(
-    () => users.filter((u) => userHasRole(u, 'edu_supervisor') || userHasRole(u, 'supervisor')),
+    () => peopleInRole(users, ['edu_supervisor', 'supervisor']),
     [users]
   );
   const adminSupervisors = useMemo(
-    () => users.filter((u) => userHasRole(u, 'admin_supervisor')),
+    () => peopleInRole(users, 'admin_supervisor'),
     [users]
   );
   const eduCoordinators = useMemo(
-    () => users.filter((u) => userHasRole(u, 'edu_coordinator') || userHasRole(u, 'coordinator')),
+    () => peopleInRole(users, ['edu_coordinator', 'coordinator']),
     [users]
   );
   const adminStaff = useMemo(
-    () => users.filter((u) => userHasRole(u, 'admin_staff')),
+    () => peopleInRole(users, 'admin_staff'),
     [users]
   );
   const officers = useMemo(
     () =>
-      users.filter(
-        (u) =>
-          userHasRole(u, 'financial_officer') ||
-          userHasRole(u, 'equipment_officer') ||
-          userHasRole(u, 'media_officer')
-      ),
+      peopleInRole(users, ['financial_officer', 'equipment_officer', 'media_officer']),
     [users]
   );
-  const displayScreens = useMemo(() => users.filter((u) => userHasRole(u, 'display')), [users]);
+  const displayScreens = useMemo(() => peopleInRole(users, 'display'), [users]);
   // Committee heads are teachers/supervisors (shown in their own
   // sections/lists), not a separate judge category here.
   const complexManagers = useMemo(
-    () => users.filter((u) => userHasRole(u, 'complex_manager') || userHasRole(u, 'system_admin')),
+    () => peopleInRole(users, ['complex_manager', 'system_admin']),
     [users]
   );
 
@@ -191,7 +188,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
       </span>
     );
 
-  const renderMemberCard = (u: UserProfile, subText: string, sectionRole?: StaffRoleValue) => {
+  const renderMemberCard = (u: UserProfile, subText: string, sectionRole?: UserRole) => {
     const wa = buildWhatsAppLink(u.phone);
     return (
       <div
@@ -217,8 +214,8 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
           <div className="min-w-0 flex-1">
             <strong className="block font-medium text-light-on-surface truncate">{u.name}</strong>
             <MotherStatusBadge motherStatus={u.motherStatus} fromMother={u.fromMother} />
+            <AlsoRolesNote user={u} currentRole={sectionRole} />
             <span className="text-body-sm text-light-primary block truncate">{subText}</span>
-            <RoleContextBadges user={u} excludeRole={sectionRole} className="mt-1" />
           </div>
           {renderBadge(u.attendanceStatus)}
         </div>
@@ -300,7 +297,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                 لا يوجد مشرفون تعليميون مسجلون في المجمع بعد.
               </p>
             ) : (
-              eduSupervisors.map((u) => renderMemberCard(u, 'نطاق: جميع مساجد المجمع', 'edu_supervisor'))
+              eduSupervisors.map((u) => renderMemberCard(u, 'نطاق: جميع مساجد المجمع', currentListRole(u, ['edu_supervisor', 'supervisor']) ?? undefined))
             )}
           </div>
         </section>
@@ -345,7 +342,7 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                     undefined,
                     u.halqaName || 'مسجد غير محدد'
                   ),
-                  'edu_coordinator'
+                  currentListRole(u, ['edu_coordinator', 'coordinator']) ?? undefined,
                 )
               )
             )}
@@ -394,7 +391,15 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                 لا يوجد مدراء مجمع مسجلون بعد.
               </p>
             ) : (
-              complexManagers.map((u) => renderMemberCard(u, u.role === 'system_admin' ? 'مدير منصة' : 'مدير مجمع'))
+              complexManagers.map((u) =>
+                renderMemberCard(
+                  u,
+                  personHasAnyRole(u, 'system_admin') && !personHasAnyRole(u, 'complex_manager')
+                    ? 'مدير منصة'
+                    : 'مدير مجمع',
+                  currentListRole(u, ['complex_manager', 'system_admin']) ?? undefined,
+                ),
+              )
             )}
           </div>
         </section>
@@ -412,16 +417,20 @@ export const ComplexStaff: React.FC<ComplexStaffProps> = ({
                 لا يوجد ماليون أو تجهيزات أو إعلاميون مسجلون بعد.
               </p>
             ) : (
-              officers.map((u) =>
-                renderMemberCard(
+              officers.map((u) => {
+                const officerRole =
+                  currentListRole(u, ['financial_officer', 'equipment_officer', 'media_officer']) ??
+                  undefined;
+                return renderMemberCard(
                   u,
-                  u.role === 'financial_officer'
+                  officerRole === 'financial_officer'
                     ? 'مالي — نطاق المجمع'
-                    : u.role === 'equipment_officer'
+                    : officerRole === 'equipment_officer'
                       ? 'تجهيزات — نطاق المجمع'
-                      : 'إعلام — نطاق المجمع'
-                )
-              )
+                      : 'إعلام — نطاق المجمع',
+                  officerRole,
+                );
+              })
             )}
           </div>
         </section>

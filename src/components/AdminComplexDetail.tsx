@@ -36,6 +36,8 @@ import {
 } from './JsonImportModals';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
+import { useMergedMotherPeople } from '../hooks/useMotherSync';
+import { countPeopleInRole } from '../utils/mosqueHelpers';
 
 interface AdminComplexDetailProps {
   complex: ComplexRecord;
@@ -210,13 +212,24 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
     };
   }, [complex.id, loadDetail, triggerSync, completeSync]);
 
-  const supervisorRoles = new Set<UserRole>(Object.values(SUPERVISOR_CATEGORY_TO_ROLE));
+  // Badges count the same merged, multi-role-aware lists the
+  // sections show (a teacher+admin counts in both).
+  const mergedMembers = useMergedMotherPeople(members, {
+    complexId: complex.id,
+    complexName: complex.name,
+    mosques,
+  });
+  const staffRoles: UserRole[] = [
+    ...Object.values(SUPERVISOR_CATEGORY_TO_ROLE),
+    'supervisor', 'coordinator', 'complex_manager', 'display',
+    'system_admin', 'financial_officer', 'equipment_officer', 'media_officer',
+  ];
   const counts = {
     mosques: mosques.length,
-    supervisors: members.filter((u) => supervisorRoles.has(u.role)).length,
-    teachers: members.filter((u) => u.role === 'teacher').length,
-    parents: members.filter((u) => u.role === 'parent').length,
-    students: members.filter((u) => u.role === 'student').length,
+    supervisors: countPeopleInRole(mergedMembers, staffRoles, halaqat),
+    teachers: countPeopleInRole(mergedMembers, 'teacher', halaqat),
+    parents: countPeopleInRole(mergedMembers, 'parent', halaqat),
+    students: countPeopleInRole(mergedMembers, 'student', halaqat),
   };
 
   const handleDownloadComplexBackup = () => {

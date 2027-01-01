@@ -19,6 +19,8 @@ import { NoTeacherBadge } from './NoTeacherBadge';
 import { PhoneInput } from './PhoneInput';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
 import { MotherLinkButtons } from './MotherLinkButtons';
+import { peopleInRole } from '../utils/mosqueHelpers';
+import { AlsoRolesNote } from './AlsoRolesNote';
 
 interface EduCoordHalaqatProps {
   complexId: string;
@@ -69,12 +71,12 @@ export const EduCoordHalaqat: React.FC<EduCoordHalaqatProps> = ({
   const [busy, setBusy] = useState(false);
 
   const mosqueTeachers = useMemo(
-    () => mosqueUsers.filter((u) => u.role === 'teacher'),
-    [mosqueUsers]
+    () => peopleInRole(mosqueUsers, 'teacher', mosqueHalaqat),
+    [mosqueUsers, mosqueHalaqat]
   );
   const mosqueStudents = useMemo(
-    () => mosqueUsers.filter((u) => u.role === 'student'),
-    [mosqueUsers]
+    () => peopleInRole(mosqueUsers, 'student', mosqueHalaqat),
+    [mosqueUsers, mosqueHalaqat]
   );
   const userById = useMemo(() => new Map(allUsers.map((u) => [u.id, u])), [allUsers]);
 
@@ -189,6 +191,7 @@ export const EduCoordHalaqat: React.FC<EduCoordHalaqatProps> = ({
                         className="text-body-sm text-light-primary hover:underline text-right mt-0.5 block truncate max-w-full"
                       >
                         {teacher.name}
+                        <AlsoRolesNote user={teacher} currentRole="teacher" halaqat={mosqueHalaqat} />
                       </button>
                     ) : (
                       <NoTeacherBadge compact className="mt-1" />
@@ -237,6 +240,7 @@ export const EduCoordHalaqat: React.FC<EduCoordHalaqatProps> = ({
                         />
                         <span className="text-body-md font-medium truncate">
                           {s.name}{' '}
+                          <AlsoRolesNote user={s} currentRole="student" halaqat={mosqueHalaqat} />
                           {s.age ? (
                             <span className="text-body-sm text-light-on-surface-variant font-normal">
                               ({s.age} سنة)

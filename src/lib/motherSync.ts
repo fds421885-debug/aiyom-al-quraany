@@ -2243,9 +2243,14 @@ export function bulkDisableEligibleIds(
   accounts: BulkDisableAccount[],
   opts: BulkDisableEligibility,
 ): string[] {
-  return accounts
-    .filter((a) => a.id && canBulkDisableAccount(a, opts))
-    .map((a) => String(a.id));
+  // One entry per person, however many roles/lists he appears in.
+  return [
+    ...new Set(
+      accounts
+        .filter((a) => a.id && canBulkDisableAccount(a, opts))
+        .map((a) => String(a.id)),
+    ),
+  ];
 }
 
 /** Toggle one id in a selection set (pure; returns a new set). */

@@ -31,11 +31,14 @@ import {
   parseSupervisorCategoryStrict,
 } from '../utils/jsonHelpers';
 import {
+  countPeopleInRole,
+  getPersonRoles,
   getUserMosqueIds,
   isComplexWideRole,
   isMultiMosqueRole,
   normalizeMosqueIds,
   normalizeRoleAssignments,
+  peopleInRole,
 } from '../utils/mosqueHelpers';
 import {
   AdminIncidentRecord,
@@ -2174,6 +2177,48 @@ function parseUserRoleAssignmentsMapJson(
   }
 }
 
+/**
+ * Every complex's stored role assignments + halqa-teacher links, keyed
+ * by user id — so platform/complex counts count a multi-role person
+ * in EACH of his roles, matching the lists. Best-effort: any failure
+ * falls back to primary roles only.
+ */
+async function fetchAllRoleAssignmentsByUserId(): Promise<
+  Record<string, UserRoleAssignment[]>
+> {
+  if (!supabase) return {};
+  try {
+    const [settingsRes, halaqatRes] = await Promise.all([
+      supabase
+        .from('app_settings')
+        .select('key, value')
+        .like('key', 'user_role_assignments:%'),
+      supabase.from('halaqat').select('id, mosque_id, teacher_id'),
+    ]);
+    const out: Record<string, UserRoleAssignment[]> = {};
+    for (const row of (settingsRes.data || []) as Array<{ value?: string }>) {
+      const map = parseUserRoleAssignmentsMapJson(row.value);
+      for (const [uid, assignments] of Object.entries(map)) {
+        out[uid] = normalizeRoleAssignments([...(out[uid] || []), ...assignments]);
+      }
+    }
+    for (const h of (halaqatRes.data || []) as Array<{
+      id: string;
+      mosque_id: string;
+      teacher_id: string | null;
+    }>) {
+      if (!h.teacher_id) continue;
+      out[h.teacher_id] = normalizeRoleAssignments([
+        ...(out[h.teacher_id] || []),
+        { role: 'teacher', mosqueId: h.mosque_id, halqaId: h.id },
+      ]);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 async function fetchComplexUserRoleAssignmentsMap(
   complexId: string
 ): Promise<Record<string, UserRoleAssignment[]>> {
@@ -2788,13 +2833,14 @@ export async function markUserOffline(userId: string): Promise<void> {
 export async function fetchLivePlatformStats(): Promise<ServiceResult<LivePlatformStats>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
-  const [usersRes, complexesRes] = await Promise.all([
+  const [usersRes, complexesRes, assignmentsByUser] = await Promise.all([
     supabase
       .from('platform_users')
       .select('id, role, is_online, last_seen_at, is_active, is_trial')
       .eq('is_trial', false)
       .eq('is_active', true),
     supabase.from('complexes').select('id', { count: 'exact', head: true }),
+    fetchAllRoleAssignmentsByUserId(),
   ]);
 
   if (usersRes.error) {
@@ -2831,16 +2877,25 @@ export async function fetchLivePlatformStats(): Promise<ServiceResult<LivePlatfo
 
   for (const r of rows) {
     const online = isRowOnline(r);
-    if (r.role === 'student') {
+    // Counted in EACH role he holds, like the role lists.
+    const roles = getPersonRoles({
+      id: r.id,
+      role: r.role,
+      roleAssignments: assignmentsByUser[r.id] || [],
+    });
+    if (roles.includes('student')) {
       studentsTotal++;
       if (online) studentsOnline++;
-    } else if (r.role === 'teacher') {
+    }
+    if (roles.includes('teacher')) {
       teachersTotal++;
       if (online) teachersOnline++;
-    } else if (supervisorRoles.has(r.role)) {
+    }
+    if (roles.some((role) => supervisorRoles.has(role))) {
       supervisorsTotal++;
       if (online) supervisorsOnline++;
-    } else if (r.role === 'complex_manager') {
+    }
+    if (roles.includes('complex_manager')) {
       managersTotal++;
       if (online) managersOnline++;
     }
@@ -2864,13 +2919,14 @@ export async function fetchLivePlatformStats(): Promise<ServiceResult<LivePlatfo
 export async function fetchComplexes(): Promise<ServiceResult<ComplexRecord[]>> {
   if (!supabase) return { error: 'قاعدة البيانات غير مهيأة.' };
 
-  const [complexesRes, mosquesRes, usersRes] = await Promise.all([
+  const [complexesRes, mosquesRes, usersRes, assignmentsByUser] = await Promise.all([
     supabase.from('complexes').select('*').order('created_at', { ascending: false }),
     supabase.from('mosques').select('id, complex_id'),
     supabase
       .from('platform_users')
       .select('id, name, national_id, role, complex_id')
       .eq('is_trial', false),
+    fetchAllRoleAssignmentsByUserId(),
   ]);
 
   if (complexesRes.error) {
@@ -2882,13 +2938,17 @@ export async function fetchComplexes(): Promise<ServiceResult<ComplexRecord[]>> 
 
   const complexes = (complexesRes.data || []) as DbComplexRow[];
   const mosques = (mosquesRes.data || []) as Array<{ id: string; complex_id: string }>;
-  const users = (usersRes.data || []) as Array<{
+  const rawUsers = (usersRes.data || []) as Array<{
     id: string;
     name: string;
     national_id: string;
     role: UserRole;
     complex_id: string | null;
   }>;
+  const users = rawUsers.map((u) => ({
+    ...u,
+    roleAssignments: assignmentsByUser[u.id] || [],
+  }));
 
   const userById = new Map(users.map((u) => [u.id, u]));
   const supervisorRoles = new Set<UserRole>([
@@ -2902,10 +2962,8 @@ export async function fetchComplexes(): Promise<ServiceResult<ComplexRecord[]>> 
     // A complex may have MORE THAN ONE manager: every platform_users row
     // with role complex_manager (or a variant) assigned to this complex,
     // plus the legacy complexes.manager_id pointer. No unique constraint.
-    const managers = users.filter(
-      (u) =>
-        normalizeComplexManagerRole(u.role) === 'complex_manager' &&
-        (u.complex_id === c.id || u.id === c.manager_id),
+    const managers = peopleInRole(users, 'complex_manager').filter(
+      (u) => u.complex_id === c.id || u.id === c.manager_id,
     );
     const mgr = managers[0] ?? (c.manager_id ? userById.get(c.manager_id) : undefined);
     const cMosques = mosques.filter((m) => m.complex_id === c.id).length;
@@ -2920,10 +2978,10 @@ export async function fetchComplexes(): Promise<ServiceResult<ComplexRecord[]>> 
       managerName: managers.length ? managers.map((m) => m.name).join('، ') : mgr?.name,
       managerNationalId: mgr?.national_id?.trim(),
       mosquesCount: cMosques,
-      supervisorsCount: cUsers.filter((u) => supervisorRoles.has(u.role)).length,
-      teachersCount: cUsers.filter((u) => u.role === 'teacher').length,
-      parentsCount: cUsers.filter((u) => u.role === 'parent').length,
-      studentsCount: cUsers.filter((u) => u.role === 'student').length,
+      supervisorsCount: countPeopleInRole(cUsers, [...supervisorRoles]),
+      teachersCount: countPeopleInRole(cUsers, 'teacher'),
+      parentsCount: countPeopleInRole(cUsers, 'parent'),
+      studentsCount: countPeopleInRole(cUsers, 'student'),
       createdAt: c.created_at,
     };
   });
@@ -7606,12 +7664,12 @@ export async function fetchComplexWorkspaceSnapshot(
             name: cRow.name,
             managerId: cRow.manager_id,
             mosquesCount: mosques.length,
-            supervisorsCount: users.filter((u) =>
-              ['edu_supervisor', 'admin_supervisor', 'edu_coordinator', 'admin_staff'].includes(u.role)
-            ).length,
-            teachersCount: users.filter((u) => u.role === 'teacher').length,
-            parentsCount: users.filter((u) => u.role === 'parent').length,
-            studentsCount: users.filter((u) => u.role === 'student').length,
+            supervisorsCount: countPeopleInRole(users, [
+              'edu_supervisor', 'admin_supervisor', 'edu_coordinator', 'admin_staff',
+            ], halaqat),
+            teachersCount: countPeopleInRole(users, 'teacher', halaqat),
+            parentsCount: countPeopleInRole(users, 'parent', halaqat),
+            studentsCount: countPeopleInRole(users, 'student', halaqat),
             createdAt: cRow.created_at,
           }
         : null,

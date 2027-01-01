@@ -26,7 +26,7 @@ import {
   TransportBusRecord,
   UserProfile,
 } from '../types';
-import { formatUserMosquesLabel, getUserMosqueIds } from '../utils/mosqueHelpers';
+import { formatUserMosquesLabel, getUserMosqueIds, peopleInRole } from '../utils/mosqueHelpers';
 import { parentPhoneKey, parentVisibleStudents } from '../lib/parentStudents';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import { ToastFeedback } from './AlertFeedback';
@@ -183,7 +183,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
     if (childMosqueIds.size === 0 && currentUser.mosqueId) {
       childMosqueIds.add(currentUser.mosqueId);
     }
-    const allAdminStaff = displayUsers.filter((u) => u.role === 'admin_staff');
+    const allAdminStaff = peopleInRole(displayUsers, 'admin_staff');
     const mosqueMatched =
       childMosqueIds.size > 0
         ? allAdminStaff.filter((u) =>
@@ -201,7 +201,7 @@ export const ParentWorkspace: React.FC<ParentWorkspaceProps> = ({
 
   // Calm current Quran day statistics across the complex (strictly: attendees, pages, ayahs)
   const currentQuranDayStats = useMemo(() => {
-    const allStudents = displayUsers.filter((u) => u.role === 'student');
+    const allStudents = peopleInRole(displayUsers, 'student');
     const attendeesCount = allStudents.filter(
       (u) => u.attendanceStatus === 'حاضر' || u.attendanceStatus === 'متأخر'
     ).length;

@@ -42,7 +42,14 @@ import {
   toggleBulkSelection,
 } from '../lib/motherSync';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
-import { getUserMosqueIds, isMultiMosqueRole } from '../utils/mosqueHelpers';
+import {
+  currentListRole,
+  dedupePeopleByPerson,
+  getPersonRoles,
+  getUserMosqueIds,
+  isMultiMosqueRole,
+} from '../utils/mosqueHelpers';
+import { AlsoRolesNote } from './AlsoRolesNote';
 
 interface AdminAccountsProps {
   linksModalOpen: boolean;
@@ -359,20 +366,46 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
     return Array.from(set);
   }, [accounts, complexes]);
 
+  // Roles behind each accounts filter; a multi-role person matches
+  // the filter of EACH role he holds.
+  const filterRoles = (filter: string): UserRole[] | null => {
+    switch (filter) {
+      case 'مدير منصة': return ['system_admin'];
+      case 'مدير مجمع': return ['complex_manager'];
+      case 'مشرف':
+        return [
+          'edu_supervisor', 'admin_supervisor', 'edu_coordinator',
+          'admin_staff', 'supervisor', 'coordinator',
+          'financial_officer', 'equipment_officer', 'media_officer',
+        ];
+      case 'معلم': return ['teacher'];
+      case 'ولي أمر': return ['parent'];
+      case 'طالب': return ['student'];
+      case 'العارض': return ['display'];
+      default: return null;
+    }
+  };
+  const listRoleFor = (a: UserProfile): UserRole => {
+    const wanted = filterRoles(roleFilter);
+    if (wanted) return currentListRole(a, wanted) ?? a.role;
+    return a.role;
+  };
+
   const filteredAccounts = useMemo(() => {
     const q = searchQuery.trim();
-    return accounts.filter((a) => {
+    return dedupePeopleByPerson(accounts).filter((a) => {
       const scopeStr = formatUserScope(a);
-      const roleLabel = ROLE_TO_LABEL[a.role] || a.roleTitle;
+      const roleLabels = getPersonRoles(a).map((r) => ROLE_TO_LABEL[r]);
       const matchQ =
         !q ||
         a.name.includes(q) ||
         a.nationalId.includes(q) ||
         (a.phone || '').includes(q) ||
         scopeStr.includes(q) ||
-        roleLabel.includes(q);
+        roleLabels.some((l) => l.includes(q)) ||
+        (a.roleTitle || '').includes(q);
 
-      const roles = [a.role, ...(a.roleAssignments ?? []).map((x) => x.role)];
+      const roles = getPersonRoles(a);
       let matchR = true;
       if (roleFilter === 'بانتظار الاعتماد') matchR = a.motherStatus === 'pending';
       else if (roleFilter === 'مدير منصة') matchR = roles.includes('system_admin');
@@ -422,7 +455,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
 
   const handleSelectByScope = (scopePart: string) => {
     if (!scopePart) return;
-    const matched = accounts.filter(
+    const matched = dedupePeopleByPerson(accounts).filter(
       (a) => formatUserScope(a).includes(scopePart) && isBulkEligible(a)
     );
     setSelectedIds(new Set(matched.map((a) => a.id)));
@@ -433,7 +466,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
   };
 
   const selectedUsers = useMemo(
-    () => accounts.filter((a) => selectedIds.has(a.id)),
+    () => dedupePeopleByPerson(accounts).filter((a) => selectedIds.has(a.id)),
     [accounts, selectedIds]
   );
 
@@ -694,6 +727,7 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                           />
                         )}
                       </div>
+                      <AlsoRolesNote user={a} currentRole={listRoleFor(a)} />
                     </td>
                     <td className="px-4 py-3 font-mono tabular-nums">
                       {a.role === 'parent' &&
@@ -711,12 +745,12 @@ export const AdminAccounts: React.FC<AdminAccountsProps> = ({
                     <td className="px-4 py-3 whitespace-nowrap">
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-label-md ${
-                          a.role === 'system_admin'
+                          listRoleFor(a) === 'system_admin'
                             ? 'bg-warning-container text-on-warning-container'
                             : 'bg-info-container text-on-info-container'
                         }`}
                       >
-                        {ROLE_TO_LABEL[a.role] || a.roleTitle}
+                        {ROLE_TO_LABEL[listRoleFor(a)] || a.roleTitle}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-light-on-surface-variant">

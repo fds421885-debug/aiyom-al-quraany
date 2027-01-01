@@ -22,16 +22,19 @@ import {
 import { ToastMessage } from './AdminLayout';
 import { ConfirmModal } from './ConfirmModal';
 import { AppSelect } from './AppSelect';
-import { RoleContextBadges } from './ExistingAccountLinkModal';
+import { AlsoRolesNote } from './AlsoRolesNote';
 import { MotherLinkButtons, MotherStatusBadge, RegistrationLinksPanel } from './MotherLinkButtons';
 import { useMergedMotherPeople } from '../hooks/useMotherSync';
 import { useUrlTabState } from '../hooks/useUrlTabState';
 import { NoTeacherBadge } from './NoTeacherBadge';
 import { PhoneInput } from './PhoneInput';
 import {
+  currentListRole,
+  dedupePeopleByPerson,
   getUserMosqueIds,
   isMultiMosqueRole,
   normalizeMosqueIds,
+  peopleInRole,
   userBelongsToMosque,
   userBelongsToMosqueInRole,
   userHasRole,
@@ -185,6 +188,16 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
     return mosqueUsers.filter((u) => userHasRole(u, 'student'));
   }, [activeTab, allUsers, mosque.id, halaqat, mosqueUsers]);
 
+  // One entry per person in the tab list, whatever his role count.
+  const tabPeople = useMemo(() => dedupePeopleByPerson(tabUsers), [tabUsers]);
+  const tabListRoles = (u: UserProfile): UserRole[] => {
+    if (activeTab === 'supervisors')
+      return [currentListRole(u, ['edu_supervisor', 'admin_supervisor', 'supervisor'], halaqat) ?? u.role];
+    if (activeTab === 'coord')
+      return [currentListRole(u, ['edu_coordinator', 'coordinator'], halaqat) ?? u.role];
+    return [defaultRoleForTab(activeTab)];
+  };
+
   const attachableExistingMembers = useMemo(() => {
     if (activeTab === 'coord') {
       return allUsers.filter(
@@ -226,7 +239,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
       { total: number; present: number; absent: number; avgScore: number | null }
     >();
     for (const h of mosqueHalaqat) {
-      const st = allUsers.filter((u) => u.role === 'student' && u.halqaId === h.id);
+      const st = peopleInRole(allUsers, 'student', halaqat).filter((u) => u.halqaId === h.id || (u.roleAssignments ?? []).some((a) => a.role === 'student' && a.halqaId === h.id));
       const present = st.filter((s) => s.attendanceStatus === 'حاضر').length;
       const absent = st.length - present;
       const scored = st.filter((s) => s.examScore !== null && s.examScore !== undefined);
@@ -247,8 +260,8 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
 
   // Mosque Analytics
   const mosqueStudents = useMemo(
-    () => mosqueUsers.filter((u) => u.role === 'student'),
-    [mosqueUsers]
+    () => peopleInRole(mosqueUsers, 'student', halaqat),
+    [mosqueUsers, halaqat]
   );
   const mosqueAttPct =
     mosqueStudents.length > 0
@@ -282,8 +295,8 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
   }, [mosqueStudents]);
 
   // Teachers & Students available for Halqa selection
-  const complexTeachers = useMemo(() => allUsers.filter((u) => u.role === 'teacher'), [allUsers]);
-  const complexStudents = useMemo(() => allUsers.filter((u) => u.role === 'student'), [allUsers]);
+  const complexTeachers = useMemo(() => peopleInRole(allUsers, 'teacher', halaqat), [allUsers, halaqat]);
+  const complexStudents = useMemo(() => peopleInRole(allUsers, 'student', halaqat), [allUsers, halaqat]);
 
   const openAddHalqa = () => {
     setEditingHalqa(null);
@@ -298,7 +311,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
     setHName(h.name);
     setHTeacherId(h.teacherId || '');
     setHStudentIds(
-      allUsers.filter((u) => u.role === 'student' && u.halqaId === h.id).map((u) => u.id)
+      peopleInRole(allUsers, 'student', halaqat).filter((u) => u.halqaId === h.id).map((u) => u.id)
     );
     setHalqaModalOpen(true);
   };
@@ -544,7 +557,10 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                         </strong>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-body-sm text-light-on-surface-variant">
                           {teacher ? (
-                            <span>المعلم: {teacher.name}</span>
+                            <span>
+                              المعلم: {teacher.name}
+                              <AlsoRolesNote user={teacher} currentRole="teacher" halaqat={halaqat} />
+                            </span>
                           ) : (
                             <NoTeacherBadge compact />
                           )}
@@ -581,12 +597,12 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                 );
               })
             )
-          ) : tabUsers.length === 0 ? (
+          ) : tabPeople.length === 0 ? (
             <div className="px-4 py-8 text-center text-light-on-surface-variant border border-light-outline-variant rounded">
               لا توجد سجلات مضافة في هذا التبويب بعد.
             </div>
           ) : (
-            tabUsers.map((u) => {
+            tabPeople.map((u) => {
               const userMosqueCount = isMultiMosqueRole(u.role)
                 ? getUserMosqueIds(u, halaqat).length
                 : 1;
@@ -623,20 +639,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                           ? `${teacherHalqaInMosque?.name || u.halqaName || 'غير محدد'} • ${u.attendanceStatus}`
                           : `${ROLE_TO_LABEL[defaultRoleForTab(activeTab)]} • ${u.attendanceStatus}`}
                       </span>
-                      {activeTab !== 'students' && activeTab !== 'parents' && (
-                        <RoleContextBadges
-                          user={u}
-                          excludeRole={
-                            activeTab === 'supervisors'
-                              ? ['edu_supervisor', 'admin_supervisor', 'supervisor']
-                              : activeTab === 'coord'
-                              ? ['edu_coordinator', 'coordinator']
-                              : defaultRoleForTab(activeTab)
-                          }
-                          halaqat={halaqat}
-                          className="mt-1"
-                        />
-                      )}
+                      <AlsoRolesNote user={u} currentRole={tabListRoles(u)} halaqat={halaqat} className="mt-1" />
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-label-sm font-mono tabular-nums text-light-on-surface-variant">
@@ -715,7 +718,14 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                       >
                         <td className="px-4 py-3 font-medium">{h.name}</td>
                         <td className="px-4 py-3 text-light-on-surface-variant">
-                          {teacher?.name ? teacher.name : <NoTeacherBadge compact />}
+                          {teacher?.name ? (
+                          <>
+                            {teacher.name}
+                            <AlsoRolesNote user={teacher} currentRole="teacher" halaqat={halaqat} />
+                          </>
+                        ) : (
+                          <NoTeacherBadge compact />
+                        )}
                         </td>
                         <td className="px-4 py-3 font-mono tabular-nums">
                           {st?.total ?? 0} طالباً
@@ -747,14 +757,14 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                     );
                   })
                 )
-              ) : tabUsers.length === 0 ? (
+              ) : tabPeople.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-4 py-8 text-center text-light-on-surface-variant">
                     لا توجد سجلات مضافة في هذا التبويب بعد.
                   </td>
                 </tr>
               ) : (
-                tabUsers.map((u) => {
+                tabPeople.map((u) => {
                   const userMosqueCount = isMultiMosqueRole(u.role)
                     ? getUserMosqueIds(u, halaqat).length
                     : 1;
@@ -774,20 +784,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                             </span>
                           )}
                         </div>
-                        {activeTab !== 'students' && activeTab !== 'parents' && (
-                          <RoleContextBadges
-                            user={u}
-                            excludeRole={
-                              activeTab === 'supervisors'
-                                ? ['edu_supervisor', 'admin_supervisor', 'supervisor']
-                                : activeTab === 'coord'
-                                ? ['edu_coordinator', 'coordinator']
-                                : defaultRoleForTab(activeTab)
-                            }
-                            halaqat={halaqat}
-                            className="mt-1"
-                          />
-                        )}
+                        <AlsoRolesNote user={u} currentRole={tabListRoles(u)} halaqat={halaqat} className="mt-1" />
                       </td>
                       {activeTab !== 'parents' && (
                         <td className="px-4 py-3 font-mono tabular-nums">{u.nationalId}</td>
@@ -804,7 +801,7 @@ export const ComplexMosqueDetail: React.FC<ComplexMosqueDetailProps> = ({
                             }`
                           : activeTab === 'teachers'
                           ? `${teacherHalqaInMosque?.name || u.halqaName || 'غير محدد'} • ${u.attendanceStatus}`
-                          : `${ROLE_TO_LABEL[u.role]} • ${u.attendanceStatus}`}
+                          : `${ROLE_TO_LABEL[tabListRoles(u)[0]]} • ${u.attendanceStatus}`}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-2">
