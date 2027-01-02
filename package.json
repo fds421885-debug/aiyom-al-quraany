@@ -14,7 +14,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test:mother-sync": "tsx --test src/lib/motherSync.test.ts",
-    "test": "tsx --test src/lib/motherSync.test.ts src/lib/copyText.test.ts src/utils/spreadsheetHelpers.test.ts src/utils/mosqueHelpers.test.ts"
+    "test": "tsx --test src/lib/motherSync.test.ts src/lib/copyText.test.ts src/utils/spreadsheetHelpers.test.ts src/utils/mosqueHelpers.test.ts src/lib/motherStructure.test.ts src/lib/adminQuickLogin.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

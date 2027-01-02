@@ -3,7 +3,6 @@ import {
   attachExistingUserToRoleAndMosque,
   buildTelLink,
   buildWhatsAppLink,
-  createHalqaWithMembers,
   ExistingAccountMatch,
   findExistingAccountByNationalId,
   syncTeacherHalqaLink,

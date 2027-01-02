@@ -45,6 +45,7 @@ import {
 } from '../types';
 import { ActiveMosqueSwitcher } from './ActiveMosqueSwitcher';
 import { ToastMessage } from './AdminLayout';
+import { useMergedMotherStructure } from '../hooks/useMotherSync';
 import { AdminStaffAllocation } from './AdminStaffAllocation';
 import { AdminStaffAttendance } from './AdminStaffAttendance';
 import { AdminStaffHistory } from './AdminStaffHistory';
@@ -266,8 +267,14 @@ export const AdminStaffWorkspace: React.FC<AdminStaffWorkspaceProps> = ({
     completeSync,
   });
 
-  const displayMosques = activeArchive ? activeArchive.mosques : mosques;
-  const displayHalaqat = activeArchive ? activeArchive.halaqat : halaqat;
+  // Live structure from القاعدة الأساسية merged into the operational
+  // lists (archive views keep their historical structure untouched).
+  const mergedStructure = useMergedMotherStructure(mosques, halaqat, {
+    complexId: complex?.id,
+    complexName: complex?.name,
+  });
+  const displayMosques = activeArchive ? activeArchive.mosques : mergedStructure.mosques;
+  const displayHalaqat = activeArchive ? activeArchive.halaqat : mergedStructure.halaqat;
   const displayCommittees = activeArchive ? activeArchive.committees : committees;
   const displayUsers = activeArchive ? activeArchive.users : users;
   const displayBuses = activeArchive ? [] : buses;

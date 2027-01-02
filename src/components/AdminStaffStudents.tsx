@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  createHalqaWithMembers,
   isValidPhoneInput,
 } from '../services/platformService';
 import { HalqaRecord, MosqueRecord, UserProfile } from '../types';

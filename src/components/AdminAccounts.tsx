@@ -5,7 +5,6 @@ import { supabase } from '../lib/supabase';
 import {
   buildDirectLoginUrl,
   createDirectLinkGroup,
-  createHalqaWithMembers,
   ensureDirectLoginLinksForUsers,
   type DirectLoginLinkInfo,
   fetchAllAccounts,

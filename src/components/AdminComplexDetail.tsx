@@ -36,7 +36,7 @@ import {
 } from './JsonImportModals';
 import { LiveSyncToast, useLiveSyncIndicator } from './LiveSyncToast';
 import { SectionSkeleton } from './LoadingViews';
-import { useMergedMotherPeople } from '../hooks/useMotherSync';
+import { useMergedMotherPeople, useMergedMotherStructure } from '../hooks/useMotherSync';
 import { countPeopleInRole } from '../utils/mosqueHelpers';
 
 interface AdminComplexDetailProps {
@@ -56,8 +56,14 @@ export const AdminComplexDetail: React.FC<AdminComplexDetailProps> = ({
   onShowToast,
   onSchemaMissing,
 }) => {
-  const [mosques, setMosques] = useState<MosqueRecord[]>([]);
-  const [halaqat, setHalaqat] = useState<HalqaRecord[]>([]);
+  const [localMosques, setMosques] = useState<MosqueRecord[]>([]);
+  const [localHalaqat, setHalaqat] = useState<HalqaRecord[]>([]);
+  // Live structure from القاعدة الأساسية merged in (rename shows,
+  // disabled hides, local ids/references untouched).
+  const { mosques, halaqat } = useMergedMotherStructure(localMosques, localHalaqat, {
+    complexId: complex.id,
+    complexName: complex.name,
+  });
   const [members, setMembers] = useState<UserProfile[]>([]);
   const [drafts, setDrafts] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);

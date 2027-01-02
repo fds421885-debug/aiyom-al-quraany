@@ -23,7 +23,13 @@ import {
   type RegistrationLinkSection,
   type RegistrationScopeField,
 } from '../lib/motherSync';
-import { MOTHER_CREATOR_STORAGE_KEY } from '../hooks/useMotherSync';
+import { MOTHER_CREATOR_STORAGE_KEY, useMotherSyncState } from '../hooks/useMotherSync';
+import {
+  fetchMotherScopeList,
+  mergeScopeLists,
+  syncedStructureLists,
+  type MotherStructureLists,
+} from '../lib/motherStructure';
 import { useRobustCopy } from './ManualCopyDialog';
 
 /**
@@ -135,6 +141,75 @@ export function readMotherCreator(scope: MotherScopeProps): MotherInviteCreator 
     { ...stored, mobile: stored.mobile ?? stored.phone ?? null },
     scope,
   );
+}
+
+// Scope-list (real complexes->mosques->circles from القاعدة الأساسية)
+// is cached briefly per session; every registration dialog shares it.
+let scopeListCache: { at: number; lists: MotherStructureLists } | null = null;
+let scopeListInFlight: Promise<MotherStructureLists> | null = null;
+
+function loadMotherScopeList(): Promise<MotherStructureLists> {
+  if (scopeListCache && Date.now() - scopeListCache.at < 60_000) {
+    return Promise.resolve(scopeListCache.lists);
+  }
+  if (!scopeListInFlight) {
+    scopeListInFlight = fetchMotherScopeList(readMotherCreator({}))
+      .then((lists) => {
+        scopeListCache = { at: Date.now(), lists };
+        return lists;
+      })
+      .finally(() => {
+        scopeListInFlight = null;
+      });
+  }
+  return scopeListInFlight;
+}
+
+/**
+ * Effective scope-dialog lists: the REAL structure of القاعدة
+ * الأساسية (structure-action scope-list) first — so the admin dialog
+ * lists the mosques of the chosen complex as they are in the mother —
+ * with synced structure.* events + the screen's local lists as
+ * fallback/filler when the scope-list call fails or is incomplete.
+ * Disabled places never appear; duplicates collapse.
+ */
+function useEffectiveScopeLists(
+  local: RegistrationScopeLists,
+  enabled: boolean,
+): RegistrationScopeLists {
+  const syncState = useMotherSyncState();
+  const [motherLists, setMotherLists] = useState<MotherStructureLists | null>(
+    scopeListCache?.lists ?? null,
+  );
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    loadMotherScopeList()
+      .then((lists) => {
+        if (!cancelled && (lists.complexes.length || lists.mosques.length)) {
+          setMotherLists(lists);
+        }
+      })
+      .catch(() => {
+        // Fallback below (synced structure events + local) stays live.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+  const synced = syncedStructureLists(syncState);
+  const fallback = mergeScopeLists(synced, {
+    complexes: local.complexes ?? [],
+    mosques: local.mosques ?? [],
+    circles: local.circles ?? [],
+  });
+  const effective = motherLists ? mergeScopeLists(motherLists, fallback) : fallback;
+  return {
+    complexes: effective.complexes,
+    mosques: effective.mosques,
+    circles: effective.circles,
+    onComplexChange: local.onComplexChange,
+  };
 }
 
 function inviteScopeOf(
@@ -264,6 +339,10 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
 
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [scopeDialog, setScopeDialog] = useState<ScopeDialogState | null>(null);
+  const effectiveLists = useEffectiveScopeLists(
+    { complexes, mosques, circles, onComplexChange },
+    !hideCreate,
+  );
   const executeOpenRegister = async (linkScope: MotherScopeProps) => {
     // Open synchronously so popup blockers allow it, then navigate ONLY
     // to the scoped invite. On failure: close the blank tab and show
@@ -299,10 +378,8 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
       creator,
     );
     const lists: RegistrationScopeLists = {
-      complexes,
-      mosques: restrictMosquesForCreator(creator, mosques),
-      circles,
-      onComplexChange,
+      ...effectiveLists,
+      mosques: restrictMosquesForCreator(creator, effectiveLists.mosques),
     };
     if (fixedRole) {
       const planned = planScopeDialog('open', fixedRole, createLabel, scope, lists);
@@ -312,7 +389,7 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
         return;
       }
       const scopeError = validateRegistrationScope(fixedRole, scope, {
-        circlesAvailable: circlesAvailableForScope(fixedRole, scope, circles),
+        circlesAvailable: circlesAvailableForScope(fixedRole, scope, effectiveLists.circles),
       });
       if (scopeError) {
         setInviteError(scopeError);
@@ -410,10 +487,8 @@ export const MotherLinkButtons: React.FC<MotherLinkButtonsProps> = ({
         <RegistrationScopeDialog
           dialog={scopeDialog}
           lists={{
-            complexes,
-            mosques: restrictMosquesForCreator(readMotherCreator({}), mosques),
-            circles,
-            onComplexChange,
+            ...effectiveLists,
+            mosques: restrictMosquesForCreator(readMotherCreator({}), effectiveLists.mosques),
           }}
           busy={false}
           onDraft={(draft) => setScopeDialog((d) => (d ? { ...d, draft } : d))}
@@ -450,6 +525,10 @@ export const MotherRegistrationLinkButton: React.FC<
   const [inviteError, setInviteError] = useState<string | null>(null);
   const { copy: copyRobust, manualCopyDialog } = useRobustCopy();
   const [scopeDialog, setScopeDialog] = useState<ScopeDialogState | null>(null);
+  const effectiveLists = useEffectiveScopeLists(
+    { complexes, mosques, circles, onComplexChange },
+    true,
+  );
   const executeCopy = async (linkScope: MotherScopeProps) => {
     setBusy(true);
     setInviteError(null);
@@ -487,10 +566,8 @@ export const MotherRegistrationLinkButton: React.FC<
     );
     if (fixedRole) {
       const planned = planScopeDialog('copy', fixedRole, label, scope, {
-        complexes,
-        mosques: restrictMosquesForCreator(creator, mosques),
-        circles,
-        onComplexChange,
+        ...effectiveLists,
+        mosques: restrictMosquesForCreator(creator, effectiveLists.mosques),
       });
       if (planned) {
         if (planned.draft.complexId) onComplexChange?.(planned.draft.complexId);
@@ -498,7 +575,7 @@ export const MotherRegistrationLinkButton: React.FC<
         return;
       }
       const scopeError = validateRegistrationScope(fixedRole, scope, {
-        circlesAvailable: circlesAvailableForScope(fixedRole, scope, circles),
+        circlesAvailable: circlesAvailableForScope(fixedRole, scope, effectiveLists.circles),
       });
       if (scopeError) {
         setInviteError(scopeError);
@@ -526,10 +603,8 @@ export const MotherRegistrationLinkButton: React.FC<
         <RegistrationScopeDialog
           dialog={scopeDialog}
           lists={{
-            complexes,
-            mosques: restrictMosquesForCreator(readMotherCreator({}), mosques),
-            circles,
-            onComplexChange,
+            ...effectiveLists,
+            mosques: restrictMosquesForCreator(readMotherCreator({}), effectiveLists.mosques),
           }}
           busy={busy}
           onDraft={(draft) => setScopeDialog((d) => (d ? { ...d, draft } : d))}
@@ -719,7 +794,16 @@ function restrictMosquesForCreator(
     'edu_coordinator', 'coordinator', 'admin_staff', 'admin', 'teacher'].includes(role);
   const ids = [...new Set((creator.mosqueIds ?? []).filter(Boolean))];
   if (!scoped || !ids.length || !mosques) return mosques;
-  return mosques.filter((m) => ids.includes(m.id));
+  // Creator mosque ids are LOCAL ids; the scope-list carries mother
+  // ids for the same mosques — match by id OR by the creator's mosque
+  // name. If neither matches (id spaces fully disjoint), keep the
+  // real list rather than an empty/wrong one: القاعدة الأساسية caps
+  // the link to the creator's scope server-side either way.
+  const creatorMosqueName = String(creator.mosqueName ?? '').trim();
+  const restricted = mosques.filter(
+    (m) => ids.includes(m.id) || (creatorMosqueName && m.name === creatorMosqueName),
+  );
+  return restricted.length ? restricted : mosques;
 }
 
 /**
@@ -805,8 +889,28 @@ function RegistrationScopeDialog({
       : 'حدد الحلقة للذين سيسجلون من هذا الرابط';
   // Lists may lazy-load after the dialog opens (platform manager):
   // preselect a single option as soon as it becomes the only one.
+  // Known scope may carry LOCAL ids while the scope-list carries
+  // mother ids for the same places: remap by unique name so the
+  // cascading lists (mosques of the chosen complex, circles of the
+  // chosen mosque) are the real ones and the invite sends mother ids.
   useEffect(() => {
-    const next = preselectSingleScopeOptions(dialog.draft, dialog.fields, lists);
+    const remap = (
+      draft: MotherScopeProps,
+      field: 'complex' | 'mosque' | 'circle',
+      options: RegistrationScopeOption[] | undefined,
+    ): MotherScopeProps => {
+      const id = draft[`${field}Id`];
+      const name = draft[`${field}Name`];
+      if (!id || !name || !options?.length) return draft;
+      if (options.some((o) => o.id === id)) return draft;
+      const matches = options.filter((o) => o.name === name);
+      return matches.length === 1 ? { ...draft, [`${field}Id`]: matches[0].id } : draft;
+    };
+    let draft = dialog.draft;
+    draft = remap(draft, 'complex', complexes);
+    draft = remap(draft, 'mosque', mosques);
+    draft = remap(draft, 'circle', circles);
+    const next = preselectSingleScopeOptions(draft, dialog.fields, lists);
     if (JSON.stringify(next) !== JSON.stringify(dialog.draft)) onDraft(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [complexes, mosques, circles]);
@@ -992,11 +1096,13 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
   const { copy: copyRobust, manualCopyDialog } = useRobustCopy();
 
   const known = knownCreatorScope(creator);
+  const effectiveLists = useEffectiveScopeLists(
+    { complexes, mosques, circles, onComplexChange },
+    true,
+  );
   const lists: RegistrationScopeLists = {
-    complexes,
-    mosques: restrictMosquesForCreator(creator, mosques),
-    circles,
-    onComplexChange,
+    ...effectiveLists,
+    mosques: restrictMosquesForCreator(creator, effectiveLists.mosques),
   };
   const effectiveScope = (): MotherScopeProps => ({
     // Known scope is auto-filled and locked, never asked: screen
@@ -1094,7 +1200,7 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
       return;
     }
     const scopeError = validateRegistrationScope(fixedRole, scope, {
-      circlesAvailable: circlesAvailableForScope(fixedRole, scope, circles),
+      circlesAvailable: circlesAvailableForScope(fixedRole, scope, lists.circles),
     });
     if (scopeError) {
       reportError(linkLabel, new Error(scopeError));
@@ -1108,7 +1214,7 @@ export const RegistrationLinksPanel: React.FC<RegistrationLinksPanelProps> = ({
     if (!dialog) return;
     const { action, fixedRole, linkLabel, draft } = dialog;
     const scopeError = validateRegistrationScope(fixedRole, draft, {
-      circlesAvailable: circlesAvailableForScope(fixedRole, draft, circles),
+      circlesAvailable: circlesAvailableForScope(fixedRole, draft, lists.circles),
     });
     if (scopeError) {
       reportError(linkLabel, new Error(scopeError));

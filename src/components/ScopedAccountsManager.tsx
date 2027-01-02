@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  createHalqaWithMembers,
   isUserOnlineAt,
   isValidPhoneInput,
 } from '../services/platformService';

@@ -13,7 +13,18 @@ import {
   type MotherPersonView,
   type MotherSyncState,
 } from '../lib/motherSync';
-import { normalizeLegacyAdminRole, ROLE_TO_LABEL, type UserProfile } from '../types';
+import {
+  normalizeLegacyAdminRole,
+  ROLE_TO_LABEL,
+  type HalqaRecord,
+  type MosqueRecord,
+  type UserProfile,
+} from '../types';
+import {
+  mergeMotherStructureIntoLocal,
+  syncedStructureLists,
+  type MergedStructure,
+} from '../lib/motherStructure';
 
 /**
  * Mother-platform (data-azm / قواعد عزم) sync runner + UI merge.
@@ -24,10 +35,11 @@ import { normalizeLegacyAdminRole, ROLE_TO_LABEL, type UserProfile } from '../ty
  * an approval in القاعدة الأساسية drops the «بانتظار الاعتماد» badge
  * without a reload, and returning from registration refreshes the lists.
  * It fetches events since the last applied seq and applies them to the
- * local read-only light copy (localStorage mother_sync_state_v2), then
- * broadcasts `mother-sync-updated` so every list re-merges. The v2 key is
- * the repair for v1 copies whose cursor advanced while no UI list read
- * the copy: v2 starts at seq 0 and replays (idempotent).
+ * local read-only light copy (localStorage mother_sync_state_v3), then
+ * broadcasts `mother-sync-updated` so every list re-merges. The v3 key is
+ * the repair for v2 copies whose cursor advanced past structure.*
+ * events they did not understand: v3 starts at seq 0 and replays
+ * (idempotent), so mosque/circle renames and disables land live.
  *
  * Merge: useMergedMotherPeople(localRows, scope) unions the light copy
  * into a list — mother-only people (every role: student, teacher,
@@ -62,6 +74,7 @@ function loadState(): MotherSyncState {
       assignments: parsed.assignments ?? {},
       complexes: parsed.complexes ?? {},
       mosques: parsed.mosques ?? {},
+      circles: parsed.circles ?? {},
       deletedPersonIds: parsed.deletedPersonIds ?? {},
       lastAppliedSeq:
         typeof parsed.lastAppliedSeq === 'number' ? parsed.lastAppliedSeq : 0,
@@ -283,4 +296,33 @@ export function useMergedMotherPeople(
     // scope object identity changes per render; scopeKey captures its content.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [localRows, state, scopeKey]);
+}
+
+/**
+ * Union synced structure (structure.*.upsert/disabled from
+ * القاعدة الأساسية) into the local mosque/circle lists, live on every
+ * sync broadcast: renames show, disabled places hide, duplicates
+ * collapse, and local row ids — the operational references — never
+ * change. Scope to one complex screen with complexId/complexName.
+ */
+export function useMergedMotherStructure(
+  localMosques: MosqueRecord[],
+  localHalaqat: HalqaRecord[],
+  scope: { complexId?: string | null; complexName?: string | null } = {},
+): MergedStructure {
+  const state = useMotherSyncState();
+  const scopeKey = `${scope.complexId ?? ''}|${scope.complexName ?? ''}`;
+  return useMemo(() => {
+    const mother = syncedStructureLists(state);
+    if (!mother.mosques.length && !mother.circles.length) {
+      return { mosques: localMosques, halaqat: localHalaqat };
+    }
+    const [complexId, complexName] = scopeKey.split('|');
+    return mergeMotherStructureIntoLocal(localMosques, localHalaqat, mother, {
+      complexId: complexId || null,
+      complexName: complexName || null,
+    });
+    // scopeKey captures the scope content.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localMosques, localHalaqat, state, scopeKey]);
 }

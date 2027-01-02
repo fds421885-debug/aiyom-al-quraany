@@ -7,6 +7,15 @@ import {
 import { supabase } from '../lib/supabase';
 import { autoParentName } from '../lib/parentStudents';
 import {
+  adminLoginInsertPayload,
+  adminLoginRepairPatch,
+  adminQuickLoginBlocked,
+  isAdminStaffRole,
+  resolveAdminLocalScope,
+  userIsAdminStaff,
+  type LocalScopeOption,
+} from '../lib/adminQuickLogin';
+import {
   motherPeopleViews,
   MOTHER_SYNC_STORAGE_KEY,
   type MotherSyncState,
@@ -5191,6 +5200,14 @@ function userIsPlatformManager(user: UserProfile): boolean {
  * backfill phone, and if no local row exists at all create the minimal
  * login row. The token is returned ONLY after the write is read back,
  * so a link that cannot sign in is never handed out as if it worked.
+ *
+ * «إداري» (admin_staff) gets the same repair — verified missing: the
+ * accounts list showed «نسخ الرابط» for admins, but a mother-only
+ * admin (synthetic row, legacy mosque-admin role, inactive, or no
+ * token) produced no link at all. His complex/mosque scope is
+ * resolved to LOCAL ids (by id, else unique name) and backfilled /
+ * carried into the created row; a pending or disabled mother admin
+ * gets no link and is never resurrected.
  */
 export async function ensureDirectLoginLinksForUsers(
   users: UserProfile[]
@@ -5199,9 +5216,46 @@ export async function ensureDirectLoginLinksForUsers(
   if (!supabase) return linkMap;
   const sb = supabase;
 
+  // Local complex/mosque lists once per batch, only when an admin in
+  // the batch may need his scope resolved to local ids.
+  let localComplexes: LocalScopeOption[] = [];
+  let localMosques: LocalScopeOption[] = [];
+  if (users.some((u) => userIsAdminStaff(u))) {
+    const [cRes, mRes] = await Promise.all([
+      sb.from('complexes').select('id, name'),
+      sb.from('mosques').select('id, name, complex_id'),
+    ]);
+    if (!cRes.error && Array.isArray(cRes.data)) {
+      localComplexes = cRes.data as LocalScopeOption[];
+    }
+    if (!mRes.error && Array.isArray(mRes.data)) {
+      localMosques = (mRes.data as Array<{ id: string; name: string; complex_id?: string | null }>).map(
+        (m) => ({ id: m.id, name: m.name, complexId: m.complex_id ?? null }),
+      );
+    }
+  }
+  // Mother mosque name for an admin whose mosque id is a mother id:
+  // from the synced structure copy, so the local mosque can be found
+  // by unique name instead of writing a mother id into a local FK.
+  const motherMosqueNameOf = (user: UserProfile): string | null => {
+    const mosqueId = user.mosqueId || user.mosqueIds?.[0];
+    if (!mosqueId || typeof localStorage === 'undefined') return null;
+    try {
+      const raw = localStorage.getItem(MOTHER_SYNC_STORAGE_KEY);
+      if (!raw) return null;
+      const state = JSON.parse(raw) as MotherSyncState;
+      return state.mosques?.[mosqueId]?.name ?? null;
+    } catch {
+      return null;
+    }
+  };
+
   for (const user of users) {
     if (user.motherStatus === 'disabled') continue; // تعطيل/انسحاب: no link
     const platformManager = userIsPlatformManager(user);
+    const adminStaff = !platformManager && userIsAdminStaff(user);
+    // بانتظار الاعتماد / معطّل في القاعدة الأساسية: no admin link yet.
+    if (adminStaff && adminQuickLoginBlocked(user)) continue;
     const nationalId = normalizeArabicDigits(user.nationalId || '').replace(/\D/g, '');
     const phone = normalizePhoneInput(user.phone || '');
     const phoneKey = normalizePhoneLookupKey(phone);
@@ -5224,9 +5278,14 @@ export async function ensureDirectLoginLinksForUsers(
             normalizePhoneLookupKey(r.phone) === phoneKey ||
             normalizePhoneLookupKey(r.national_id) === phoneKey,
         );
-        // Prefer a platform-manager row; otherwise a single match only.
+        // Prefer a platform-manager row, then an admin row for an
+        // admin account; otherwise a single match only (never guess
+        // between two people sharing a phone).
         row =
           matches.find((r) => isPlatformManagerRole(r.role, r.role_title)) ??
+          (adminStaff
+            ? matches.find((r) => isAdminStaffRole(r.role, r.role_title)) ?? null
+            : null) ??
           (matches.length === 1 ? matches[0] : null);
       }
     }
@@ -5241,13 +5300,36 @@ export async function ensureDirectLoginLinksForUsers(
         patch.role_title = ROLE_TO_LABEL.system_admin;
         patch.is_active = true;
         if (!row.phone && phone) patch.phone = phone;
+      } else if (adminStaff) {
+        // Repair login capability of old + mother-only admins:
+        // canonical «إداري», active, phone + local scope backfilled.
+        Object.assign(
+          patch,
+          adminLoginRepairPatch(
+            user,
+            row,
+            resolveAdminLocalScope(user, localComplexes, localMosques, motherMosqueNameOf(user)),
+            phone,
+          ),
+        );
       }
-      const { data: updated, error } = await sb
+      let updateRes = await sb
         .from('platform_users')
         .update(patch)
         .eq('id', row.id)
         .select('id, national_id, phone, direct_token')
         .maybeSingle<{ id: string; national_id: string; phone: string | null; direct_token: string | null }>();
+      if (updateRes.error && isSchemaError(updateRes.error) && 'mosque_ids' in patch) {
+        const rest = { ...patch };
+        delete rest.mosque_ids;
+        updateRes = await sb
+          .from('platform_users')
+          .update(rest)
+          .eq('id', row.id)
+          .select('id, national_id, phone, direct_token')
+          .maybeSingle<{ id: string; national_id: string; phone: string | null; direct_token: string | null }>();
+      }
+      const { data: updated, error } = updateRes;
       if (error || !updated?.direct_token) continue;
       linkMap.set(user.id, {
         token: updated.direct_token,
@@ -5257,31 +5339,42 @@ export async function ensureDirectLoginLinksForUsers(
       continue;
     }
 
-    // No local row: only a platform manager gets a minimal login row
-    // created (synced from القاعدة الأساسية, login-capable here).
-    if (!platformManager) continue;
+    // No local row: a platform manager or an «إداري» synced from
+    // القاعدة الأساسية gets a minimal login row created here (the
+    // admin's with his resolved local complex/mosque scope).
+    if (!platformManager && !adminStaff) continue;
     const loginId = nationalId.length === 10 ? nationalId : phone.replace(/\D/g, '');
     if (!user.name?.trim() || loginId.length < 8) continue;
     const token = generateDirectToken();
-    const { data: inserted, error } = await insertPlatformUserSafe({
-      name: user.name.trim(),
-      national_id: loginId,
-      phone,
-      role: 'system_admin',
-      role_title: ROLE_TO_LABEL.system_admin,
-      complex_id: null,
-      mosque_id: null,
-      assigned_complex: null,
-      halqa_name: null,
-      attendance_status: 'غائب',
-      arrival_method: 'لم يحضر بعد',
-      recitation_status: 'لم يبدأ',
-      has_tested: false,
-      exam_questions: [],
-      direct_token: token,
-      is_trial: false,
-      is_active: true,
-    });
+    const { data: inserted, error } = await insertPlatformUserSafe(
+      adminStaff
+        ? adminLoginInsertPayload(
+            user,
+            loginId,
+            phone,
+            resolveAdminLocalScope(user, localComplexes, localMosques, motherMosqueNameOf(user)),
+            token,
+          )
+        : {
+            name: user.name.trim(),
+            national_id: loginId,
+            phone,
+            role: 'system_admin',
+            role_title: ROLE_TO_LABEL.system_admin,
+            complex_id: null,
+            mosque_id: null,
+            assigned_complex: null,
+            halqa_name: null,
+            attendance_status: 'غائب',
+            arrival_method: 'لم يحضر بعد',
+            recitation_status: 'لم يبدأ',
+            has_tested: false,
+            exam_questions: [],
+            direct_token: token,
+            is_trial: false,
+            is_active: true,
+          },
+    );
     if (error || !inserted?.direct_token) continue;
     linkMap.set(user.id, {
       token: inserted.direct_token,
