@@ -1,13 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildTelLink,
   buildWhatsAppLink,
-  createHalqaWithMembers,
-  deleteHalqaWithDisposition,
   updateHalqaWithMembers,
 } from '../services/platformService';
 import {
-  HalqaDeleteDisposition,
   HalqaRecord,
   MosqueRecord,
   UserProfile,
@@ -19,6 +16,7 @@ import { NoTeacherBadge } from './NoTeacherBadge';
 import { PhoneInput } from './PhoneInput';
 import { StudentEvaluationDetails } from './StudentEvaluationDetails';
 import { MotherLinkButtons } from './MotherLinkButtons';
+import { MotherStructureButton, openMotherStructure } from './MotherStructureButtons';
 import { peopleInRole } from '../utils/mosqueHelpers';
 import { AlsoRolesNote } from './AlsoRolesNote';
 
@@ -57,8 +55,6 @@ export const EduCoordHalaqat: React.FC<EduCoordHalaqatProps> = ({
   const [hName, setHName] = useState('');
   const [hTeacherId, setHTeacherId] = useState('');
 
-  const [deletingHalqa, setDeletingHalqa] = useState<HalqaRecord | null>(null);
-  const [delDisposition, setDelDisposition] = useState<HalqaDeleteDisposition>('keep');
 
   const [addStudentHalqa, setAddStudentHalqa] = useState<HalqaRecord | null>(null);
   const [sName, setSName] = useState('');
@@ -88,7 +84,29 @@ export const EduCoordHalaqat: React.FC<EduCoordHalaqatProps> = ({
     mosqueTeachers.find((t) => t.halqaId === h.id) ||
     null;
 
-  const halqaFormOpen = addHalqaModalOpen || Boolean(editingHalqa);
+  // «إضافة حلقة» opens the mother structure page; the local form is
+  // ONLY operational teacher linking for an existing circle.
+  const addHandledRef = useRef(false);
+  useEffect(() => {
+    if (!addHalqaModalOpen) {
+      addHandledRef.current = false;
+      return;
+    }
+    if (addHandledRef.current) return;
+    addHandledRef.current = true;
+    onCloseAddHalqaModal();
+    void openMotherStructure(
+      {
+        operation: 'add-circle',
+        complexId,
+        complexName,
+        mosqueId: mosque.motherMosqueId || mosque.id,
+        mosqueName: mosque.name,
+      },
+      (text) => onShowToast({ type: 'error', text }),
+    );
+  }, [addHalqaModalOpen, complexId, complexName, mosque, onCloseAddHalqaModal, onShowToast]);
+  const halqaFormOpen = Boolean(editingHalqa);
 
   const openEditHalqa = (h: HalqaRecord) => {
     setEditingHalqa(h);
@@ -104,26 +122,16 @@ export const EduCoordHalaqat: React.FC<EduCoordHalaqatProps> = ({
   };
 
   const handleSaveHalqa = async () => {
-    const cleanName = hName.trim();
-    if (!cleanName) {
-      onShowToast({ type: 'error', text: 'يرجى إدخال اسم الحلقة.' });
-      return;
-    }
+    if (!editingHalqa) return;
     setBusy(true);
-    const res = editingHalqa
-      ? await updateHalqaWithMembers(editingHalqa.id, {
-          mosqueId: mosque.id,
-          name: cleanName,
-          teacherId: hTeacherId || null,
-          studentIds: studentsForHalqa(editingHalqa).map((s) => s.id),
-        })
-      : await createHalqaWithMembers({
-          complexId,
-          mosqueId: mosque.id,
-          name: cleanName,
-          teacherId: hTeacherId || null,
-          studentIds: [],
-        });
+    // Operational linking only: name/mosque unchanged (structure is
+    // edited in القاعدة الأساسية).
+    const res = await updateHalqaWithMembers(editingHalqa.id, {
+      mosqueId: mosque.id,
+      name: editingHalqa.name,
+      teacherId: hTeacherId || null,
+      studentIds: studentsForHalqa(editingHalqa).map((s) => s.id),
+    });
     setBusy(false);
 
     if (res.error) {
@@ -134,23 +142,8 @@ export const EduCoordHalaqat: React.FC<EduCoordHalaqatProps> = ({
     await onRefresh();
     onShowToast({
       type: 'success',
-      text: editingHalqa ? 'تم تحديث بيانات الحلقة.' : 'تمت إضافة الحلقة بنجاح.',
+      text: 'تم حفظ ربط معلم الحلقة.',
     });
-  };
-
-  const handleConfirmDeleteHalqa = async () => {
-    if (!deletingHalqa) return;
-    setBusy(true);
-    const res = await deleteHalqaWithDisposition(deletingHalqa.id, delDisposition);
-    setBusy(false);
-    if (res.error) {
-      onShowToast({ type: 'error', text: res.error });
-      return;
-    }
-    setDeletingHalqa(null);
-    setDelDisposition('keep');
-    await onRefresh();
-    onShowToast({ type: 'success', text: 'تم حذف الحلقة بنجاح.' });
   };
 
   return (
@@ -197,21 +190,34 @@ export const EduCoordHalaqat: React.FC<EduCoordHalaqatProps> = ({
                       <NoTeacherBadge compact className="mt-1" />
                     )}
                   </div>
-                  <div className="flex gap-2 shrink-0">
+                  <div className="flex flex-wrap gap-2 shrink-0">
+                    <MotherStructureButton
+                      operation="edit-circle"
+                      complexId={complexId}
+                      complexName={complexName}
+                      mosqueId={mosque.motherMosqueId || mosque.id}
+                      mosqueName={mosque.name}
+                      circleId={h.motherCircleId || h.id}
+                      circleName={h.name}
+                      onError={(text) => onShowToast({ type: 'error', text })}
+                    />
                     <button
                       type="button"
                       onClick={() => openEditHalqa(h)}
-                      className="text-light-primary hover:underline font-label text-label-md"
+                      className="inline-flex min-h-[40px] items-center px-1 text-light-primary hover:underline font-label text-label-md"
                     >
-                      تعديل
+                      ربط المعلم
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeletingHalqa(h)}
-                      className="text-light-error hover:underline font-label text-label-md"
-                    >
-                      حذف
-                    </button>
+                    <MotherStructureButton
+                      operation="disable-circle"
+                      complexId={complexId}
+                      complexName={complexName}
+                      mosqueId={mosque.motherMosqueId || mosque.id}
+                      mosqueName={mosque.name}
+                      circleId={h.motherCircleId || h.id}
+                      circleName={h.name}
+                      onError={(text) => onShowToast({ type: 'error', text })}
+                    />
                   </div>
                 </div>
 
@@ -274,7 +280,7 @@ export const EduCoordHalaqat: React.FC<EduCoordHalaqatProps> = ({
       <ModalShell
         open={halqaFormOpen}
         onClose={closeHalqaForm}
-        title={editingHalqa ? 'تعديل الحلقة' : 'إضافة حلقة جديدة'}
+        title="ربط معلم الحلقة"
         maxWidthClass="max-w-md"
         footer={
           <>
@@ -298,14 +304,17 @@ export const EduCoordHalaqat: React.FC<EduCoordHalaqatProps> = ({
       >
         <div className="flex flex-col gap-3.5">
           <label className="flex flex-col gap-1">
-            <span className="font-label text-label-md">اسم الحلقة *</span>
+            <span className="font-label text-label-md">اسم الحلقة</span>
             <input
               type="text"
               value={hName}
-              onChange={(e) => setHName(e.target.value)}
-              placeholder="مثال: حلقة الإتقان"
-              className="min-h-[42px] rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+              readOnly
+              title="اسم الحلقة يُعدَّل في القاعدة الأساسية"
+              className="min-h-[42px] rounded-sm border border-light-outline-variant bg-light-surface-container-low px-3 py-2 text-body-md text-light-on-surface-variant"
             />
+            <span className="text-body-sm text-light-on-surface-variant">
+              اسم الحلقة يُعدَّل في القاعدة الأساسية؛ هنا ربط المعلم فقط.
+            </span>
           </label>
           <div className="flex flex-col gap-1">
             <span className="font-label text-label-md">المعلم المسؤول</span>
@@ -324,58 +333,6 @@ export const EduCoordHalaqat: React.FC<EduCoordHalaqatProps> = ({
               ]}
             />
           </div>
-        </div>
-      </ModalShell>
-
-      {/* Delete Halqa Disposition Modal */}
-      <ModalShell
-        open={Boolean(deletingHalqa)}
-        onClose={() => setDeletingHalqa(null)}
-        title="حذف الحلقة وتحديد مصير الأعضاء"
-        subtitle={deletingHalqa ? `حذف «${deletingHalqa.name}»` : undefined}
-        maxWidthClass="max-w-md"
-        footer={
-          <>
-            <button
-              type="button"
-              onClick={() => setDeletingHalqa(null)}
-              className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
-            >
-              إلغاء
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleConfirmDeleteHalqa}
-              className="px-4 py-2 rounded-sm bg-light-error text-light-on-error font-label text-label-md disabled:opacity-60"
-            >
-              تنفيذ الحذف
-            </button>
-          </>
-        }
-      >
-        <div className="flex flex-col gap-2 text-body-md">
-          {(
-            [
-              ['keep', 'حذف الحلقة فقط وإبقاء حسابات الطلاب والمعلم'],
-              ['students', 'حذف الحلقة مع طلابها فقط'],
-              ['teacher', 'حذف الحلقة مع معلمها فقط'],
-              ['all', 'حذف الحلقة مع طلابها ومعلمها'],
-            ] as const
-          ).map(([val, label]) => (
-            <label
-              key={val}
-              className="flex items-center gap-2 p-2.5 rounded border border-light-outline-variant cursor-pointer"
-            >
-              <input
-                type="radio"
-                name="coord-halqa-del"
-                checked={delDisposition === val}
-                onChange={() => setDelDisposition(val)}
-              />
-              <span>{label}</span>
-            </label>
-          ))}
         </div>
       </ModalShell>
 

@@ -4,8 +4,6 @@ import {
   attachExistingUserToRoleAndMosque,
   buildSpreadsheetShareUrl,
   buildWhatsAppLink,
-  createHalqaWithMembers,
-  createMosque,
   createSpreadsheetAccountRow,
   createSpreadsheetShareLink,
   deleteSpreadsheetAccountRow,
@@ -26,7 +24,6 @@ import {
   ComplexRecord,
   HalqaRecord,
   MosqueRecord,
-  MosqueType,
   ROLE_TO_LABEL,
   SpreadsheetShareLinkRecord,
   UserProfile,
@@ -58,6 +55,7 @@ import { AlsoRolesNote } from './AlsoRolesNote';
 import { useUrlTabState } from '../hooks/useUrlTabState';
 import { NoTeacherBadge, NotNeededCell } from './NoTeacherBadge';
 import { useRobustCopy } from './ManualCopyDialog';
+import { MotherStructureButton, openMotherStructure } from './MotherStructureButtons';
 
 interface ComplexSpreadsheetWorkspaceProps {
   complex: ComplexRecord;
@@ -297,29 +295,8 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
   const [whatsAppDraftMessage, setWhatsAppDraftMessage] = useState('');
   const [whatsAppCopiedType, setWhatsAppCopiedType] = useState<'message' | 'link' | null>(null);
 
-  // Top Mosque / Halqa strip + quick add
+  // Top Mosque / Halqa strip (structure add/edit/disable lives in القاعدة الأساسية)
   const [topStructureExpanded, setTopStructureExpanded] = useState(true);
-  const [topAddMosqueOpen, setTopAddMosqueOpen] = useState(false);
-  const [topMosqueName, setTopMosqueName] = useState('');
-  const [topMosqueLocation, setTopMosqueLocation] = useState('');
-  const [topMosqueType, setTopMosqueType] = useState<MosqueType>('تابع للمسجد الرئيسي');
-  const [topAddHalqaOpen, setTopAddHalqaOpen] = useState(false);
-  const [topHalqaMosqueId, setTopHalqaMosqueId] = useState('');
-  const [topHalqaName, setTopHalqaName] = useState('');
-  const [creatingStructure, setCreatingStructure] = useState(false);
-
-  // Inline cell popovers for creating halqa or mosque right in-place for a specific row
-  const [inlineHalqaTarget, setInlineHalqaTarget] = useState<{
-    rowId: string;
-    role: UserRole;
-    mosqueId: string;
-    name: string;
-  } | null>(null);
-  const [inlineMosqueTarget, setInlineMosqueTarget] = useState<{
-    rowId: string;
-    name: string;
-    location: string;
-  } | null>(null);
 
   // Inline quick add new person row bar
   const [addRowOpen, setAddRowOpen] = useState(false);
@@ -399,13 +376,10 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
   }, [halaqat, visibleMosques]);
 
   useEffect(() => {
-    if (!topHalqaMosqueId && visibleMosques.length > 0) {
-      setTopHalqaMosqueId(visibleMosques[0].id);
-    }
     if (!newMosqueId && visibleMosques.length > 0) {
       setNewMosqueId(visibleMosques[0].id);
     }
-  }, [visibleMosques, topHalqaMosqueId, newMosqueId]);
+  }, [visibleMosques, newMosqueId]);
 
   const allRows = useMemo(() => dedupePeopleByPerson([...members, ...drafts]), [members, drafts]);
   const mosqueMap = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
@@ -857,114 +831,6 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
     return true;
   };
 
-  const handleTopAddMosque = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!topMosqueName.trim()) {
-      notifyError('بيانات مطلوبة', 'يرجى كتابة اسم المسجد أولاً.');
-      return;
-    }
-    setCreatingStructure(true);
-    const res = await createMosque({
-      complexId: complex.id,
-      name: topMosqueName.trim(),
-      location: topMosqueLocation.trim() || 'غير محدد',
-      mosqueType: topMosqueType,
-      branchName: '—',
-    });
-    setCreatingStructure(false);
-    if (res.error || !res.data) {
-      notifyError('تعذر إضافة المسجد', res.error || 'حدث خطأ غير متوقع.');
-      return;
-    }
-    setTopMosqueName('');
-    setTopMosqueLocation('');
-    setTopAddMosqueOpen(false);
-    setTopHalqaMosqueId(res.data.id);
-    notifySuccess(`تمت إضافة مسجد «${res.data.name}» بنجاح.`);
-    await onRefresh();
-  };
-
-  const handleTopAddHalqa = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!topHalqaMosqueId || !topHalqaName.trim()) {
-      notifyError('بيانات مطلوبة', 'يرجى اختيار المسجد وكتابة اسم الحلقة.');
-      return;
-    }
-    setCreatingStructure(true);
-    const res = await createHalqaWithMembers({
-      complexId: complex.id,
-      mosqueId: topHalqaMosqueId,
-      name: topHalqaName.trim(),
-    });
-    setCreatingStructure(false);
-    if (res.error || !res.data) {
-      notifyError('تعذر إضافة الحلقة', res.error || 'حدث خطأ غير متوقع.');
-      return;
-    }
-    setTopHalqaName('');
-    setTopAddHalqaOpen(false);
-    notifySuccess(`تمت إضافة حلقة «${res.data.name}» بنجاح.`);
-    await onRefresh();
-  };
-
-  const handleInlineCreateHalqaAndAssign = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inlineHalqaTarget) return;
-    if (!inlineHalqaTarget.mosqueId || !inlineHalqaTarget.name.trim()) {
-      notifyError('بيانات مطلوبة', 'يرجى تحديد المسجد وكتابة اسم الحلقة الجديدة.');
-      return;
-    }
-    setCreatingStructure(true);
-    const res = await createHalqaWithMembers({
-      complexId: complex.id,
-      mosqueId: inlineHalqaTarget.mosqueId,
-      name: inlineHalqaTarget.name.trim(),
-    });
-    setCreatingStructure(false);
-    if (res.error || !res.data) {
-      notifyError('تعذر إنشاء الحلقة', res.error || 'حدث خطأ غير متوقع.');
-      return;
-    }
-    const createdHalqa = res.data;
-    const targetRowId = inlineHalqaTarget.rowId;
-    setInlineHalqaTarget(null);
-    await commitRowPatch(targetRowId, {
-      mosqueId: createdHalqa.mosqueId,
-      halqaId: createdHalqa.id,
-    });
-    notifySuccess(`تمت إضافة الحلقة «${createdHalqa.name}» وربطها بالصف مباشرة.`);
-  };
-
-  const handleInlineCreateMosqueAndAssign = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inlineMosqueTarget) return;
-    if (!inlineMosqueTarget.name.trim()) {
-      notifyError('بيانات مطلوبة', 'يرجى كتابة اسم المسجد.');
-      return;
-    }
-    setCreatingStructure(true);
-    const res = await createMosque({
-      complexId: complex.id,
-      name: inlineMosqueTarget.name.trim(),
-      location: inlineMosqueTarget.location.trim() || 'غير محدد',
-      mosqueType: 'تابع للمسجد الرئيسي',
-      branchName: '—',
-    });
-    setCreatingStructure(false);
-    if (res.error || !res.data) {
-      notifyError('تعذر إنشاء المسجد', res.error || 'حدث خطأ غير متوقع.');
-      return;
-    }
-    const createdMosque = res.data;
-    const targetRowId = inlineMosqueTarget.rowId;
-    setInlineMosqueTarget(null);
-    await commitRowPatch(targetRowId, {
-      mosqueId: createdMosque.id,
-      halqaId: null,
-    });
-    notifySuccess(`تمت إضافة مسجد «${createdMosque.name}» وتعيينه للعضو.`);
-  };
-
   const handleCopyJsonSchema = async () => {
     if (await copyRobust(FLEXIBLE_JSON_TEMPLATE, 'صيغة JSON الجاهزة')) {
       setCopiedSchema(true);
@@ -1274,11 +1140,6 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
   const newRowMosqueHalaqat = visibleHalaqat.filter((h) => !newMosqueId || h.mosqueId === newMosqueId);
   const newRoleFieldSpec = getRoleSheetFieldSpec(newRole);
 
-  const mosqueTypeOptions: AppSelectOption[] = [
-    { value: 'مسجد رئيسي', label: 'مسجد رئيسي' },
-    { value: 'تابع للمسجد الرئيسي', label: 'تابع للمسجد الرئيسي' },
-  ];
-
   const mosqueSelectOptions: AppSelectOption[] = visibleMosques.map((m) => ({
     value: m.id,
     label: m.name,
@@ -1411,144 +1272,26 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
 
               <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
                 {canCreateMosque && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTopAddMosqueOpen((p) => !p);
-                      setTopAddHalqaOpen(false);
-                    }}
-                    className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-3 py-1.5 min-h-[36px] rounded-sm bg-light-surface-container border border-light-outline-variant text-light-on-surface hover:border-light-primary font-label text-label-sm whitespace-nowrap"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">add</span>
-                    <span>إضافة مسجد</span>
-                  </button>
+                  <MotherStructureButton
+                    operation="add-mosque"
+                    complexId={complex.id}
+                    complexName={complex.name}
+                    className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-3 py-1.5 min-h-[40px] rounded-sm bg-light-surface-container border border-light-outline-variant text-light-on-surface hover:border-light-primary font-label text-label-sm whitespace-nowrap disabled:opacity-60"
+                    onError={(text) => notifyError('تعذر فتح صفحة المساجد', text)}
+                  />
                 )}
 
                 {canCreateHalqa && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTopAddHalqaOpen((p) => !p);
-                      setTopAddMosqueOpen(false);
-                    }}
-                    className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-3 py-1.5 min-h-[36px] rounded-sm bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm whitespace-nowrap"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">add</span>
-                    <span>إضافة حلقة</span>
-                  </button>
+                  <MotherStructureButton
+                    operation="add-circle"
+                    complexId={complex.id}
+                    complexName={complex.name}
+                    className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-3 py-1.5 min-h-[40px] rounded-sm bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm whitespace-nowrap disabled:opacity-60"
+                    onError={(text) => notifyError('تعذر فتح صفحة الحلقات', text)}
+                  />
                 )}
               </div>
             </div>
-
-            {topAddMosqueOpen && canCreateMosque && (
-              <form
-                onSubmit={handleTopAddMosque}
-                className="p-3 bg-light-surface-container-low/50 border-b border-light-outline-variant grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-end gap-2.5"
-              >
-                <div className="lg:flex-1 lg:min-w-[180px]">
-                  <label className="block text-label-sm text-light-on-surface-variant mb-1">
-                    اسم المسجد الجديد *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={topMosqueName}
-                    onChange={(e) => setTopMosqueName(e.target.value)}
-                    placeholder="مثال: جامع التقوى"
-                    className="w-full h-9 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
-                  />
-                </div>
-                <div className="lg:flex-1 lg:min-w-[160px]">
-                  <label className="block text-label-sm text-light-on-surface-variant mb-1">
-                    الموقع / الحي
-                  </label>
-                  <input
-                    type="text"
-                    value={topMosqueLocation}
-                    onChange={(e) => setTopMosqueLocation(e.target.value)}
-                    placeholder="اختياري (مثال: حي النزهة)"
-                    className="w-full h-9 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
-                  />
-                </div>
-                <div className="lg:min-w-[185px]">
-                  <label className="block text-label-sm text-light-on-surface-variant mb-1">
-                    التصنيف
-                  </label>
-                  <AppSelect
-                    size="sm"
-                    searchable={false}
-                    value={topMosqueType}
-                    onChange={(val) => setTopMosqueType(val as MosqueType)}
-                    options={mosqueTypeOptions}
-                  />
-                </div>
-                <div className="flex items-center gap-1.5 sm:col-span-2 lg:col-span-1 justify-end">
-                  <button
-                    type="submit"
-                    disabled={creatingStructure}
-                    className="h-9 px-4 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-60"
-                  >
-                    {creatingStructure ? 'جارٍ الحفظ...' : 'حفظ المسجد'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTopAddMosqueOpen(false)}
-                    className="h-9 px-3 rounded-sm border border-light-outline-variant text-light-on-surface-variant text-label-sm"
-                  >
-                    إلغاء
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {topAddHalqaOpen && canCreateHalqa && (
-              <form
-                onSubmit={handleTopAddHalqa}
-                className="p-3 bg-light-surface-container-low/50 border-b border-light-outline-variant grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-end gap-2.5"
-              >
-                <div className="lg:flex-1 lg:min-w-[190px]">
-                  <label className="block text-label-sm text-light-on-surface-variant mb-1">
-                    اختر المسجد *
-                  </label>
-                  <AppSelect
-                    size="sm"
-                    value={topHalqaMosqueId}
-                    onChange={setTopHalqaMosqueId}
-                    placeholder="-- اختر المسجد --"
-                    options={mosqueSelectOptions}
-                  />
-                </div>
-                <div className="lg:flex-1 lg:min-w-[200px]">
-                  <label className="block text-label-sm text-light-on-surface-variant mb-1">
-                    اسم الحلقة الجديدة *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={topHalqaName}
-                    onChange={(e) => setTopHalqaName(e.target.value)}
-                    placeholder="مثال: حلقة عمر بن الخطاب"
-                    className="w-full h-9 px-3 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-body-sm"
-                  />
-                </div>
-                <div className="flex items-center gap-1.5 sm:col-span-2 lg:col-span-1 justify-end">
-                  <button
-                    type="submit"
-                    disabled={creatingStructure}
-                    className="h-9 px-4 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-60"
-                  >
-                    {creatingStructure ? 'جارٍ الحفظ...' : 'حفظ الحلقة'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTopAddHalqaOpen(false)}
-                    className="h-9 px-3 rounded-sm border border-light-outline-variant text-light-on-surface-variant text-label-sm"
-                  >
-                    إلغاء
-                  </button>
-                </div>
-              </form>
-            )}
 
             {topStructureExpanded && (
               <div className="px-3 sm:px-4 py-2.5 grid grid-cols-1 lg:grid-cols-2 gap-3 text-body-sm">
@@ -2175,10 +1918,13 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                               type="button"
                                               title="إضافة مسجد جديد من هنا"
                                               onClick={() =>
-                                                setInlineMosqueTarget((prev) =>
-                                                  prev?.rowId === row.id
-                                                    ? null
-                                                    : { rowId: row.id, name: '', location: '' }
+                                                void openMotherStructure(
+                                                  {
+                                                    operation: 'add-mosque',
+                                                    complexId: complex.id,
+                                                    complexName: complex.name,
+                                                  },
+                                                  (text) => notifyError('تعذر فتح صفحة المساجد', text),
                                                 )
                                               }
                                               className="w-9 h-[38px] shrink-0 rounded-sm border border-light-outline-variant bg-light-surface-container-low hover:border-light-primary hover:text-light-primary flex items-center justify-center"
@@ -2224,18 +1970,18 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                               type="button"
                                               title="إضافة حلقة جديدة من هنا"
                                               onClick={() =>
-                                                setInlineHalqaTarget((prev) =>
-                                                  prev?.rowId === row.id
-                                                    ? null
-                                                    : {
-                                                        rowId: row.id,
-                                                        role: row.role,
-                                                        mosqueId:
-                                                          rowMosqueId ||
-                                                          visibleMosques[0]?.id ||
-                                                          '',
-                                                        name: '',
-                                                      }
+                                                void openMotherStructure(
+                                                  {
+                                                    operation: 'add-circle',
+                                                    complexId: complex.id,
+                                                    complexName: complex.name,
+                                                    mosqueId:
+                                                      mosqueMap.get(rowMosqueId)?.motherMosqueId ||
+                                                      rowMosqueId ||
+                                                      null,
+                                                    mosqueName: mosqueMap.get(rowMosqueId)?.name || null,
+                                                  },
+                                                  (text) => notifyError('تعذر فتح صفحة الحلقات', text),
                                                 )
                                               }
                                               className="w-9 h-[38px] shrink-0 rounded-sm border border-light-outline-variant bg-light-surface-container-low hover:border-light-primary hover:text-light-primary flex items-center justify-center"
@@ -2368,108 +2114,6 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                   </div>
                                 </div>
 
-                                {/* Inline Mosque/Halqa Popovers inside Mobile Card */}
-                                {inlineMosqueTarget?.rowId === row.id && (
-                                  <form
-                                    onSubmit={handleInlineCreateMosqueAndAssign}
-                                    className="p-2.5 rounded-sm border border-light-primary/60 bg-light-surface-container-low flex flex-col gap-2"
-                                  >
-                                    <input
-                                      type="text"
-                                      autoFocus
-                                      required
-                                      value={inlineMosqueTarget.name}
-                                      onChange={(e) =>
-                                        setInlineMosqueTarget({
-                                          ...inlineMosqueTarget,
-                                          name: e.target.value,
-                                        })
-                                      }
-                                      placeholder="اسم المسجد الجديد"
-                                      className="h-8 px-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-label-sm"
-                                    />
-                                    <input
-                                      type="text"
-                                      value={inlineMosqueTarget.location}
-                                      onChange={(e) =>
-                                        setInlineMosqueTarget({
-                                          ...inlineMosqueTarget,
-                                          location: e.target.value,
-                                        })
-                                      }
-                                      placeholder="الموقع (اختياري)"
-                                      className="h-8 px-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-label-sm"
-                                    />
-                                    <div className="flex items-center gap-1.5 justify-end">
-                                      <button
-                                        type="button"
-                                        onClick={() => setInlineMosqueTarget(null)}
-                                        className="px-2.5 py-1 text-label-sm text-light-on-surface-variant"
-                                      >
-                                        إلغاء
-                                      </button>
-                                      <button
-                                        type="submit"
-                                        disabled={creatingStructure}
-                                        className="px-3 py-1 rounded-sm bg-light-primary text-light-on-primary text-label-sm font-label"
-                                      >
-                                        حفظ وربط
-                                      </button>
-                                    </div>
-                                  </form>
-                                )}
-
-                                {inlineHalqaTarget?.rowId === row.id && (
-                                  <form
-                                    onSubmit={handleInlineCreateHalqaAndAssign}
-                                    className="p-2.5 rounded-sm border border-light-primary/60 bg-light-surface-container-low flex flex-col gap-2"
-                                  >
-                                    {!rowMosqueId && (
-                                      <AppSelect
-                                        size="sm"
-                                        value={inlineHalqaTarget.mosqueId}
-                                        onChange={(val) =>
-                                          setInlineHalqaTarget({
-                                            ...inlineHalqaTarget,
-                                            mosqueId: val,
-                                          })
-                                        }
-                                        placeholder="-- اختر المسجد --"
-                                        options={mosqueSelectOptions}
-                                      />
-                                    )}
-                                    <input
-                                      type="text"
-                                      autoFocus
-                                      required
-                                      value={inlineHalqaTarget.name}
-                                      onChange={(e) =>
-                                        setInlineHalqaTarget({
-                                          ...inlineHalqaTarget,
-                                          name: e.target.value,
-                                        })
-                                      }
-                                      placeholder="اسم الحلقة الجديدة..."
-                                      className="h-8 px-2.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-label-sm"
-                                    />
-                                    <div className="flex items-center gap-1.5 justify-end">
-                                      <button
-                                        type="button"
-                                        onClick={() => setInlineHalqaTarget(null)}
-                                        className="px-2.5 py-1 text-label-sm text-light-on-surface-variant"
-                                      >
-                                        إلغاء
-                                      </button>
-                                      <button
-                                        type="submit"
-                                        disabled={creatingStructure}
-                                        className="px-3 py-1 rounded-sm bg-light-primary text-light-on-primary text-label-sm font-label"
-                                      >
-                                        إضافة وربط
-                                      </button>
-                                    </div>
-                                  </form>
-                                )}
                               </article>
                             );
                           })}
@@ -2897,10 +2541,13 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                               type="button"
                                               title="إضافة مسجد جديد من هنا"
                                               onClick={() =>
-                                                setInlineMosqueTarget((prev) =>
-                                                  prev?.rowId === row.id
-                                                    ? null
-                                                    : { rowId: row.id, name: '', location: '' }
+                                                void openMotherStructure(
+                                                  {
+                                                    operation: 'add-mosque',
+                                                    complexId: complex.id,
+                                                    complexName: complex.name,
+                                                  },
+                                                  (text) => notifyError('تعذر فتح صفحة المساجد', text),
                                                 )
                                               }
                                               className="w-7 h-7 shrink-0 rounded-[3px] border border-light-outline-variant/80 bg-light-surface-container-low hover:border-light-primary hover:text-light-primary flex items-center justify-center"
@@ -2918,55 +2565,6 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                           </span>
                                         )}
 
-                                        {inlineMosqueTarget?.rowId === row.id && (
-                                          <form
-                                            onSubmit={handleInlineCreateMosqueAndAssign}
-                                            className="p-2 rounded-sm border border-light-primary/60 bg-light-surface-container-lowest shadow-sm flex flex-col gap-1.5"
-                                          >
-                                            <input
-                                              type="text"
-                                              autoFocus
-                                              required
-                                              value={inlineMosqueTarget.name}
-                                              onChange={(e) =>
-                                                setInlineMosqueTarget({
-                                                  ...inlineMosqueTarget,
-                                                  name: e.target.value,
-                                                })
-                                              }
-                                              placeholder="اسم المسجد الجديد"
-                                              className="h-7 px-2 rounded-sm border border-light-outline-variant text-label-sm"
-                                            />
-                                            <input
-                                              type="text"
-                                              value={inlineMosqueTarget.location}
-                                              onChange={(e) =>
-                                                setInlineMosqueTarget({
-                                                  ...inlineMosqueTarget,
-                                                  location: e.target.value,
-                                                })
-                                              }
-                                              placeholder="الموقع (اختياري)"
-                                              className="h-7 px-2 rounded-sm border border-light-outline-variant text-label-sm"
-                                            />
-                                            <div className="flex items-center gap-1 justify-end">
-                                              <button
-                                                type="button"
-                                                onClick={() => setInlineMosqueTarget(null)}
-                                                className="px-2 py-0.5 text-[11px] text-light-on-surface-variant"
-                                              >
-                                                إلغاء
-                                              </button>
-                                              <button
-                                                type="submit"
-                                                disabled={creatingStructure}
-                                                className="px-2.5 py-0.5 rounded-sm bg-light-primary text-light-on-primary text-[11px] font-label"
-                                              >
-                                                حفظ وربط
-                                              </button>
-                                            </div>
-                                          </form>
-                                        )}
                                       </div>
                                     )}
                                   </td>
@@ -2995,18 +2593,18 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                               type="button"
                                               title="إضافة حلقة جديدة من هنا"
                                               onClick={() =>
-                                                setInlineHalqaTarget((prev) =>
-                                                  prev?.rowId === row.id
-                                                    ? null
-                                                    : {
-                                                        rowId: row.id,
-                                                        role: row.role,
-                                                        mosqueId:
-                                                          rowMosqueId ||
-                                                          visibleMosques[0]?.id ||
-                                                          '',
-                                                        name: '',
-                                                      }
+                                                void openMotherStructure(
+                                                  {
+                                                    operation: 'add-circle',
+                                                    complexId: complex.id,
+                                                    complexName: complex.name,
+                                                    mosqueId:
+                                                      mosqueMap.get(rowMosqueId)?.motherMosqueId ||
+                                                      rowMosqueId ||
+                                                      null,
+                                                    mosqueName: mosqueMap.get(rowMosqueId)?.name || null,
+                                                  },
+                                                  (text) => notifyError('تعذر فتح صفحة الحلقات', text),
                                                 )
                                               }
                                               className="w-7 h-7 shrink-0 rounded-[3px] border border-light-outline-variant/80 bg-light-surface-container-low hover:border-light-primary hover:text-light-primary flex items-center justify-center"
@@ -3025,57 +2623,6 @@ export const ComplexSpreadsheetWorkspace: React.FC<ComplexSpreadsheetWorkspacePr
                                           </span>
                                         )}
 
-                                        {inlineHalqaTarget?.rowId === row.id && (
-                                          <form
-                                            onSubmit={handleInlineCreateHalqaAndAssign}
-                                            className="p-2 rounded-sm border border-light-primary/60 bg-light-surface-container-lowest shadow-sm flex flex-col gap-1.5"
-                                          >
-                                            {!rowMosqueId && (
-                                              <AppSelect
-                                                size="sm"
-                                                value={inlineHalqaTarget.mosqueId}
-                                                onChange={(val) =>
-                                                  setInlineHalqaTarget({
-                                                    ...inlineHalqaTarget,
-                                                    mosqueId: val,
-                                                  })
-                                                }
-                                                placeholder="-- اختر المسجد --"
-                                                options={mosqueSelectOptions}
-                                              />
-                                            )}
-                                            <input
-                                              type="text"
-                                              autoFocus
-                                              required
-                                              value={inlineHalqaTarget.name}
-                                              onChange={(e) =>
-                                                setInlineHalqaTarget({
-                                                  ...inlineHalqaTarget,
-                                                  name: e.target.value,
-                                                })
-                                              }
-                                              placeholder="اسم الحلقة الجديدة..."
-                                              className="h-7 px-2 rounded-sm border border-light-outline-variant text-label-sm"
-                                            />
-                                            <div className="flex items-center gap-1 justify-end">
-                                              <button
-                                                type="button"
-                                                onClick={() => setInlineHalqaTarget(null)}
-                                                className="px-2 py-0.5 text-[11px] text-light-on-surface-variant"
-                                              >
-                                                إلغاء
-                                              </button>
-                                              <button
-                                                type="submit"
-                                                disabled={creatingStructure}
-                                                className="px-2.5 py-0.5 rounded-sm bg-light-primary text-light-on-primary text-[11px] font-label"
-                                              >
-                                                إضافة وربط
-                                              </button>
-                                            </div>
-                                          </form>
-                                        )}
                                       </div>
                                     ) : (
                                       <div className="px-1.5">

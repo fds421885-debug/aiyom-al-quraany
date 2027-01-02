@@ -1,11 +1,8 @@
-import React, { useMemo, useState } from 'react';
-import { createMosque, deleteMosque, updateMosque } from '../services/platformService';
-import { HalqaRecord, MosqueRecord, MosqueType, UserProfile } from '../types';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { HalqaRecord, MosqueRecord, UserProfile } from '../types';
 import { ToastMessage } from './AdminLayout';
-import { AppSelect } from './AppSelect';
-import { ConfirmModal } from './ConfirmModal';
 import { LiveAnimatedNumber, LiveUpdatePulse } from './LiveAnimatedNumber';
-import { MosqueLocationPicker, MosqueLocationValue } from './MosqueLocationPicker';
+import { MotherStructureButton, openMotherStructure } from './MotherStructureButtons';
 import { userBelongsToMosque } from '../utils/mosqueHelpers';
 
 interface ComplexMosquesProps {
@@ -21,6 +18,12 @@ interface ComplexMosquesProps {
   onShowToast: (toast: ToastMessage) => void;
 }
 
+/**
+ * Mosques of the complex (operational list). Add/edit/disable happen
+ * ONLY in القاعدة الأساسية (themed /structure page, exact-tab return);
+ * there is no local mosque form any more. Changes arrive live through
+ * structure.* sync events merged into this list.
+ */
 export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
   complexId,
   mosques,
@@ -30,33 +33,24 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
   onOpenAddModal,
   onCloseAddModal,
   onEnterMosque,
-  onRefresh,
   onShowToast,
 }) => {
-  const [name, setName] = useState('');
-  const [location, setLocation] = useState('');
-  const [mosqueType, setMosqueType] = useState<MosqueType | ''>('');
-  const [branchName, setBranchName] = useState('');
-  const [addGeo, setAddGeo] = useState<MosqueLocationValue>({
-    latitude: null,
-    longitude: null,
-    address: '',
-  });
-  const [submitting, setSubmitting] = useState(false);
-
-  const [editing, setEditing] = useState<MosqueRecord | null>(null);
-  const [editName, setEditName] = useState('');
-  const [editLoc, setEditLoc] = useState('');
-  const [editType, setEditType] = useState<MosqueType | ''>('');
-  const [editBranch, setEditBranch] = useState('');
-  const [editGeo, setEditGeo] = useState<MosqueLocationValue>({
-    latitude: null,
-    longitude: null,
-    address: '',
-  });
-
-  const [deleting, setDeleting] = useState<MosqueRecord | null>(null);
-  const [missingPopupFields, setMissingPopupFields] = useState<string[] | null>(null);
+  // The header/empty-state «إضافة مسجد» button flips addModalOpen:
+  // open the mother structure page instead of a local modal.
+  const addHandledRef = useRef(false);
+  useEffect(() => {
+    if (!addModalOpen) {
+      addHandledRef.current = false;
+      return;
+    }
+    if (addHandledRef.current) return;
+    addHandledRef.current = true;
+    onCloseAddModal();
+    void openMotherStructure(
+      { operation: 'add-mosque', complexId },
+      (text) => onShowToast({ type: 'error', text }),
+    );
+  }, [addModalOpen, complexId, onCloseAddModal, onShowToast]);
 
   const mosqueMetrics = useMemo(() => {
     const map = new Map<
@@ -87,106 +81,6 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
     }
     return map;
   }, [mosques, halaqat, users]);
-
-  const handleCreate = async () => {
-    const missing: string[] = [];
-    if (!name.trim()) missing.push('اسم المسجد');
-    if (!location.trim()) missing.push('الحي / وصف الموقع');
-    if (!mosqueType) missing.push('تصنيف المسجد (رئيسي أم تابع للرئيسي)');
-
-    if (missing.length > 0) {
-      setMissingPopupFields(missing);
-      return;
-    }
-
-    setSubmitting(true);
-    const res = await createMosque({
-      complexId,
-      name,
-      location,
-      mosqueType: mosqueType as MosqueType,
-      branchName: mosqueType === 'مسجد رئيسي' ? 'الجامع الرئيسي' : branchName || 'تابع للرئيسي',
-      latitude: addGeo.latitude,
-      longitude: addGeo.longitude,
-      address: addGeo.address || location,
-    });
-    setSubmitting(false);
-
-    if (res.error) {
-      onShowToast({ type: 'error', text: res.error });
-      return;
-    }
-
-    setName('');
-    setLocation('');
-    setMosqueType('');
-    setBranchName('');
-    setAddGeo({ latitude: null, longitude: null, address: '' });
-    onCloseAddModal();
-    await onRefresh();
-    onShowToast({ type: 'success', text: `تمت إضافة «${res.data?.name}» للمجمع.` });
-  };
-
-  const openEdit = (m: MosqueRecord) => {
-    setEditing(m);
-    setEditName(m.name);
-    setEditLoc(m.location);
-    setEditType(m.mosqueType);
-    setEditBranch(m.branchName);
-    setEditGeo({
-      latitude: m.latitude ?? null,
-      longitude: m.longitude ?? null,
-      address: m.address || '',
-    });
-  };
-
-  const handleSaveEdit = async () => {
-    if (!editing) return;
-    const missing: string[] = [];
-    if (!editName.trim()) missing.push('اسم المسجد');
-    if (!editLoc.trim()) missing.push('الحي / وصف الموقع');
-    if (!editType) missing.push('تصنيف المسجد (رئيسي أم تابع للرئيسي)');
-
-    if (missing.length > 0) {
-      setMissingPopupFields(missing);
-      return;
-    }
-
-    setSubmitting(true);
-    const res = await updateMosque(editing.id, {
-      name: editName,
-      location: editLoc,
-      mosqueType: editType as MosqueType,
-      branchName: editType === 'مسجد رئيسي' ? 'الجامع الرئيسي' : editBranch || 'تابع للرئيسي',
-      latitude: editGeo.latitude,
-      longitude: editGeo.longitude,
-      address: editGeo.address || editLoc,
-    });
-    setSubmitting(false);
-
-    if (res.error) {
-      onShowToast({ type: 'error', text: res.error });
-      return;
-    }
-
-    setEditing(null);
-    await onRefresh();
-    onShowToast({ type: 'success', text: `تم تحديث بيانات «${editName.trim()}».` });
-  };
-
-  const handleConfirmDelete = async () => {
-    if (!deleting) return;
-    setSubmitting(true);
-    const res = await deleteMosque(deleting.id);
-    setSubmitting(false);
-    if (res.error) {
-      onShowToast({ type: 'error', text: res.error });
-      return;
-    }
-    setDeleting(null);
-    await onRefresh();
-    onShowToast({ type: 'success', text: 'تم حذف المسجد.' });
-  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -270,21 +164,21 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
                   >
                     دخول للمسجد
                   </button>
-                  <div className="flex gap-3">
-                    <button
-                      type="button"
-                      onClick={() => openEdit(m)}
-                      className="text-light-primary font-label text-label-md hover:underline"
-                    >
-                      تعديل
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleting(m)}
-                      className="text-light-error font-label text-label-md hover:underline"
-                    >
-                      حذف
-                    </button>
+                  <div className="flex flex-wrap gap-3">
+                    <MotherStructureButton
+                      operation="edit-mosque"
+                      complexId={complexId}
+                      mosqueId={m.motherMosqueId || m.id}
+                      mosqueName={m.name}
+                      onError={(text) => onShowToast({ type: 'error', text })}
+                    />
+                    <MotherStructureButton
+                      operation="disable-mosque"
+                      complexId={complexId}
+                      mosqueId={m.motherMosqueId || m.id}
+                      mosqueName={m.name}
+                      onError={(text) => onShowToast({ type: 'error', text })}
+                    />
                   </div>
                 </div>
               </article>
@@ -293,258 +187,6 @@ export const ComplexMosques: React.FC<ComplexMosquesProps> = ({
         </section>
       )}
 
-      {/* Add Mosque Modal */}
-      {addModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
-        >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-3xl w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
-              <h2 className="font-headline text-headline-sm text-light-on-surface">
-                إضافة مسجد جديد للمجمع
-              </h2>
-              <button
-                type="button"
-                onClick={onCloseAddModal}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low font-label text-label-sm"
-                aria-label="رجوع"
-              >
-                <span className="material-symbols-outlined text-[17px]">arrow_forward</span>
-                <span>رجوع</span>
-              </button>
-            </div>
-            <div className="flex flex-col gap-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="flex flex-col gap-1">
-                  <span className="font-label text-label-md">اسم المسجد</span>
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="مثال: جامع أبي بكر الصديق"
-                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="font-label text-label-md">الحي / وصف الموقع</span>
-                  <input
-                    type="text"
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    placeholder="مثال: الرياض — حي النرجس"
-                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
-                  />
-                </label>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1">
-                  <span className="font-label text-label-md">التصنيف *</span>
-                  <AppSelect
-                    value={mosqueType}
-                    onChange={(val) => setMosqueType(val as MosqueType | '')}
-                    placeholder="— اختر نوع المسجد (رئيسي أم فرعي) —"
-                    options={[
-                      { value: '', label: '— اختر نوع المسجد (رئيسي أم فرعي) —' },
-                      { value: 'مسجد رئيسي', label: 'المسجد الرئيسي' },
-                      { value: 'تابع للمسجد الرئيسي', label: 'مسجد تابع للمسجد الرئيسي (فرعي)' },
-                    ]}
-                  />
-                </div>
-                {mosqueType === 'تابع للمسجد الرئيسي' && (
-                  <label className="flex flex-col gap-1">
-                    <span className="font-label text-label-md">اسم التابع / الملاحظة (اختياري)</span>
-                    <input
-                      type="text"
-                      value={branchName}
-                      onChange={(e) => setBranchName(e.target.value)}
-                      placeholder="تابع للجامع الرئيسي"
-                      className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
-                    />
-                  </label>
-                )}
-              </div>
-              <MosqueLocationPicker
-                value={addGeo}
-                onChange={setAddGeo}
-                onFillLocationTextIfEmpty={(text) => {
-                  if (!location.trim()) setLocation(text);
-                }}
-                compact
-              />
-            </div>
-            <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
-              <button
-                type="button"
-                onClick={onCloseAddModal}
-                className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleCreate}
-                className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
-              >
-                حفظ المسجد
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Edit Mosque Modal */}
-      {editing && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
-        >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-3xl w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto my-auto">
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
-              <h2 className="font-headline text-headline-sm text-light-on-surface">
-                تعديل بيانات المسجد
-              </h2>
-              <button
-                type="button"
-                onClick={() => setEditing(null)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low font-label text-label-sm"
-                aria-label="رجوع"
-              >
-                <span className="material-symbols-outlined text-[17px]">arrow_forward</span>
-                <span>رجوع</span>
-              </button>
-            </div>
-            <div className="flex flex-col gap-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="flex flex-col gap-1">
-                  <span className="font-label text-label-md">اسم المسجد</span>
-                  <input
-                    type="text"
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="font-label text-label-md">الحي / وصف الموقع</span>
-                  <input
-                    type="text"
-                    value={editLoc}
-                    onChange={(e) => setEditLoc(e.target.value)}
-                    className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
-                  />
-                </label>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1">
-                  <span className="font-label text-label-md">التصنيف *</span>
-                  <AppSelect
-                    value={editType}
-                    onChange={(val) => setEditType(val as MosqueType | '')}
-                    placeholder="— اختر نوع المسجد (رئيسي أم فرعي) —"
-                    options={[
-                      { value: '', label: '— اختر نوع المسجد (رئيسي أم فرعي) —' },
-                      { value: 'مسجد رئيسي', label: 'المسجد الرئيسي' },
-                      { value: 'تابع للمسجد الرئيسي', label: 'مسجد تابع للمسجد الرئيسي (فرعي)' },
-                    ]}
-                  />
-                </div>
-                {editType === 'تابع للمسجد الرئيسي' && (
-                  <label className="flex flex-col gap-1">
-                    <span className="font-label text-label-md">اسم التابع / الملاحظة</span>
-                    <input
-                      type="text"
-                      value={editBranch}
-                      onChange={(e) => setEditBranch(e.target.value)}
-                      className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
-                    />
-                  </label>
-                )}
-              </div>
-              <MosqueLocationPicker
-                value={editGeo}
-                onChange={setEditGeo}
-                onFillLocationTextIfEmpty={(text) => {
-                  if (!editLoc.trim()) setEditLoc(text);
-                }}
-                compact
-              />
-            </div>
-            <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
-              <button
-                type="button"
-                onClick={() => setEditing(null)}
-                className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleSaveEdit}
-                className="px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
-              >
-                حفظ التعديلات
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <ConfirmModal
-        open={!!deleting}
-        title="تأكيد حذف المسجد"
-        description={`هل أنت متأكد من حذف «${deleting?.name || ''}»؟ سيتم حذف حلقات المسجد المرتبطة به.`}
-        isBusy={submitting}
-        onCancel={() => setDeleting(null)}
-        onConfirm={handleConfirmDelete}
-      />
-
-      {missingPopupFields && (
-        <div
-          role="alertdialog"
-          aria-modal="true"
-          className="fixed inset-0 z-[60] bg-light-on-surface/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
-        >
-          <div className="bg-light-surface-container-lowest border border-light-error/40 rounded-md max-w-md w-full p-4 sm:p-5 flex flex-col gap-4 shadow-xl max-h-[90dvh] overflow-y-auto my-auto">
-            <div className="flex items-start gap-3">
-              <span className="w-10 h-10 rounded-full bg-light-error-container text-light-on-error-container flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-[22px]">error_outline</span>
-              </span>
-              <div className="min-w-0">
-                <h3 className="font-headline text-title-md text-light-on-surface">
-                  يرجى إكمال البيانات الناقصة
-                </h3>
-                <p className="text-body-sm text-light-on-surface-variant mt-1">
-                  لإتمام حفظ المسجد بنجاح، يرجى إكمال الحقول التالية:
-                </p>
-              </div>
-            </div>
-
-            <ul className="bg-light-error-container/35 border border-light-error/20 rounded-sm p-3.5 flex flex-col gap-1.5 text-body-sm text-light-on-error-container font-label">
-              {missingPopupFields.map((field) => (
-                <li key={field} className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[16px] shrink-0">arrow_left</span>
-                  <span>{field}</span>
-                </li>
-              ))}
-            </ul>
-
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setMissingPopupFields(null)}
-                className="px-5 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
-              >
-                حسناً، سأكمل البيانات
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

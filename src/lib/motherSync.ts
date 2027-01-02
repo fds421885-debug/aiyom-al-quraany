@@ -11,7 +11,9 @@
  *   event = { seq, id, type, person_id, payload, occurred_at }
  *   type ∈ person.created | person.updated | person.disabled |
  *          person.reactivated | person.deleted | assignment.changed |
- *          complex.upserted | mosque.upserted
+ *          complex.upserted | mosque.upserted |
+ *          structure.{complex,mosque,circle}.upsert |
+ *          structure.{complex,mosque,circle}.disabled
  *   person payload: id, full_name, national_id, phone, birth_date, gender,
  *                   status, complex_id, mosque_id
  *
@@ -27,7 +29,13 @@ export type MotherEventType =
   | 'person.deleted'
   | 'assignment.changed'
   | 'complex.upserted'
-  | 'mosque.upserted';
+  | 'mosque.upserted'
+  | 'structure.complex.upsert'
+  | 'structure.complex.disabled'
+  | 'structure.mosque.upsert'
+  | 'structure.mosque.disabled'
+  | 'structure.circle.upsert'
+  | 'structure.circle.disabled';
 
 export interface MotherSyncEvent {
   /** Monotonic sequence assigned by the mother; the ordering/idempotency key. */
@@ -74,6 +82,16 @@ export interface MotherAssignment {
 export interface MotherNamedRecord {
   id: string;
   name?: string | null;
+  /** Parent ids as sent by القاعدة الأساسية (mosque->complex, circle->mosque/complex). */
+  complex_id?: string | null;
+  mosque_id?: string | null;
+  complex_name?: string | null;
+  mosque_name?: string | null;
+  status?: string | null;
+  /** Soft-disable from القاعدة الأساسية: hidden in Yawm lists, record retained. */
+  disabled?: boolean;
+  /** Previous names (renames), so local rows still match by old name. */
+  aliases?: string[];
   updated_seq: number;
   [key: string]: unknown;
 }
@@ -85,6 +103,8 @@ export interface MotherSyncState {
   assignments: Record<string, MotherAssignment>;
   complexes: Record<string, MotherNamedRecord>;
   mosques: Record<string, MotherNamedRecord>;
+  /** Circles (حلقات) from structure.circle.* events, keyed by mother id. */
+  circles?: Record<string, MotherNamedRecord>;
   /**
    * Tombstones: mother person_id -> seq of its person.deleted event.
    * The person and assignments leave the copy entirely; the tombstone
@@ -97,20 +117,22 @@ export interface MotherSyncState {
 }
 
 export function createMotherSyncState(): MotherSyncState {
-  return { version: MOTHER_SYNC_STATE_VERSION, people: {}, assignments: {}, complexes: {}, mosques: {}, deletedPersonIds: {}, lastAppliedSeq: 0 };
+  return { version: MOTHER_SYNC_STATE_VERSION, people: {}, assignments: {}, complexes: {}, mosques: {}, circles: {}, deletedPersonIds: {}, lastAppliedSeq: 0 };
 }
 
 /**
  * localStorage key of the light sync copy (written by hooks/useMotherSync).
- * Bumped v1 -> v2 for the UI-merge repair: v1 copies advanced the cursor
- * while no list ever read the copy, so a v1 cursor must not be trusted to
- * mean "already shown". The v2 copy starts empty and replays from seq 0,
- * which is safe because applyEvent is idempotent. v1 is only a read
- * fallback for direct person links until the first v2 sync lands.
+ * Bumped v1 -> v2 for the UI-merge repair, then v2 -> v3 for structure
+ * events: v2 copies advanced the cursor past structure.* events they did
+ * not understand, so a v2 cursor must not be trusted to mean "structure
+ * already applied". The v3 copy starts empty and replays from seq 0,
+ * which is safe because applyEvent is idempotent. v2/v1 are only read
+ * fallbacks for direct person links until the first v3 sync lands.
  */
-export const MOTHER_SYNC_STORAGE_KEY = 'mother_sync_state_v2';
+export const MOTHER_SYNC_STORAGE_KEY = 'mother_sync_state_v3';
+export const MOTHER_SYNC_PREVIOUS_STORAGE_KEY = 'mother_sync_state_v2';
 export const MOTHER_SYNC_LEGACY_STORAGE_KEY = 'mother_sync_state_v1';
-export const MOTHER_SYNC_STATE_VERSION = 2;
+export const MOTHER_SYNC_STATE_VERSION = 3;
 
 const INACTIVE_STATUSES = new Set(['disabled', 'inactive', 'archived', 'deleted', 'suspended', 'withdrawn', 'منسحب', 'معطّل', 'معطل']);
 
@@ -161,6 +183,55 @@ function upsertPerson(
     updated_seq: event.seq,
   };
   return { ...state.people, [personId]: merged };
+}
+
+type StructureEntity = 'complex' | 'mosque' | 'circle';
+
+/**
+ * Parse a structure event (structure.mosque.upsert / .disabled, plus the
+ * legacy complex.upserted / mosque.upserted / halqa.* spellings) into the
+ * record to upsert. Payload may be flat or nested under the entity name;
+ * ids/names/parents are read under every spelling the mother uses.
+ * Returns null for non-structure events.
+ */
+export function parseStructureEvent(
+  event: MotherSyncEvent,
+): { entity: StructureEntity; record: MotherNamedRecord } | null {
+  const type = String(event.type ?? '').toLowerCase();
+  const entity: StructureEntity | null = type.includes('circle') || type.includes('halqa')
+    ? 'circle'
+    : type.includes('mosque')
+      ? 'mosque'
+      : type.includes('complex')
+        ? 'complex'
+        : null;
+  if (!entity || !(type.startsWith('structure.') || type.endsWith('.upserted') || type.endsWith('.disabled') || type.endsWith('.upsert'))) {
+    return null;
+  }
+  const payload = (event.payload ?? {}) as Record<string, unknown>;
+  const nested = [payload[entity], payload.structure, payload.record, payload.data]
+    .find((v) => v && typeof v === 'object' && !Array.isArray(v)) as Record<string, unknown> | undefined;
+  const src: Record<string, unknown> = { ...payload, ...(nested ?? {}) };
+  const id = str(src.id) ?? str(src[`${entity}_id`]) ?? str(src.mother_id) ?? str(src.motherId);
+  if (!id) return null;
+  const status = str(src.status);
+  const disabled =
+    type.includes('disabled') || type.includes('deleted') || type.includes('deactivated') ||
+    src.disabled === true || src.is_active === false ||
+    (status ? INACTIVE_STATUSES.has(status.toLowerCase()) : false);
+  const record: MotherNamedRecord = {
+    ...definedFields(src),
+    id,
+    name: str(src.name) ?? str(src[`${entity}_name`]) ?? null,
+    complex_id: entity === 'complex' ? null : str(src.complex_id) ?? str(src.complexId),
+    mosque_id: entity === 'circle' ? str(src.mosque_id) ?? str(src.mosqueId) : null,
+    complex_name: str(src.complex_name) ?? str(src.complexName),
+    mosque_name: str(src.mosque_name) ?? str(src.mosqueName),
+    status: disabled ? 'disabled' : status ?? 'active',
+    disabled,
+    updated_seq: event.seq,
+  };
+  return { entity, record };
 }
 
 /**
@@ -277,27 +348,37 @@ export function applyEvent(state: MotherSyncState, event: MotherSyncEvent): Moth
       };
       break;
     }
-    case 'complex.upserted': {
-      const id = str(payload.id);
-      if (id) {
-        next.complexes = {
-          ...state.complexes,
-          [id]: { ...state.complexes[id], ...definedFields(payload), id, updated_seq: event.seq },
+    default: {
+      // Structure (complex/mosque/circle upsert + disabled): retained in
+      // the copy even when disabled, so list merging can hide the local
+      // row without touching Yawm operational references to it.
+      const structure = parseStructureEvent(event);
+      if (structure) {
+        const { entity, record } = structure;
+        const key = entity === 'complex' ? 'complexes' : entity === 'mosque' ? 'mosques' : 'circles';
+        const existing = (state[key] ?? {})[record.id];
+        const aliases = new Set(existing?.aliases || []);
+        if (existing?.name && record.name && existing.name !== record.name) {
+          aliases.add(existing.name);
+        }
+        next[key] = {
+          ...(state[key] ?? {}),
+          [record.id]: {
+            ...existing,
+            ...record,
+            // A partial event (e.g. disabled with only an id) never
+            // erases the known name/parents.
+            name: record.name ?? existing?.name ?? null,
+            complex_id: record.complex_id ?? existing?.complex_id ?? null,
+            mosque_id: record.mosque_id ?? existing?.mosque_id ?? null,
+            complex_name: record.complex_name ?? existing?.complex_name ?? null,
+            mosque_name: record.mosque_name ?? existing?.mosque_name ?? null,
+            aliases: [...aliases],
+          },
         };
       }
       break;
     }
-    case 'mosque.upserted': {
-      const id = str(payload.id);
-      if (id) {
-        next.mosques = {
-          ...state.mosques,
-          [id]: { ...state.mosques[id], ...definedFields(payload), id, updated_seq: event.seq },
-        };
-      }
-      break;
-    }
-    default:
       // Unknown/filtered event type: still advance lastAppliedSeq so polling
       // does not refetch it forever.
       break;
@@ -370,6 +451,7 @@ function peopleFromStorage(): MotherPerson[] {
     const raw =
       typeof localStorage !== 'undefined'
         ? localStorage.getItem(MOTHER_SYNC_STORAGE_KEY) ??
+          localStorage.getItem(MOTHER_SYNC_PREVIOUS_STORAGE_KEY) ??
           localStorage.getItem(MOTHER_SYNC_LEGACY_STORAGE_KEY)
         : null;
     if (raw === cachedRaw) return cachedPeople;
@@ -1701,8 +1783,12 @@ export function mosquesForComplex<T extends RegistrationScopeOptionLike>(
   mosques: T[] | undefined,
   complexId?: string | null,
 ): T[] {
+  // Strict once a complex is chosen: a mosque whose complex is unknown
+  // or different is NOT a mosque of the chosen complex (listing it was
+  // the «wrong mosques in the admin dialog» bug). Callers fill the
+  // parent from the scope-list nesting / synced structure first.
   return dedupeOptions(mosques ?? []).filter(
-    (m) => !complexId || !m.complexId || m.complexId === complexId,
+    (m) => !complexId || m.complexId === complexId,
   );
 }
 
@@ -1714,7 +1800,7 @@ export function circlesForMosque<T extends RegistrationScopeOptionLike>(
 ): T[] {
   return dedupeOptions(circles ?? []).filter(
     (c) =>
-      (!mosqueId || !c.mosqueId || c.mosqueId === mosqueId) &&
+      (!mosqueId || c.mosqueId === mosqueId) &&
       (!complexId || !c.complexId || c.complexId === complexId),
   );
 }
@@ -1876,6 +1962,45 @@ export function canonicalCreatorRole(creator: MotherInviteCreator): string {
   if (role === 'edu_admin' || role === 'admin_supervisor') return 'edu_admin';
   if (isLegacyJudgeRole(role)) return 'teacher';
   return role || 'display';
+}
+
+/**
+ * Full creator payload sent to القاعدة الأساسية edge functions
+ * (registration-invites / person-action / structure-action): contract
+ * fields + the flat aliases the mother already reads, complex/mosque/
+ * circle as name+id pairs. One shape everywhere so the mother resolves
+ * the creator the same way for every action.
+ */
+export function buildMotherCreatorPayload(
+  creator: MotherInviteCreator,
+): Record<string, unknown> {
+  const creatorRole = canonicalCreatorRole(creator);
+  const mosqueIds = [...new Set((creator.mosqueIds ?? []).filter(Boolean))];
+  return {
+    id: creator.id ?? '',
+    mother_person_id: creator.motherPersonId ?? '',
+    motherPersonId: creator.motherPersonId ?? '',
+    name: creator.name ?? '',
+    mobile: creator.mobile ?? creator.phone ?? '',
+    phone: creator.phone ?? creator.mobile ?? '',
+    nationalId: creator.nationalId ?? '',
+    national_id: creator.nationalId ?? '',
+    role: creatorRole,
+    yawm_role: creator.role ?? '',
+    primary_role: creator.primaryRole ?? creator.role ?? '',
+    role_title: creator.roleTitle ?? '',
+    is_platform_manager: creatorRole === 'platform_admin',
+    complex: { id: creator.complexId ?? '', name: creator.complexName ?? '' },
+    mosque: { id: creator.mosqueId ?? '', name: creator.mosqueName ?? '' },
+    circle: { id: creator.circleId ?? '', name: creator.circleName ?? '' },
+    complex_id: creator.complexId ?? '',
+    complex_name: creator.complexName ?? '',
+    mosque_id: creator.mosqueId ?? '',
+    mosque_name: creator.mosqueName ?? '',
+    circle_id: creator.circleId ?? '',
+    circle_name: creator.circleName ?? '',
+    ...(mosqueIds.length ? { mosque_ids: mosqueIds } : {}),
+  };
 }
 
 /** Canonical fixed_role sent to registration-invites (system_admin -> platform_admin). */

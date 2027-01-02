@@ -1,11 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { updateHalqaWithMembers } from '../services/platformService';
+import { MotherStructureButton, openMotherStructure } from './MotherStructureButtons';
 import {
-  createHalqaWithMembers,
-  deleteHalqaWithDisposition,
-  updateHalqaWithMembers,
-} from '../services/platformService';
-import {
-  HalqaDeleteDisposition,
   HalqaRecord,
   MosqueRecord,
   QuranCommitteeRecord,
@@ -85,9 +81,6 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
   const [formTeacherId, setFormTeacherId] = useState('');
   const [formStudentIds, setFormStudentIds] = useState<string[]>([]);
 
-  // Delete modal
-  const [deletingHalqa, setDeletingHalqa] = useState<HalqaRecord | null>(null);
-  const [delDisposition, setDelDisposition] = useState<HalqaDeleteDisposition>('keep');
 
   const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
   const mosqueById = useMemo(() => new Map(mosques.map((m) => [m.id, m])), [mosques]);
@@ -133,8 +126,29 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
     return groups;
   }, [mosques, committees]);
 
-  // Sync open add modal when triggered by header button
-  const effectiveFormOpen = addModalOpen || Boolean(editingHalqa);
+  // «إضافة حلقة» (header/empty state) opens the mother structure page;
+  // the local form below is ONLY operational teacher/student linking
+  // for an existing circle (name/mosque are structure, edited there).
+  const addHandledRef = useRef(false);
+  useEffect(() => {
+    if (!addModalOpen) {
+      addHandledRef.current = false;
+      return;
+    }
+    if (addHandledRef.current) return;
+    addHandledRef.current = true;
+    onCloseAddModal();
+    void openMotherStructure(
+      {
+        operation: 'add-circle',
+        complexId,
+        mosqueId: mosques.length === 1 ? mosques[0].motherMosqueId || mosques[0].id : null,
+        mosqueName: mosques.length === 1 ? mosques[0].name : null,
+      },
+      (text) => onShowToast({ type: 'error', text }),
+    );
+  }, [addModalOpen, complexId, mosques, onCloseAddModal, onShowToast]);
+  const effectiveFormOpen = Boolean(editingHalqa);
 
   const handleOpenEdit = (h: HalqaRecord) => {
     setEditingHalqa(h);
@@ -155,27 +169,16 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
   };
 
   const handleSaveForm = async () => {
-    const targetMosqueId = formMosqueId || mosques[0]?.id || '';
-    if (!formName.trim() || !targetMosqueId) {
-      onShowToast({ type: 'error', text: 'يرجى إدخال اسم الحلقة واختيار المسجد.' });
-      return;
-    }
-
+    if (!editingHalqa) return;
     setSubmitting(true);
-    const res = editingHalqa
-      ? await updateHalqaWithMembers(editingHalqa.id, {
-          mosqueId: targetMosqueId,
-          name: formName,
-          teacherId: formTeacherId || null,
-          studentIds: formStudentIds,
-        })
-      : await createHalqaWithMembers({
-          complexId,
-          mosqueId: targetMosqueId,
-          name: formName,
-          teacherId: formTeacherId || null,
-          studentIds: formStudentIds,
-        });
+    // Operational linking only: name/mosque stay exactly as they are
+    // (structure edits happen in القاعدة الأساسية).
+    const res = await updateHalqaWithMembers(editingHalqa.id, {
+      mosqueId: editingHalqa.mosqueId,
+      name: editingHalqa.name,
+      teacherId: formTeacherId || null,
+      studentIds: formStudentIds,
+    });
     setSubmitting(false);
 
     if (res.error) {
@@ -187,22 +190,8 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
     await onRefresh();
     onShowToast({
       type: 'success',
-      text: editingHalqa ? 'تم حفظ تعديلات الحلقة بنجاح.' : `تمت إضافة الحلقة «${formName.trim()}».`,
+      text: 'تم حفظ ربط معلم وطلاب الحلقة بنجاح.',
     });
-  };
-
-  const handleConfirmDelete = async () => {
-    if (!deletingHalqa) return;
-    setSubmitting(true);
-    const res = await deleteHalqaWithDisposition(deletingHalqa.id, delDisposition);
-    setSubmitting(false);
-    if (res.error) {
-      onShowToast({ type: 'error', text: res.error });
-      return;
-    }
-    setDeletingHalqa(null);
-    await onRefresh();
-    onShowToast({ type: 'success', text: 'تم تنفيذ حذف الحلقة حسب الخيار المحدد.' });
   };
 
   const detailMembers = useMemo(() => {
@@ -283,14 +272,15 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
                 : 'اضغط على «أضف حلقة» لإنشاء حلقة وربط معلمها وطلابها دون تكرار.'}
             </p>
             {mosques.length > 0 && (
-              <button
-                type="button"
-                onClick={onOpenAddModal}
-                className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
-              >
-                <span className="material-symbols-outlined text-[18px]">add</span>
-                <span>أضف حلقة</span>
-              </button>
+              <MotherStructureButton
+                operation="add-circle"
+                complexId={complexId}
+                mosqueId={mosques.length === 1 ? mosques[0].motherMosqueId || mosques[0].id : null}
+                mosqueName={mosques.length === 1 ? mosques[0].name : null}
+                label="أضف حلقة"
+                className="mt-2 inline-flex min-h-[40px] items-center gap-1.5 px-4 py-2 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-60"
+                onError={(text) => onShowToast({ type: 'error', text })}
+              />
             )}
           </section>
         ) : (
@@ -350,27 +340,33 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
                           <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-low text-light-on-surface text-label-md tabular-nums">
                             حضور {presentCount} / {hStudents.length}
                           </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleOpenEdit(h);
-                            }}
-                            className="px-2 py-1 text-light-primary font-label text-label-md hover:underline"
-                          >
-                            تعديل
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setDelDisposition('keep');
-                              setDeletingHalqa(h);
-                            }}
-                            className="px-2 py-1 text-light-error font-label text-label-md hover:underline"
-                          >
-                            حذف
-                          </button>
+                          <span onClick={(e) => e.stopPropagation()} className="flex flex-wrap items-center gap-2">
+                            <MotherStructureButton
+                              operation="edit-circle"
+                              complexId={complexId}
+                              mosqueId={g.mosque.motherMosqueId || g.mosque.id}
+                              mosqueName={g.mosque.name}
+                              circleId={h.motherCircleId || h.id}
+                              circleName={h.name}
+                              onError={(text) => onShowToast({ type: 'error', text })}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(h)}
+                              className="inline-flex min-h-[40px] items-center px-1 text-light-primary font-label text-label-md hover:underline"
+                            >
+                              ربط المعلم والطلاب
+                            </button>
+                            <MotherStructureButton
+                              operation="disable-circle"
+                              complexId={complexId}
+                              mosqueId={g.mosque.motherMosqueId || g.mosque.id}
+                              mosqueName={g.mosque.name}
+                              circleId={h.motherCircleId || h.id}
+                              circleName={h.name}
+                              onError={(text) => onShowToast({ type: 'error', text })}
+                            />
+                          </span>
                         </div>
                       </article>
                     );
@@ -585,7 +581,7 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
           <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
               <h2 className="font-headline text-headline-sm text-light-on-surface">
-                {editingHalqa ? 'تعديل الحلقة' : 'إضافة حلقة جديدة'}
+                ربط معلم وطلاب الحلقة
               </h2>
               <button
                 type="button"
@@ -602,10 +598,13 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
                 <input
                   type="text"
                   value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  placeholder="مثال: حلقة الفجر"
-                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-body-md"
+                  readOnly
+                  title="اسم الحلقة يُعدَّل في القاعدة الأساسية"
+                  className="rounded-sm border border-light-outline-variant bg-light-surface-container-low px-3 py-2 text-body-md text-light-on-surface-variant"
                 />
+                <span className="text-body-sm text-light-on-surface-variant">
+                  اسم الحلقة ومسجدها يُعدَّلان في القاعدة الأساسية؛ هنا ربط المعلم والطلاب فقط.
+                </span>
               </label>
 
               <div className="flex flex-col gap-1">
@@ -613,6 +612,7 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
                 <AppSelect
                   value={formMosqueId || mosques[0]?.id || ''}
                   onChange={setFormMosqueId}
+                  disabled
                   placeholder="— اختر المسجد —"
                   options={mosques.map((m) => ({ value: m.id, label: m.name, subLabel: m.location }))}
                 />
@@ -727,85 +727,6 @@ export const ComplexHalaqat: React.FC<ComplexHalaqatProps> = ({
         </div>
       )}
 
-      {/* Delete Halqa Modal with Member Disposition Options */}
-      {deletingHalqa && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-3 sm:p-4"
-        >
-          <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-md w-full p-4 sm:p-6 flex flex-col gap-4 shadow-md max-h-[90dvh] overflow-y-auto">
-            <div className="flex items-center gap-3">
-              <span className="w-10 h-10 rounded-full bg-light-error/10 text-light-error flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-[20px]">warning</span>
-              </span>
-              <div>
-                <h2 className="font-headline text-title-md text-light-on-surface">
-                  حذف الحلقة وتحديد مصير الأعضاء
-                </h2>
-                <p className="text-body-sm text-light-on-surface-variant">
-                  حذف «{deletingHalqa.name}» — اختر مصير الأعضاء:
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-col gap-2 text-body-md">
-              <label className="flex items-center gap-2 p-2.5 rounded border border-light-outline-variant cursor-pointer">
-                <input
-                  type="radio"
-                  name="del-opt"
-                  checked={delDisposition === 'keep'}
-                  onChange={() => setDelDisposition('keep')}
-                />
-                <span>حذف الحلقة فقط وإبقاء حسابات الطلاب والمعلم</span>
-              </label>
-              <label className="flex items-center gap-2 p-2.5 rounded border border-light-outline-variant cursor-pointer">
-                <input
-                  type="radio"
-                  name="del-opt"
-                  checked={delDisposition === 'students'}
-                  onChange={() => setDelDisposition('students')}
-                />
-                <span>حذف الحلقة مع طلابها فقط</span>
-              </label>
-              <label className="flex items-center gap-2 p-2.5 rounded border border-light-outline-variant cursor-pointer">
-                <input
-                  type="radio"
-                  name="del-opt"
-                  checked={delDisposition === 'teacher'}
-                  onChange={() => setDelDisposition('teacher')}
-                />
-                <span>حذف الحلقة مع معلمها فقط</span>
-              </label>
-              <label className="flex items-center gap-2 p-2.5 rounded border border-light-outline-variant cursor-pointer">
-                <input
-                  type="radio"
-                  name="del-opt"
-                  checked={delDisposition === 'all'}
-                  onChange={() => setDelDisposition('all')}
-                />
-                <span>حذف الحلقة مع طلابها ومعلمها</span>
-              </label>
-            </div>
-            <div className="flex justify-end gap-2 border-t border-light-outline-variant pt-3">
-              <button
-                type="button"
-                onClick={() => setDeletingHalqa(null)}
-                className="px-4 py-2 rounded-sm border border-light-outline-variant font-label text-label-md"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleConfirmDelete}
-                className="px-4 py-2 rounded-sm bg-light-error text-light-on-error font-label text-label-md disabled:opacity-60"
-              >
-                تنفيذ الحذف
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

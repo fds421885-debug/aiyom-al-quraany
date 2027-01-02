@@ -335,6 +335,8 @@ export type MosqueType = 'مسجد رئيسي' | 'تابع للمسجد الرئ
 
 export interface MosqueRecord {
   id: string;
+  /** Mother (القاعدة الأساسية) mosque id when merged from structure sync; local id stays the operational reference. */
+  motherMosqueId?: string | null;
   complexId: string;
   name: string;
   location: string;
@@ -349,6 +351,8 @@ export interface MosqueRecord {
 
 export interface HalqaRecord {
   id: string;
+  /** Mother (القاعدة الأساسية) circle id when merged from structure sync; local id stays the operational reference. */
+  motherCircleId?: string | null;
   complexId: string;
   mosqueId: string;
   name: string;
