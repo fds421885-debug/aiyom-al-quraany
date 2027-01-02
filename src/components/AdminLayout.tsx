@@ -69,7 +69,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   const navItems: Array<{ id: AdminNavTab; label: string; icon: string }> = [
     { id: 'home', label: 'الرئيسية', icon: 'dashboard' },
     { id: 'complexes', label: 'المجمعات', icon: 'domain' },
-    { id: 'accounts', label: 'الحسابات', icon: 'manage_accounts' },
+    { id: 'accounts', label: 'الحسابات وروابط الدخول', icon: 'manage_accounts' },
   ];
 
   return (
